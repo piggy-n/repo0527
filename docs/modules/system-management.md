@@ -18,11 +18,12 @@ features/data-application/    申请：接口、状态与文案、查询与审�
 features/statistics-report/   统计报表：接口、查询、列表与下载的组合式函数、筛选栏、表格、列表面板 ReportListPanel
 features/message-center/      消息：接口、查询与已读、弹框的组合式函数 useMessageCenter（筛选与分批是 useMessageFilters）、
                               弹框里的 MessagePanel
-pages/system-management/      SystemManagementPage（分栏布局、SideNav）与资源审核栏目 AuditSection
+pages/system-management/      SystemManagementPage（分栏布局、SideNav）、资源审核栏目 AuditSection、
+                              字典项管理栏目 DictionarySection（见 dictionary.md）
 pages/resource-application/   ResourceApplicationPage（普通用户的数据下载，结构同上）与数据列表栏目 ApplicationsSection
 pages/dev/system-management/  组件样例：正式组件加演示拥有者，数据固定，可以切换角色（见下文"组件样例"）
 pages/dev/message-center/     组件样例：正式的 MessagePanel 加演示拥有者
-app/router、app/layout        四个路由；顶栏在统计报表上也选中"系统管理"或"数据下载"；消息按钮与弹框 HeaderMessages
+app/router、app/layout        五个路由；顶栏在统计报表、字典项管理上也选中"系统管理"或"数据下载"；消息按钮与弹框 HeaderMessages
 ```
 
 区划选项（`REGION_OPTIONS`、`PROVINCE_PATH`）只有资源管理的申请表单用，留在 `features/resource-management/data-request.ts`。
@@ -91,8 +92,8 @@ app/router、app/layout        四个路由；顶栏在统计报表上也选中"
 
 ## 页面与路由
 
-- `/system-management`（`RouteName.systemManagement`）和 `/system-management/statistical-report`（`RouteName.systemManagementReports`）都指向 `SystemManagementPage`，栏目由路由 `props` 传入；两个路由间切换时页面不重建，侧栏的状态保留
-- 顶栏的"系统管理"写了 `alsoActiveOn: [systemManagementReports]`，宽屏导航和窄屏菜单在统计报表上也显示为选中
+- `/system-management`（`RouteName.systemManagement`）、`/system-management/statistical-report`（`RouteName.systemManagementReports`）和 `/system-management/dictionary`（`RouteName.systemManagementDictionaries`，2026-11-29 加入，props 是 `dictionariesRouteProps`，选中的字典是查询参数 `dict`，见 [dictionary.md](dictionary.md)）都指向 `SystemManagementPage`，栏目由路由 `props` 传入；三个路由间切换时页面不重建，侧栏的状态保留
+- 顶栏的"系统管理"写了 `alsoActiveOn: [systemManagementReports, systemManagementDictionaries]`，宽屏导航和窄屏菜单在统计报表、字典项管理上也显示为选中
 - `SideNav`（`shared/side-nav`）：菜单项是 `RouterLink`，当前页由 `RouterLink` 判断（不看查询参数，打开申请时仍是当前页），加 `aria-current`；要放在 `MxSplitLayout` 的侧栏里，窄屏时在抽屉里点了就关闭抽屉。外观按 page-layout 的"菜单型左栏"
 - 删掉了 `message-center` 的占位路由和路由名（ADR 0093）
 
