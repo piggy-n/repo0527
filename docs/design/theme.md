@@ -208,6 +208,21 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 - **识别分组**：叶子的展开图标带 `is-leaf` 类，所以用 `.el-tree-node__content:has(> .el-tree-node__expand-icon:not(.is-leaf))` 选出分组，不需要每棵树写插槽
 - **引导线的位置**：画在 `.el-tree-node__children::before` 上。Element 每层缩进 18（`indent` 属性的默认值），展开箭头区域宽 24，所以第 n 层的子级竖线在 `11 + (n - 1) × 18`。子级容器本身没有缩进，竖线的位置只能按层级写选择器，用 Sass 循环生成到第 6 层
 - **限制**：不要给 `ElTree` 设置 `indent`，否则竖线对不齐；超过 6 层的子级没有竖线；虚拟树 `ElTreeV2` 的结构不同，不适用
+- **点过的节点不留焦点底色**（2026-11-29）：Element 给获得焦点的节点铺悬停色，鼠标点过一个目录节点（只展开收起）后它一直带着浅底，看着像第二个选中。`.el-tree-node:not(.is-current):focus:not(:focus-visible)` 的行不铺底色，键盘焦点和悬停照常
+
+**树的行尾操作**（2026-11-29，资源目录树、字典分类树统一）：节点插槽用 `shared/tree-row` 的 `TreeRow`（图标、名称、行尾操作）和 `TreeAction`（操作按钮）。
+
+| 项目 | 取值 |
+|---|---|
+| 出现 | 悬停整行、键盘焦点在节点或行内按钮上时出现，鼠标点过按钮不保留；平时收成 0 宽、不占宽度，但按钮仍在（不用 `display: none`：从节点 Tab 到按钮时节点先失焦、操作随即隐藏，焦点会掉到 body）；触屏（`hover: none`）一直显示 |
+| 禁用 | 悬停提示写原因（如"先删除下级目录"），原因也并进读屏名称 |
+| 按钮 | 22×22，图标 16，圆角 `--radius-sm`，按钮间距 4；悬停提示写操作名 |
+| 颜色 | 平时 `text-secondary`；悬停新增、编辑：底 `primary-alpha-12`、图标主色；悬停删除才是底 `danger-bg-solid`、图标 `danger`；禁用 `text-disabled` |
+| 图标 | 新增 `tree-node-add`、编辑 `tree-node-edit`（线性的加号、铅笔）、删除 `trash` |
+| 行首图标 | 跟 Element 的当前节点走（`is-current` 时主色），不另外按选中加类 |
+| 行尾数量 | `TreeRow` 的 `count`：灰底胶囊（`neutral-bg`、`text-secondary`、12 号、高 18、最窄 22），同现状底图资源树分类行尾的项数；右对齐、至少一个按钮宽，和别的行最后一个按钮在同一条竖线上；当前节点上是 `primary-alpha-12` 底、主色；操作出现时换成操作，触屏不显示（字典项管理的字典行，用户 2026-11-30） |
+
+树要复选框时（如资源目录的批量调整）用 ElTree 的 `showCheckbox`，加 class `tree-checkbox-quiet`：外观同现状底图的 `checkbox-quiet`，没勾时透明底、浅灰边框，悬停这一行时边框变主色。复选框要锁住时不用节点的 `disabled`（整行会失去 `is-focusable`，键盘到不了），改用下面"组件变体"表里的 `tree-checkbox-locked` / `is-check-locked`，点了由使用方还原。
 
 不采用：
 
@@ -237,6 +252,8 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 | `tag-mini` | `<ElTag class="tag-mini">` | 18px 高、左右 4、12px 字；颜色沿用 `type` | 消息卡片标题后的类型（2026-10-28 用户要求缩小，ADR 0102） |
 | `badge-mini` | `<ElBadge class="badge-mini">` | 16px 高、左右 4、10px 字（改的是 Element 的 `--el-badge-*` 变量） | 顶栏消息按钮的未读数，少挡住铃铛（2026-10-28 用户要求，ADR 0102） |
 | `checkbox-quiet` | `<ElCheckbox class="checkbox-quiet">`；外层悬停、聚焦时设 `--checkbox-quiet-border: var(--color-primary)` | 没勾时透明底、边框 `--color-border`（比默认的 `primary-border` 淡），外层设了 `--checkbox-quiet-border` 时用它；边框、勾没有过渡，和外层的底色同时变（用户 2026-11-24）；勾着的照常（主色底、白勾） | 资源图层面板上段"资源"的行尾，只显示加入了没有，不接指针、单击由行处理（用户 2026-11-24 选的"没加入的调淡"） |
+| `tree-checkbox-quiet` | `<ElTree class="tree-checkbox-quiet" showCheckbox>`（树的复选框不能单独加 class） | 同 `checkbox-quiet`：没勾时透明底、边框 `--color-border`，悬停这一行时边框变主色；边框、勾没有过渡；勾着的照常 | 资源管理的资源目录树，批量调整所属目录的勾选（2026-11-29） |
+| `tree-checkbox-locked` / `is-check-locked` | 整棵树锁住：ElTree 加 `tree-checkbox-locked`；单个节点：节点的 class（ElTree `props.class`）是 `is-check-locked` | 复选框外观同 Element 的禁用复选框，节点本身不禁用、照常能用键盘到达；点了由使用方还原勾选 | 资源目录树：编辑详情等期间整棵锁住，勾了上级时随它勾上的下级锁住（2026-11-29） |
 | `select-no-arrow` | `<ElSelect class="select-no-arrow">` | 不显示右侧的下拉箭头，点击照常弹出选项 | 地图页图层列表行尾的年份、白膜的效果（2026-10-16 用户要求） |
 | `select-compact` | 和 `select-no-arrow` 一起用：`<ElSelect class="select-no-arrow select-compact" size="small">` | 左右内边距 4，选中的文字居中，适合 56 宽的小框 | 地图页图层列表行尾的年份、白膜的效果，和只有一年时的文字框、"漫游"按钮同宽同高（ADR 0157，2026-11-14 用户要求三个统一） |
 | `radio-group-block` | `<ElRadioGroup class="radio-group-block">` | 占满宽度，各项等宽；左右内边距 6，只决定最长一项的最小宽度 | 地图页坐标定位的写法切换、数据查询的查询方式（ADR 0112） |
