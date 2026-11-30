@@ -1,0 +1,28 @@
+// 主区里横排两块面板：字典分类树用面板型侧栏的宽度，字典项占满剩下的宽度；窄屏上下排
+.root {
+  display: flex;
+  flex: 1;
+  gap: var(--space-lg);
+  min-height: 0;
+}
+
+.tree {
+  flex: none;
+  width: 320px;
+}
+
+.items {
+  flex: 1;
+  min-width: 0;
+}
+
+@media (max-width: 760px) {
+  .root {
+    flex-direction: column;
+  }
+
+  .tree {
+    width: auto;
+    height: 40%;
+  }
+}

@@ -4,6 +4,7 @@ import { useSessionStore } from '@/shared/auth/session-store';
 import { ApiError } from '@/shared/http/errors';
 import type { ResourceAttribute, ResourceDetail, ResourceDirectory, ResourceRecord } from '../api';
 import { useResourceDetailMutation, useResourceDetailQuery } from '../queries';
+import { useDiscardConfirm } from './useDiscardConfirm';
 import { useResourceImport } from './useResourceImport';
 
 /** 正在查看的资源：从列表打开时的行和所在目录，标题在详情加载前就能显示 */
@@ -46,7 +47,7 @@ function isDirty(draft: DetailDraft): boolean {
 
 /**
  * 资源详情与编辑：读取由查询负责，保存是服务端写操作，草稿和离开前的确认在这里；不渲染、不提示。
- * 离开（返回列表、切目录、换页面）时有未保存的修改要先确认，确认框由页面显示，回答经 answerDiscard 交回
+ * 离开（返回列表、切目录、换页面）时有未保存的修改要先确认（useDiscardConfirm）
  */
 export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const session = useSessionStore();
@@ -56,9 +57,6 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   // 保存中
   const pending = ref(false);
   const error = ref('');
-  // 正在等用户回答是否放弃修改
-  const confirming = ref(false);
-  let resolveDiscard: ((discard: boolean) => void) | undefined;
   let disposed = false;
   const query = useResourceDetailQuery(() => target.value?.id ?? null);
   const mutation = useResourceDetailMutation();
@@ -72,16 +70,10 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const importer = useResourceImport(detail, () => !editing.value && !pending.value && !query.isError.value);
   // 进行中的写入（保存、导入）期间不能离开或换资源
   const writing = () => pending.value || importer.pending.value;
-
-  function answerDiscard(discard: boolean) {
-    confirming.value = false;
-    resolveDiscard?.(discard);
-    resolveDiscard = undefined;
-  }
+  const { confirming, allowLeave, answerDiscard } = useDiscardConfirm({ dirty: () => dirty.value, busy: writing });
 
   onScopeDispose(() => {
     disposed = true;
-    answerDiscard(false);
   });
   // 换会话时上一个会话的详情和草稿都不保留
   watch(
@@ -94,22 +86,6 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
     },
     { flush: 'sync' }
   );
-
-  /** 能否离开当前详情：有未保存的修改时等用户确认。同一时间只有一个确认，后来的离开请求直接不允许，不共用前一次的回答 */
-  async function allowLeave(): Promise<boolean> {
-    if (disposed || writing() || confirming.value) {
-      return false;
-    }
-    if (!dirty.value) {
-      return true;
-    }
-    const token = sessionGuard.capture();
-    confirming.value = true;
-    const discard = await new Promise<boolean>(resolve => {
-      resolveDiscard = resolve;
-    });
-    return discard && !disposed && sessionGuard.isCurrent(token);
-  }
 
   function open(row: ResourceRecord, directoryId: string) {
     if (disposed || writing() || editing.value || confirming.value) {
@@ -227,7 +203,7 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
     dirty,
     pending: readonly(pending),
     error: readonly(error),
-    confirming: readonly(confirming),
+    confirming,
     open,
     close,
     beginEdit,

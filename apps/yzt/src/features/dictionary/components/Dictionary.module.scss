@@ -1,0 +1,85 @@
+// 树的行和操作按钮和资源目录树一致：整行悬浮、键盘焦点时显示操作
+.treeRow {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--space-sm);
+  height: 100%;
+  padding-right: var(--space-sm);
+}
+
+.treeIcon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.treeName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.selected .treeName {
+  color: var(--color-primary);
+}
+
+.treeActions {
+  display: flex;
+  flex: none;
+  gap: var(--space-xs);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tree :global(.el-tree-node__content:hover) > .treeRow .treeActions,
+.tree :global(.el-tree-node:focus-visible) > :global(.el-tree-node__content) .treeActions,
+.treeRow:has(:focus-visible) .treeActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.treeActions :global(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+// 触屏没有悬浮，操作一直显示
+@media (hover: none) {
+  .treeActions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-xl);
+  color: var(--color-text-secondary);
+}
+
+.table {
+  flex: 1;
+  min-height: 140px;
+  width: 100%;
+}
+
+.confirmText {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nameDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.itemDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.itemForm :global(.el-input-number) {
+  width: 160px;
+}

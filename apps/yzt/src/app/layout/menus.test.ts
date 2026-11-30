@@ -81,10 +81,11 @@ describe('isNavItemActive', () => {
     expect(currentMap && isNavItemActive(currentMap, RouteName.fileManagement)).toBe(false);
   });
 
-  it('链接项在同一页面的其他路由上也选中：系统管理的统计报表', () => {
+  it('链接项在同一页面的其他路由上也选中：系统管理的统计报表、字典项管理', () => {
     const system = navItems.find(item => item.label === '系统管理');
 
     expect(system && isNavItemActive(system, RouteName.systemManagementReports)).toBe(true);
+    expect(system && isNavItemActive(system, RouteName.systemManagementDictionaries)).toBe(true);
     expect(system && isNavItemActive(system, RouteName.systemManagement)).toBe(true);
     expect(system && isNavItemActive(system, RouteName.resourceManagement)).toBe(false);
   });

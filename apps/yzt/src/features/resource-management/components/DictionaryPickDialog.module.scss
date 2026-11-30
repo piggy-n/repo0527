@@ -1,0 +1,102 @@
+.dialog {
+  width: min(960px, calc(100vw - 32px));
+}
+
+// 左边字典分类用面板型侧栏的宽度，右边预览占满；两块等高，在各自的框里滚动
+.body {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  gap: var(--space-lg);
+  height: min(420px, calc(100dvh - 240px));
+}
+
+.box {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--space-md);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+
+  // 标题行不随框拉高，内容占满剩下的高度
+  > :first-child {
+    flex: none;
+  }
+
+  > :last-child {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
+// 两块并排，不要区块上下相邻时的外边距
+.body > .box + .box {
+  margin-top: 0;
+}
+
+.tree {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nodeRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.nodeIcon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.nodeName,
+.radio :global(.el-radio__label) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.radio {
+  min-width: 0;
+  height: 100%;
+  margin-right: 0;
+}
+
+.table {
+  flex: 1;
+  min-height: 0;
+}
+
+.state {
+  margin: 0;
+  padding: var(--space-xl) 0;
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
+
+  :global(.el-button + .el-button) {
+    margin-left: var(--space-md);
+  }
+}
+
+// 解除关联靠左，和取消、确定分开
+.unlink {
+  margin-right: auto;
+}
+
+@media (max-width: 760px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    height: calc(100dvh - 240px);
+  }
+}

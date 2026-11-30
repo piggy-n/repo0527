@@ -5,7 +5,8 @@ import { RouteName } from '@/shared/router/route-names';
 import { AppLayout } from '../layout/AppLayout';
 import { withMapRuntime } from '../map-framework';
 
-// 系统管理的两个栏目是两个路由、同一个页面，栏目由 props 传入；打开的申请是资源审核的查询参数 apply（ADR 0092）
+// 系统管理的栏目是几个路由、同一个页面，栏目由 props 传入；打开的申请是资源审核的查询参数 apply（ADR 0092），
+// 选中的字典是字典项管理的查询参数 dict
 const loadSystemManagementPage = () =>
   import('@/pages/system-management/SystemManagementPage').then(({ SystemManagementPage }) => SystemManagementPage);
 
@@ -15,9 +16,18 @@ const loadResourceApplicationPage = () =>
     ({ ResourceApplicationPage }) => ResourceApplicationPage
   );
 
-// 打开的申请：空字符串和同名参数写了几次（数组）都不认
-const applyIdOf = (route: Pick<RouteLocationNormalized, 'query'>) =>
-  typeof route.query.apply === 'string' && route.query.apply !== '' ? route.query.apply : null;
+// 查询参数里的 ID：空字符串和同名参数写了几次（数组）都不认
+const queryIdOf = (route: Pick<RouteLocationNormalized, 'query'>, name: string) => {
+  const value = route.query[name];
+  return typeof value === 'string' && value !== '' ? value : null;
+};
+const applyIdOf = (route: Pick<RouteLocationNormalized, 'query'>) => queryIdOf(route, 'apply');
+
+/** 字典项管理路由的 props：栏目和选中的字典 */
+export const dictionariesRouteProps = (route: Pick<RouteLocationNormalized, 'query'>) => ({
+  section: 'dictionaries',
+  dictionaryId: queryIdOf(route, 'dict')
+});
 
 /** 资源审核路由的 props：栏目和打开的申请 */
 export const auditRouteProps = (route: Pick<RouteLocationNormalized, 'query'>) => ({
@@ -145,6 +155,13 @@ const businessRoutes: RouteRecordRaw[] = [
     component: loadSystemManagementPage,
     props: { section: 'reports' },
     meta: { title: '统计报表', roles: [Role.admin] }
+  },
+  {
+    path: 'system-management/dictionary',
+    name: RouteName.systemManagementDictionaries,
+    component: loadSystemManagementPage,
+    props: dictionariesRouteProps,
+    meta: { title: '字典项管理', roles: [Role.admin] }
   }
 ];
 

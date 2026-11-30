@@ -772,3 +772,68 @@ test('详情与编辑多尺寸布局：长标题、属性表滚动、固定头�
     await checkSize(width, height);
   }
 });
+
+test('字典项管理与查询配置：新增字典和字典项，关联到字段并保存，配置字典项回到选中的字典', async ({ page }, testInfo) => {
+  await enter(page);
+  // 字典和查询配置在前端内存里，打开字典项管理之后都用应用内导航，不重新加载页面
+  await page.goto('/system-management/dictionary');
+  await expect(page.getByRole('link', { name: '字典项管理', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.getByRole('button', { name: '新增分类', exact: true }).click();
+  const categoryDialog = page.getByRole('dialog', { name: '新增分类', exact: true });
+  await categoryDialog.getByRole('textbox').fill('国土调查');
+  await categoryDialog.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(categoryDialog).toBeHidden();
+  const addDictionary = page.getByRole('button', { name: '在国土调查新增字典', exact: true });
+  await addDictionary.locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
+  await addDictionary.click();
+  const dictionaryDialog = page.getByRole('dialog', { name: '新增字典', exact: true });
+  await dictionaryDialog.getByRole('textbox').fill('地类编码');
+  await dictionaryDialog.getByRole('textbox').press('Enter');
+  await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=/);
+  await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
+  const addItem = async (name: string, code: string) => {
+    await page.getByRole('button', { name: '新增字典项', exact: true }).click();
+    const itemDialog = page.getByRole('dialog', { name: '新增字典项', exact: true });
+    await itemDialog.getByLabel('名称', { exact: true }).fill(name);
+    await itemDialog.getByLabel('代码', { exact: true }).fill(code);
+    await itemDialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(itemDialog).toBeHidden();
+  };
+  await addItem('耕地', '01');
+  await addItem('水田', '0101');
+  await expect(page.locator('.el-table__row')).toHaveCount(2);
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('dictionary.png') });
+
+  await page.getByRole('link', { name: '资源管理', exact: true }).click();
+  const row = page.locator('.el-table__row').nth(1);
+  await expect(row.getByRole('button', { name: '数据下载', exact: true })).toBeVisible();
+  await row.getByRole('button', { name: '查询配置', exact: true }).click();
+  const panel = page.locator('[data-query-config]');
+  await expect(panel.locator('.el-table__row')).toHaveCount(33);
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('query-config.png') });
+
+  await panel.getByRole('button', { name: '修改', exact: true }).click();
+  // 输入框上盖着显示选中项的层，点整个选择框
+  await panel.locator('.el-table__row').nth(1).locator('.el-select').click();
+  await page.getByRole('option', { name: '下拉多选', exact: true }).click();
+  await panel.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
+  const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
+  await pick.getByText('地类编码', { exact: true }).click();
+  await expect(pick.locator('.el-table__row')).toHaveCount(2);
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('dictionary-pick.png') });
+  await pick.getByRole('button', { name: '确定关联', exact: true }).click();
+  await expect(pick).toBeHidden();
+  await expect(panel.locator('.el-table__row').nth(1)).toContainText('地类编码');
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('query-config-edit.png') });
+  await panel.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(page.locator('.el-message').filter({ hasText: '查询配置已保存' })).toBeVisible();
+
+  await panel.locator('.el-table__row').nth(1).getByRole('button', { name: '配置字典项', exact: true }).click();
+  await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=/);
+  await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
+  await expect(page.locator('.el-table__row')).toHaveCount(2);
+});

@@ -130,6 +130,12 @@ async function mountAt(name: RouteName, query: Record<string, string> = {}) {
         name: RouteName.systemManagementReports,
         component: SystemManagementPage,
         props: { section: 'reports' }
+      },
+      {
+        path: '/system-management/dictionary',
+        name: RouteName.systemManagementDictionaries,
+        component: SystemManagementPage,
+        props: { section: 'dictionaries' }
       }
     ]
   });

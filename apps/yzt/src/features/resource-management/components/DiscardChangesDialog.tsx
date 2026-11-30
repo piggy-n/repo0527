@@ -1,14 +1,21 @@
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElDialog } from 'element-plus';
-import { defineComponent, type PropType } from 'vue';
-import type { useResourceDetail } from '../composables/useResourceDetail';
+import { defineComponent, type PropType, type Ref } from 'vue';
 import styles from './ResourceManagement.module.scss';
 
-/** 离开编辑中的详情前的确认（useResourceDetail 的 allowLeave）；渲染在组件里，随页面卸载关闭，标题栏和其他弹窗一致 */
+/** 等待回答的拥有者：useDiscardConfirm 给出的两项 */
+interface DiscardOwner {
+  confirming: Readonly<Ref<boolean>>;
+  answerDiscard: (discard: boolean) => void;
+}
+
+/** 离开编辑前的确认（useDiscardConfirm 的 allowLeave）；渲染在组件里，随页面卸载关闭，标题栏和其他弹窗一致 */
 export const DiscardChangesDialog = defineComponent({
   name: 'DiscardChangesDialog',
   props: {
-    owner: { type: Object as PropType<ReturnType<typeof useResourceDetail>>, required: true }
+    owner: { type: Object as PropType<DiscardOwner>, required: true },
+    // 说明这次放弃的是哪些修改
+    message: { type: String, required: true }
   },
   setup(props) {
     return () => (
@@ -28,7 +35,7 @@ export const DiscardChangesDialog = defineComponent({
       >
         {{
           header: () => <MxTitle level="panel">放弃未保存的修改？</MxTitle>,
-          default: () => <p class={styles.confirmMessage}>离开后，本次对数据分类和字段名称的修改将不会保存。</p>,
+          default: () => <p class={styles.confirmMessage}>{props.message}</p>,
           footer: () => (
             <>
               <ElButton onClick={() => props.owner.answerDiscard(false)}>继续编辑</ElButton>

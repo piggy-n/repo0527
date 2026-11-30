@@ -159,6 +159,7 @@ export const DevResourceManagementPage = defineComponent({
                         serviceCount={services.count}
                         onToggle={() => ElMessage.info('样例不启停图层')}
                         onView={() => ElMessage.info('样例不打开详情')}
+                        onConfigure={() => ElMessage.info('样例不打开查询配置')}
                         onRetry={() => undefined}
                         onApply={application.start}
                         onListServices={services.openList}
