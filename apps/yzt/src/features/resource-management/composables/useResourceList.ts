@@ -1,5 +1,6 @@
 import { hashKey } from '@tanstack/vue-query';
 import { computed, nextTick, onScopeDispose, reactive, readonly, ref, shallowRef, watch } from 'vue';
+import { resourceNodes } from '../directory-tree';
 import {
   type ResourcePageRequest,
   useResourceDirectoryQuery,
@@ -27,11 +28,11 @@ export function useResourceList() {
   const pageSize = ref(20);
   const filterForm = reactive(emptyFilters());
   const appliedFilters = ref(emptyFilters());
-  // 只能选二级目录；一级分组的 children 为 null 时（如"三区三线"）没有可选的目录
-  const directories = computed(() => directoryQuery.data.value?.flatMap(group => group.children ?? []) ?? []);
+  // 只能选资源节点（没有下级的节点，任意层级）；目录节点只用来归组
+  const directories = computed(() => resourceNodes(directoryQuery.data.value ?? []));
   const selectedDirectory = computed(() => directories.value.find(node => node.id === directoryId.value) ?? null);
 
-  // 首次加载、当前目录被删除时选第一个二级目录；没有时为 null，列表不请求
+  // 首次加载、当前节点被删除或有了下级（变成目录节点）时选第一个资源节点；没有时为 null，列表不请求
   watch(
     directories,
     nodes => {
@@ -167,6 +168,7 @@ export function useResourceList() {
     }
   }
 
+  /** 只接受资源节点；目录节点和不存在的 ID 忽略 */
   function selectDirectory(id: string) {
     if (directories.value.some(node => node.id === id)) {
       directoryId.value = id;

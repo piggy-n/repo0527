@@ -62,7 +62,7 @@ export function useResourceYearsQuery() {
   });
 }
 
-/** 没有可选的二级目录时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录或目录改名时不保留 */
+/** 没有选中资源节点时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录或目录改名时不保留 */
 export function useResourcePageQuery(request: MaybeRefOrGetter<ResourcePageRequest | null>) {
   const queryClient = useQueryClient();
   const query = useQuery(computed(() => {
@@ -116,7 +116,7 @@ interface DirectorySubmission {
   token: string | undefined;
 }
 
-/** 新增、改名、删除目录；成功后先刷新目录（选中的目录可能已不存在），再刷新列表和详情 */
+/** 新增、改名、删除、调整所属目录；成功后先刷新目录（选中的目录可能已不存在），再刷新列表和详情 */
 export function useResourceDirectoryMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();

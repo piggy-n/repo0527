@@ -3,6 +3,7 @@ import { useSessionGuard } from '@/shared/auth/session-guard';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { ApiError } from '@/shared/http/errors';
 import type { ResourceAttribute, ResourceDetail, ResourceDirectory, ResourceRecord } from '../api';
+import { ancestorPath, findDirectory, resourceNodes } from '../directory-tree';
 import { useResourceDetailMutation, useResourceDetailQuery } from '../queries';
 import { useDiscardConfirm } from './useDiscardConfirm';
 import { useResourceImport } from './useResourceImport';
@@ -62,8 +63,15 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const mutation = useResourceDetailMutation();
   // 换资源的当轮查询还是旧资源的结果，按 ID 核对后才显示
   const detail = computed(() => (query.data.value?.id === target.value?.id ? query.data.value?.detail : undefined));
-  // 数据分类可选的是全部二级目录
-  const categories = computed(() => toValue(tree).flatMap(group => group.children ?? []));
+  // 数据分类可选的是全部资源节点（任意层级）
+  const categories = computed(() => resourceNodes(toValue(tree)));
+  /** 下拉的选项：标签是完整路径，同名节点也能分清 */
+  const categoryOptions = computed(() =>
+    categories.value.map(node => {
+      const path = ancestorPath(findDirectory(toValue(tree), node.id));
+      return { id: node.id, label: path ? `${path} / ${node.name}` : node.name };
+    })
+  );
   const editing = computed(() => draft.value !== null);
   const dirty = computed(() => draft.value !== null && isDirty(draft.value));
   // 编辑、保存中和详情加载失败时不能导入：导入会改属性，和草稿冲突
@@ -197,6 +205,7 @@ export function useResourceDetail(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
     target: readonly(target),
     draft: computed(() => draft.value),
     detail,
+    categoryOptions,
     query,
     importer,
     editing,

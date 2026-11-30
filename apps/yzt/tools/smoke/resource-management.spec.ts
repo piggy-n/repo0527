@@ -35,6 +35,9 @@ interface Backend {
   writes: string[];
   reads: string[];
   pages: { resource: string; pageNum: number; pageSize: number; layerName?: string; year?: string }[];
+  // 没有资源的节点名称：列表为空，可以新增下级、删除、作为调整目标
+  empty: Set<string>;
+  moves: { ids: string[]; parentId: string | null }[];
 }
 
 interface Attribute {
@@ -52,18 +55,58 @@ const test = base.extend<{ resourceBackend: Backend }>({
   resourceBackend: [async ({ context }, use) => {
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, saves: [], holdStatus: new Map(), statuses: [],
-      writes: [], reads: [], pages: [], imports: [], detailYear: 2025, imported: false };
+      writes: [], reads: [], pages: [], imports: [], detailYear: 2025, imported: false,
+      empty: new Set(['三区三线', '永久基本农田']), moves: [] };
     const saved = new Map<string, { resourceName: string; attributes: Attribute[] }>();
     const enabled = new Map<string, string>();
+    // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
       { id: 'base', name: '基础库', children: ['土地资源', '地质/矿产资源', '海洋资源', '水资源', '森林资源',
         '草原资源', '湿地资源', '荒漠', '国家公园'].map((name, index) => ({ id: `base-${index}`, name,
         code: name === '国家公园' ? 'gjgyzy' : name === '湿地资源' ? 'sdzy' : undefined,
         icon: (name === '国家公园' ? '湿地资源' : name.replace('/', '_')) + '@1x.png' })) },
       { id: 'public', name: '公共库', children: ['气象', '水利', '生态'].map((name, index) => ({ id: `public-${index}`, name })) },
-      { id: 'topic', name: '主题库', children: ['生态保护区', '耕地保护区', '联合审批'].map((name, index) => ({ id: `topic-${index}`, name })) },
+      { id: 'topic', name: '主题库', children: [
+        { id: 'topic-0', name: '生态保护区' },
+        { id: 'topic-1', name: '耕地保护区', children: [
+          { id: 'topic-1-0', name: '永久基本农田' }, { id: 'topic-1-1', name: '耕地后备资源' }
+        ] },
+        { id: 'topic-2', name: '联合审批' }
+      ] },
       { id: 'three', name: '三区三线', children: null }
     ];
+    const find = (nodes: Directory[], id: string | null | undefined): Directory | undefined => {
+      for (const node of nodes) {
+        if (node.id === id) {
+          return node;
+        }
+        const found = find(node.children ?? [], id);
+        if (found) {
+          return found;
+        }
+      }
+      return undefined;
+    };
+    // 在原数组里删掉这些节点（任意层级）
+    const removeIds = (nodes: Directory[], ids: string[]) => {
+      for (let index = nodes.length - 1; index >= 0; index -= 1) {
+        const node = nodes[index];
+        if (ids.includes(node.id)) {
+          nodes.splice(index, 1);
+        } else {
+          removeIds(node.children ?? [], ids);
+        }
+      }
+    };
+    // 放到上级下面最后；没有上级（null）时放在顶层
+    const append = (parentId: string | null | undefined, children: Directory[]) => {
+      const parent = find(groups, parentId);
+      if (parent) {
+        parent.children = [...(parent.children ?? []), ...children];
+      } else {
+        groups.push(...children);
+      }
+    };
     await context.route('**/backend/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -88,7 +131,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
         backend.pages.push(params);
         await backend.holdPage;
         fail = backend.failPage;
-        const rows = Array.from({ length: 23 }, (_, index) => ({
+        const rows = Array.from({ length: backend.empty.has(params.resource) ? 0 : 23 }, (_, index) => ({
           id: `row-${index}`, layer_name: index === 0 ? '资源名称很长时应省略并且保留完整的悬浮提示文本' : `${params.resource}记录${index}`,
           year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: params.resource,
           layer_code: `LAYER_${index}`, dataset_code: 'DATASET', slice: index % 2 === 0,
@@ -152,15 +195,23 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         if (!fail) {
           if (endpoint.endsWith('/delete')) {
-            for (const group of groups) { group.children = group.children?.filter(node => node.id !== url.searchParams.get('id')); }
+            removeIds(groups, [url.searchParams.get('id') ?? '']);
+          } else if (endpoint.endsWith('/move')) {
+            // 待后端实现的接口，参数按前端的约定
+            const body = request.postDataJSON() as Backend['moves'][number];
+            backend.moves.push(body);
+            const moving = body.ids.map(id => find(groups, id)).filter(node => node !== undefined);
+            removeIds(groups, body.ids);
+            append(body.parentId, moving);
           } else {
-            const body = request.postDataJSON() as { id?: string; name: string; parentId?: string };
+            const body = request.postDataJSON() as { id?: string; name: string; parentId?: string | null };
             if (endpoint.endsWith('/add')) {
-              const group = groups.find(node => node.id === body.parentId);
-              if (group) { group.children = [...(group.children ?? []), { id: `new-${backend.writes.length}`, name: body.name }]; }
+              append(body.parentId, [{ id: `new-${backend.writes.length}`, name: body.name }]);
             } else {
-              const node = groups.flatMap(group => group.children ?? []).find(child => child.id === body.id);
-              if (node) { node.name = body.name; }
+              const node = find(groups, body.id);
+              if (node) {
+                node.name = body.name;
+              }
             }
           }
         }
@@ -190,44 +241,62 @@ async function settleAnimations(page: Page) {
   await page.evaluate('Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getTiming().iterations)).map(a => a.finished.catch(() => {})))');
 }
 
-test('目录整行悬浮、移出和鼠标关闭后隐藏；键盘与业务图标保持可用', async ({ page }, testInfo) => {
+/** 树里名称是这个的一行（.el-tree-node__content） */
+const treeRow = (page: Page, name: string) =>
+  page.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
+
+test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘能进入操作；业务图标保持可用', async ({ page }, testInfo) => {
   await enter(page);
-  const rename = page.getByRole('button', { name: '重命名土地资源', exact: true });
-  const row = rename.locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]');
-  const actions = row.locator('[class*="_treeActions_"]');
-  const label = row.locator('[class*="_treeName_"]');
+  const row = treeRow(page, '三区三线');
+  const actions = row.locator('[class*="_actions_"]');
+  const label = row.locator('[class*="_name_"]');
+  await row.scrollIntoViewIfNeeded();
   await page.mouse.move(700, 130);
-  await expect(actions).toHaveCSS('opacity', '0');
+  await expect(actions).toBeHidden();
   const before = await label.boundingBox();
+  // 操作出现时占宽，名称变窄；隐藏后让出来
+  await row.hover({ position: { x: 2, y: 18 } });
+  await expect(actions).toBeVisible();
+  expect((await label.boundingBox())?.width).toBeLessThan(before?.width ?? 0);
+  await page.mouse.move(700, 130);
   for (let index = 0; index < 3; index += 1) {
     // oxlint-disable-next-line no-await-in-loop -- 连续移入移出检验整行而非仅文字的悬浮区域
     await row.hover({ position: { x: 2, y: 18 } });
     // oxlint-disable-next-line no-await-in-loop -- 必须在移出前检查显示状态
-    await expect(actions).toHaveCSS('opacity', '1');
+    await expect(actions).toBeVisible();
     // oxlint-disable-next-line no-await-in-loop -- 保留真实鼠标序列
     await page.mouse.move(700, 130);
     // oxlint-disable-next-line no-await-in-loop -- 必须在下一轮移入前检查隐藏状态
-    await expect(actions).toHaveCSS('opacity', '0');
+    await expect(actions).toBeHidden();
   }
   expect(await label.boundingBox()).toEqual(before);
   await row.hover();
-  await rename.click();
-  const dialog = page.getByRole('dialog', { name: '重命名目录', exact: true });
+  // 删除平时是灰色，悬停按钮才变红
+  const remove = page.getByRole('button', { name: '删除三区三线', exact: true });
+  await expect(remove).toHaveCSS('color', 'rgb(138, 148, 166)');
+  await remove.hover();
+  await expect(remove).toHaveCSS('color', 'rgb(230, 75, 75)');
+  await page.getByRole('button', { name: '编辑三区三线', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '编辑目录', exact: true });
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  // 鼠标关闭弹窗后焦点回到按钮，移开鼠标操作照样隐藏
   await page.mouse.move(700, 130);
-  await expect(actions).toHaveCSS('opacity', '0');
-  await rename.press('Tab');
-  await expect(page.getByRole('button', { name: '删除土地资源', exact: true })).toBeFocused();
-  await expect(actions).toHaveCSS('opacity', '1');
+  await expect(actions).toBeHidden();
+  // 键盘：从头部按钮 Tab 进树，焦点在第一个节点上时它的操作出现，再 Tab 依次进入；回车就是点按钮
+  await page.getByRole('button', { name: '新增目录', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(treeRow(page, '基础库').locator('[class*="_actions_"]')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: '在基础库新增下级', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: '编辑基础库', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).not.toBeVisible();
-  await expect(actions).toHaveCSS('opacity', '1');
-  const wetland = page.getByRole('button', { name: '重命名湿地资源', exact: true }).locator('xpath=../..').locator('svg').first();
-  const park = page.getByRole('button', { name: '重命名国家公园', exact: true }).locator('xpath=../..').locator('svg').first();
-  expect(await wetland.innerHTML()).not.toEqual(await park.innerHTML());
+  await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).not.toBeVisible();
+  const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
+  expect(await icon('湿地资源').innerHTML()).not.toEqual(await icon('国家公园').innerHTML());
   const dataRow = page.locator('.el-table__row').first();
   const height = (await dataRow.boundingBox())!.height;
   expect(height).toBeGreaterThanOrEqual(48);
@@ -240,15 +309,34 @@ test('目录整行悬浮、移出和鼠标关闭后隐藏；键盘与业务图�
 
 test.describe('触屏目录操作', () => {
   test.use({ hasTouch: true });
+  test('字典行在触屏上不显示项数，重命名、删除一直显示', async ({ page }) => {
+    await enter(page);
+    await page.goto('/system-management/dictionary');
+    await page.getByRole('button', { name: '新增分类', exact: true }).tap();
+    const categoryDialog = page.getByRole('dialog', { name: '新增分类', exact: true });
+    await categoryDialog.getByRole('textbox').fill('国土调查');
+    await categoryDialog.getByRole('button', { name: '保存', exact: true }).tap();
+    await page.getByRole('button', { name: '在国土调查新增字典', exact: true }).tap();
+    const dictionaryDialog = page.getByRole('dialog', { name: '新增字典', exact: true });
+    await dictionaryDialog.getByRole('textbox').fill('地类编码');
+    await dictionaryDialog.getByRole('button', { name: '保存', exact: true }).tap();
+    await expect(dictionaryDialog).toBeHidden();
+    await page.evaluate('document.activeElement?.blur()');
+    const row = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="地类编码"]') });
+    await expect(row.locator('[class*="_count_"]')).toBeHidden();
+    await expect(row.locator('[class*="_actions_"]')).toBeVisible();
+    await expect(row.getByRole('button', { name: '删除地类编码', exact: true })).toBeVisible();
+  });
+
   test('无需悬浮即可打开和关闭目录弹窗', async ({ page }) => {
     await enter(page);
-    const rename = page.getByRole('button', { name: '重命名土地资源', exact: true });
-    await expect(rename.locator('..')).toHaveCSS('opacity', '1');
+    const rename = page.getByRole('button', { name: '编辑土地资源', exact: true });
+    await expect(rename).toBeVisible();
     await rename.tap();
-    await expect(page.getByRole('dialog', { name: '重命名目录', exact: true })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '取消', exact: true }).tap();
-    await expect(page.getByRole('dialog', { name: '重命名目录', exact: true })).not.toBeVisible();
-    await expect(rename.locator('..')).toHaveCSS('opacity', '1');
+    await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).not.toBeVisible();
+    await expect(rename).toBeVisible();
   });
 });
 
@@ -256,58 +344,148 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await enter(page);
   await expect(page.locator('.el-table__row')).toHaveCount(20);
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0);
-  await expect(page.locator('.el-tree [class*="_treeIcon_"]')).toHaveCount(19);
-  await page.getByRole('button', { name: '在三区三线新增目录', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
-  await page.getByRole('button', { name: '在三区三线新增目录', exact: true }).click();
-  const add = page.getByRole('dialog', { name: '新增二级目录', exact: true });
-  await expect(add.getByText('所属分组')).toHaveCount(0);
+  await expect(page.locator('.el-tree [class*="_row_"] > svg')).toHaveCount(21);
+  await treeRow(page, '三区三线').hover();
+  await page.getByRole('button', { name: '在三区三线新增下级', exact: true }).click();
+  const add = page.getByRole('dialog', { name: '新增下级目录', exact: true });
+  await expect(add.getByText('三区三线', { exact: true })).toBeVisible();
   await expect(add.locator('.el-dialog__header')).toHaveCSS('background-color', 'rgb(241, 244, 248)');
   await expect(add.locator('.el-dialog__header')).toHaveCSS('min-height', '48px');
-  await expect(add.getByRole('heading', { name: '新增二级目录' })).toHaveCSS('font-size', '16px');
-  await add.getByRole('button', { name: '保存目录', exact: true }).click();
+  await expect(add.getByRole('heading', { name: '新增下级目录' })).toHaveCSS('font-size', '16px');
+  await add.getByRole('button', { name: '保存', exact: true }).click();
   await expect(add.getByText('请输入目录名称', { exact: true })).toBeVisible();
+  // 名称在整棵树里唯一
+  await add.getByPlaceholder('请输入目录名称').fill('水资源');
+  await add.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(add.getByText('名称已存在', { exact: true })).toBeVisible();
   await add.getByPlaceholder('请输入目录名称').fill(' 新目录 ');
   resourceBackend.failWrite = true;
-  await add.getByRole('button', { name: '保存目录', exact: true }).click();
+  await add.getByRole('button', { name: '保存', exact: true }).click();
   await expect(add.getByText('模拟接口失败')).toBeVisible();
   await expect(add.getByPlaceholder('请输入目录名称')).toHaveValue(' 新目录 ');
   resourceBackend.failWrite = false;
-  await add.getByRole('button', { name: '保存目录', exact: true }).click();
+  await add.getByRole('button', { name: '保存', exact: true }).click();
   await expect(add).not.toBeVisible();
-  await expect(page.locator('.el-tree').getByText('新目录', { exact: true })).toBeVisible();
+  // 新增后选中新节点；三区三线有了下级，成了目录节点
+  await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('新目录');
+  await expect(page.locator('h2').filter({ hasText: '新目录' })).toBeVisible();
+  // 禁用的原因也在读屏名称里
+  const removeThree = page.getByRole('button', { name: '删除三区三线，先删除下级目录', exact: true, includeHidden: true });
+  await expect(removeThree).toBeDisabled();
+  await treeRow(page, '土地资源').click();
+  await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
   await page.getByPlaceholder('请输入资源名称').fill('旧草稿');
-  await page.getByRole('button', { name: '重命名土地资源', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
-  await page.getByRole('button', { name: '重命名土地资源', exact: true }).click();
-  const rename = page.getByRole('dialog', { name: '重命名目录', exact: true });
-  await expect(rename.getByText('所属分组')).toHaveCount(0);
-  await expect(rename.locator('.el-dialog__header')).toHaveCSS('background-color', 'rgb(241, 244, 248)');
+  await treeRow(page, '土地资源').hover();
+  await page.getByRole('button', { name: '编辑土地资源', exact: true }).click();
+  const rename = page.getByRole('dialog', { name: '编辑目录', exact: true });
+  await expect(rename.getByText('上级目录')).toHaveCount(0);
+  await expect(rename.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await rename.getByPlaceholder('请输入目录名称').fill('土地调查');
   await rename.getByPlaceholder('请输入目录名称').press('Enter');
   await expect(rename).not.toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('');
-  await page.getByRole('button', { name: '删除土地调查', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
+  // 有资源的资源节点不能删
+  await treeRow(page, '土地调查').hover();
+  await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
+  await expect(page.getByText('「土地调查」有 23 条资源，不能删除', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).toHaveCount(0);
+  expect(resourceBackend.writes).toHaveLength(3);
+  resourceBackend.empty.add('土地调查');
+  await treeRow(page, '土地调查').hover();
   await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除目录', exact: true });
   await remove.getByRole('button', { name: '取消', exact: true }).click();
   await expect(remove).not.toBeVisible();
   expect(resourceBackend.writes).toHaveLength(3);
-  await page.getByRole('button', { name: '删除土地调查', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
+  await treeRow(page, '土地调查').hover();
   await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
   resourceBackend.failWrite = true;
   await remove.getByRole('button', { name: '删除', exact: true }).click();
   await expect(page.getByText('模拟接口失败', { exact: true })).toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   resourceBackend.failWrite = false;
-  await page.getByRole('button', { name: '删除土地调查', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
+  await treeRow(page, '土地调查').hover();
   await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
   let release!: () => void;
   resourceBackend.holdDirectoryWrite = new Promise<void>(resolve => { release = resolve; });
   await remove.getByRole('button', { name: '删除', exact: true }).click();
-  await expect(page.getByRole('button', { name: '删除土地调查', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '删除土地调查', exact: true, includeHidden: true })).toBeDisabled();
   release();
   await expect(remove).not.toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '地质/矿产资源' })).toBeVisible();
+});
+
+test('多级目录：第三级能选中、图标跟着高亮；收起选中所在的目录不弹开；勾选后调整所属目录', async ({ page, resourceBackend }, testInfo) => {
+  await enter(page);
+  const current = page.locator('.el-tree-node.is-current > .el-tree-node__content');
+  const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
+  // 先选二级再选三级：文字、底色、图标都跟着新节点，上一个节点的图标不再高亮，右侧换成新节点的资源
+  await treeRow(page, '海洋资源').click();
+  await expect(page.locator('h2').filter({ hasText: '海洋资源' })).toBeVisible();
+  await treeRow(page, '耕地后备资源').click();
+  await expect(current).toHaveText('耕地后备资源');
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
+  await expect(page.getByText('主题库 / 耕地保护区', { exact: true })).toBeVisible();
+  await expect(icon('耕地后备资源')).toHaveCSS('color', 'rgb(89, 126, 247)');
+  await expect(icon('海洋资源')).toHaveCSS('color', 'rgb(138, 148, 166)');
+  expect(resourceBackend.pages.at(-1)?.resource).toBe('耕地后备资源');
+  // 点目录节点只收起，选中不变，也不会因为恢复高亮又展开
+  await treeRow(page, '耕地保护区').click();
+  await expect(treeRow(page, '耕地保护区').locator('xpath=..')).not.toHaveClass(/is-expanded/);
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
+  await treeRow(page, '耕地保护区').click();
+  await expect(current).toHaveText('耕地后备资源');
+
+  // 勾目录节点时下级跟着勾上并禁用，只数最上层
+  const check = (name: string) => treeRow(page, name).locator('.el-checkbox');
+  await check('耕地保护区').click();
+  // 锁住的是复选框，节点本身照常能用键盘到达
+  await expect(treeRow(page, '永久基本农田').locator('xpath=..')).toHaveClass(/is-check-locked/);
+  await expect(treeRow(page, '永久基本农田').locator('xpath=..')).toHaveClass(/is-focusable/);
+  await expect(check('永久基本农田')).toHaveClass(/is-checked/);
+  await check('联合审批').click();
+  await expect(page.getByText('已选 2 项', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '调整所属目录', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '调整所属目录', exact: true });
+  await expect(dialog.getByText('耕地保护区、联合审批', { exact: true })).toBeVisible();
+  const target = (name: string) =>
+    dialog.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
+  // 自己、自己的下级、已经都在下面的主题库不能选；有资源的资源节点选了报错
+  await expect(target('主题库').locator('.el-radio')).toHaveCount(0);
+  await expect(target('永久基本农田').locator('.el-radio')).toHaveCount(0);
+  await target('水资源').click();
+  await expect(dialog.getByText('「水资源」有 23 条资源', { exact: true })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '确定', exact: true })).toBeDisabled();
+  await target('公共库').click();
+  await expect(dialog.getByText('「水资源」有 23 条资源', { exact: true })).toHaveCount(0);
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('directory-move-dialog.png') });
+  // 失败时弹窗和勾选都留着
+  resourceBackend.failWrite = true;
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(dialog.getByText('模拟接口失败', { exact: true })).toBeVisible();
+  await expect(page.getByText('已选 2 项', { exact: true })).toBeVisible();
+  expect(resourceBackend.moves).toEqual([]);
+  resourceBackend.failWrite = false;
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(resourceBackend.moves).toEqual([{ ids: ['topic-1', 'topic-2'], parentId: 'public' }]);
+  await expect(page.getByText('已选 2 项', { exact: true })).toHaveCount(0);
+  // 调整后选中仍是耕地后备资源，标题的路径跟着变
+  await expect(current).toHaveText('耕地后备资源');
+  await expect(page.getByText('公共库 / 耕地保护区', { exact: true })).toBeVisible();
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('directory-after-move.png') });
+  // 移到顶层
+  await check('耕地保护区').click();
+  await page.getByRole('button', { name: '调整所属目录', exact: true }).click();
+  await target('顶层').click();
+  await dialog.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  expect(resourceBackend.moves.at(-1)).toEqual({ ids: ['topic-1'], parentId: null });
+  const topRows = page.locator('.el-tree > .el-tree-node > .el-tree-node__content');
+  await expect(topRows.filter({ hasText: '耕地保护区' })).toHaveCount(1);
 });
 
 test('图层启停按行等待、并发与失败重试；查看只保留文字', async ({ page, resourceBackend }, testInfo) => {
@@ -444,9 +622,9 @@ test('多尺寸布局、长名称、目录抽屉及窄屏弹窗', async ({ page 
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '资源目录', exact: true }).click();
-  await page.getByRole('button', { name: '在基础库新增目录', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
-  await page.getByRole('button', { name: '在基础库新增目录', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '新增二级目录', exact: true });
+  await treeRow(page, '基础库').hover();
+  await page.getByRole('button', { name: '在基础库新增下级', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '新增下级目录', exact: true });
   await expect(dialog).toBeVisible();
   const box = await dialog.locator('.el-dialog').boundingBox();
   expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -481,8 +659,8 @@ test('首次加载用骨架，查询期间保留行并显示遮罩，切页卸�
   await expect(page.locator('.el-table__row')).toHaveCount(20);
   release?.();
   await expect(page.locator('.el-loading-mask')).not.toBeVisible();
-  await page.getByRole('button', { name: '删除土地资源', exact: true }).locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]').hover();
-  await page.getByRole('button', { name: '删除土地资源', exact: true }).click();
+  await treeRow(page, '三区三线').hover();
+  await page.getByRole('button', { name: '删除三区三线', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).toBeVisible();
   await page.goto('/file-management');
   await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).toHaveCount(0);
@@ -545,7 +723,7 @@ test('未保存返回、切目录、取消编辑和路由离开都确认；拒�
   await page.getByRole('button', { name: '取消编辑', exact: true }).click();
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true })).toHaveValue('未保存');
-  await expect(page.getByRole('button', { name: '重命名土地资源', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
   await page.getByRole('link', { name: '文件管理', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
@@ -802,8 +980,58 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
   await addItem('耕地', '01');
   await addItem('水田', '0101');
   await expect(page.locator('.el-table__row')).toHaveCount(2);
+  // 一张面板：标题栏写字典项管理，字典名在右栏
+  await expect(page.getByRole('heading', { level: 2 })).toHaveText(['系统管理', '字典项管理']);
+  await expect(page.getByText('国土调查 · 2 项', { exact: true })).toBeVisible();
+  // 字典行尾是项数，悬停换成重命名、删除
+  const dictionaryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="地类编码"]') });
+  const count = dictionaryRow.locator('[class*="_count_"]');
+  await page.mouse.move(900, 600);
+  await expect(count).toBeVisible();
+  await expect(count).toHaveText('2');
+  // 项数和分类行最后一个按钮（删除）在同一条竖线上：右边缘对齐
+  const categoryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="国土调查"]') });
+  await categoryRow.hover();
+  const removeBox = await categoryRow.getByRole('button', { name: '删除国土调查', exact: true }).boundingBox();
+  await page.mouse.move(900, 600);
+  const countBox = await count.boundingBox();
+  expect(Math.abs((removeBox?.x ?? 0) + (removeBox?.width ?? 0) - (countBox?.x ?? 0) - (countBox?.width ?? 0)))
+    .toBeLessThanOrEqual(1);
+  // 操作收成 0 宽（按钮自己的框还在，看外层）
+  const rowActions = dictionaryRow.locator('[class*="_actions_"]');
+  await expect(rowActions).toBeHidden();
+  await dictionaryRow.hover();
+  await expect(count).toBeHidden();
+  await expect(rowActions).toBeVisible();
+  await expect(dictionaryRow.getByRole('button', { name: '删除地类编码', exact: true })).toBeVisible();
+  await page.mouse.move(900, 600);
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('dictionary.png') });
+  // 搜索
+  await page.getByRole('textbox', { name: '搜索字典', exact: true }).fill('不存在');
+  await expect(page.getByText('无匹配字典', { exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: '搜索字典', exact: true }).fill('');
+  await expect(dictionaryRow).toBeVisible();
+  // 窄到放不下两栏：选了字典只显示字典项，"返回"回到导航
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  // 导航一直挂着，单栏选了字典时只藏起来
+  await expect(page.locator('.el-tree')).toBeHidden();
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('dictionary-single-items.png') });
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page).toHaveURL(/\/system-management\/dictionary$/);
+  await expect(dictionaryRow).toBeVisible();
+  await expect(dictionaryRow.locator('xpath=..')).toBeFocused();
+  await expect(page.locator('.el-table')).toHaveCount(0);
+  await dictionaryRow.click();
+  await expect(page.locator('.el-table__row')).toHaveCount(2);
+  if (viewport) {
+    await page.setViewportSize(viewport);
+  }
+  // 变回两栏：导航和字典项都在
+  await expect(page.locator('.el-tree')).toBeVisible();
+  await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
 
   await page.getByRole('link', { name: '资源管理', exact: true }).click();
   const row = page.locator('.el-table__row').nth(1);

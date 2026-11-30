@@ -1,28 +1,41 @@
-// 主区里横排两块面板：字典分类树用面板型侧栏的宽度，字典项占满剩下的宽度；窄屏上下排
-.root {
+// 一张面板：浅灰标题栏写"字典项管理"，正文不留内边距；导航列连内边距 320，右边一条竖线从标题栏下沿画到底，
+// 字典项区占满剩下的宽度（docs/modules/dictionary.md）
+.body {
   display: flex;
   flex: 1;
-  gap: var(--space-lg);
+  min-width: 0;
   min-height: 0;
 }
 
-.tree {
+.navColumn {
+  display: flex;
   flex: none;
+  box-sizing: border-box;
   width: 320px;
+  min-height: 0;
+  padding: var(--space-lg);
+  border-right: 1px solid var(--color-border-light);
 }
 
-.items {
+.mainColumn {
+  display: flex;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  padding: var(--space-lg);
 }
 
-@media (max-width: 760px) {
-  .root {
-    flex-direction: column;
-  }
+// 单栏：导航列占满宽度，不画竖线；选了字典时只藏起来（一直挂着，保留搜索和收起状态）
+.single .navColumn {
+  flex: 1;
+  width: auto;
+  border-right: 0;
+}
 
-  .tree {
-    width: auto;
-    height: 40%;
-  }
+.hidden {
+  display: none;
+}
+
+.empty {
+  flex: 1;
 }

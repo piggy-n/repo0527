@@ -7,7 +7,6 @@ import {
   ElInput,
   ElMessage,
   ElOption,
-  ElOptionGroup,
   ElPopover,
   ElSelect,
   ElSkeleton,
@@ -16,7 +15,7 @@ import {
 } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
-import type { ResourceAttribute, ResourceDetail, ResourceDirectory } from '../api';
+import type { ResourceAttribute, ResourceDetail } from '../api';
 import type { useResourceDetail } from '../composables/useResourceDetail';
 import styles from './ResourceDetailPanel.module.scss';
 
@@ -78,8 +77,7 @@ function layerItems(data: ResourceDetail): MetadataItems {
 export const ResourceDetailPanel = defineComponent({
   name: 'ResourceDetailPanel',
   props: {
-    owner: { type: Object as PropType<ResourceDetailOwner>, required: true },
-    directories: { type: Array as PropType<ResourceDirectory[]>, required: true }
+    owner: { type: Object as PropType<ResourceDetailOwner>, required: true }
   },
   setup(props) {
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
@@ -146,12 +144,8 @@ export const ResourceDetailPanel = defineComponent({
             disabled={owner.pending.value}
             onUpdate:modelValue={owner.setCategory}
           >
-            {props.directories.map(group => (
-              <ElOptionGroup key={group.id} label={group.name}>
-                {(group.children ?? []).map(node => (
-                  <ElOption key={node.id} label={`${group.name} / ${node.name}`} value={node.id} />
-                ))}
-              </ElOptionGroup>
+            {owner.categoryOptions.value.map(option => (
+              <ElOption key={option.id} label={option.label} value={option.id} />
             ))}
           </ElSelect>
           {!owner.draft.value?.category && (

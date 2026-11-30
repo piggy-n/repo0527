@@ -1,23 +1,73 @@
-.treeRow {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: var(--space-sm);
-  height: 100%;
-  padding-right: var(--space-sm);
+// 资源目录树：行由 shared/tree-row 的 TreeRow 排版；复选框用主题的 tree-checkbox-quiet
+.tree {
+  flex: none;
 }
 
-.treeIcon {
+// 勾选后底栏左边的计数，按钮靠右
+.batchCount {
+  margin-right: auto;
+  color: var(--color-text-regular);
+}
+
+// 新增目录弹窗的上级路径，只读
+.parentPath {
+  color: var(--color-text-regular);
+  overflow-wrap: anywhere;
+}
+
+// 调整所属目录
+.moveDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+// 调整的目录：名称用顿号连起来，最多两行
+.moveNames {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--color-text-regular);
+  line-height: var(--line-height-base);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+// 目标是一棵带框的树，自己滚动
+.moveTree {
+  width: 100%;
+  height: 320px;
+  padding: var(--space-xs);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.moveTreeError {
+  border-color: var(--color-danger);
+}
+
+.moveRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.moveRadioWrap {
+  display: inline-flex;
+  flex: none;
+}
+
+.moveRadio {
+  height: auto;
+  margin-right: 0;
+}
+
+.moveIcon {
   flex: none;
   color: var(--color-text-secondary);
 }
 
-.selected .treeIcon {
-  color: var(--color-primary);
-}
-
-.treeName {
+.moveName {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -25,31 +75,13 @@
   text-overflow: ellipsis;
 }
 
-.treeActions {
-  display: flex;
-  flex: none;
-  gap: var(--space-xs);
-  opacity: 0;
-  pointer-events: none;
-}
+// 不能作为目标的行：没有单选框，文字和图标变淡
+.moveDisabled {
+  color: var(--color-text-disabled);
+  cursor: not-allowed;
 
-// 整行悬浮与键盘焦点显示操作；点击后的普通焦点、选中态不保留操作图标
-.tree :global(.el-tree-node__content:hover) > .treeRow .treeActions,
-.tree :global(.el-tree-node:focus-visible) > :global(.el-tree-node__content) .treeActions,
-.treeRow:has(:focus-visible) .treeActions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.treeActions :global(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-// 触屏没有悬浮，操作一直显示；不用 any-pointer：接着触屏或虚拟触控设备、主要用鼠标时也成立，所有行都会显示
-@media (hover: none) {
-  .treeActions {
-    opacity: 1;
-    pointer-events: auto;
+  .moveIcon {
+    color: inherit;
   }
 }
 

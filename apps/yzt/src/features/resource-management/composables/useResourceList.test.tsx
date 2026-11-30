@@ -5,6 +5,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
 import { configureHttp } from '@/shared/http/configure';
+import { required } from '@/shared/testing/required';
 import type { ResourcePageParams } from '../api';
 import { resourceManagementKeys } from '../queries';
 import { resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from '../test-data';
@@ -93,7 +94,7 @@ function holdPages() {
 }
 
 describe('useResourceList 的目录、年份与筛选', () => {
-  it('目录返回前不请求列表，默认选择第一个二级目录；年份独立读取', async () => {
+  it('目录返回前不请求列表，默认选择第一个资源节点；年份独立读取', async () => {
     let releaseTree!: () => void;
     server.use(mock.get('/backend/resource-center/tree', async () => {
       await new Promise<void>(resolve => {
@@ -114,8 +115,8 @@ describe('useResourceList 的目录、年份与筛选', () => {
     expect(list.total.value).toBe(48);
   });
 
-  it('只有顶层空分组时不查询列表，也不允许手动刷新发出无目录请求', async () => {
-    tree.data = tree.data.filter(node => node.id === 'three');
+  it('没有目录时不查询列表，也不允许手动刷新发出无目录请求', async () => {
+    tree.data = [];
     const { list } = mountList();
     await vi.waitFor(() => expect(list.directoryQuery.isSuccess.value).toBe(true));
     list.selectDirectory('three');
@@ -161,7 +162,7 @@ describe('useResourceList 的目录、年份与筛选', () => {
     expect(list.filterForm).toEqual({ name: '', year: '' });
   });
 
-  it('切换目录重置草稿、已提交筛选和页码，但保留每页条数；不选择顶层或不存在的节点', async () => {
+  it('切换目录重置草稿、已提交筛选和页码，但保留每页条数；不选择目录节点或不存在的节点', async () => {
     const { list } = await loadList();
     list.changePageSize(5);
     list.filterForm.name = '图斑';
@@ -200,6 +201,30 @@ describe('useResourceList 的目录、年份与筛选', () => {
     await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: '新土地资源', pageNum: 1, pageSize: 20 }));
     expect(list.directoryId.value).toBe('land');
     expect(list.filterForm).toEqual({ name: '', year: '' });
+  });
+
+  it('多级目录：任意层级的资源节点都能选，顶层没有下级的也是资源节点；目录节点不能选', async () => {
+    Object.assign(required(tree.data[0]?.children?.[0], '土地资源节点'), {
+      children: [{ id: 'change', name: '变更调查', parentId: 'land', children: null }]
+    });
+    const { list } = mountList();
+    await vi.waitFor(() => expect(list.directoryId.value).toBe('change'));
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('变更调查'));
+    list.selectDirectory('land');
+    expect(list.directoryId.value).toBe('change');
+    list.selectDirectory('three');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('三区三线'));
+    expect(list.selectedDirectory.value?.name).toBe('三区三线');
+  });
+
+  it('当前节点有了下级（变成目录节点）时改选第一个资源节点', async () => {
+    const { list } = await loadList();
+    Object.assign(required(tree.data[0]?.children?.[0], '土地资源节点'), {
+      children: [{ id: 'change', name: '变更调查', parentId: 'land', children: null }]
+    });
+    await list.directoryQuery.refetch();
+    expect(list.directoryId.value).toBe('change');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('变更调查'));
   });
 
   it('当前目录消失后选择第一个有效目录，全部消失后停止列表查询', async () => {

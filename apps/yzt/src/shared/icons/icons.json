@@ -1143,6 +1143,28 @@
     },
     "body": "<path d=\"m8 9 4-4 4 4m-8 6 4 4 4-4\"/>"
   },
+  "tree-node-add": {
+    "viewBox": "0 0 24 24",
+    "attrs": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "body": "<path stroke=\"none\" d=\"M0 0h24v24H0z\"/><path d=\"M12 5v14m-7-7h14\"/>"
+  },
+  "tree-node-edit": {
+    "viewBox": "0 0 24 24",
+    "attrs": {
+      "fill": "none",
+      "stroke": "currentColor",
+      "stroke-width": "1.5",
+      "stroke-linecap": "round",
+      "stroke-linejoin": "round"
+    },
+    "body": "<path stroke=\"none\" d=\"M0 0h24v24H0z\"/><path d=\"M4 20h4L18.5 9.5a2.828 2.828 0 1 0-4-4L4 16zm9.5-13.5 4 4\"/>"
+  },
   "undo": {
     "viewBox": "0 0 24 24",
     "attrs": {

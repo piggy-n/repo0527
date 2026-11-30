@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { http, type TransferProgress } from '@/shared/http/client';
 
-// 按实际目录接口校验；空分组和叶子的 children 都可能为 null，层级由所在位置决定
+// 按实际目录接口校验；层级不限，children 为 null 或空数组的是资源节点（见 directory-tree.ts）
 const resourceDirectorySchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -9,6 +9,7 @@ const resourceDirectorySchema = z.object({
   parentId: z.string().nullish(),
   icon: z.string().nullish(),
   iconSelected: z.string().nullish(),
+  sort: z.number().nullish(),
   get children(): z.ZodOptional<z.ZodNullable<z.ZodArray<typeof resourceDirectorySchema>>> {
     return z.array(resourceDirectorySchema).nullable().optional();
   }
@@ -57,7 +58,7 @@ const resourcePageSchema = z.object({
 export type ResourcePage = z.infer<typeof resourcePageSchema>;
 
 export interface ResourcePageParams {
-  /** 二级目录名称，接口不接收目录 ID */
+  /** 资源节点的名称，接口不接收目录 ID */
   resource: string;
   pageNum: number;
   pageSize: number;
@@ -80,11 +81,20 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 目录写入的业务参数；成功只消费公共信封，不假设尚未确认的 data 形状 */
+/** 资源节点下的资源条数：按名称查一条，取总数；给它新增下级、删除它、把目录调整到它下面之前用 */
+export function fetchResourceCount(name: string, signal?: AbortSignal) {
+  return fetchResourcePage({ resource: name, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
+}
+
+/**
+ * 目录写入的业务参数；成功只消费公共信封，不假设尚未确认的 data 形状。
+ * parentId 为 null 表示顶层；新增的 sort 决定在同级里的位置（后端按 sort 排序，2026-11-29 实测）
+ */
 export type ResourceDirectoryChange =
-  | { kind: 'add'; parentId: string; name: string }
+  | { kind: 'add'; parentId: string | null; name: string; sort: number }
   | { kind: 'rename'; id: string; name: string }
-  | { kind: 'remove'; id: string };
+  | { kind: 'remove'; id: string }
+  | { kind: 'move'; ids: string[]; parentId: string | null };
 
 /** 服务端写操作不随页面卸载取消；失败由目录弹窗呈现，401 仍由全局处理 */
 export function changeResourceDirectory(change: ResourceDirectoryChange) {
@@ -95,13 +105,17 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
       code: change.name,
       parentId: change.parentId,
       public: false,
-      sort: 0,
+      sort: change.sort,
       children: []
     };
     return http.post('/resource-management/menu/add', body, options);
   }
   if (change.kind === 'rename') {
     return http.post('/resource-management/menu/edit', { id: change.id, name: change.name }, options);
+  }
+  if (change.kind === 'move') {
+    // 后端还没有这个接口（edit 会忽略 parentId），地址和参数是待联调的约定，见 docs/backlog.md
+    return http.post('/resource-management/menu/move', { ids: change.ids, parentId: change.parentId }, options);
   }
   return http.post('/resource-management/menu/delete', undefined, { ...options, query: { id: change.id } });
 }

@@ -1,64 +1,79 @@
-// 树的行和操作按钮和资源目录树一致：整行悬浮、键盘焦点时显示操作
-.treeRow {
+// 字典项管理（docs/modules/dictionary.md）：左边导航列、右边字典项区，由 pages/system-management/DictionarySection 排版
+
+// 导航列：顶行搜索和新增分类，下面是树，在自己的区域里滚动
+.nav {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 0;
+}
+
+.navBar {
+  display: flex;
+  flex: none;
   align-items: center;
-  flex: 1;
-  min-width: 0;
   gap: var(--space-sm);
-  height: 100%;
-  padding-right: var(--space-sm);
-}
 
-.treeIcon {
-  flex: none;
-  color: var(--color-text-secondary);
-}
+  :global(.el-input) {
+    flex: 1;
+    min-width: 0;
+  }
 
-.treeName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.selected .treeName {
-  color: var(--color-primary);
-}
-
-.treeActions {
-  display: flex;
-  flex: none;
-  gap: var(--space-xs);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.tree :global(.el-tree-node__content:hover) > .treeRow .treeActions,
-.tree :global(.el-tree-node:focus-visible) > :global(.el-tree-node__content) .treeActions,
-.treeRow:has(:focus-visible) .treeActions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.treeActions :global(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-// 触屏没有悬浮，操作一直显示
-@media (hover: none) {
-  .treeActions {
-    opacity: 1;
-    pointer-events: auto;
+  :global(.el-button) {
+    flex: none;
   }
 }
 
-.state {
+.navScroll {
   display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+// 树的行由 shared/tree-row 的 TreeRow 排版
+.tree {
+  flex: none;
+  min-width: 0;
+}
+
+// 没有字典的分类也是分组的样子（Element 只给有下级的行加粗、用标题色）
+.categoryNode > :global(.el-tree-node__content) {
+  color: var(--color-text-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.navNone {
+  display: flex;
+  flex: 1;
   align-items: center;
   justify-content: center;
-  padding: var(--space-xl);
+  margin: 0;
   color: var(--color-text-secondary);
+}
+
+// 字典项区：第一行是字典标题（高 32，和导航的搜索框对齐），下面表格占满
+.items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 0;
+}
+
+.itemsHead {
+  flex: none;
+  min-height: 32px;
+}
+
+// 单栏时只有加号的新增字典项：32 × 32
+.iconButton:global(.el-button) {
+  width: 32px;
+  padding: 0;
 }
 
 .table {
@@ -74,6 +89,10 @@
 
 .nameDialog {
   width: min(480px, calc(100vw - 32px));
+}
+
+.categorySelect {
+  width: 100%;
 }
 
 .itemDialog {

@@ -36,23 +36,22 @@ test('鼠标和粗指针设备并存时，目录操作仍跟随整行悬浮，�
   await page.goto('/resource-management');
 
   const rowOf = (name: string) =>
-    page
-      .getByRole('button', { name: `重命名${name}`, exact: true })
-      .locator('xpath=ancestor::div[contains(@class, "el-tree-node__content")]');
-  const landActions = rowOf('土地资源').locator('[class*="_treeActions_"]');
-  const waterActions = rowOf('水资源').locator('[class*="_treeActions_"]');
+    page.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
+  const landActions = rowOf('土地资源').locator('[class*="_actions_"]');
+  const waterActions = rowOf('水资源').locator('[class*="_actions_"]');
   await expect(landActions).toBeAttached();
+  await expect(waterActions).toBeAttached();
   // tools 没有 DOM 类型，表达式写成字符串
   const pointers = await page.evaluate("[matchMedia('(any-pointer: coarse)').matches, matchMedia('(hover: none)').matches]");
   expect(pointers, '环境要是存在粗指针、主指针能悬浮').toEqual([true, false]);
 
   await page.mouse.move(700, 130);
   await page.screenshot({ path: testInfo.outputPath('directory-idle.png') });
-  await expect(landActions).toHaveCSS('opacity', '0');
-  await expect(waterActions).toHaveCSS('opacity', '0');
+  await expect(landActions).toBeHidden();
+  await expect(waterActions).toBeHidden();
 
   await rowOf('土地资源').hover();
   await page.screenshot({ path: testInfo.outputPath('directory-hover.png') });
-  await expect(landActions).toHaveCSS('opacity', '1');
-  await expect(waterActions).toHaveCSS('opacity', '0');
+  await expect(landActions).toBeVisible();
+  await expect(waterActions).toBeHidden();
 });

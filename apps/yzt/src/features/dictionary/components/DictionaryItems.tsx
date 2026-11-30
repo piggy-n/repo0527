@@ -1,5 +1,5 @@
-import { Plus } from '@element-plus/icons-vue';
-import { MxPanel, MxTitle } from '@mx/ui';
+import { ArrowLeft, Plus } from '@element-plus/icons-vue';
+import { MxTitle } from '@mx/ui';
 import {
   ElButton,
   ElDialog,
@@ -11,11 +11,13 @@ import {
   ElMessageBox,
   ElTable,
   ElTableColumn,
+  ElTooltip,
+  type ButtonInstance,
   type FormInstance,
   type FormItemRule,
   type FormRules
 } from 'element-plus';
-import { computed, defineComponent, onBeforeUnmount, type PropType, ref } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, ref } from 'vue';
 import {
   DICTIONARY_CODE_MAX_LENGTH,
   DICTIONARY_NAME_MAX_LENGTH,
@@ -26,17 +28,32 @@ import {
 import { useDictionaryItemForm } from '../composables/useDictionaryItemForm';
 import styles from './Dictionary.module.scss';
 
-/** 选中字典的字典项：新增、修改、删除；没有选中字典时只显示提示 */
-export const DictionaryItemPanel = defineComponent({
-  name: 'DictionaryItemPanel',
+/**
+ * 字典项管理右侧：选中字典的标题（名称、所属分类和项数）、新增字典项和字典项表格。
+ * 单栏（compact）时标题行前面加"返回"，新增字典项只留加号
+ */
+export const DictionaryItems = defineComponent({
+  name: 'DictionaryItems',
   props: {
-    dictionaryId: { type: String as PropType<string | null>, default: null }
+    dictionaryId: { type: String, required: true },
+    compact: Boolean
   },
-  setup(props) {
+  emits: {
+    back: () => true
+  },
+  setup(props, { emit, expose }) {
     const store = useDictionaryStore();
     const owner = useDictionaryItemForm();
     const formRef = ref<FormInstance>();
-    const location = computed(() => (props.dictionaryId ? store.findDictionary(props.dictionaryId) : undefined));
+    const backButton = ref<ButtonInstance>();
+
+    /** 单栏选了字典以后导航藏起来，焦点移到"返回"，不留在看不见的行上 */
+    function focusBack() {
+      backButton.value?.ref?.focus();
+    }
+
+    expose({ focusBack });
+    const location = computed(() => store.findDictionary(props.dictionaryId));
     const dialogTitle = computed(() => (owner.target.value?.itemId ? '修改字典项' : '新增字典项'));
 
     const codeRule: FormItemRule = {
@@ -61,7 +78,7 @@ export const DictionaryItemPanel = defineComponent({
 
     async function remove(item: DictionaryItem) {
       const dictionaryId = props.dictionaryId;
-      if (confirmingRemoval || !dictionaryId) {
+      if (confirmingRemoval) {
         return;
       }
       confirmingRemoval = true;
@@ -95,10 +112,9 @@ export const DictionaryItemPanel = defineComponent({
     }
 
     function renderActions({ row }: { row: DictionaryItem }) {
-      const dictionaryId = props.dictionaryId;
       return (
         <>
-          <ElButton link type="primary" onClick={() => dictionaryId && owner.open(dictionaryId, row)}>
+          <ElButton link type="primary" onClick={() => owner.open(props.dictionaryId, row)}>
             修改
           </ElButton>
           <ElButton link type="danger" onClick={() => void remove(row)}>
@@ -195,46 +211,66 @@ export const DictionaryItemPanel = defineComponent({
       );
     }
 
-    return () => {
+    function renderHead() {
       const current = location.value;
+      const description = current ? `${current.category.name} · ${current.dictionary.items.length} 项` : undefined;
       return (
-        <MxPanel
-          headerTone="muted"
-          title={current?.dictionary.name ?? '字典项'}
-          description={current?.category.name}
-        >
+        <MxTitle class={styles.itemsHead} description={description}>
           {{
-            actions: () => (
-              <ElButton
-                type="primary"
-                icon={Plus}
-                disabled={!current}
-                onClick={() => current && owner.open(current.dictionary.id)}
-              >
-                新增字典项
-              </ElButton>
-            ),
-            default: () => [
-              <ElTable
-                key="table"
-                class={styles.table}
-                data={[...(current?.dictionary.items ?? [])]}
-                height="100%"
-                emptyText={current ? '暂无字典项' : '请选择字典'}
-              >
-                <ElTableColumn prop="name" label="字典项名称" minWidth="160" showOverflowTooltip />
-                <ElTableColumn prop="code" label="字典项代码" minWidth="120" showOverflowTooltip />
-                <ElTableColumn prop="sort" label="排序" width="90" align="center" />
-                <ElTableColumn prop="remark" label="备注" minWidth="160" showOverflowTooltip />
-                <ElTableColumn label="操作" width="120" align="center">
-                  {{ default: renderActions }}
-                </ElTableColumn>
-              </ElTable>,
-              renderDialog()
+            default: () => current?.dictionary.name ?? '字典项',
+            extra: () => [
+              props.compact && (
+                <ElButton key="back" ref={backButton} icon={ArrowLeft} onClick={() => emit('back')}>
+                  返回
+                </ElButton>
+              ),
+              props.compact ? (
+                <ElTooltip key="add" content="新增字典项" placement="top" showAfter={200} hideAfter={0} triggerKeys={[]}>
+                  <ElButton
+                    class={styles.iconButton}
+                    type="primary"
+                    icon={Plus}
+                    aria-label="新增字典项"
+                    disabled={!current}
+                    onClick={() => owner.open(props.dictionaryId)}
+                  />
+                </ElTooltip>
+              ) : (
+                <ElButton
+                  key="add"
+                  type="primary"
+                  icon={Plus}
+                  disabled={!current}
+                  onClick={() => owner.open(props.dictionaryId)}
+                >
+                  新增字典项
+                </ElButton>
+              )
             ]
           }}
-        </MxPanel>
+        </MxTitle>
       );
-    };
+    }
+
+    return () => (
+      <div class={styles.items}>
+        {renderHead()}
+        <ElTable
+          class={styles.table}
+          data={[...(location.value?.dictionary.items ?? [])]}
+          height="100%"
+          emptyText="暂无字典项"
+        >
+          <ElTableColumn prop="name" label="名称" minWidth="140" showOverflowTooltip />
+          <ElTableColumn prop="code" label="代码" minWidth="112" showOverflowTooltip />
+          <ElTableColumn prop="sort" label="排序" width="72" align="center" />
+          <ElTableColumn prop="remark" label="备注" minWidth="160" showOverflowTooltip />
+          <ElTableColumn label="操作" width="112" align="center" fixed="right">
+            {{ default: renderActions }}
+          </ElTableColumn>
+        </ElTable>
+        {renderDialog()}
+      </div>
+    );
   }
 });

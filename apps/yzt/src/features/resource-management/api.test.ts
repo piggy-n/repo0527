@@ -92,14 +92,16 @@ describe('资源详情接口', () => {
 });
 
 describe('资源目录写接口', () => {
-  it('新增传完整旧业务参数，重命名仅传 id/name，删除使用 query 且无 body', async () => {
+  it('新增传完整旧业务参数（顶层的上级是 null），重命名仅传 id/name，调整传 ids/parentId，删除使用 query 且无 body', async () => {
     const received: unknown[] = [];
     server.use(mock.post('/backend/resource-management/menu/:action', async ({ request, params }) => {
       received.push({ action: params.action, query: new URL(request.url).searchParams.get('id'), body: await request.text() });
       return HttpResponse.json({ code: 200, data: null });
     }));
-    await changeResourceDirectory({ kind: 'add', parentId: 'base', name: '水 / 土资源' });
+    await changeResourceDirectory({ kind: 'add', parentId: 'base', name: '水 / 土资源', sort: 3 });
+    await changeResourceDirectory({ kind: 'add', parentId: null, name: '顶层目录', sort: 0 });
     await changeResourceDirectory({ kind: 'rename', id: 'land', name: '新名称' });
+    await changeResourceDirectory({ kind: 'move', ids: ['land', 'water'], parentId: null });
     await changeResourceDirectory({ kind: 'remove', id: '目录 / &?' });
     expect(received).toEqual([
       {
@@ -110,11 +112,17 @@ describe('资源目录写接口', () => {
           code: '水 / 土资源',
           parentId: 'base',
           public: false,
-          sort: 0,
+          sort: 3,
           children: []
         })
       },
+      {
+        action: 'add',
+        query: null,
+        body: JSON.stringify({ name: '顶层目录', code: '顶层目录', parentId: null, public: false, sort: 0, children: [] })
+      },
       { action: 'edit', query: null, body: JSON.stringify({ id: 'land', name: '新名称' }) },
+      { action: 'move', query: null, body: JSON.stringify({ ids: ['land', 'water'], parentId: null }) },
       { action: 'delete', query: '目录 / &?', body: '' }
     ]);
   });
@@ -123,10 +131,10 @@ describe('资源目录写接口', () => {
     const onError = vi.fn<() => void>();
     configureHttp({ onError });
     server.use(mock.post('/backend/resource-management/menu/add', () => HttpResponse.json({ code: 200 })));
-    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录' })).resolves.toBeUndefined();
+    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录', sort: 0 })).resolves.toBeUndefined();
     server.use(mock.post('/backend/resource-management/menu/add', () =>
       HttpResponse.json({ code: 500, msg: '同名目录不允许新增' })));
-    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录' }))
+    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录', sort: 0 }))
       .rejects.toMatchObject({ kind: 'business', message: '同名目录不允许新增' });
     expect(onError).not.toHaveBeenCalled();
   });

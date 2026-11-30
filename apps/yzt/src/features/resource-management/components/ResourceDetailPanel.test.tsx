@@ -59,7 +59,7 @@ async function openDetail() {
     defineComponent(() => {
       const detail = useResourceDetail(directories);
       owner = detail;
-      return () => <ResourceDetailPanel owner={detail} directories={directories} />;
+      return () => <ResourceDetailPanel owner={detail} />;
     }),
     { global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]] } }
   );

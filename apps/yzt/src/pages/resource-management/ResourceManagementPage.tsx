@@ -21,6 +21,7 @@ import { useQueryConfig } from '@/features/resource-management/composables/useQu
 import { useResourceDetail } from '@/features/resource-management/composables/useResourceDetail';
 import { useResourceList } from '@/features/resource-management/composables/useResourceList';
 import { useResourceStatus } from '@/features/resource-management/composables/useResourceStatus';
+import { ancestorPath, findDirectory } from '@/features/resource-management/directory-tree';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { navigate } from '@/shared/router/navigate';
 import { RouteName } from '@/shared/router/route-names';
@@ -48,10 +49,11 @@ export const ResourceManagementPage = defineComponent({
     onBeforeRouteLeave(
       async () => !session.isActive() || ((await detail.allowLeave()) && (await queryConfig.allowLeave()))
     );
-    // 当前目录所在的一级分组，作为标题的说明
-    const parent = computed(() =>
-      directoryQuery.data.value?.find(group => group.children?.some(child => child.id === list.directoryId.value))
-    );
+    // 当前资源节点的上级路径（如"基础库 / 土地资源"），作为标题的说明
+    const parentPath = computed(() => {
+      const id = list.directoryId.value;
+      return id ? ancestorPath(findDirectory(directoryQuery.data.value ?? [], id)) : '';
+    });
     // 编辑、保存、导入期间不能改目录
     const maintenanceDisabled = computed(
       () =>
@@ -77,7 +79,7 @@ export const ResourceManagementPage = defineComponent({
 
     function renderMain() {
       if (detail.target.value) {
-        return <ResourceDetailPanel owner={detail} directories={directoryQuery.data.value ?? []} />;
+        return <ResourceDetailPanel owner={detail} />;
       }
       return queryConfig.target.value ? (
         <QueryConfigPanel owner={queryConfig} onConfigureDictionary={configureDictionary} />
@@ -100,7 +102,7 @@ export const ResourceManagementPage = defineComponent({
         <MxPanel
           headerTone="muted"
           title={list.selectedDirectory.value?.name ?? '资源列表'}
-          description={parent.value?.name}
+          description={parentPath.value || undefined}
         >
           {{
             actions: () => (
@@ -169,18 +171,16 @@ export const ResourceManagementPage = defineComponent({
         <MxSplitLayout asideLabel="资源目录">
           {{
             aside: () => (
-              <MxPanel headerTone="muted" title="资源目录">
-                <ResourceDirectoryPanel
-                  nodes={directoryQuery.data.value ?? []}
-                  selected={list.directoryId.value ?? undefined}
-                  loading={directoryQuery.isLoading.value}
-                  error={directoryQuery.isError.value}
-                  maintenanceDisabled={maintenanceDisabled.value}
-                  beforeSelect={beforeSelect}
-                  onSelect={list.selectDirectory}
-                  onRetry={() => void directoryQuery.refetch()}
-                />
-              </MxPanel>
+              <ResourceDirectoryPanel
+                nodes={directoryQuery.data.value ?? []}
+                selected={list.directoryId.value ?? undefined}
+                loading={directoryQuery.isLoading.value}
+                error={directoryQuery.isError.value}
+                maintenanceDisabled={maintenanceDisabled.value}
+                beforeSelect={beforeSelect}
+                onSelect={list.selectDirectory}
+                onRetry={() => void directoryQuery.refetch()}
+              />
             ),
             default: renderMain
           }}

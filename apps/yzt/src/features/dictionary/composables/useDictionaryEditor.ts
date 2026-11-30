@@ -6,7 +6,7 @@ export type DictionaryEditKind = 'add-category' | 'rename-category' | 'add-dicti
 
 interface EditTarget {
   kind: DictionaryEditKind;
-  // 新增分类时没有；新增字典时是所在分类，重命名时是节点自己
+  // 新增分类时没有；新增字典时是打开时预选的分类，重命名时是节点自己
   id?: string;
 }
 
@@ -17,12 +17,19 @@ const DUPLICATE_MESSAGES: Record<DictionaryEditKind, string> = {
   'rename-dictionary': '已有同名字典'
 };
 
-/** 分类、字典的新增与重命名：弹窗的目标、输入和错误在这里，写入交给字典 store；不渲染、不提示 */
+/**
+ * 分类、字典的新增与重命名：弹窗的目标、输入和错误在这里，写入交给字典 store；不渲染、不提示。
+ * 新增字典时可以改所属分类：从分类行打开时预选这一类，否则预选第一个分类。
+ * 开关和内容分开：关闭只关开关，内容留到下次打开再换，弹窗关闭动画期间标题、所属分类不跳变
+ */
 export function useDictionaryEditor() {
   const store = useDictionaryStore();
+  const visible = ref(false);
   const target = shallowRef<EditTarget | null>(null);
   const name = ref('');
   const error = ref('');
+  const categoryId = ref<string | null>(null);
+  const categoryError = ref('');
 
   function currentName(kind: DictionaryEditKind, id: string | undefined): string {
     if (!id) {
@@ -38,12 +45,18 @@ export function useDictionaryEditor() {
     target.value = { kind, id };
     name.value = currentName(kind, id);
     error.value = '';
+    categoryError.value = '';
+    categoryId.value = kind === 'add-dictionary' ? (id ?? store.categories[0]?.id ?? null) : null;
+    visible.value = true;
   }
 
   function close() {
-    target.value = null;
-    name.value = '';
-    error.value = '';
+    visible.value = false;
+  }
+
+  function setCategory(id: string) {
+    categoryId.value = id;
+    categoryError.value = '';
   }
 
   function setName(value: string) {
@@ -62,11 +75,11 @@ export function useDictionaryEditor() {
     if (kind === 'add-category') {
       return store.addCategory(name.value);
     }
+    if (kind === 'add-dictionary') {
+      return categoryId.value ? store.addDictionary(categoryId.value, name.value) : null;
+    }
     if (!id) {
       return null;
-    }
-    if (kind === 'add-dictionary') {
-      return store.addDictionary(id, name.value);
     }
     const renamed =
       kind === 'rename-category' ? store.renameCategory(id, name.value) : store.renameDictionary(id, name.value);
@@ -76,7 +89,11 @@ export function useDictionaryEditor() {
   /** 成功时关闭弹窗，返回新增或重命名的节点 ID；失败时留着弹窗，错误写在 error 里 */
   function submit(): string | null {
     const current = target.value;
-    if (!current) {
+    if (!visible.value || !current) {
+      return null;
+    }
+    if (current.kind === 'add-dictionary' && !store.categories.some(category => category.id === categoryId.value)) {
+      categoryError.value = '请选择所属分类';
       return null;
     }
     if (!name.value.trim()) {
@@ -97,5 +114,17 @@ export function useDictionaryEditor() {
     return id;
   }
 
-  return { target: readonly(target), name: readonly(name), error: readonly(error), open, close, setName, submit };
+  return {
+    visible: readonly(visible),
+    target: readonly(target),
+    name: readonly(name),
+    error: readonly(error),
+    categoryId: readonly(categoryId),
+    categoryError: readonly(categoryError),
+    open,
+    close,
+    setName,
+    setCategory,
+    submit
+  };
 }
