@@ -27,7 +27,37 @@ export interface DetailSpec {
   readonly hidden?: readonly string[];
 }
 
-const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [];
+// 产业面、产业点（用户 2026-11-30 给的字段表）：业务字段在前、都必显，后面是变化前的地类和数据年份（沿用三调的叫法）；
+// cc 和 ccn 重复、changetype 全是"-"，不列；ifcon 含义不明，没登记，按接口顺序接在后面显示编码
+const INDUSTRY_FIELDS: readonly DetailField[] = [
+  { field: 'ccn', label: '空间类型', always: true },
+  { field: 'status', label: '利用状态', always: true },
+  { field: 'stage', label: '产业阶段', always: true },
+  { field: 'type', label: '产业类型', always: true }
+];
+const INDUSTRY_TAIL: readonly DetailField[] = [{ field: 'dlmc' }, { field: 'dlbm' }, { field: 'sjnf' }];
+const INDUSTRY_HIDDEN: readonly string[] = ['cc', 'changetype'];
+
+const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
+  [
+    'csxhjctb_cya',
+    {
+      title: ['type'],
+      category: ['ccn'],
+      fields: [
+        ...INDUSTRY_FIELDS,
+        { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+        ...INDUSTRY_TAIL
+      ],
+      hidden: INDUSTRY_HIDDEN
+    }
+  ],
+  // 点没有占地面积（全是 -9999），不登记，留在没有值的一组
+  [
+    'csxhjctb_cyp',
+    { title: ['type'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
+  ]
+];
 
 const SPECS: ReadonlyMap<string, DetailSpec> = new Map(ROWS);
 

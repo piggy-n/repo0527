@@ -1117,6 +1117,69 @@ describe('featureRows', () => {
   });
 });
 
+describe('产业面、产业点的详情字段', () => {
+  // 属性按接口返回的顺序（2026-11 探查）
+  const industry = {
+    cc: '060101',
+    dlmc: '工业用地',
+    ifcon: '是',
+    stage: '传统产业',
+    changetype: '-',
+    farea: 12085,
+    guid: guid('c'),
+    sjnf: 2026,
+    type: '医药制造业',
+    dlbm: '0601',
+    ccn: '工业空间',
+    status: '在用'
+  };
+
+  it('产业面：业务字段和占地面积在前，地类和年份在后，ifcon 接在最后；cc、changetype 不列', () => {
+    const { filled, empty } = featureRows('csxhjctb_cya', industry);
+
+    expect(cells(filled)).toStrictEqual([
+      ['ccn', '空间类型', '工业空间'],
+      ['status', '利用状态', '在用'],
+      ['stage', '产业阶段', '传统产业'],
+      ['type', '产业类型', '医药制造业'],
+      ['farea', '占地面积', '12,085 平方米'],
+      ['dlmc', '地类名称', '工业用地'],
+      ['dlbm', '地类编码', '0601'],
+      ['sjnf', '数据年份', '2026'],
+      ['ifcon', null, '是']
+    ]);
+    expect(filled[4]?.secondary).toBe('1.21 公顷 · 18.13 亩');
+    expect(empty).toStrictEqual([]);
+    // 占地面积为 0 时没有值，仍在原来的位置
+    expect(featureRows('csxhjctb_cya', { ...industry, farea: 0 }).filled[4]).toStrictEqual({
+      key: 'farea',
+      label: '占地面积',
+      value: null
+    });
+    expect(featureLabel('csxhjctb_cya', industry)).toStrictEqual({ name: '医药制造业', category: '工业空间' });
+  });
+
+  it('产业点：占地面积不登记，-9999 和 ifcon 的 -9999 一起在没有值的一组；业务字段没有值时仍列出', () => {
+    const point = { ...industry, ifcon: -9999, farea: -9999, status: '', ccn: '研发设计空间' };
+    const { filled, empty } = featureRows('csxhjctb_cyp', point);
+
+    expect(cells(filled)).toStrictEqual([
+      ['ccn', '空间类型', '研发设计空间'],
+      ['status', '利用状态', null],
+      ['stage', '产业阶段', '传统产业'],
+      ['type', '产业类型', '医药制造业'],
+      ['dlmc', '地类名称', '工业用地'],
+      ['dlbm', '地类编码', '0601'],
+      ['sjnf', '数据年份', '2026']
+    ]);
+    expect(cells(empty)).toStrictEqual([
+      ['ifcon', null, null],
+      ['farea', null, null]
+    ]);
+    expect(featureLabel('csxhjctb_cyp', point)).toStrictEqual({ name: '医药制造业', category: '研发设计空间' });
+  });
+});
+
 // 经纬度的矩形
 function rect(west: number, south: number, east: number, north: number): Polygon {
   const ring: Position[] = [
