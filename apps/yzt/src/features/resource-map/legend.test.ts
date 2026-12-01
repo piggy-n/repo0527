@@ -34,7 +34,7 @@ import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
 import { testOverlaysOf, VACANT } from './test-overlays';
-import { THEMED_CODE } from './test-themes';
+import { NAMED_CODE, THEMED_CODE } from './test-themes';
 import { OVERLAY_COLOR } from './value-overlays';
 
 // 专题用测试的登记（test-themes.ts）：样式和过滤字段，不依赖真实资源登记的专题
@@ -43,7 +43,7 @@ vi.mock('./style-registry', async importOriginal => {
   const themes = await import('./test-themes');
   return {
     ...actual,
-    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+    resourceStyle: (code: string) => themes.testThemedStyle(code) ?? actual.resourceStyle(code)
   };
 });
 vi.mock('./filter-fields', async importOriginal => {
@@ -632,6 +632,16 @@ describe('专题的图例', () => {
     expect('theme' in entry).toBe(false);
     const hydl = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
     expect('themes' in legendEntry(hydl, 2025, undefined)).toBe(false);
+  });
+
+  it('只给基本专题起名时不带专题，存下的专题不起作用', () => {
+    const catalog = buildCatalog([{ code: null, name: '测试', children: [layer(NAMED_CODE, '起名', 'Point')] }]);
+    const named = required(catalog.resources.get(NAMED_CODE), '只给基本专题起名的资源');
+    const entry = valuesOf(legendEntry(named, 2022, STAGE));
+
+    expect('themes' in entry).toBe(false);
+    expect('theme' in entry).toBe(false);
+    expect(entry.values.map(({ key }) => key)).toStrictEqual(['a', 'b', '$other']);
   });
 
   it('别的专题：类别、颜色和摘要按这个专题，用户对这个专题的改动叠加上去；登记里没有的专题按基本专题', () => {

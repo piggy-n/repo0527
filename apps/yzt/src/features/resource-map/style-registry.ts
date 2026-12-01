@@ -98,7 +98,7 @@ export interface ResourceStyle {
   readonly summary?: readonly string[];
   /** 发布的默认符号（ADR 0154）：叠加在算出的默认符号上，用户的覆盖再叠加在它上面 */
   readonly symbols?: ResourceSymbolOverride;
-  /** 另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
+  /** 基本专题的名称和另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
   readonly themes?: ResourceThemes;
 }
 
@@ -117,7 +117,7 @@ export interface ResourceTheme {
 export interface ResourceThemes {
   /** 基本专题的名称，也是分类字段的叫法 */
   readonly label: string;
-  /** 另外的专题，按界面上的先后 */
+  /** 另外的专题，按界面上的先后；为空时只给基本专题起名，图例不出专题标签 */
   readonly others: readonly ResourceTheme[];
 }
 
@@ -336,10 +336,10 @@ export function symbolModeOf(style: ResourceStyle, override?: ResourceSymbolOver
   return layerMode(override, defaultSymbolMode(style));
 }
 
-/** 图例上能选的专题：基本专题在前；没登记专题、不按属性配色的资源为空 */
+/** 图例上能选的专题：基本专题在前；没登记专题、只给基本专题起名、不按属性配色的资源为空（不出专题标签） */
 export function themeChoices(style: ResourceStyle): readonly ThemeChoice[] {
   const { color, themes } = style;
-  if (!color || !themes) {
+  if (!color || !themes || themes.others.length === 0) {
     return [];
   }
   return [{ id: undefined, label: themes.label }, ...themes.others.map(({ id, label }) => ({ id, label }))];
