@@ -10,13 +10,16 @@ import {
   fetchResourceDirectory,
   fetchResourcePage,
   fetchResourceYears,
+  fetchTransferTree,
   importResourceExcel,
   type ResourceDetail,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
   type ResourcePage,
   type ResourcePageParams,
-  setResourceStatus
+  setResourceStatus,
+  type TransferDirectory,
+  transferResources
 } from './api';
 
 /** 列表请求：目录 ID 区分同名目录的缓存，params 里是这次请求用的目录名称（接口只接收名称） */
@@ -41,7 +44,9 @@ export const resourceManagementKeys = {
   pages: () => [...resourceManagementKeys.all, 'page'] as const,
   page: (request: ResourcePageRequest | null) => [...resourceManagementKeys.pages(), request] as const,
   details: () => [...resourceManagementKeys.all, 'detail'] as const,
-  detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const
+  detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const,
+  transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
+  transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const
 };
 
 /** 资源目录；当前选中的目录由列表的拥有者从缓存推导 */
@@ -106,6 +111,22 @@ export function useResourceDetailQuery(id: MaybeRefOrGetter<string | null>) {
   }));
 }
 
+/**
+ * 调入资源的可选树，只在弹窗打开时读取；关了不留缓存（gcTime 0），再打开时重新读，不先显示别人可能已经调走的资源。
+ * 结果标上所属目标（同 useResourcePageQuery 的 select）
+ */
+export function useTransferTreeQuery(targetId: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(targetId);
+    return {
+      queryKey: resourceManagementKeys.transferTree(current),
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchTransferTree(current, signal) : skipToken,
+      gcTime: 0,
+      select: (tree: TransferDirectory[]) => ({ targetId: current, tree })
+    };
+  }));
+}
+
 // 下面的写操作都不传 signal：请求发出后后端就会执行，组件卸载也不取消。
 // 参数都带上提交时的会话（useSessionGuard 的 capture）：发请求前确认没换会话，旧会话的结果不刷新新会话的缓存
 
@@ -114,7 +135,7 @@ interface DirectorySubmission {
   token: string | undefined;
 }
 
-/** 新增、改名、删除、调整所属目录；成功后先刷新目录（选中的目录可能已不存在），再刷新列表和详情 */
+/** 新增、改名、删除目录；成功后先刷新目录（选中的目录可能已不存在），再刷新列表和详情 */
 export function useResourceDirectoryMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -187,6 +208,32 @@ export function useResourceImportMutation() {
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.years() })
+        ]);
+      }
+    }
+  });
+}
+
+interface TransferSubmission {
+  targetId: string;
+  codes: string[];
+  token: string | undefined;
+}
+
+/** 调入资源：资源换了所属的资源节点，成功后刷新全部列表（目标和原来所在的目录）和详情（所属资源）；可选树随弹窗关闭丢弃 */
+export function useResourceTransferMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ targetId, codes, token }: TransferSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return transferResources(targetId, codes);
+    },
+    onSuccess: async (_data, { token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() })
         ]);
       }
     }

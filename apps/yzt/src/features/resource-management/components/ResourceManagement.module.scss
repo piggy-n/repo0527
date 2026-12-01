@@ -1,88 +1,12 @@
-// 资源目录树：行由 shared/tree-row 的 TreeRow 排版；复选框用主题的 tree-checkbox-quiet
+// 资源目录树：行由 shared/tree-row 的 TreeRow 排版
 .tree {
   flex: none;
-}
-
-// 勾选后底栏左边的计数，按钮靠右
-.batchCount {
-  margin-right: auto;
-  color: var(--color-text-regular);
 }
 
 // 新增目录弹窗的上级路径，只读
 .parentPath {
   color: var(--color-text-regular);
   overflow-wrap: anywhere;
-}
-
-// 调整所属目录
-.moveDialog {
-  width: min(480px, calc(100vw - 32px));
-}
-
-// 调整的目录：名称用顿号连起来，最多两行
-.moveNames {
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--color-text-regular);
-  line-height: var(--line-height-base);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-// 目标是一棵带框的树，自己滚动
-.moveTree {
-  width: 100%;
-  height: 320px;
-  padding: var(--space-xs);
-  overflow-y: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-.moveTreeError {
-  border-color: var(--color-danger);
-}
-
-.moveRow {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: var(--space-sm);
-  min-width: 0;
-}
-
-.moveRadioWrap {
-  display: inline-flex;
-  flex: none;
-}
-
-.moveRadio {
-  height: auto;
-  margin-right: 0;
-}
-
-.moveIcon {
-  flex: none;
-  color: var(--color-text-secondary);
-}
-
-.moveName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-// 不能作为目标的行：没有单选框，文字和图标变淡
-.moveDisabled {
-  color: var(--color-text-disabled);
-  cursor: not-allowed;
-
-  .moveIcon {
-    color: inherit;
-  }
 }
 
 .state {

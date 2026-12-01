@@ -119,12 +119,6 @@ const content = (name: string) =>
 
 const node = (name: string) => required(content(name).parentElement, `节点${name}的外层`);
 
-// 随上级勾上、锁住的复选框（节点的 class 是 is-check-locked）
-const locked = (name: string) => node(name).classList.contains('is-check-locked');
-
-const checkbox = (name: string) =>
-  required(content(name).querySelector<HTMLInputElement>('input[type="checkbox"]'), `${name}的复选框`);
-
 const button = (label: string) =>
   required(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), `按钮${label}`);
 
@@ -157,50 +151,6 @@ describe('资源目录面板', () => {
     expect(selections).toEqual(['urban']);
   });
 
-  it('勾目录节点时下级跟着勾上并禁用，计数只数最上层；之前单独勾的下级并进来；清空', async () => {
-    backend();
-    mountPanel();
-    await flushPromises();
-    expect(document.body.textContent).not.toContain('已选');
-
-    checkbox('变更调查').click();
-    await flushPromises();
-    expect(document.body.textContent).toContain('已选 1 项');
-
-    checkbox('土地资源').click();
-    await flushPromises();
-    expect(document.body.textContent).toContain('已选 1 项');
-    expect(['变更调查', '城市细化监测'].map(name => [checkbox(name).checked, locked(name)])).toEqual([
-      [true, true],
-      [true, true]
-    ]);
-    // 锁住的点了不变
-    checkbox('城市细化监测').click();
-    await flushPromises();
-    expect(checkbox('城市细化监测').checked).toBe(true);
-
-    // 取消上级时，随它勾上的下级一起取消
-    checkbox('土地资源').click();
-    await flushPromises();
-    expect(['变更调查', '城市细化监测'].map(name => [checkbox(name).checked, locked(name)])).toEqual([
-      [false, false],
-      [false, false]
-    ]);
-    expect(document.body.textContent).not.toContain('已选');
-    checkbox('土地资源').click();
-    await flushPromises();
-
-    checkbox('三区三线').click();
-    await flushPromises();
-    expect(document.body.textContent).toContain('已选 2 项');
-
-    required([...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '清空'), '清空').click();
-    await flushPromises();
-    expect(document.body.textContent).not.toContain('已选');
-    expect(checkbox('土地资源').checked).toBe(false);
-    expect(locked('变更调查')).toBe(false);
-  });
-
   it('每个节点都有新增下级、编辑、删除；有下级的目录节点不能删，有资源的资源节点删除时提示', async () => {
     const api = backend();
     mountPanel();
@@ -222,7 +172,7 @@ describe('资源目录面板', () => {
     expect(confirm).toHaveBeenCalledTimes(1);
   });
 
-  it('编辑详情等维护禁用时：新增目录、行操作、复选框都不能用', async () => {
+  it('编辑查询配置等维护禁用时：新增目录、行操作都不能用，节点照常能用键盘到达；目录树没有复选框', async () => {
     backend();
     mountPanel({ maintenanceDisabled: true });
     await flushPromises();
@@ -232,13 +182,9 @@ describe('资源目录面板', () => {
     );
     expect(add.disabled).toBe(true);
     expect(button('编辑海洋资源').disabled).toBe(true);
-    // 复选框锁住但节点照常能用键盘到达：不用节点的 disabled
-    expect(document.querySelector('.el-tree')?.classList.contains('tree-checkbox-locked')).toBe(true);
     expect(node('海洋资源').classList.contains('is-focusable')).toBe(true);
-    checkbox('海洋资源').click();
-    await flushPromises();
-    expect(checkbox('海洋资源').checked).toBe(false);
-    expect(document.body.textContent).not.toContain('已选');
+    // 目录树没有复选框：后端只支持调整资源的归属目录，入口在列表头部
+    expect(document.querySelector('.el-tree input[type="checkbox"]')).toBeNull();
   });
 
   it('删除前查资源条数期间：再点删除不会再开一次，其他维护入口不能用；卸载后不弹确认框', async () => {

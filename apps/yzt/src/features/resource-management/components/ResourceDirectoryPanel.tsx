@@ -1,4 +1,4 @@
-import { Plus, Rank } from '@element-plus/icons-vue';
+import { Plus } from '@element-plus/icons-vue';
 import { MxPanel, MxTitle, useSplitLayout } from '@mx/ui';
 import {
   ElAlert,
@@ -18,15 +18,13 @@ import { revealInScroll } from '@/shared/map/layer-panel/scroll';
 import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { ResourceDirectory } from '../api';
 import { DIRECTORY_NAME_MAX_LENGTH, useDirectoryEditor } from '../composables/useDirectoryEditor';
-import { useDirectoryMove } from '../composables/useDirectoryMove';
-import { descendantIds, findDirectory, findDirectoryByName, isResourceNode, topmostIds } from '../directory-tree';
+import { findDirectory, findDirectoryByName, isResourceNode } from '../directory-tree';
 import { resourceDirectoryIcon } from '../directory-icons';
-import { DirectoryMoveDialog } from './DirectoryMoveDialog';
 import styles from './ResourceManagement.module.scss';
 
 /**
- * 资源目录面板：多级目录树、行内维护和批量调整所属目录，选中只跟随 props.selected；
- * 交互见 docs/modules/resource-management.md 的"多级目录与调整所属目录"
+ * 资源目录面板：多级目录树和行内维护，选中只跟随 props.selected；
+ * 交互见 docs/modules/resource-management.md 的"多级目录"
  */
 export const ResourceDirectoryPanel = defineComponent({
   name: 'ResourceDirectoryPanel',
@@ -48,27 +46,11 @@ export const ResourceDirectoryPanel = defineComponent({
     const layout = useSplitLayout();
     const tree = ref<TreeInstance>();
     const editor = useDirectoryEditor(() => props.nodes);
-    const mover = useDirectoryMove(() => props.nodes);
     const showLoading = useDelayedFlag(() => props.loading);
     const showSaving = useDelayedFlag(editor.pending);
     const showChecking = useDelayedFlag(() => editor.check.value.state === 'checking');
-    // 写入中、编辑查询配置或导入期间不能维护，复选框也锁住
-    const actionsDisabled = () => editor.pending.value || mover.pending.value || props.maintenanceDisabled;
-    // 还有进行中的维护（删除前查资源条数、等确认）时，行尾和头部的维护入口也不能用，不能再开一次
-    const entriesDisabled = () => actionsDisabled() || editor.target.value !== null;
-    // 勾选的节点；勾了上级时下级随上级一起调整，显示为勾上并禁用，不单独记
-    const checked = reactive(new Set<string>());
-    const roots = computed(() => topmostIds(props.nodes, checked));
-    const implied = computed(() => {
-      const ids = new Set<string>();
-      for (const id of roots.value) {
-        const node = findDirectory(props.nodes, id)?.node;
-        if (node) {
-          descendantIds(node).forEach(child => ids.add(child));
-        }
-      }
-      return ids;
-    });
+    // 写入中、编辑查询配置或导入期间不能维护；还有进行中的维护（删除前查资源条数、等确认）时也不能再开一次
+    const entriesDisabled = () => editor.pending.value || props.maintenanceDisabled || editor.target.value !== null;
     // 写入会换一份树的数据、重建节点；收起的目录节点记在这里，重建后不再展开，新增的默认展开
     const collapsed = reactive(new Set<string>());
     const expandedKeys = computed(() => {
@@ -92,21 +74,11 @@ export const ResourceDirectoryPanel = defineComponent({
       return target?.kind === 'rename' ? '编辑目录' : '';
     });
 
-    function syncChecked() {
-      tree.value?.setCheckedKeys([...roots.value, ...implied.value]);
-    }
-
-    // 树重建（增删改名、调整）后：去掉已经不在的勾选，恢复勾选和高亮
+    // 树重建（增删改名）后恢复高亮
     watch(
       () => props.nodes,
-      nodes => {
-        for (const id of checked) {
-          if (!findDirectory(nodes, id)) {
-            checked.delete(id);
-          }
-        }
+      () => {
         void nextTick(() => {
-          syncChecked();
           tree.value?.setCurrentKey(props.selected, false);
           // 换数据时 Element 会展开当前节点的上级，又不发 node-expand：按记下的收起状态收回去
           for (const id of collapsed) {
@@ -137,26 +109,6 @@ export const ResourceDirectoryPanel = defineComponent({
       },
       { immediate: true }
     );
-
-    // 勾上：之前单独勾的下级并进来；取消：连同随它勾上的下级一起取消。锁住的复选框（维护禁用、随上级勾上的下级）点了还原
-    function toggleChecked(node: ResourceDirectory, value: boolean) {
-      if (actionsDisabled() || implied.value.has(node.id)) {
-        void nextTick(syncChecked);
-        return;
-      }
-      if (value) {
-        descendantIds(node).forEach(id => checked.delete(id));
-        checked.add(node.id);
-      } else {
-        checked.delete(node.id);
-      }
-      void nextTick(syncChecked);
-    }
-
-    function clearChecked() {
-      checked.clear();
-      void nextTick(syncChecked);
-    }
 
     // ElMessageBox 不随组件卸载关闭：卸载时只关掉本组件打开的确认框
     let confirmingRemoval = false;
@@ -252,15 +204,6 @@ export const ResourceDirectoryPanel = defineComponent({
       }
     }
 
-    function moved(parentId: string | null) {
-      if (parentId !== null) {
-        collapsed.delete(parentId);
-        findDirectory(props.nodes, parentId)?.ancestors.forEach(node => collapsed.delete(node.id));
-      }
-      clearChecked();
-      ElMessage.success('已调整所属目录');
-    }
-
     function renderNode({ data }: { data: ResourceDirectory }) {
       const disabled = entriesDisabled();
       const directory = !isResourceNode(data);
@@ -319,29 +262,16 @@ export const ResourceDirectoryPanel = defineComponent({
       return (
         <ElTree
           key="tree"
-          class={[styles.tree, 'tree-checkbox-quiet', actionsDisabled() && 'tree-checkbox-locked']}
+          class={styles.tree}
           ref={tree}
           data={props.nodes}
-          props={{
-            label: 'name',
-            children: 'children',
-            // 随上级勾上的下级锁住复选框；不用节点的 disabled，那样整行不能用键盘到达
-            class: (data: { id?: unknown }) =>
-              typeof data.id === 'string' && implied.value.has(data.id) ? 'is-check-locked' : ''
-          }}
+          props={{ label: 'name', children: 'children' }}
           nodeKey="id"
           defaultExpandedKeys={expandedKeys.value}
           // 展开列表变化时只展开列出的节点，不顺带展开上级：否则收起一个节点时，它下面展开着的目录节点会把它又撑开
           autoExpandParent={false}
           highlightCurrent
           currentNodeKey={props.selected}
-          showCheckbox
-          checkStrictly
-          // 点资源节点是选中，不顺带勾选
-          checkOnClickLeaf={false}
-          onCheck={(data: ResourceDirectory, state: { checkedKeys: (string | number)[] }) =>
-            toggleChecked(data, state.checkedKeys.includes(data.id))
-          }
           onNode-click={(node: ResourceDirectory) => void selectNode(node)}
           onNode-collapse={(node: ResourceDirectory) => collapsed.add(node.id)}
           onNode-expand={(node: ResourceDirectory) => collapsed.delete(node.id)}
@@ -349,21 +279,6 @@ export const ResourceDirectoryPanel = defineComponent({
           {{ default: renderNode }}
         </ElTree>
       );
-    }
-
-    function renderBatchBar() {
-      const disabled = actionsDisabled();
-      return [
-        <span key="count" class={styles.batchCount}>
-          已选 {roots.value.length} 项
-        </span>,
-        <ElButton key="clear" link type="primary" disabled={disabled} onClick={clearChecked}>
-          清空
-        </ElButton>,
-        <ElButton key="move" type="primary" icon={Rank} disabled={disabled} onClick={() => mover.open(roots.value)}>
-          调整所属目录
-        </ElButton>
-      ];
     }
 
     function renderDialog() {
@@ -460,10 +375,8 @@ export const ResourceDirectoryPanel = defineComponent({
               </ElAlert>
             ),
             props.nodes.length > 0 ? renderTree() : renderEmpty(),
-            renderDialog(),
-            <DirectoryMoveDialog key="move" owner={mover} nodes={props.nodes} onMoved={moved} />
-          ],
-          footer: roots.value.length > 0 ? renderBatchBar : undefined
+            renderDialog()
+          ]
         }}
       </MxPanel>
     );

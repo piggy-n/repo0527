@@ -1,0 +1,68 @@
+// 调入资源弹窗
+.dialog {
+  width: min(520px, calc(100vw - 32px));
+}
+
+.notice {
+  margin-bottom: var(--space-md);
+}
+
+// 调到的资源节点：从顶层起的路径，长了换行
+.path {
+  color: var(--color-text-regular);
+  line-height: var(--line-height-base);
+  overflow-wrap: anywhere;
+}
+
+.picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+}
+
+// 带框的树，自己滚动；矮屏时变矮
+.box {
+  height: min(360px, 50vh);
+  padding: var(--space-xs);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.tree {
+  min-height: 100%;
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--color-text-secondary);
+}
+
+.loadError {
+  margin: var(--space-xs);
+  width: auto;
+}
+
+// 底栏：已选数量靠左，按钮靠右
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.count {
+  margin-right: auto;
+  color: var(--color-text-regular);
+}

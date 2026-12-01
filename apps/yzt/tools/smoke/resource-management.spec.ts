@@ -33,9 +33,12 @@ interface Backend {
   writes: string[];
   reads: string[];
   pages: { resource: string; pageNum: number; pageSize: number; layerName?: string; year?: string }[];
-  // 没有资源的节点名称：列表为空，可以新增下级、删除、作为调整目标
+  // 没有资源的节点名称：列表为空，可以新增下级、删除
   empty: Set<string>;
-  moves: { ids: string[]; parentId: string | null }[];
+  // 调入资源：可选树按哪个目标读的，调入时收到的表单
+  transferTrees: (string | null)[];
+  transfers: { contentType: string | undefined; id: string | null; codes: string | null }[];
+  holdTransfer?: Promise<void>;
 }
 
 // 产物测试只使用本地接口样本，不导入源码，也不读写真实业务数据
@@ -44,7 +47,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], imports: [], detailYear: 2025, imported: false,
-      empty: new Set(['三区三线', '永久基本农田']), moves: [] };
+      empty: new Set(['三区三线', '永久基本农田']), transferTrees: [], transfers: [] };
     const enabled = new Map<string, string>();
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
@@ -74,6 +77,16 @@ const test = base.extend<{ resourceBackend: Backend }>({
       }
       return undefined;
     };
+    // 调入资源的可选树（形状同 2026-11-30 实测）：目标已去掉；水资源下的资源调走后就不在了，没有资源的目录也在
+    const transferable = new Map([['szy_hl', '河流'], ['szy_hp', '湖泊'], ['szy_sk', '水库']]);
+    const transferTree = () => [
+      { code: null, name: '基础库', children: [
+        { code: 'szy', name: '水资源', children: [...transferable].map(([code, name]) => ({
+          code, name, resource: '水资源', geoType: null, yearList: [null] })) },
+        { code: 'hyzy', name: '海洋资源', children: [] }
+      ] },
+      { code: null, name: '公共库', children: [{ code: null, name: '气象', children: [] }] }
+    ];
     // 在原数组里删掉这些节点（任意层级）
     const removeIds = (nodes: Directory[], ids: string[]) => {
       for (let index = nodes.length - 1; index >= 0; index -= 1) {
@@ -94,6 +107,8 @@ const test = base.extend<{ resourceBackend: Backend }>({
         groups.push(...children);
       }
     };
+    // 调入资源节点下的资源名称，列表里排在前面
+    const transferred = new Map<string, string[]>();
     await context.route('**/backend/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -118,12 +133,16 @@ const test = base.extend<{ resourceBackend: Backend }>({
         backend.pages.push(params);
         await backend.holdPage;
         fail = backend.failPage;
-        const rows = Array.from({ length: backend.empty.has(params.resource) ? 0 : 23 }, (_, index) => ({
+        const moved = (transferred.get(params.resource) ?? []).map((name, index) => ({
+          id: `moved-${index}`, layer_name: name, year: 2025, dataset_name: '水资源数据集', resource_name: params.resource,
+          layer_code: `MOVED_${index}`, dataset_code: 'SZY', slice: false, enable: 'true'
+        }));
+        const rows = [...moved, ...Array.from({ length: backend.empty.has(params.resource) ? 0 : 23 }, (_, index) => ({
           id: `row-${index}`, layer_name: index === 0 ? '资源名称很长时应省略并且保留完整的悬浮提示文本' : `${params.resource}记录${index}`,
           year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: params.resource,
           layer_code: `LAYER_${index}`, dataset_code: 'DATASET', slice: index % 2 === 0,
           enable: enabled.get(`row-${index}`) ?? (index % 3 === 0 ? 'false' : 'true')
-        })).filter(row => (!params.layerName || row.layer_name.includes(params.layerName)) &&
+        }))].filter(row => (!params.layerName || row.layer_name.includes(params.layerName)) &&
           (!params.year || String(row.year) === params.year));
         const pages = Math.ceil(rows.length / params.pageSize);
         const pageNum = Math.min(params.pageNum, Math.max(pages, 1));
@@ -166,6 +185,24 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         backend.imported = !fail;
         data = { unknown: '测试响应，不解释数量或部分成功' };
+      } else if (endpoint === '/resource-management/select/tree') {
+        backend.transferTrees.push(url.searchParams.get('id'));
+        data = transferTree();
+      } else if (endpoint === '/resource-management/select/resource' && request.method() === 'POST') {
+        // 后端按请求参数读取，前端用表单正文
+        const form = new URLSearchParams(request.postData() ?? '');
+        const id = form.get('id');
+        const codes = form.get('codes');
+        backend.transfers.push({ contentType: request.headers()['content-type'], id, codes });
+        await backend.holdTransfer;
+        fail = backend.failWrite;
+        const target = find(groups, id);
+        if (!fail && target) {
+          const names = (codes ?? '').split(',').map(code => transferable.get(code) ?? code);
+          (codes ?? '').split(',').forEach(code => transferable.delete(code));
+          transferred.set(target.name, [...(transferred.get(target.name) ?? []), ...names]);
+        }
+        data = {};
       } else if (endpoint.startsWith('/resource-management/menu/')) {
         backend.writes.push(endpoint);
         await backend.holdDirectoryWrite;
@@ -173,13 +210,6 @@ const test = base.extend<{ resourceBackend: Backend }>({
         if (!fail) {
           if (endpoint.endsWith('/delete')) {
             removeIds(groups, [url.searchParams.get('id') ?? '']);
-          } else if (endpoint.endsWith('/move')) {
-            // 待后端实现的接口，参数按前端的约定
-            const body = request.postDataJSON() as Backend['moves'][number];
-            backend.moves.push(body);
-            const moving = body.ids.map(id => find(groups, id)).filter(node => node !== undefined);
-            removeIds(groups, body.ids);
-            append(body.parentId, moving);
           } else {
             const body = request.postDataJSON() as { id?: string; name: string; parentId?: string | null };
             if (endpoint.endsWith('/add')) {
@@ -393,7 +423,7 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await expect(page.locator('h2').filter({ hasText: '地质/矿产资源' })).toBeVisible();
 });
 
-test('多级目录：第三级能选中、图标跟着高亮；收起选中所在的目录不弹开；勾选后调整所属目录', async ({ page, resourceBackend }, testInfo) => {
+test('多级目录：第三级能选中、图标跟着高亮；收起选中所在的目录不弹开；目录树没有复选框', async ({ page, resourceBackend }) => {
   await enter(page);
   const current = page.locator('.el-tree-node.is-current > .el-tree-node__content');
   const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
@@ -414,55 +444,69 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
   await treeRow(page, '耕地保护区').click();
   await expect(current).toHaveText('耕地后备资源');
 
-  // 勾目录节点时下级跟着勾上并禁用，只数最上层
-  const check = (name: string) => treeRow(page, name).locator('.el-checkbox');
-  await check('耕地保护区').click();
-  // 锁住的是复选框，节点本身照常能用键盘到达
-  await expect(treeRow(page, '永久基本农田').locator('xpath=..')).toHaveClass(/is-check-locked/);
-  await expect(treeRow(page, '永久基本农田').locator('xpath=..')).toHaveClass(/is-focusable/);
-  await expect(check('永久基本农田')).toHaveClass(/is-checked/);
-  await check('联合审批').click();
-  await expect(page.getByText('已选 2 项', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '调整所属目录', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '调整所属目录', exact: true });
-  await expect(dialog.getByText('耕地保护区、联合审批', { exact: true })).toBeVisible();
-  const target = (name: string) =>
+  // 后端只支持调整资源的归属目录：目录树不勾选，入口在列表头部的"调入资源"
+  await expect(page.locator('.el-tree .el-checkbox')).toHaveCount(0);
+});
+
+test('调入资源：勾选别的目录下的资源调到当前节点，目录不能勾；失败保留，成功后列表刷新', async ({ page, resourceBackend }, testInfo) => {
+  await enter(page);
+  await treeRow(page, '耕地后备资源').click();
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
+  await page.getByRole('button', { name: '调入资源', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '调入资源', exact: true });
+  await expect(dialog.getByText('主题库 / 耕地保护区 / 耕地后备资源', { exact: true })).toBeVisible();
+  expect(resourceBackend.transferTrees).toEqual(['topic-1-1']);
+  const pick = (name: string) =>
     dialog.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
-  // 自己、自己的下级、已经都在下面的主题库不能选；有资源的资源节点选了报错
-  await expect(target('主题库').locator('.el-radio')).toHaveCount(0);
-  await expect(target('永久基本农田').locator('.el-radio')).toHaveCount(0);
-  await target('水资源').click();
-  await expect(dialog.getByText('「水资源」有 23 条资源', { exact: true })).toBeVisible();
+  // 目录不显示复选框，没有资源的目录不列；资源整行可点
+  await expect(pick('水资源').locator('.el-checkbox')).toBeHidden();
+  await expect(pick('河流').locator('.el-checkbox')).toBeVisible();
+  await expect(dialog.getByText('海洋资源', { exact: true })).toHaveCount(0);
+  await expect(dialog.getByText('气象', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '确定', exact: true })).toBeDisabled();
-  await target('公共库').click();
-  await expect(dialog.getByText('「水资源」有 23 条资源', { exact: true })).toHaveCount(0);
+  await pick('河流').click();
+  await pick('水库').click();
+  await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
+  // 键盘在目录上按空格不勾目录
+  await pick('水资源').locator('xpath=..').focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
+  await expect(dialog.locator('.el-tree-node.is-checked')).toHaveCount(2);
+  // 筛选不影响已勾的
+  await dialog.getByPlaceholder('资源名称').fill('湖');
+  await expect(pick('河流')).toBeHidden();
+  await expect(pick('湖泊')).toBeVisible();
+  await dialog.getByPlaceholder('资源名称').fill('');
   await settleAnimations(page);
-  await page.screenshot({ path: testInfo.outputPath('directory-move-dialog.png') });
+  await page.screenshot({ path: testInfo.outputPath('resource-transfer-dialog.png') });
+
   // 失败时弹窗和勾选都留着
   resourceBackend.failWrite = true;
   await dialog.getByRole('button', { name: '确定', exact: true }).click();
   await expect(dialog.getByText('模拟接口失败', { exact: true })).toBeVisible();
-  await expect(page.getByText('已选 2 项', { exact: true })).toBeVisible();
-  expect(resourceBackend.moves).toEqual([]);
+  await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
   resourceBackend.failWrite = false;
+  // 提交中不能关闭、不能改勾选
+  let release: (() => void) | undefined;
+  resourceBackend.holdTransfer = new Promise<void>(resolve => { release = resolve; });
   await dialog.getByRole('button', { name: '确定', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: '取消', exact: true })).toBeDisabled();
+  await expect(dialog.locator('.el-tree')).toHaveClass(/tree-checkbox-locked/);
+  release?.();
   await expect(dialog).not.toBeVisible();
-  expect(resourceBackend.moves).toEqual([{ ids: ['topic-1', 'topic-2'], parentId: 'public' }]);
-  await expect(page.getByText('已选 2 项', { exact: true })).toHaveCount(0);
-  // 调整后选中仍是耕地后备资源，标题的路径跟着变
-  await expect(current).toHaveText('耕地后备资源');
-  await expect(page.getByText('公共库 / 耕地保护区', { exact: true })).toBeVisible();
+  await expect(page.getByText('已调入 2 项资源', { exact: true })).toBeVisible();
+  expect(resourceBackend.transfers.at(-1)).toMatchObject({ id: 'topic-1-1', codes: 'szy_hl,szy_sk' });
+  expect(resourceBackend.transfers.at(-1)?.contentType).toMatch(/^application\/x-www-form-urlencoded/);
+  // 列表重新读取，调进来的资源在当前节点下
+  await expect(page.locator('.el-table__row').filter({ hasText: '河流' })).toHaveCount(1);
+  await expect(page.locator('.el-table__row').filter({ hasText: '水库' })).toHaveCount(1);
+  // 再打开时重新读取，已调走的不在了
+  await page.getByRole('button', { name: '调入资源', exact: true }).click();
+  await expect(pick('湖泊')).toBeVisible();
+  await expect(pick('河流')).toHaveCount(0);
+  expect(resourceBackend.transferTrees).toEqual(['topic-1-1', 'topic-1-1']);
   await settleAnimations(page);
-  await page.screenshot({ path: testInfo.outputPath('directory-after-move.png') });
-  // 移到顶层
-  await check('耕地保护区').click();
-  await page.getByRole('button', { name: '调整所属目录', exact: true }).click();
-  await target('顶层').click();
-  await dialog.getByRole('button', { name: '确定', exact: true }).click();
-  await expect(dialog).not.toBeVisible();
-  expect(resourceBackend.moves.at(-1)).toEqual({ ids: ['topic-1'], parentId: null });
-  const topRows = page.locator('.el-tree > .el-tree-node > .el-tree-node__content');
-  await expect(topRows.filter({ hasText: '耕地保护区' })).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('resource-transfer-after.png') });
 });
 
 test('图层启停按行等待、并发与失败重试；查看只保留文字', async ({ page, resourceBackend }, testInfo) => {
@@ -611,6 +655,32 @@ test('多尺寸布局、长名称、目录抽屉及窄屏弹窗', async ({ page 
   await page.screenshot({ path: testInfo.outputPath('resource-dialog-390.png') });
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).not.toBeVisible();
+  await page.getByRole('button', { name: '关闭资源目录', exact: true }).click();
+
+  // 调入资源弹窗：窄屏、矮屏都整个在窗口里
+  const transfer = page.getByRole('dialog', { name: '调入资源', exact: true });
+  const checkTransfer = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    // 列表标题不被头部的两个按钮挤成一个字：放不下时按钮换到下一行
+    await expect.poll(() => page.locator('h2').filter({ hasText: '水资源' }).evaluate(
+      (element: { scrollWidth: number; clientWidth: number }) => element.scrollWidth <= element.clientWidth
+    )).toBe(true);
+    await page.getByRole('button', { name: '调入资源', exact: true }).click();
+    await expect(transfer.getByText('河流', { exact: true })).toBeVisible();
+    await settleAnimations(page);
+    const panel = await transfer.locator('.el-dialog').boundingBox();
+    expect(panel!.x).toBeGreaterThanOrEqual(0);
+    expect(panel!.y).toBeGreaterThanOrEqual(0);
+    expect(panel!.x + panel!.width).toBeLessThanOrEqual(width);
+    expect(panel!.y + panel!.height).toBeLessThanOrEqual(height);
+    await page.screenshot({ path: testInfo.outputPath(`resource-transfer-${width}-${height}.png`) });
+    await transfer.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(transfer).not.toBeVisible();
+  };
+  for (const [width, height] of [[390, 844], [1440, 600]]) {
+    // oxlint-disable-next-line no-await-in-loop -- 同一页面逐个改变尺寸，关掉上一个弹窗再检查下一尺寸
+    await checkTransfer(width, height);
+  }
 });
 
 test('普通用户不能进入管理员页面，不发目录或列表请求', async ({ page, resourceBackend }) => {

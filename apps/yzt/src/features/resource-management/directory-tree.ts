@@ -50,19 +50,6 @@ export function ancestorPath(location: DirectoryLocation | undefined): string {
   return location?.ancestors.map(node => node.name).join(' / ') ?? '';
 }
 
-/** 全部下级（不含自己）的 ID */
-export function descendantIds(node: ResourceDirectory): string[] {
-  const ids: string[] = [];
-  const visit = (nodes: readonly ResourceDirectory[]) => {
-    for (const child of nodes) {
-      ids.push(child.id);
-      visit(child.children ?? []);
-    }
-  };
-  visit(node.children ?? []);
-  return ids;
-}
-
 /** 树上全部名称；后端要求名称在整棵树里唯一 */
 export function directoryNames(tree: readonly ResourceDirectory[]): Set<string> {
   const names = new Set<string>();
@@ -79,20 +66,4 @@ export function directoryNames(tree: readonly ResourceDirectory[]): Set<string> 
 /** 新增的节点排在同级最后：同级最大的 sort 加 1，没有同级时是 0 */
 export function nextSort(siblings: readonly ResourceDirectory[]): number {
   return siblings.reduce((max, node) => Math.max(max, (node.sort ?? -1) + 1), 0);
-}
-
-/** 勾选的节点里只留最上层的：上级也勾了的节点随上级一起调整，不单独计数 */
-export function topmostIds(tree: readonly ResourceDirectory[], ids: ReadonlySet<string>): string[] {
-  const result: string[] = [];
-  const visit = (nodes: readonly ResourceDirectory[]) => {
-    for (const node of nodes) {
-      if (ids.has(node.id)) {
-        result.push(node.id);
-      } else {
-        visit(node.children ?? []);
-      }
-    }
-  };
-  visit(tree);
-  return result;
 }

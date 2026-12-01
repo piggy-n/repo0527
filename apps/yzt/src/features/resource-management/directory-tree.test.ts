@@ -3,14 +3,12 @@ import { describe, expect, it } from 'vitest';
 import type { ResourceDirectory } from './api';
 import {
   ancestorPath,
-  descendantIds,
   directoryNames,
   findDirectory,
   findDirectoryByName,
   isResourceNode,
   nextSort,
-  resourceNodes,
-  topmostIds
+  resourceNodes
 } from './directory-tree';
 
 // 基础库 → 土地资源 → 变更调查、城市细化监测；空数组的下级也是资源节点；顶层的三区三线没有下级
@@ -52,9 +50,7 @@ describe('资源目录树', () => {
     expect(findDirectoryByName(TREE, '变更调查')?.ancestors.map(node => node.name)).toEqual(['基础库', '土地资源']);
   });
 
-  it('下级的 ID、全树名称', () => {
-    expect(descendantIds(TREE[0])).toEqual(['land', 'change', 'urban', 'water']);
-    expect(descendantIds(TREE[1])).toEqual([]);
+  it('全树名称', () => {
     expect([...directoryNames(TREE)]).toEqual(['基础库', '土地资源', '变更调查', '城市细化监测', '水资源', '三区三线']);
   });
 
@@ -62,10 +58,5 @@ describe('资源目录树', () => {
     expect(nextSort(TREE)).toBe(20);
     expect(nextSort([])).toBe(0);
     expect(nextSort([{ id: 'a', name: 'a' }, { id: 'b', name: 'b', sort: null }])).toBe(0);
-  });
-
-  it('勾选里只留最上层的，按树的顺序', () => {
-    expect(topmostIds(TREE, new Set(['urban', 'three', 'land', 'water']))).toEqual(['land', 'water', 'three']);
-    expect(topmostIds(TREE, new Set(['missing']))).toEqual([]);
   });
 });

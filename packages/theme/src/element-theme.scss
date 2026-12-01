@@ -323,41 +323,27 @@ $tree-node: '.el-tree > .el-tree-node';
   transition: none;
 }
 
-// 树自带的复选框（ElTree show-checkbox）同 checkbox-quiet，悬停这一行时边框变主色（资源目录树，2026-11-29）；
-// 树的复选框不能加 class，用法 <ElTree class="tree-checkbox-quiet" showCheckbox>
-.el-tree.tree-checkbox-quiet .el-tree-node__content > .el-checkbox {
-  --el-checkbox-bg-color: transparent;
-  --el-checkbox-input-border: var(--el-border-width) var(--el-border-style)
-    var(--checkbox-quiet-border, var(--color-border));
-}
-
-.el-tree.tree-checkbox-quiet .el-tree-node__content:hover > .el-checkbox {
-  --checkbox-quiet-border: var(--color-primary);
-}
-
-.el-tree.tree-checkbox-quiet .el-tree-node__content > .el-checkbox .el-checkbox__inner,
-.el-tree.tree-checkbox-quiet .el-tree-node__content > .el-checkbox .el-checkbox__inner::after {
-  transition: none;
-}
-
 // 锁住的复选框：外观同 Element 的禁用复选框，但不用节点的 disabled（那样整行不能用键盘到达）；
-// 整棵树锁住给 ElTree 加 tree-checkbox-locked，单个节点在节点的 class 上加 is-check-locked，点了由使用方还原
-.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox .el-checkbox__inner,
-.el-tree .is-check-locked > .el-tree-node__content > .el-checkbox .el-checkbox__inner {
+// 整棵树锁住给 ElTree 加 tree-checkbox-locked，点了由使用方还原
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox .el-checkbox__inner {
   border-color: var(--el-checkbox-disabled-border-color);
   background-color: var(--el-checkbox-disabled-input-fill);
   cursor: not-allowed;
 }
 
-.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner,
-.el-tree .is-check-locked > .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner {
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner {
   border-color: var(--el-checkbox-disabled-checked-input-border-color);
   background-color: var(--el-checkbox-disabled-checked-input-fill);
 }
 
-.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner::after,
-.el-tree .is-check-locked > .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner::after {
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner::after {
   border-color: var(--el-checkbox-disabled-checked-icon-color);
+}
+
+// 不能勾的节点不显示复选框（ElTree show-checkbox 给每个节点都加）：节点的 class（ElTree props.class）是 is-check-hidden；
+// 不用节点的 disabled（整行不能用键盘到达），键盘的空格、回车仍会勾它，由使用方还原（调入资源弹窗的目录，2026-11-30）
+.el-tree .is-check-hidden > .el-tree-node__content > .el-checkbox {
+  display: none;
 }
 
 // 不带下拉箭头的选择框，点击照常弹出选项（地图页"已选择图层"的年份）；用法 <ElSelect class="select-no-arrow">

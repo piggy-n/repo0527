@@ -39,7 +39,7 @@ function toChange(target: DirectoryTarget, name: string, tree: ResourceDirectory
 
 /**
  * 目录维护：任意节点新增下级、改名、删除，一个页面同时只有一次写入，不渲染、不提示；
- * 哪些节点不能删、不能加下级见 docs/modules/resource-management.md 的"多级目录与调整所属目录"
+ * 哪些节点不能删、不能加下级见 docs/modules/resource-management.md 的"多级目录"
  */
 export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const mutation = useResourceDirectoryMutation();

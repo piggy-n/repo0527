@@ -81,7 +81,7 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 资源节点下的资源条数：按名称查一条，取总数；给它新增下级、删除它、把目录调整到它下面之前用 */
+/** 资源节点下的资源条数：按名称查一条，取总数；给它新增下级、删除它之前用 */
 export function fetchResourceCount(name: string, signal?: AbortSignal) {
   return fetchResourcePage({ resource: name, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
 }
@@ -93,8 +93,7 @@ export function fetchResourceCount(name: string, signal?: AbortSignal) {
 export type ResourceDirectoryChange =
   | { kind: 'add'; parentId: string | null; name: string; sort: number }
   | { kind: 'rename'; id: string; name: string }
-  | { kind: 'remove'; id: string }
-  | { kind: 'move'; ids: string[]; parentId: string | null };
+  | { kind: 'remove'; id: string };
 
 /** 服务端写操作不随页面卸载取消；失败由目录弹窗呈现，401 仍由全局处理 */
 export function changeResourceDirectory(change: ResourceDirectoryChange) {
@@ -113,11 +112,42 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
   if (change.kind === 'rename') {
     return http.post('/resource-management/menu/edit', { id: change.id, name: change.name }, options);
   }
-  if (change.kind === 'move') {
-    // 后端还没有这个接口（edit 会忽略 parentId），地址和参数是待联调的约定，见 docs/backlog.md
-    return http.post('/resource-management/menu/move', { ids: change.ids, parentId: change.parentId }, options);
-  }
   return http.post('/resource-management/menu/delete', undefined, { ...options, query: { id: change.id } });
+}
+
+// 调入资源的可选树（2026-11-30 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
+// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；目录有 children，没有 ID，code 可能是 null
+const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string() });
+
+const transferDirectorySchema = z.object({
+  code: z.string().nullable(),
+  name: z.string(),
+  get children(): z.ZodArray<z.ZodUnion<[typeof transferDirectorySchema, typeof transferResourceSchema]>> {
+    return z.array(z.union([transferDirectorySchema, transferResourceSchema]));
+  }
+});
+
+export type TransferResource = z.infer<typeof transferResourceSchema>;
+export type TransferDirectory = z.infer<typeof transferDirectorySchema>;
+export type TransferNode = TransferDirectory | TransferResource;
+
+/** 能调入目标资源节点的资源：后端去掉了目标本身（目标有下级时连同下级），没有资源的目录也在里面 */
+export function fetchTransferTree(targetId: string, signal?: AbortSignal) {
+  return http.get('/resource-management/select/tree', {
+    query: { id: targetId },
+    schema: z.array(transferDirectorySchema),
+    signal,
+    silent: true
+  });
+}
+
+/**
+ * 把资源（可选树里的 code）调到目标资源节点下，同一图层的各个年份一起调。后端按请求参数读取
+ * （空正文报"请求参数缺失:id"），按接口文档用表单正文；成功只消费公共信封
+ */
+export function transferResources(targetId: string, codes: readonly string[]) {
+  const body = new URLSearchParams({ id: targetId, codes: codes.join(',') });
+  return http.post('/resource-management/select/resource', body, { schema: z.unknown(), silent: true });
 }
 
 // 属性仅 name 可编辑；其余字段及尚未识别的扩展字段原样往返，不能在校验时剥离
