@@ -1,0 +1,22 @@
+import type { ValueOverlay, ValueOverlaysOf } from './value-overlays';
+
+// 测试用的叠加项登记：不依赖登记表里真实资源的数据。纯函数的测试直接注入 testOverlaysOf，
+// 组件、拥有者的测试用 vi.mock 把它接到 valueOverlaysOf 上
+
+/** 叠加"空置"：按 status 的取值，描边、徽标都用默认的 */
+export const VACANT: ValueOverlay = { id: 'vacant', label: '空置', property: 'status', values: ['空置'] };
+
+/** 叠加"新兴"：按 stage 的取值，红色实线、方形徽标不带字（和 test-themes.ts 的"阶段"专题同属性） */
+export const EMERGING: ValueOverlay = {
+  id: 'emerging',
+  label: '新兴',
+  property: 'stage',
+  values: ['新兴'],
+  outline: { color: '#FF0000', width: 'M', dash: 'solid' },
+  badge: { shape: 'square', color: '#0000FF' }
+};
+
+/** 登记了叠加项的资源，按 code：值是叠加项 */
+export function testOverlaysOf(registered: Readonly<Record<string, readonly ValueOverlay[]>>): ValueOverlaysOf {
+  return code => registered[code] ?? [];
+}

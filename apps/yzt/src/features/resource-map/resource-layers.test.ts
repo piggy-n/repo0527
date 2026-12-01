@@ -15,6 +15,7 @@ import {
   isResourceBodyLayer,
   labelTargetOf,
   lowestLayerOf,
+  overlayIdOfLayer,
   type ResourceDisplay,
   type ResourceLayersState,
   resourceLabelsGroup,
@@ -30,8 +31,9 @@ import {
 import { BLANK_PATTERN_IMAGE_ID, patternImageId, patternImages } from './fill-patterns';
 import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
-import type { ResourceSymbolOverride } from './resource-symbols';
+import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
+import { testOverlaysOf, VACANT } from './test-overlays';
 
 // 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），别的资源照登记表
 const TAGS = vi.hoisted(() => ({
@@ -817,5 +819,103 @@ describe('要素过滤（ADR 0173）', () => {
     expect(merged.displays.get('bgdc_cjdcq')?.filter).toBe(NO_FILTER);
     // 不用整理的保留原来的对象
     expect(merged.displays.get('csxhjctb_hydl')).toBe(restored.displays.get('csxhjctb_hydl'));
+  });
+});
+
+// 分组里一个图层的 paint
+function paintOf(group: StyleGroup, id: string) {
+  const found = group.layers.find(item => item.id === id);
+  return found && 'paint' in found ? found.paint : undefined;
+}
+
+describe('叠加项', () => {
+  // 测试的登记：两个面、一个点、一条线都登记"空置"，只有面画得出来
+  const overlaysOf = testOverlaysOf({
+    bgdc_dltb: [VACANT],
+    [TAGS.code]: [VACANT],
+    csxhjctb_gyssp: [VACANT],
+    csxhjctb_hydl: [VACANT]
+  });
+  const TAGGED = catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026), HYDL, GYSSP);
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TAGGED));
+  const overlaid = (state: ResourceLayersState, overrideOf: SymbolOverrideOf = () => undefined) =>
+    resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
+  const dltb = resourceSourceId('bgdc_dltb');
+  const ids = [`${dltb}-overlay-vacant-casing`, `${dltb}-overlay-vacant`, `${dltb}-overlay-vacant-badge`];
+
+  it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点、线不叠加', () => {
+    const group = overlaid(initial);
+    const own = idsOf(group).filter(id => id === dltb || id.startsWith(`${dltb}-`));
+
+    expect(own).toStrictEqual([dltb, ...ids]);
+    for (const id of ids) {
+      const found = group.layers.find(item => item.id === id);
+      expect(found && 'source' in found && found.source).toBe(dltb);
+      expect(found && 'source-layer' in found && found['source-layer']).toBe('bgdc_dltb_2022');
+    }
+    expect(idsOf(group).filter(id => id.includes('overlay') && !id.startsWith(dltb))).toStrictEqual([
+      `${resourceSourceId(TAGS.code)}-overlay-vacant-casing`,
+      `${resourceSourceId(TAGS.code)}-overlay-vacant`,
+      `${resourceSourceId(TAGS.code)}-overlay-vacant-badge`
+    ]);
+    expect(group.images?.[shapeImageId('circle')]).toBeDefined();
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+  });
+
+  it('只画命中的面，同时按要素过滤（ADR 0173）：过滤掉空置时叠加项也不画', () => {
+    const group = overlaid(initial);
+    expect(drawing(group, 'Polygon', { status: '空置' })).toEqual(expect.arrayContaining(ids));
+    expect(drawing(group, 'Polygon', { status: '在用' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
+    expect(drawing(group, 'LineString', { status: '空置' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
+
+    const tags = resourceSourceId(TAGS.code);
+    const filtered = overlaid(withDisplay(initial, TAGS.code, { filter: { status: ['在用'] } }));
+    expect(drawing(filtered, 'Polygon', { status: '空置' }).filter(id => id.startsWith(`${tags}-overlay`))).toStrictEqual(
+      []
+    );
+    expect(validateStyleMin({ version: 8, sources: filtered.sources, layers: [...filtered.layers] })).toStrictEqual([]);
+  });
+
+  it('透明度乘在线和徽标上，徽标的图标和字不低于 10%（SDF，ADR 0159）；点资源的图层没有字的透明度', () => {
+    const half = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.5 }));
+    expect(paintOf(half, ids[0] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, ids[1] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.5, 'text-opacity': 0.5 });
+    const faint = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.05 }));
+    expect(paintOf(faint, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.1, 'text-opacity': 0.1 });
+    expect(Object.keys(paintOf(half, resourceSourceId('csxhjctb_gyssp')) ?? {})).not.toContain('text-opacity');
+  });
+
+  it('统一配色、按类别配色都有叠加项；用户覆盖改描边：实线不设线型，无描边时只剩徽标', () => {
+    const uniform = overlaid(initial, () => ({ mode: 'uniform' }));
+    expect(idsOf(uniform)).toEqual(expect.arrayContaining(ids));
+
+    const solid = overlaid(initial, code =>
+      code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineDash: 'solid' } } } } : undefined
+    );
+    const line = solid.layers.find(item => item.id === ids[1]);
+    expect(line && 'paint' in line && line.paint && 'line-dasharray' in line.paint).toBe(false);
+
+    const none = overlaid(initial, code =>
+      code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineWidth: 0 } } } } : undefined
+    );
+    expect(idsOf(none).filter(id => id.startsWith(`${dltb}-overlay`))).toStrictEqual([ids[2]]);
+  });
+
+  it('叠加项的图层不算画出要素本身的图层（框选的估数不数它），能反查是哪个叠加项；三维插槽仍是资源的主图层', () => {
+    for (const id of ids) {
+      expect(isResourceBodyLayer('bgdc_dltb', id)).toBe(false);
+      expect(overlayIdOfLayer('bgdc_dltb', id)).toBe('vacant');
+    }
+    expect(overlayIdOfLayer('bgdc_dltb', dltb)).toBeNull();
+    expect(overlayIdOfLayer('bgdc_dltb', `${dltb}-outline-dotted`)).toBeNull();
+    expect(overlayIdOfLayer('bgdc_cjdcq', ids[0] ?? '')).toBeNull();
+    expect(lowestLayerOf(initial, new Map(), ['bgdc_dltb'])).toBe(dltb);
+  });
+
+  it('校验时叠加项的图层和资源的一起校验', () => {
+    expect(validateCatalog(TAGGED, TILE_BASE, resourceStyle, overlaysOf)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ bgdc_dltb: [{ ...VACANT, badge: { shape: 'circle', color: '不是颜色' } }] });
+    expect([...validateCatalog(TAGGED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['bgdc_dltb']);
   });
 });

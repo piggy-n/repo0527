@@ -14,6 +14,8 @@ import {
   CODE_DEFAULT_MODE,
   fromStoredSymbols,
   layerMode,
+  OVERLAY_PARTS,
+  type OverlayOverride,
   pruneOverride,
   RESOURCE_SYMBOLS_PREFERENCE,
   RESOURCE_SYMBOLS_VERSION,
@@ -191,7 +193,7 @@ function mergedLabel(
 /**
  * 一个资源的新默认：现在的发布默认叠加这个用户的覆盖，就是他在页面上看到的样子；样式方式按他看到的写。
  * 取值不在规则里、没登记分类的资源带了取值或方式时跳过这些部分，原因记进 skipped。
- * 专题和各专题的取值先不导入（跳过并写明），现在的发布默认里有的原样留着
+ * 专题和各专题的取值、叠加项先不导入（跳过并写明），现在的发布默认里有的原样留着
  */
 function mergedDefault(
   code: string,
@@ -205,7 +207,10 @@ function mergedDefault(
   if (person.theme !== undefined || person.themes) {
     skipped.push(`${code}：选的专题和专题的取值不导入`);
   }
-  const themePart = { theme: current?.theme, themes: current?.themes };
+  if (person.overlays) {
+    skipped.push(`${code}：叠加项的样式不导入`);
+  }
+  const themePart = { theme: current?.theme, themes: current?.themes, overlays: current?.overlays };
   const rule = resourceStyle(code).color;
   if (!rule) {
     if (person.items || person.mode) {
@@ -291,22 +296,36 @@ const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown])
 const itemsText = (items: Readonly<Record<string, SymbolOverride>>) =>
   Object.fromEntries(Object.entries(items).toSorted(byKey).map(([key, item]) => [key, fieldsOf(item)]));
 
+// 一个叠加项的覆盖：部分的先后同存储，字段按点、线、面的顺序
+const overlayText = (overlay: OverlayOverride) =>
+  Object.fromEntries(
+    OVERLAY_PARTS.flatMap(part => {
+      const value = overlay[part];
+      return value ? [[part, fieldsOf(value)] as const] : [];
+    })
+  );
+
 /**
  * 发布默认符号文件的固定格式：按 code、取值排序，字段按点、线、面的顺序，标注在后面，结尾换行。
- * 专题不导入，只有现在的文件里已经有时原样写回，不悄悄丢掉
+ * 专题、叠加项不导入，只有现在的文件里已经有时原样写回，不悄悄丢掉
  */
 export function symbolDefaultsText(overrides: SymbolOverrides): string {
-  const resources = [...overrides].toSorted(byKey).map(([code, { uniform, mode, items, label, theme, themes }]) => {
+  const resources = [...overrides].toSorted(byKey).map(([code, override]) => {
+    const { uniform, mode, items, label, theme, themes, overlays } = override;
     const sortedThemes = Object.entries(themes ?? {})
       .toSorted(byKey)
       .map(([id, entry]) => [id, { items: itemsText(entry.items ?? {}) }] as const);
+    const sortedOverlays = Object.entries(overlays ?? {})
+      .toSorted(byKey)
+      .map(([id, entry]) => [id, overlayText(entry)] as const);
     const value = {
       ...(uniform ? { uniform: fieldsOf(uniform) } : {}),
       ...(mode ? { mode } : {}),
       ...(items ? { items: itemsText(items) } : {}),
       ...(label ? { label: labelFieldsOfOverride(label) } : {}),
       ...(theme === undefined ? {} : { theme }),
-      ...(themes ? { themes: Object.fromEntries(sortedThemes) } : {})
+      ...(themes ? { themes: Object.fromEntries(sortedThemes) } : {}),
+      ...(overlays ? { overlays: Object.fromEntries(sortedOverlays) } : {})
     };
     return [code, value] as const;
   });

@@ -9,6 +9,7 @@ import { type LegendEntry, legendEntries } from '../legend';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendPreview } from './LegendPreview';
 import { LegendSettings } from './LegendSettings';
+import { OverlayLegend } from './OverlayLegend';
 import styles from './ResourceLegend.module.scss';
 import { ThemeTabs } from './ThemeTabs';
 import { ValueLegend } from './ValueLegend';
@@ -54,6 +55,8 @@ export const ResourceLegend = defineComponent({
     const element = ref<HTMLElement>();
     // 按类别配色时样式设置里选中的类别，按资源记：点了子图例的一类时就是它
     const selectedItems = ref<ReadonlyMap<string, string>>(new Map());
+    // 从叠加项进的样式设置：进来时焦点给这一项的那一块
+    const focusOverlay = ref<string | null>(null);
     // 进入设置前的列表位置，返回时恢复
     let browseScroll = 0;
     // 条目里的浏览状态，按资源：隐藏时条目卸载，状态留在这里（2026-10-16 评审发现切走再切回时被重置）
@@ -76,10 +79,11 @@ export const ResourceLegend = defineComponent({
     };
     // 本组件自己进出设置时才移动焦点
     let focusAfterSwitch = false;
-    const openSettings = (code: string, item?: string) => {
+    const openSettings = (code: string, item?: string, overlay?: string) => {
       if (item !== undefined) {
         selectedItems.value = new Map([...selectedItems.value, [code, item]]);
       }
+      focusOverlay.value = overlay ?? null;
       browseScroll = scrollContainer()?.scrollTop ?? 0;
       focusAfterSwitch = editing.value !== code;
       editing.value = code;
@@ -88,8 +92,9 @@ export const ResourceLegend = defineComponent({
       focusAfterSwitch = editing.value !== null;
       editing.value = null;
     };
-    // 进设置：滚到顶、焦点到标题行（读屏报出换了视图）；返回：恢复滚动、焦点回到这一行的样式设置。
-    // 只在自己进出设置时移动焦点：图层浮层让出（yieldCode）、目标失效引起的切换不动焦点
+    // 进设置：滚到顶、焦点到标题行（读屏报出换了视图），从叠加项进来时焦点给这一项的那一块、滚到看得见；
+    // 返回：恢复滚动、焦点回到这一行的样式设置。只在自己进出设置时移动焦点：图层浮层让出（yieldCode）、
+    // 目标失效引起的切换不动焦点
     watch(
       editing,
       (code, previous) => {
@@ -106,10 +111,17 @@ export const ResourceLegend = defineComponent({
         if (!move) {
           return;
         }
-        const target = code
-          ? root.querySelector<HTMLElement>('[data-settings-heading]')
-          : root.querySelector<HTMLElement>(`[data-legend="${CSS.escape(previous ?? '')}"] [data-legend-settings-button]`);
-        target?.focus({ preventScroll: true });
+        if (!code) {
+          const row = `[data-legend="${CSS.escape(previous ?? '')}"] [data-legend-settings-button]`;
+          root.querySelector<HTMLElement>(row)?.focus({ preventScroll: true });
+          return;
+        }
+        const overlay = root.querySelector<HTMLElement>('[data-settings-focus]');
+        if (overlay) {
+          overlay.focus();
+        } else {
+          root.querySelector<HTMLElement>('[data-settings-heading]')?.focus({ preventScroll: true });
+        }
       },
       { flush: 'post' }
     );
@@ -196,11 +208,22 @@ export const ResourceLegend = defineComponent({
       );
     };
 
+    // 资源下面的叠加项：点一项进样式设置、聚焦这一项
+    const renderOverlays = (entry: LegendEntry) =>
+      entry.overlays && (
+        <OverlayLegend
+          key="overlays"
+          overlays={entry.overlays}
+          onEdit={(id: string) => openSettings(entry.code, undefined, id)}
+        />
+      );
+
     const renderSettings = (entry: LegendEntry) => (
       <LegendSettings
         layers={props.layers}
         symbols={props.symbols}
         entry={entry}
+        focusOverlay={focusOverlay.value}
         selected={selectedItems.value.get(entry.code)}
         onBack={returnToLegend}
         onUpdate:selected={(key: string) => {
@@ -261,9 +284,16 @@ export const ResourceLegend = defineComponent({
             </button>
           </div>
           {isOpen && (
-            <div class={styles.content}>
+            <div key="classes" class={styles.content}>
               {renderThemes(entry)}
               {renderClassified(entry)}
+              {renderOverlays(entry)}
+            </div>
+          )}
+          {/* 单一符号、统一配色没有子图例，叠加项照样列在行下面 */}
+          {!classified && entry.overlays && (
+            <div key="overlays" class={styles.content}>
+              {renderOverlays(entry)}
             </div>
           )}
         </li>

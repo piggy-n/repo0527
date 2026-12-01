@@ -1,0 +1,282 @@
+import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
+import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import type { ResourceGeometry } from './catalog';
+import { containsCondition, matchExpression } from './match-expression';
+import {
+  maxHaloWidth,
+  type PointShape,
+  SHAPE_BASE_RADIUS,
+  shapeImageId,
+  shapeImages,
+  shapeOffset
+} from './point-shapes';
+import type { OverlayPart } from './resource-symbols';
+import {
+  LINE_DASHES,
+  type LineDash,
+  outlinePixels,
+  type ResourceLayerPart,
+  type ResourceStyleLayers,
+  type ResourceSymbol,
+  type SymbolField,
+  type SymbolOverride,
+  type SymbolSize
+} from './symbols';
+
+// 叠加项：按另一个字段的取值，在资源本来的符号上再叠一条描边和一个徽标（如产业面的"空置"）。填充照旧按当前的配色，
+// 命中的要素另外画；按 code 登记，一个资源一行。只叠在面上：点的徽标（放在点旁边的小标）还没做，点资源登记了也不画。
+// 这里不导入样式登记表、过滤字段，它们都能导入这里，不形成导入环；条件和过滤共用 match-expression.ts 的写法
+
+/** 叠加的描边：画在图斑里面，下面衬一条白色实线，压在同色的填充上也看得见 */
+export interface OverlayOutline {
+  readonly color: string;
+  readonly width: SymbolSize;
+  readonly dash: LineDash;
+}
+
+/** 叠加的徽标：放在面里（每块瓦片里的不可达极点），大小不随级别变 */
+export interface OverlayBadge {
+  readonly shape: PointShape;
+  readonly color: string;
+  /** 徽标中间的一个字，白色普惠体中粗；没有时只有形状 */
+  readonly text?: string;
+}
+
+/** 一个叠加项 */
+export interface ValueOverlay {
+  /** 覆盖里的键，也是图层 ID 的一段：小写字母开头，只有小写字母和数字；登记后不改名、不复用 */
+  readonly id: string;
+  /** 图例、样式设置里的名称 */
+  readonly label: string;
+  /** 瓦片里的属性 */
+  readonly property: string;
+  /** 命中的取值（探查确认过的），等于其中一个就叠加 */
+  readonly values: readonly string[];
+  /** 多值属性的分隔符：含其中一项就叠加，同过滤的多值字段 */
+  readonly separator?: string;
+  /** 描边；不写是默认的描边（OVERLAY_COLOR 的 2 像素虚线），null 不画 */
+  readonly outline?: OverlayOutline | null;
+  /** 徽标；不写是默认的徽标（OVERLAY_COLOR 的圆，中间是名称的第一个字），null 不画 */
+  readonly badge?: OverlayBadge | null;
+}
+
+/** 按资源给出叠加项；推导函数用它作默认参数，测试注入自己的登记 */
+export type ValueOverlaysOf = (code: string) => readonly ValueOverlay[];
+
+/**
+ * 叠加的默认颜色：偏冷的深红。选中高亮是 #F5222D，工业空间的填充是配色板第一色 #D9433F，都是红色；
+ * 这个红比它们深、偏紫，CIELAB 里和两者相差约 28、20，压在红色的填充上、和选中的红线放在一起都分得开
+ */
+export const OVERLAY_COLOR = '#D6004A';
+
+/** 默认的描边：2 像素虚线 */
+export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, width: 2, dash: 'dashed' };
+
+// 按 code 登记：同一个属性的取值不重叠，一个要素最多命中一项，免得几个徽标叠在同一处
+const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([]);
+
+const NONE: readonly ValueOverlay[] = [];
+
+/** 资源登记的叠加项，按图例上的先后；没登记的为空 */
+export function valueOverlaysOf(code: string): readonly ValueOverlay[] {
+  return VALUE_OVERLAYS.get(code) ?? NONE;
+}
+
+/** 登记了叠加项的资源（检查登记用） */
+export function overlayCodes(): readonly string[] {
+  return [...VALUE_OVERLAYS.keys()];
+}
+
+/** 叠加项的描边：不写时是默认的，null 是不画 */
+export function overlayOutline(overlay: ValueOverlay): OverlayOutline | null {
+  return overlay.outline === undefined ? DEFAULT_OVERLAY_OUTLINE : overlay.outline;
+}
+
+/** 叠加项的徽标：不写时是默认的圆，中间是名称的第一个字；null 是不画 */
+export function overlayBadge(overlay: ValueOverlay): OverlayBadge | null {
+  if (overlay.badge !== undefined) {
+    return overlay.badge;
+  }
+  const [first] = overlay.label;
+  return { shape: 'circle', color: OVERLAY_COLOR, ...(first === undefined ? {} : { text: first }) };
+}
+
+/** 两个部分能调的字段：描边是面的描边方式、颜色、宽度，徽标只有颜色（带字时形状固定，免得字放歪） */
+export const OVERLAY_FIELDS: Readonly<Record<OverlayPart, readonly SymbolField[]>> = {
+  outline: ['outlineDash', 'outlineColor', 'outlineWidth'],
+  badge: ['fillColor']
+};
+
+/** 覆盖里这个部分能调的字段：存下的别的字段原样留着，推导时不使用 */
+export function overlayPartOverride(
+  part: OverlayPart,
+  override: SymbolOverride | undefined
+): SymbolOverride | undefined {
+  if (!override) {
+    return undefined;
+  }
+  const fields: readonly string[] = OVERLAY_FIELDS[part];
+  return Object.fromEntries(Object.entries(override).filter(([field]) => fields.includes(field)));
+}
+
+/** 徽标的半径（像素），直径 16，不随级别变 */
+export const BADGE_RADIUS = 8;
+
+/** 徽标上的字号（像素） */
+export const BADGE_TEXT_SIZE = 10;
+
+// 描边下面的衬底比描边宽 2 像素，两边各露出 1 像素白边；虚线的空隙也露出白色
+const CASING_EXTRA = 2;
+
+/** 描边下面衬底的颜色 */
+export const OVERLAY_CASING_COLOR = '#FFFFFF';
+
+// 徽标上字的颜色
+const OVERLAY_TEXT_COLOR = '#FFFFFF';
+const TRANSPARENT = 'rgba(0, 0, 0, 0)';
+
+/** 命中的条件：和过滤的登记字段一样按属性的取值匹配，多值属性按"包含" */
+export function overlayCondition({ property, values, separator }: ValueOverlay): ExpressionSpecification {
+  const input: ExpressionSpecification = ['get', property];
+  const cases = values.map(value => [value, true] as const);
+  const condition =
+    separator === undefined
+      ? matchExpression<boolean>(input, cases, false)
+      : containsCondition(input, separator, cases, false);
+  return typeof condition === 'boolean' ? ['boolean', condition] : condition;
+}
+
+/**
+ * 一个部分的代码默认符号，编辑、覆盖和预览都按现有的符号走：描边是无填充的面，只有描边的三个字段有用；
+ * 徽标是点，只有填充色有用，白色 1 像素描边。只叠在面上，别的几何、不画的部分为 null
+ */
+export function overlayBaseSymbol(
+  geometry: ResourceGeometry,
+  overlay: ValueOverlay,
+  part: OverlayPart
+): ResourceSymbol | null {
+  if (geometry !== 'fill') {
+    return null;
+  }
+  if (part === 'outline') {
+    const outline = overlayOutline(overlay);
+    return (
+      outline && {
+        geometry: 'fill',
+        fillColor: TRANSPARENT,
+        fillStyle: 'none',
+        patternColor: TRANSPARENT,
+        outlineColor: outline.color,
+        outlineWidth: outline.width,
+        outlineDash: outline.dash
+      }
+    );
+  }
+  const badge = overlayBadge(overlay);
+  return (
+    badge && {
+      geometry: 'circle',
+      shape: badge.shape,
+      size: BADGE_RADIUS,
+      fillColor: badge.color,
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    }
+  );
+}
+
+/** 叠加项图层的后缀：描边、它下面的衬底、徽标；接在资源的图层 ID 后面 */
+export function overlaySuffix(id: string, piece: 'outline' | 'casing' | 'badge'): `overlay-${string}` {
+  return piece === 'outline' ? `overlay-${id}` : `overlay-${id}-${piece}`;
+}
+
+const OVERLAY_SUFFIX = /^overlay-([a-z][a-z0-9]*)(?:-casing|-badge)?$/;
+
+/** 图层后缀是哪个叠加项的；不是叠加项的图层为 null */
+export function overlayIdOfSuffix(suffix: string): string | null {
+  return OVERLAY_SUFFIX.exec(suffix)?.[1] ?? null;
+}
+
+const NO_LAYERS: ResourceStyleLayers = { parts: [], images: {} };
+
+/**
+ * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：
+ * 描边宽度大于 0 时是白色实线的衬底和描边两层，都内收（MVT 的外环顺时针，正偏移朝内），不压到相邻的图斑，
+ * 线型是常量、实线不设（ADR 0046）；徽标是一个 symbol 图层，SDF 形状（ADR 0159）和字都不参与碰撞，不挤掉标注，
+ * 和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
+ */
+export function overlayLayers(
+  geometry: ResourceGeometry,
+  overlay: ValueOverlay,
+  outline: ResourceSymbol | null,
+  badge: ResourceSymbol | null
+): ResourceStyleLayers {
+  // 点的徽标（企业的小标）放在点的右上角，按画出的点的大小（labels.ts 的 pointReach）偏移、没有描边，以后在这里加
+  if (geometry !== 'fill') {
+    return NO_LAYERS;
+  }
+  const filter = overlayCondition(overlay);
+  const parts: ResourceLayerPart[] = [];
+  const width = outline?.geometry === 'fill' ? outlinePixels(outline) : 0;
+  if (outline?.geometry === 'fill' && width > 0) {
+    const casing = width + CASING_EXTRA;
+    // 描边和衬底同一条中线：衬底从图斑边上往里画满 casing，描边居中，两边各露出 1 像素
+    const offset = casing / 2;
+    const { dasharray } = LINE_DASHES[outline.outlineDash];
+    parts.push(
+      {
+        suffix: overlaySuffix(overlay.id, 'casing'),
+        type: 'line',
+        layout: {},
+        paint: { 'line-color': OVERLAY_CASING_COLOR, 'line-width': casing, 'line-offset': offset },
+        filter
+      },
+      {
+        suffix: overlaySuffix(overlay.id, 'outline'),
+        type: 'line',
+        layout: {},
+        paint: {
+          'line-color': outline.outlineColor,
+          'line-width': width,
+          'line-offset': offset,
+          ...(dasharray ? { 'line-dasharray': [...dasharray] } : {})
+        },
+        filter
+      }
+    );
+  }
+  if (badge?.geometry !== 'circle') {
+    return { parts, images: {} };
+  }
+  const text = overlayBadge(overlay)?.text;
+  const iconSize = BADGE_RADIUS / SHAPE_BASE_RADIUS;
+  parts.push({
+    suffix: overlaySuffix(overlay.id, 'badge'),
+    type: 'symbol',
+    layout: {
+      'icon-image': shapeImageId(badge.shape),
+      'icon-size': iconSize,
+      // 写上 icon-offset：倾斜时同点的图标不按透视缩小（ADR 0159 第 2 节）
+      'icon-offset': ['literal', [...shapeOffset(badge.shape)]],
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true,
+      ...(text === undefined
+        ? {}
+        : {
+            'text-field': text,
+            'text-font': [...MAP_FONT_STACKS.semibold],
+            'text-size': BADGE_TEXT_SIZE,
+            'text-allow-overlap': true,
+            'text-ignore-placement': true
+          })
+    },
+    paint: {
+      'icon-color': badge.fillColor,
+      'icon-halo-color': badge.strokeWidth === 0 ? TRANSPARENT : badge.strokeColor,
+      'icon-halo-width': Number(Math.min(badge.strokeWidth, maxHaloWidth(iconSize)).toFixed(2)),
+      ...(text === undefined ? {} : { 'text-color': OVERLAY_TEXT_COLOR })
+    },
+    filter
+  });
+  return { parts, images: shapeImages([badge.shape]) };
+}

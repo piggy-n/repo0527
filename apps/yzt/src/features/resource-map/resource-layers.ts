@@ -12,6 +12,7 @@ import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resour
 import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
 import {
   DEFAULT_OPACITY,
+  overlayStyleLayers,
   pointLooks,
   type ResourceStyle,
   resourceLabel,
@@ -23,6 +24,7 @@ import {
   tilesetOf
 } from './style-registry';
 import { isBodyLayerSuffix, type ResourceLayerPart, sdfOpacity } from './symbols';
+import { overlayIdOfSuffix, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
 
 // 资源图层的显示状态与分组推导（ADR 0041 第 3、4 节），都是纯函数；拥有者 useResourceLayers 持有状态并调用它们
 
@@ -36,13 +38,25 @@ export function resourceSourceId(code: string): string {
   return `${ID_PREFIX}${code}`;
 }
 
+// 资源的图层 ID 去掉资源的部分剩下的后缀；主图层、别的资源的图层为 null
+function suffixOf(code: string, layerId: string): string | null {
+  const id = resourceSourceId(code);
+  return layerId.startsWith(`${id}-`) ? layerId.slice(id.length + 1) : null;
+}
+
 /**
- * 这个资源画出要素本身的图层：主图层和线按线型拆出的图层，每个要素只在其中一层；纹理、描边图层不算。
+ * 这个资源画出要素本身的图层：主图层和线按线型拆出的图层，每个要素只在其中一层；纹理、描边、叠加项的图层不算。
  * 框选的估数只数这些图层，换符号时估数不变（ADR 0050 第 2 节）
  */
 export function isResourceBodyLayer(code: string, layerId: string): boolean {
-  const id = resourceSourceId(code);
-  return layerId === id || (layerId.startsWith(`${id}-`) && isBodyLayerSuffix(layerId.slice(id.length + 1)));
+  const suffix = suffixOf(code, layerId);
+  return layerId === resourceSourceId(code) || (suffix !== null && isBodyLayerSuffix(suffix));
+}
+
+/** 这个资源的图层是哪个叠加项的（描边、衬底、徽标）；不是叠加项的图层为 null。打印的图例、框选按它区分 */
+export function overlayIdOfLayer(code: string, layerId: string): string | null {
+  const suffix = suffixOf(code, layerId);
+  return suffix === null ? null : overlayIdOfSuffix(suffix);
 }
 
 /** 瓦片的基础地址：MapLibre 在 Worker 里请求瓦片，要绝对地址；后面直接拼瓦片集和 {z}/{x}/{y}，不经过 URL（会转义花括号） */
@@ -269,7 +283,7 @@ const GEOMETRY_FILTERS: Readonly<Record<ResourceGeometry, ExpressionSpecificatio
 interface ResourceEntry {
   readonly id: string;
   readonly source: VectorSourceSpecification;
-  /** 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），从下到上 */
+  /** 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），叠加项的图层接在后面，从下到上 */
   readonly layers: readonly LayerSpecification[];
   readonly images: StyleImages;
 }
@@ -305,18 +319,21 @@ function layerOf(
     const paint = { ...part.paint, 'line-opacity': opacity };
     return { ...shared, type: 'line', layout: part.layout, paint };
   }
-  // 点的 symbol 图层（ADR 0159）：图标的透明度同时作用于填充和描边
-  const paint = { ...part.paint, 'icon-opacity': sdfOpacity(opacity) };
+  // 点、叠加项徽标的 symbol 图层（ADR 0159）：图标的透明度同时作用于填充和描边，有字时字也一样（SDF，同标注）
+  const text = 'text-field' in part.layout ? { 'text-opacity': sdfOpacity(opacity) } : {};
+  const paint = { ...part.paint, 'icon-opacity': sdfOpacity(opacity), ...text };
   return { ...shared, type: 'symbol', layout: part.layout, paint };
 }
 
-// 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片
+// 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
+// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源
 function resourceEntry(
   resource: Resource,
   { opacity, year, filter }: ResourceDisplay,
   tileBase: string,
   style: ResourceStyle,
-  override: ResourceSymbolOverride | undefined
+  override: ResourceSymbolOverride | undefined,
+  overlaysOf: ValueOverlaysOf
 ): ResourceEntry {
   const id = resourceSourceId(resource.code);
   const { minzoom } = resource;
@@ -331,7 +348,14 @@ function resourceEntry(
   };
   const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(resource.code, year), ...zoomRange };
   const features = featureFilterOf(resource, filter);
-  const { parts, images } = resourceStyleLayers(resource, style, override);
+  const own = resourceStyleLayers(resource, style, override);
+  const overlays = overlaysOf(resource.code).map(overlay => overlayStyleLayers(resource, overlay, override, style));
+  const parts = [own, ...overlays].flatMap(layers => layers.parts);
+  // 点的形状图片同一个形状是同一个对象，合并时重复的键不会换掉图片；没有叠加项时就是资源自己的图片
+  const images: StyleImages =
+    overlays.length === 0
+      ? own.images
+      : Object.fromEntries([own, ...overlays].flatMap(layers => Object.entries(layers.images)));
   return { id, source, layers: parts.map(part => layerOf(part, id, common, features, opacity)), images };
 }
 
@@ -373,12 +397,13 @@ interface ThemeVariant {
  * 逐个资源校验它的数据源和图层（ADR 0041 第 4 节），返回不合法的资源和原因；只在目录变化时调用。
  * 样式默认取登记表，参数留给测试；按默认符号校验，覆盖的取值已由拥有者和存储格式限定在合法范围（ADR 0044）。
  * 登记了标注字段的资源连同默认标注的图层一起校验（ADR 0160）；登记了专题的资源再逐个专题按类别配色校验，
- * 不合法的专题会让整个视图失败（ADR 0026），不能等用户切过去才暴露，原因前面写专题名
+ * 不合法的专题会让整个视图失败（ADR 0026），不能等用户切过去才暴露，原因前面写专题名。叠加项的图层和资源的图层一起校验
  */
 export function validateCatalog(
   catalog: ResourceCatalog | null,
   tileBase: string,
-  styleOf: (code: string) => ResourceStyle = resourceStyle
+  styleOf: (code: string) => ResourceStyle = resourceStyle,
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): ReadonlyMap<string, readonly string[]> {
   const invalid = new Map<string, readonly string[]>();
   for (const resource of catalog?.resources.values() ?? []) {
@@ -392,7 +417,7 @@ export function validateCatalog(
         )
       ];
       const errors = variants.flatMap(({ prefix, override }) => {
-        const { id, source, layers } = resourceEntry(resource, display, tileBase, style, override);
+        const { id, source, layers } = resourceEntry(resource, display, tileBase, style, override, overlaysOf);
         const label = labelTargetOf(resource, display, override, style);
         const all = label ? [...layers, resourceLabelLayer(label)] : [...layers];
         return validateStyleMin({ version: 8, sources: { [id]: source }, layers: all }).map(
@@ -417,6 +442,8 @@ export interface ResourcesGroupInput {
   readonly tileBase: string;
   /** 用户调整的符号（ADR 0044 第 4 节）；不传时都用默认符号 */
   readonly overrideOf?: SymbolOverrideOf;
+  /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
+  readonly overlaysOf?: ValueOverlaysOf;
 }
 
 /** resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个资源一个数据源、一个图层；面板上排在前面的画在上面 */
@@ -424,7 +451,8 @@ export function resourcesGroup({
   state,
   invalid,
   tileBase,
-  overrideOf = noSymbolOverride
+  overrideOf = noSymbolOverride,
+  overlaysOf = valueOverlaysOf
 }: ResourcesGroupInput): StyleGroup {
   const sources: Record<string, VectorSourceSpecification> = {};
   const layers: LayerSpecification[] = [];
@@ -434,7 +462,7 @@ export function resourcesGroup({
     const resource = state.catalog?.resources.get(code);
     const display = state.displays.get(code);
     if (resource && display && isDrawn(display) && !invalid.has(code)) {
-      const entry = resourceEntry(resource, display, tileBase, resourceStyle(code), overrideOf(code));
+      const entry = resourceEntry(resource, display, tileBase, resourceStyle(code), overrideOf(code), overlaysOf);
       sources[entry.id] = entry.source;
       layers.push(...entry.layers);
       // 几个资源用到同一种花纹时是同一张图片

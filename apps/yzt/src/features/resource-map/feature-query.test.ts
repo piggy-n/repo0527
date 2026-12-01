@@ -485,6 +485,21 @@ describe('planIdentify', () => {
     ]);
   });
 
+  it('点在叠加项的徽标、描边上也选中这个图斑（徽标伸出了小图斑也算），和填充按 guid 去重', () => {
+    const badge = 'resources-bgdc_dltb-overlay-vacant-badge';
+    const badgeOnly = [{ ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: badge }];
+    const [task] = planIdentify([DLTB], ORIGIN, 15, fakeView(badgeOnly).view) ?? [];
+    expect(candidateSummary(task).map(([id]) => id)).toStrictEqual(['c']);
+
+    const both = [
+      ...badgeOnly,
+      { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb-overlay-vacant' },
+      rendered(DLTB.sourceId, { guid: guid('c') }, 0)
+    ];
+    const [deduped] = planIdentify([DLTB], ORIGIN, 15, fakeView(both).view) ?? [];
+    expect(candidateSummary(deduped).map(([id]) => id)).toStrictEqual(['c']);
+  });
+
   it('点在标注的文字上（ADR 0160）：标注图层在点击位置查到的要素距离算 0，离点超出容差也是候选；资源图层上同样远的点照样滤掉', () => {
     const view = fakeView([
       onPointLayer('resource-labels-csxhjctb_gyssp', 'a', FAR),
@@ -730,6 +745,18 @@ describe('planBox', () => {
     expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
   });
 
+  it('只用渲染要素时不算叠加项的图层：框外的图斑的徽标、描边伸进框里，不是候选、不算数', () => {
+    const features = [
+      rendered(SZY.sourceId, { guid: guid('a') }, 0),
+      { ...rendered(SZY.sourceId, { guid: guid('b') }, 0), layerId: 'resources-szy_kt-overlay-vacant-badge' },
+      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt-overlay-vacant-casing' }
+    ];
+
+    const [task] = planBox([SZY], BOX, 15, fakeView(features).view);
+
+    expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
+  });
+
   it('点（ADR 0159）：换算几何，只留位置在框里的点；symbol 图层查到的是图标图片碰到框的点', () => {
     const gyssp = targetOf('csxhjctb_gyssp', 2025);
     const at = (id: string, coordinates: Point['coordinates']): RenderedFeature => ({
@@ -840,6 +867,17 @@ describe('weightedEstimate', () => {
     ];
 
     expect(weightedEstimate('bgdc_dltb', features)).toBe(2 + 25 + 2);
+  });
+
+  it('叠加项的图层不算：命中的图斑画了描边和徽标，估数不变', () => {
+    const body = [onLayer(DLTB, null, { guid: guid('a') }), onLayer(DLTB, null, { bsm: '2' })];
+    const overlays: RenderedFeature[] = ['casing', 'badge'].map(piece => ({
+      sourceId: DLTB.sourceId,
+      layerId: `resources-bgdc_dltb-overlay-vacant-${piece}`,
+      properties: { bsm: '9' }
+    }));
+
+    expect(weightedEstimate('bgdc_dltb', [...body, ...overlays])).toBe(weightedEstimate('bgdc_dltb', body));
   });
 
   it('标注图层（ADR 0160）不算：开着标注时估数不变', () => {

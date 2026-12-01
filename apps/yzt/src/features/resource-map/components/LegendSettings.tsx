@@ -5,9 +5,11 @@ import { defineComponent, type PropType } from 'vue';
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { classItems } from '../classification';
-import { type LegendEntry, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
+import { type LegendEntry, type LegendOverlay, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
 import type { SymbolMode, SymbolTarget } from '../resource-symbols';
 import { resourceStyle, themeStyle } from '../style-registry';
+import type { ColorField } from '../symbols';
+import { OVERLAY_FIELDS } from '../value-overlays';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './ResourceLegend.module.scss';
 import { SymbolEditor } from './SymbolEditor';
@@ -20,6 +22,9 @@ const MODES: readonly { readonly value: SymbolMode; readonly label: string }[] =
 
 // 地类的平铺目录，按编码排好；下拉里只留资源实际有的
 const LANDUSE_ITEMS = landuseLegendItems();
+
+// 叠加项的徽标是点，填充色就是徽标的颜色
+const BADGE_LABELS: Partial<Record<ColorField, string>> = { fillColor: '徽标色' };
 
 interface Choice {
   readonly key: string;
@@ -66,7 +71,9 @@ export const LegendSettings = defineComponent({
      * 标题行（资源名和"返回图例"）：右侧"图例"页有；图层浮层的标题栏已经有名称和按下的"样式设置"，再点它就回到图例，
      * 没有这一行（用户 2026-11-25）
      */
-    heading: { type: Boolean, default: true }
+    heading: { type: Boolean, default: true },
+    /** 从图例的叠加项进来时是它的 id：这一块标上 data-settings-focus，上层进设置时把焦点给它 */
+    focusOverlay: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     back: () => true,
@@ -122,6 +129,54 @@ export const LegendSettings = defineComponent({
       </div>
     );
 
+    // 一个叠加项一块浅灰框：名称和符号，描边的三行、徽标色（同一个符号编辑器的行和取色预览），最后是恢复这一项的默认
+    const renderOverlay = (code: string, overlay: LegendOverlay) => {
+      const outline: SymbolTarget = { code, overlay: overlay.id, part: 'outline' };
+      const badge: SymbolTarget = { code, overlay: overlay.id, part: 'badge' };
+      const customized = props.symbols.hasOverride(outline) || props.symbols.hasOverride(badge);
+      return (
+        <section
+          key={overlay.id}
+          class={[editorStyles.editor, styles.overlaySettings]}
+          tabindex={-1}
+          aria-label={overlay.label}
+          data-overlay-settings={overlay.id}
+          data-settings-focus={props.focusOverlay === overlay.id || undefined}
+        >
+          <div class={styles.overlayName}>
+            <LegendSwatchIcon swatch={overlay.swatch} size="item" />
+            <span>{overlay.label}</span>
+          </div>
+          <SymbolEditor
+            symbols={props.symbols}
+            target={outline}
+            name={overlay.label}
+            fields={OVERLAY_FIELDS.outline}
+            bare
+          />
+          <SymbolEditor
+            symbols={props.symbols}
+            target={badge}
+            name={overlay.label}
+            fields={OVERLAY_FIELDS.badge}
+            colorLabels={BADGE_LABELS}
+            bare
+          />
+          <div class={editorStyles.footer}>
+            <ElButton
+              link
+              type="primary"
+              size="small"
+              disabled={!customized}
+              onClick={() => props.symbols.resetOverlay(code, overlay.id)}
+            >
+              {`恢复${overlay.label}的默认`}
+            </ElButton>
+          </div>
+        </section>
+      );
+    };
+
     return () => {
       const { entry } = props;
       const classified = entry.kind !== 'symbol' && entry.mode === 'classified';
@@ -167,7 +222,8 @@ export const LegendSettings = defineComponent({
           >
             {{ lead: () => current && renderPicker(choices, current) }}
           </SymbolEditor>
-          {entry.kind !== 'symbol' && (
+          {entry.overlays?.map(overlay => renderOverlay(entry.code, overlay))}
+          {(entry.kind !== 'symbol' || entry.overlays) && (
             <ElButton
               class={styles.resetLayer}
               link

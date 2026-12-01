@@ -1,9 +1,12 @@
 import { defineComponent, type PropType, useId, type VNode } from 'vue';
 import { patternPreviewSvg } from '../fill-patterns';
-import type { LegendSwatch } from '../legend';
+import type { LegendBadge, LegendSwatch } from '../legend';
 import {
+  badgeRadiusOf,
+  casingWidthOf,
   type CircleSwatch,
   dashPixels,
+  fillBox,
   type FillSwatch,
   fittedDashPixels,
   haloWidthOf,
@@ -114,6 +117,20 @@ function renderPoint(swatch: CircleSwatch, center: Point, radius: number, stroke
     ),
     <path d={d} fill={swatch.fill} fill-rule="evenodd" data-piece />
   ].filter((node): node is VNode => typeof node === 'object');
+}
+
+// 面中间的徽标（叠加项）：形状带描边，不写字（预览框里放不下）
+function renderBadge(badge: LegendBadge, center: Point, radius: number): VNode {
+  const d = shapeSvgPath(badge.shape, center[0], center[1], radius);
+  const stroke = Math.min(badge.strokeWidth, 1);
+  return (
+    <g data-badge={badge.shape}>
+      {stroke > 0 && (
+        <path d={d} fill={badge.stroke} stroke={badge.stroke} stroke-width={stroke * 2} stroke-linejoin="round" />
+      )}
+      <path d={d} fill={badge.fill} fill-rule="evenodd" />
+    </g>
+  );
 }
 
 // 几个点排成三角，两个时斜对角；半径按预览框的高度定，描边最多 1 像素
@@ -241,16 +258,17 @@ export const LegendSwatchIcon = defineComponent({
     // 同一页上有很多预览，花纹的 ID 不能重复
     const patternId = useId();
 
-    const renderFill = (swatch: FillSwatch, width: number, height: number): (VNode | null | false)[] => {
+    const renderFill = (swatch: FillSwatch, width: number, height: number): (VNode | null | false | undefined)[] => {
       const outline = outlineWidthOf(swatch, height);
-      // 描边画在矩形边上，往里收半个线宽才不被裁掉
-      const inset = outline / 2;
-      const box = { x: inset, y: inset, width: width - outline, height: height - outline, rx: 2 };
+      const casing = casingWidthOf(swatch, height);
+      // 描边（有衬底时连衬底）画在矩形边上，往里收半个线宽才不被裁掉；描边和衬底同一条中线，同地图
+      const box = { ...fillBox(swatch, width, height), rx: 2 };
       const pattern = renderPatternDef(patternId, swatch);
       return [
         pattern && <defs>{pattern}</defs>,
         <rect {...box} fill={swatch.fill} data-piece />,
         pattern && <rect {...box} fill={`url(#${patternId})`} />,
+        casing > 0 && <rect {...box} fill="none" stroke={swatch.casing} stroke-width={round(casing)} data-casing />,
         outline > 0 && (
           <rect
             {...box}
@@ -259,7 +277,8 @@ export const LegendSwatchIcon = defineComponent({
             stroke-width={round(outline)}
             stroke-dasharray={dasharray(swatch.outlineDash, outline)}
           />
-        )
+        ),
+        swatch.badge && renderBadge(swatch.badge, [width / 2, height / 2], badgeRadiusOf(height))
       ];
     };
 

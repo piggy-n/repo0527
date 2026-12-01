@@ -11,6 +11,13 @@
   background-color: var(--color-neutral-bg-light);
 }
 
+// 只有各行（叠加项）：放在调用方的浅灰框里，行距同编辑器
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
 .row {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);

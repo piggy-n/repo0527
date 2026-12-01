@@ -22,6 +22,7 @@ import {
   sizePixels,
   type ResourceSymbol,
   type SizeKind,
+  type SymbolField,
   type SymbolOverride,
   type SymbolSize
 } from '../symbols';
@@ -64,15 +65,22 @@ export const SymbolEditor = defineComponent({
   name: 'SymbolEditor',
   props: {
     symbols: { type: Object as PropType<ResourceSymbols>, required: true },
-    /** 资源的统一样式，或者分类样式（某个专题）里的一个取值 */
+    /** 资源的统一样式、分类样式（某个专题）里的一个取值，或者叠加项的一个部分 */
     target: { type: Object as PropType<SymbolTarget>, required: true },
     name: { type: String, required: true },
     /** 由调用方区分当前图例与整个图层的恢复范围 */
-    resetLabel: { type: String, default: '恢复默认' }
+    resetLabel: { type: String, default: '恢复默认' },
+    /** 只显示这些字段的行（叠加项）；不给时是几何的全部字段。面的描边方式一行对应 outlineDash */
+    fields: { type: Array as PropType<readonly SymbolField[] | null>, default: null },
+    /** 颜色一行的名称，不给时按字段（如徽标的填充色叫"徽标色"） */
+    colorLabels: { type: Object as PropType<Partial<Record<ColorField, string>>>, default: () => ({}) },
+    /** 只有各行：没有浅灰底和恢复默认，放在调用方的浅灰框里（叠加项） */
+    bare: { type: Boolean, default: false }
   },
   setup(props, { slots }) {
     const symbol = computed(() => props.symbols.symbolOf(props.target));
     const set = (patch: SymbolOverride) => props.symbols.setSymbol(props.target, patch);
+    const shows = (field: SymbolField) => props.fields === null || props.fields.includes(field);
 
     // 取色器随编辑器销毁或换了目标时不会再报回确认的颜色：丢弃这个目标没确认的预览，别的编辑器的新预览不动。
     // 上层每次渲染可能给出新的目标对象，按目标的各个字段（资源、专题、取值）比较；卸载时等取色器先卸载完再丢弃
@@ -224,32 +232,35 @@ export const SymbolEditor = defineComponent({
       return rows;
     };
 
-    const renderColor = (label: string, field: ColorField, value: string) => (
-      <div key={field} class={styles.row}>
-        <span class={styles.label}>{label}</span>
-        <div class={styles.control}>
-          <ElColorPicker
-            size="small"
-            modelValue={value}
-            showAlpha
-            predefine={PREDEFINE}
-            clearable={false}
-            ariaLabel={`${props.name}的${label}`}
-            onActiveChange={(color: string | null) => {
-              if (color) {
-                props.symbols.previewColor(props.target, field, color);
-              }
-            }}
-            onChange={(color: string | null) => {
-              if (color) {
-                set(colorPatch(field, color));
-              }
-            }}
-          />
-          <span class={styles.hex}>{colorLabel(value)}</span>
+    const renderColor = (defaultLabel: string, field: ColorField, value: string) => {
+      const label = props.colorLabels[field] ?? defaultLabel;
+      return (
+        <div key={field} class={styles.row}>
+          <span class={styles.label}>{label}</span>
+          <div class={styles.control}>
+            <ElColorPicker
+              size="small"
+              modelValue={value}
+              showAlpha
+              predefine={PREDEFINE}
+              clearable={false}
+              ariaLabel={`${props.name}的${label}`}
+              onActiveChange={(color: string | null) => {
+                if (color) {
+                  props.symbols.previewColor(props.target, field, color);
+                }
+              }}
+              onChange={(color: string | null) => {
+                if (color) {
+                  set(colorPatch(field, color));
+                }
+              }}
+            />
+            <span class={styles.hex}>{colorLabel(value)}</span>
+          </div>
         </div>
-      </div>
-    );
+      );
+    };
 
     // 线型的示意：按当前的颜色和粗细画一段线（面的描边为 0 时按 1 像素画，免得看不见）
     const dashSwatch = (dash: LineDash): LegendSwatch | null => {
@@ -372,7 +383,7 @@ export const SymbolEditor = defineComponent({
     const targetKey = () => symbolTargetKey(props.target);
 
     // 描边方式（用户 2026-11-24）：同填充方式的"无填充"，第一项是"无描边"，写成宽度 0（ADR 0045，存储的格式不变）；
-    // 其余是线型。无填充时不能再选无描边
+    // 其余是线型。无填充时不能再选无描边；没有填充方式一行时（叠加项的描边本来就不填充）不受限制
     const renderOutlineStyle = (value: FillValue, noOutline: boolean) => {
       const current = noOutline ? NO_OUTLINE : value.outlineDash;
       const choose = (name: unknown) => {
@@ -387,7 +398,7 @@ export const SymbolEditor = defineComponent({
           set(noOutline ? { outlineDash: dash, outlineWidth: width } : { outlineDash: dash });
         }
       };
-      const blocked = value.fillStyle === 'none' && !noOutline;
+      const blocked = shows('fillStyle') && value.fillStyle === 'none' && !noOutline;
       return (
         <div key="outlineStyle" class={styles.row}>
           <span class={styles.label}>描边方式</span>
@@ -422,39 +433,50 @@ export const SymbolEditor = defineComponent({
       );
     };
 
+    // 一行按它改的字段决定显不显示（fields）
+    const when = (field: SymbolField, render: () => VNode | VNode[]): VNode[] => {
+      if (!shows(field)) {
+        return [];
+      }
+      const rows = render();
+      return Array.isArray(rows) ? rows : [rows];
+    };
+
     const renderFields = (): VNode[] => {
       const value = symbol.value;
       if (value?.geometry === 'circle') {
         return [
-          renderShape(value),
-          ...renderSize(),
-          renderColor('填充色', 'fillColor', value.fillColor),
-          renderColor('描边色', 'strokeColor', value.strokeColor),
-          <div key="strokeWidth" class={styles.row}>
-            <span class={styles.label}>描边宽度</span>
-            <ElRadioGroup
-              size="small"
-              modelValue={value.strokeWidth}
-              onUpdate:modelValue={width => {
-                const strokeWidth = STROKE_WIDTHS.find(item => item === width);
-                if (strokeWidth !== undefined) {
-                  set({ strokeWidth });
-                }
-              }}>
-              {STROKE_WIDTHS.map(width => (
-                <ElRadioButton key={width} value={width}>
-                  {width}
-                </ElRadioButton>
-              ))}
-            </ElRadioGroup>
-          </div>
+          ...when('shape', () => renderShape(value)),
+          ...when('size', renderSize),
+          ...when('fillColor', () => renderColor('填充色', 'fillColor', value.fillColor)),
+          ...when('strokeColor', () => renderColor('描边色', 'strokeColor', value.strokeColor)),
+          ...when('strokeWidth', () => (
+            <div key="strokeWidth" class={styles.row}>
+              <span class={styles.label}>描边宽度</span>
+              <ElRadioGroup
+                size="small"
+                modelValue={value.strokeWidth}
+                onUpdate:modelValue={width => {
+                  const strokeWidth = STROKE_WIDTHS.find(item => item === width);
+                  if (strokeWidth !== undefined) {
+                    set({ strokeWidth });
+                  }
+                }}>
+                {STROKE_WIDTHS.map(width => (
+                  <ElRadioButton key={width} value={width}>
+                    {width}
+                  </ElRadioButton>
+                ))}
+              </ElRadioGroup>
+            </div>
+          ))
         ];
       }
       if (value?.geometry === 'line') {
         return [
-          renderColor('颜色', 'color', value.color),
-          ...renderSize(),
-          renderDash(value.dash)
+          ...when('color', () => renderColor('颜色', 'color', value.color)),
+          ...when('width', renderSize),
+          ...when('dash', () => renderDash(value.dash))
         ];
       }
       if (value?.geometry === 'fill') {
@@ -462,23 +484,47 @@ export const SymbolEditor = defineComponent({
         // 无描边时描边色、描边宽度用不上（描边色保留着）
         const noOutline = outlinePixels(value) === 0;
         return [
-          renderFillStyle(value, noOutline),
-          ...(value.fillStyle === 'none' ? [] : [renderColor('填充色', 'fillColor', value.fillColor)]),
-          ...(isFillPattern(value.fillStyle) ? [renderColor('纹理颜色', 'patternColor', value.patternColor)] : []),
-          renderOutlineStyle(value, noOutline),
-          ...(noOutline ? [] : [renderColor('描边色', 'outlineColor', value.outlineColor), ...renderSize()])
+          ...when('fillStyle', () => renderFillStyle(value, noOutline)),
+          ...(value.fillStyle === 'none'
+            ? []
+            : when('fillColor', () => renderColor('填充色', 'fillColor', value.fillColor))),
+          ...(isFillPattern(value.fillStyle)
+            ? when('patternColor', () => renderColor('纹理颜色', 'patternColor', value.patternColor))
+            : []),
+          ...when('outlineDash', () => renderOutlineStyle(value, noOutline)),
+          ...(noOutline
+            ? []
+            : [
+                ...when('outlineColor', () => renderColor('描边色', 'outlineColor', value.outlineColor)),
+                ...when('outlineWidth', renderSize)
+              ])
         ];
       }
       return [];
     };
 
-    return () =>
-      symbol.value && (
-        <div
-          class={styles.editor}
-          data-symbol-editor={props.target.item ?? props.target.code}
-          data-symbol-theme={props.target.theme}
-        >
+    // 按目标标出编辑器：取值、统一样式按取值的键或资源（同原来），叠加项按叠加项和部分，免得和统一样式的编辑器重名
+    const marks = () => {
+      const { target } = props;
+      return target.overlay === undefined
+        ? { 'data-symbol-editor': target.item ?? target.code, 'data-symbol-theme': target.theme }
+        : { 'data-symbol-overlay': target.overlay, 'data-symbol-part': target.part };
+    };
+
+    return () => {
+      if (!symbol.value) {
+        return null;
+      }
+      if (props.bare) {
+        return (
+          <div class={styles.fields} {...marks()}>
+            {slots.lead?.()}
+            {renderFields()}
+          </div>
+        );
+      }
+      return (
+        <div class={styles.editor} {...marks()}>
           {slots.lead?.()}
           {renderFields()}
           <div class={styles.footer}>
@@ -494,5 +540,6 @@ export const SymbolEditor = defineComponent({
           </div>
         </div>
       );
+    };
   }
 });

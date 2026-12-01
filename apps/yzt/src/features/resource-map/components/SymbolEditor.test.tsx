@@ -3,6 +3,7 @@ import { ElColorPicker, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, shallowRef } from 'vue';
 import type { SymbolTarget } from '../resource-symbols';
+import type { SymbolField } from '../symbols';
 import type { ResourceTreeLayer } from '../api';
 import { buildCatalog } from '../catalog';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
@@ -19,6 +20,12 @@ vi.mock('../style-registry', async importOriginal => {
     ...actual,
     resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
   };
+});
+// 叠加项用测试的登记（test-overlays.ts）：坑塘登记"空置"
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { testOverlaysOf, VACANT } = await import('../test-overlays');
+  return { ...actual, valueOverlaysOf: testOverlaysOf({ szy_kt: [VACANT] }) };
 });
 
 function layer(code: string, name: string, geoType: ResourceTreeLayer['geoType']) {
@@ -493,6 +500,70 @@ describe('SymbolEditor', () => {
   });
 });
 
+// 叠加项的一个部分：只有给出的字段，没有浅灰底和恢复默认，徽标的填充色叫"徽标色"
+function mountPart(part: 'outline' | 'badge', fields: readonly SymbolField[]) {
+  let owner: ResourceSymbols | undefined;
+  const Page = defineComponent(() => {
+    const symbols = useResourceSymbols({ catalog: shallowRef(CATALOG) });
+    owner = symbols;
+    return () => (
+      <SymbolEditor
+        symbols={symbols}
+        target={{ code: 'szy_kt', overlay: 'vacant', part }}
+        name="空置"
+        fields={fields}
+        colorLabels={{ fillColor: '徽标色' }}
+        bare
+      />
+    );
+  });
+  const wrapper = mount(Page);
+  return { wrapper, symbols: required(owner, '符号的拥有者') };
+}
+// 各行左边的名称
+const labels = (wrapper: VueWrapper) => wrapper.findAll('[class*="label"]').map(item => item.text());
+
+describe('SymbolEditor：叠加项的部分（只显示给出的字段）', () => {
+  it('描边只有描边方式、描边色、描边宽度三行；没有浅灰底、恢复默认，标出叠加项和部分', async () => {
+    const { wrapper } = mountPart('outline', ['outlineDash', 'outlineColor', 'outlineWidth']);
+
+    expect(labels(wrapper).filter(Boolean)).toStrictEqual(['描边方式', '描边色', '描边宽度']);
+    expect(wrapper.find('[class*="editor"]').exists()).toBe(false);
+    expect(wrapper.find('button[type="button"].is-link:not([aria-pressed])').exists()).toBe(false);
+    expect(wrapper.text()).not.toContain('恢复');
+    const root = wrapper.get('[data-symbol-overlay]');
+    expect([root.attributes('data-symbol-overlay'), root.attributes('data-symbol-part')]).toStrictEqual([
+      'vacant',
+      'outline'
+    ]);
+    expect(root.attributes('data-symbol-editor')).toBeUndefined();
+  });
+
+  it('没有填充方式一行时"无描边"能选（叠加项本来就不填充）；选了只剩描边方式', async () => {
+    const { wrapper, symbols } = mountPart('outline', ['outlineDash', 'outlineColor', 'outlineWidth']);
+    const style = selectNamed(wrapper, '空置的描边方式');
+    const none = await optionOf(style, '[data-dash="none"]');
+    expect(none.classList.contains('is-disabled')).toBe(false);
+
+    style.vm.$emit('update:modelValue', 'none');
+    await nextTick();
+    expect(symbols.symbolOf({ code: 'szy_kt', overlay: 'vacant', part: 'outline' })).toMatchObject({ outlineWidth: 0 });
+    expect(labels(wrapper).filter(Boolean)).toStrictEqual(['描边方式']);
+  });
+
+  it('徽标只有颜色一行，叫"徽标色"；拖动时预览、确认时写入', async () => {
+    const { wrapper, symbols } = mountPart('badge', ['fillColor']);
+
+    expect(labels(wrapper).filter(Boolean)).toStrictEqual(['徽标色']);
+    picker(wrapper, '空置的徽标色').vm.$emit('activeChange', 'rgba(0, 0, 255, 1)');
+    expect(symbols.preview.value).toMatchObject({ overlay: 'vacant', part: 'badge', field: 'fillColor' });
+    picker(wrapper, '空置的徽标色').vm.$emit('change', 'rgba(0, 0, 255, 1)');
+    expect(symbols.overrides.value.get('szy_kt')).toStrictEqual({
+      overlays: { vacant: { badge: { fillColor: 'rgba(0, 0, 255, 1)' } } }
+    });
+  });
+});
+
 describe('SymbolEditor：卸载和换目标时的预览', () => {
   it('收起编辑器时丢弃这个目标没确认的预览；之后别的编辑器开始的预览不受它卸载的影响', async () => {
     const { wrapper, symbols, targets, renders } = mountEditors([{ code: 'szy_kt' }, { code: 'bgdc_cjdcqjx' }]);
@@ -531,6 +602,16 @@ describe('SymbolEditor：卸载和换目标时的预览', () => {
     targets.value = [{ code: 'csxhjctb_hydl', item: '水渠' }];
     await nextTick();
     expect(symbols.preview.value).toMatchObject({ code: 'szy_kt' });
+  });
+
+  it('叠加项的两个部分也是不同的目标：换了部分时丢弃原来那个部分的预览', async () => {
+    const { wrapper, symbols, targets } = mountEditors([{ code: 'szy_kt', overlay: 'vacant', part: 'outline' }]);
+    picker(wrapper, '坑塘的描边色').vm.$emit('activeChange', 'rgba(0, 0, 0, 1)');
+    expect(symbols.preview.value).toMatchObject({ overlay: 'vacant', part: 'outline' });
+
+    targets.value = [{ code: 'szy_kt', overlay: 'vacant', part: 'badge' }];
+    await nextTick();
+    expect(symbols.preview.value).toBeNull();
   });
 
   it('换了专题也是换了目标：两个专题同一个键（其他）的预览不留到另一个专题上', async () => {

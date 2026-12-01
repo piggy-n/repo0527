@@ -496,7 +496,15 @@ export const CurrentMapLayerPanel = defineComponent({
       const root = document.activeElement?.closest<HTMLElement>('[data-layer-popover]') ?? null;
       popover.value = { kind: 'legend', configuring };
       if (root && configuring) {
-        void nextTick(() => root.querySelector<HTMLElement>('[data-legend-settings]')?.focus({ preventScroll: true }));
+        // 点的是叠加项时给叠加项的那一块，滚到看得见
+        void nextTick(() => {
+          const overlay = root.querySelector<HTMLElement>('[data-settings-focus]');
+          if (overlay) {
+            overlay.focus();
+          } else {
+            root.querySelector<HTMLElement>('[data-legend-settings]')?.focus({ preventScroll: true });
+          }
+        });
       }
     };
 

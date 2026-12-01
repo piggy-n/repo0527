@@ -11,7 +11,7 @@ import { useResourceLayers } from '@/features/resource-map/composables/useResour
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
 import { resourceRequests } from '@/features/resource-map/layer-panel';
-import { printEntries, renderedClasses, resourcePrintBlocks } from '@/features/resource-map/print-legend';
+import { printEntries, renderedLegend, resourcePrintBlocks } from '@/features/resource-map/print-legend';
 import { useResourceCatalogQuery } from '@/features/resource-map/queries';
 import { roamPlaceOf } from '@/features/scene-models/catalog';
 import { modelPrintBlock, printedModels } from '@/features/scene-models/print-legend';
@@ -379,15 +379,15 @@ export const CurrentMapPage = defineComponent({
       };
       // 三维里不显示资源图层时（能力 styleLayers 为 false，ADR 0080 第 5 节）没有资源
       const rendered = resources.hiddenInScene.value
-        ? new Map()
-        : renderedClasses({ ...input, view, size, scope: readyBoundary(region.state.value)?.geometry ?? null });
+        ? { classes: new Map(), overlays: new Map() }
+        : renderedLegend({ ...input, view, size, scope: readyBoundary(region.state.value)?.geometry ?? null });
       const shownModels =
         map.dimension.value === '3d'
           ? printedModels(models.models.value, models.added.value, models.hidden.value, models.stateOf)
           : [];
       const boundaryState = { visible: boundaries.visible.value, opacity: boundaries.opacity.value };
       return [
-        ...resourcePrintBlocks(printEntries(input, rendered)),
+        ...resourcePrintBlocks(printEntries(input, rendered.classes, rendered.overlays)),
         modelPrintBlock(shownModels),
         boundaryPrintBlock(boundaryState)
       ].filter((block): block is PrintLegendBlock => block !== null);
