@@ -46,8 +46,8 @@ export interface DetailSample {
 
 const POINT: Point = { type: 'Point', coordinates: [119.4, 32.9] };
 
-// 目录里这个资源最新一年的识别目标；目录里没有时抛错
-function targetOf(catalog: ResourceCatalog, code: string): PickResource {
+/** 目录里这个资源最新一年的识别目标（不过滤）；目录里没有时抛错 */
+export function targetOf(catalog: ResourceCatalog, code: string): PickResource {
   const resource = catalog.resources.get(code);
   const year = resource?.years.at(-1);
   if (!resource || year === undefined) {
