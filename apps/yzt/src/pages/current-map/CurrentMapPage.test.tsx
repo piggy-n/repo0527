@@ -4,7 +4,7 @@ import type {
   ProjectionSpecification,
   SourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
-import type { Polygon } from 'geojson';
+import type { Point, Polygon } from 'geojson';
 import {
   type CameraEventData,
   type GestureHandlerLike,
@@ -56,6 +56,27 @@ vi.mock('@mx/map-core', async importOriginal => {
     }
   }
   return { ...actual, MapSession: RecordedMapSession };
+});
+
+// 要素搜索的用例：只给测试树里的公用设施点层登记搜索（别的用例都没用到它），其余照真实的登记
+const SEARCHABLE = vi.hoisted(() => ({
+  code: 'csxhjctb_gyssp',
+  spec: {
+    title: ['name'],
+    category: ['type'],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'type', label: '类型' }
+    ],
+    search: { name: 'name' }
+  }
+}));
+vi.mock('@/features/resource-map/detail-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/resource-map/detail-fields')>();
+  return {
+    ...actual,
+    detailSpecOf: (code: string) => (code === SEARCHABLE.code ? SEARCHABLE.spec : actual.detailSpecOf(code))
+  };
 });
 
 interface FakeEvent {
@@ -1267,7 +1288,7 @@ describe('CurrentMapPage', () => {
     expect(wrapper.get('[data-map-page]').attributes('data-map-page')).toBe('wide');
     expect(wrapper.get('button[aria-label="测距"]').text()).toBe('');
 
-    await resizePage(wrapper, 375, 737);
+    await resizePage(wrapper, 375, 769);
     expect(wrapper.get('[data-map-page]').attributes('data-map-page')).toBe('phone');
     // 卡片和基础组在同一列里
     const stack = wrapper.get('[data-map-cards]').element.parentElement;
@@ -2043,6 +2064,104 @@ describe('CurrentMapPage', () => {
     expect(wrapper.find('[data-feature-detail-panel]').exists()).toBe(false);
     expect(shownPanels(wrapper)).toStrictEqual([]);
     expect(map.geojson.has('selection')).toBe(false);
+  });
+
+  it('要素搜索（用户 2026-12-01）：定位组的"搜索"开关功能标签；点一条结果在资源详情里打开并定位，标签和结果不动；关掉标签清空关键字', async () => {
+    const found = { guid: 'c'.repeat(32), name: '中山路公厕', type: '公厕' };
+    const other = { guid: 'd'.repeat(32), name: '中山北路公厕', type: '公厕' };
+    const point: Point = { type: 'Point', coordinates: [118.78, 32.04] };
+    // 搜索发出的条件；按 guid 查详情的不算
+    const searched: string[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        const conditions = new URL(request.url).searchParams.get('conditions') ?? '';
+        if (conditions.startsWith('"guid"')) {
+          return HttpResponse.json({ total: 1, list: [found] });
+        }
+        searched.push(conditions);
+        return HttpResponse.json({ total: 2, list: [found, other] });
+      }),
+      mock.get('/backend/api/query/scope/geojson', () =>
+        HttpResponse.json([{ guid: found.guid, geom: JSON.stringify(point) }])
+      )
+    );
+    const { wrapper, map } = await readyPage();
+    // 业务组按分隔线分组：搜索在定位组，区划定位、坐标定位的后面
+    const groups: string[][] = [[]];
+    for (const item of wrapper.get('[role="toolbar"][aria-orientation="vertical"]').element.children) {
+      if (item.getAttribute('role') === 'separator') {
+        groups.push([]);
+      } else {
+        // 打印的按钮包在浮层的入口里
+        const label = item.getAttribute('aria-label') ?? item.querySelector('button')?.getAttribute('aria-label');
+        groups.at(-1)?.push(label ?? '');
+      }
+    }
+    expect(groups[2]).toStrictEqual(['区划定位', '坐标定位', '搜索']);
+    const entry = button(wrapper, '搜索');
+    const panel = () => wrapper.get('[data-feature-search-panel]');
+    const input = () => panel().get<HTMLInputElement>('input');
+    const results = () => panel().findAll('[aria-label="搜索结果"] li').map(item => item.text());
+    const currentResults = () => panel().findAll('[aria-current="true"]').map(item => item.text());
+    const detailTitle = () => {
+      const title = wrapper.find('[data-feature-detail-panel] h3');
+      return title.exists() ? title.text() : null;
+    };
+
+    await entry.trigger('click');
+    expect(shownPanels(wrapper)).toStrictEqual(['feature-search']);
+    expect(entry.attributes('aria-pressed')).toBe('true');
+    expect(input().element.disabled).toBe(true);
+    expect(panel().text()).toContain('没有可搜索的图层');
+
+    await addResource(wrapper, SEARCHABLE.code);
+    expect(input().element.disabled).toBe(false);
+    expect(input().attributes('aria-label')).toBe('搜索名称');
+    await input().setValue('公厕');
+    await input().trigger('keydown', { key: 'Enter' });
+    await vi.waitFor(() => expect(results()).toStrictEqual(['中山路公厕公厕', '中山北路公厕公厕']));
+    expect(searched).toStrictEqual([`"name" LIKE '%公厕%'`]);
+
+    const before = map.fitBoundsCalls.length;
+    await panel().get('[aria-label="搜索结果"] button').trigger('click');
+    expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(true);
+    expect(detailTitle()).toBe('中山路公厕');
+    expect(wrapper.get('[data-feature-detail-panel]').text()).not.toContain('返回列表');
+    await vi.waitFor(() => expect(map.fitBoundsCalls).toHaveLength(before + 1));
+    await vi.waitFor(() => expect(addedLayersOf(map, 'selection')).not.toStrictEqual([]));
+    expect(shownPanels(wrapper)).toStrictEqual(['feature-search']);
+    expect(results()).toHaveLength(2);
+    expect(currentResults()).toStrictEqual(['中山路公厕公厕']);
+
+    // 关掉详情：结果还在，没有当前的一行
+    await wrapper.get('[aria-label="关闭资源详情"]').trigger('click');
+    expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(false);
+    expect(results()).toHaveLength(2);
+    expect(currentResults()).toStrictEqual([]);
+
+    // 再点入口关掉（不经过外壳的 close）、点标签上的叉关掉，再打开时关键字都是空的
+    await entry.trigger('click');
+    expect(wrapper.find('[data-feature-search-panel]').exists()).toBe(false);
+    expect(entry.attributes('aria-pressed')).toBe('false');
+    await entry.trigger('click');
+    expect(input().element.value).toBe('');
+    expect(results()).toStrictEqual([]);
+    await input().setValue('中山');
+    await button(wrapper, '关闭搜索').trigger('click');
+    await entry.trigger('click');
+    expect(input().element.value).toBe('');
+
+    // 打开着结果里的要素时把公用设施点层移出地图：详情关闭，没有可搜索的图层
+    await input().setValue('公厕');
+    await input().trigger('keydown', { key: 'Enter' });
+    await vi.waitFor(() => expect(results()).toHaveLength(2));
+    await panel().get('[aria-label="搜索结果"] button').trigger('click');
+    expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(true);
+    await resourceRow(wrapper, SEARCHABLE.code).trigger('click');
+    await settle();
+    expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(false);
+    expect(input().element.disabled).toBe(true);
+    expect(panel().text()).toContain('没有可搜索的图层');
   });
 
   it('区划裁剪：选中南京后，点在遮罩上不识别、关闭结果，点在南京里照常（ADR 0051）', async () => {

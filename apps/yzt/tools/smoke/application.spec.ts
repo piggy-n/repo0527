@@ -214,6 +214,22 @@ test('标注的偏好：和底图偏好无关，打开后写入，重新进入�
   await expect(labels).toHaveAttribute('aria-checked', 'true');
 });
 
+// 冒烟的资源目录是空的，只能看到入口、标签和"没有可搜索的图层"；搜索和打开详情由页面测试覆盖
+test('现状底图的要素搜索：定位组的"搜索"打开功能标签，没有可搜索的图层时输入框不可用，再点关闭', async ({ page }) => {
+  await page.goto('/login');
+  await login(page);
+  await readyMap(page);
+  const entry = page.getByRole('button', { name: '搜索', exact: true });
+  await entry.click();
+  const panel = page.getByRole('tabpanel', { name: '搜索', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(entry).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.getByRole('textbox')).toBeDisabled();
+  await expect(panel).toContainText('没有可搜索的图层');
+  await entry.click();
+  await expect(panel).toHaveCount(0);
+});
+
 for (const prefix of ['LoginPage', 'CurrentMapPage', 'map-runtime']) {
   test(`${prefix} 加载失败只显示一份提示，重复失败后可刷新恢复`, async ({ context, page }) => {
     let blocked = true;

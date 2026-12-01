@@ -149,7 +149,7 @@ packages/icons/
 |---|---|---|
 | `nav-*`（7 个导航图标）、`nav-arrow-color` | UI 提供（2026-09-30） | 顶部导航、下拉箭头，见 [layout.md](layout.md) |
 | `auth-user`、`auth-lock` | fzjc 项目（最初作为样例引入） | 登录表单的输入框前缀、用户菜单的头像 |
-| `map-*`（地图工具栏的 10 个） | Tabler Icons 3.49.0（MIT），见下文"第三方图标" | 地图页的业务组和基础组（ADR 0053 第 7 节） |
+| `map-*`（地图工具栏的 15 个：业务组 11 个、基础组 4 个） | Tabler Icons 3.49.0（MIT），见下文"第三方图标"；`map-boundaries`、`map-compass-color` 是自制的 | 地图页的业务组和基础组（ADR 0053 第 7 节） |
 | `geometry-*`、`drag-handle`、`splitter-handle`、`panel-*`、`close`、`info` | 同上 | 资源图层面板（5D.2） |
 | `arrow-left`、`focus`、`warning` | 同上 | 点选详情（5D.6） |
 | `copy`、`location-pin` | 同上 | 位置信息的复制、坐标定位点的图钉（5D.7） |
@@ -178,6 +178,7 @@ packages/icons/
 | `map-clear` | `eraser` | 清除 |
 | `map-region-locate` | `map-search` | 区划定位 |
 | `map-coordinate-locate` | `map-pin` | 坐标定位 |
+| `map-feature-search` | `search` | 业务组定位组的要素搜索（现状底图功能组的"搜索"标签）：只有放大镜，和区划定位的 `map-search`（折叠的地图加放大镜）、图例的 `list-details` 分得开 |
 | `map-zoom-in` | `plus` | 放大 |
 | `map-zoom-out` | `minus` | 缩小 |
 | `map-default-view` | `home` | 默认视角 |
