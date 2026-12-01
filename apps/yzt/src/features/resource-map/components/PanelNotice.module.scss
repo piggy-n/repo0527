@@ -61,6 +61,8 @@
   line-height: var(--line-height-base);
   color: var(--color-text-secondary);
   text-align: center;
+  // 文字里有用户输入的长串（如没有找到的关键字）时在任意处折行，居中的文字不往两边伸出
+  overflow-wrap: anywhere;
 }
 
 .spinner {
