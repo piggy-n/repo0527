@@ -135,6 +135,12 @@ export const INDUSTRY_CATEGORIES: readonly ClassEntry[] = [
   industry('机动车、电子产品和日用产品修理业', '#9AD48A') // 81
 ];
 
+// 企业点（演示的 Mock，docs/demo/industry-space.md）的登记状态（djzt）和优质企业标签（yzqybq，几项用"/"连）：QY_JY 的原文。
+// 过滤的分组、详情的警示条、地图的置灰和小标共用；标签名单不加瞪羚，挑到 main 前改成部署文件（用户 2026-12-01 按推荐定）
+export const ENTERPRISE_NORMAL = '正常经营（开业/存续）';
+export const ENTERPRISE_ABNORMAL: readonly string[] = ['异常：已吊销', '异常：已注销', '异常：经营异常', '异常：迁出'];
+export const ENTERPRISE_TAGS: readonly string[] = ['专精特新', '高新技术企业', '上市公司', '独角兽'];
+
 // 水域类别（ccn）：蓝色系，水域线层只有河流、水渠
 export const WATER_TYPES: readonly ClassEntry[] = [
   { value: '河流', label: '河流', color: '#1E88E5' },

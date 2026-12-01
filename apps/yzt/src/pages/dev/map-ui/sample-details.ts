@@ -7,6 +7,7 @@ import { NO_FILTER } from '@/features/resource-map/feature-filter';
 import type { PickCandidate, PickResource } from '@/features/resource-map/feature-query';
 import { resourceSourceId } from '@/features/resource-map/resource-layers';
 import { tilesetOf } from '@/features/resource-map/style-registry';
+import { SAMPLE_CATALOG } from './samples';
 
 /** 资源详情的样例资源：只在本页，登记了警示条和附注，不用真实资源的登记 */
 export const SAMPLE_SITE_CODE = 'sample_site';
@@ -93,8 +94,8 @@ export const DEFAULT_DETAIL_SAMPLE = sample('alert', '警示条', SITE, 1, {
   age: 7
 });
 
-/** 切换的几种详情；长警示的附注是 0 年，没有警示的没有启用日期（有年数也不写附注） */
-export const DETAIL_SAMPLES: readonly DetailSample[] = [
+// 示例场所的几种详情；长警示的附注是 0 年，没有警示的没有启用日期（有年数也不写附注）
+const SITE_DETAILS: readonly DetailSample[] = [
   DEFAULT_DETAIL_SAMPLE,
   sample('long', '长警示', SITE, 2, {
     name: '西区泵站',
@@ -114,3 +115,47 @@ export const DETAIL_SAMPLES: readonly DetailSample[] = [
     true
   )
 ];
+
+// 企业点（演示的 Mock）的三种详情，用登记表的登记：异常的有警示条，成立 10 年、0 年和没有成立日期；属性是合成的
+const ENTERPRISE = targetOf(SAMPLE_CATALOG, 'csxhjctb_qyjy');
+
+// 正常企业的属性，没有成立日期的那家同它，只是没有标签、成立日期，注册资本是外币
+const NORMAL_ENTERPRISE: Readonly<FeatureRecord> = {
+  qymc: '无锡示例电子科技有限公司',
+  uscc: '91320200MA00000022',
+  hylb: '计算机、通信和其他电子设备制造业',
+  djzt: '正常经营（开业/存续）',
+  cbrs: '86人',
+  cbrs_num: 86,
+  zczb: '2,000万(元)',
+  zczb_num: 2000
+};
+
+const ENTERPRISE_DETAILS: readonly DetailSample[] = [
+  sample('enterprise-abnormal', '异常企业', ENTERPRISE, 5, {
+    qymc: '宿迁示例通用设备有限公司',
+    uscc: '91321300MA00000011',
+    hylb: '通用设备制造业',
+    djzt: '异常：已吊销',
+    cbrs: '0人',
+    cbrs_num: 0,
+    zczb: '500万(元)',
+    zczb_num: 500,
+    clrq: '2016-04-18',
+    clnx: 10
+  }),
+  sample('enterprise-normal', '正常企业', ENTERPRISE, 6, {
+    ...NORMAL_ENTERPRISE,
+    yzqybq: '专精特新/高新技术企业',
+    clrq: '2026-05-20',
+    clnx: 0
+  }),
+  sample('enterprise-undated', '没有成立日期', ENTERPRISE, 7, {
+    ...NORMAL_ENTERPRISE,
+    zczb: '100万(美元)',
+    zczb_num: 710
+  })
+];
+
+/** 切换的几种详情：示例场所的四种，接着是企业点的三种 */
+export const DETAIL_SAMPLES: readonly DetailSample[] = [...SITE_DETAILS, ...ENTERPRISE_DETAILS];

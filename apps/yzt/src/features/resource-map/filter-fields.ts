@@ -1,3 +1,4 @@
+import { ENTERPRISE_ABNORMAL, ENTERPRISE_NORMAL, ENTERPRISE_TAGS } from './class-dictionaries';
 import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
 import { LANDUSE_GROUPS } from './landuse';
 import { resourceStyle } from './style-registry';
@@ -179,11 +180,6 @@ const INDUSTRY_KINDS: readonly string[] = [
   '战略性新兴产业'
 ];
 
-// 企业点（演示的 Mock，docs/demo/industry-space.md）的登记状态（djzt）：QY_JY 的原文，正常经营一项、异常四项各一组；
-// 第一次加入时只显示正常经营的，登记状态为空的（兜底一项）也不显示（用户 2026-12-01 按推荐定）
-const ENTERPRISE_NORMAL = '正常经营（开业/存续）';
-const ENTERPRISE_ABNORMAL: readonly string[] = ['异常：已吊销', '异常：已注销', '异常：经营异常', '异常：迁出'];
-
 // 用户 2026-11-24 确认先登记学校的 type（"只展示小学、大学"），叫"办学类型"：叫"类型"时和分类字段的"分类"分不清（同日用户选定）；
 // 别的字段确认叫法后再加（docs/backlog.md）；人数、金额这类数值字段登记成分档（RangeField）
 const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField)[]>([
@@ -321,6 +317,9 @@ const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField
       }
     ]
   ],
+  // 企业点（演示的 Mock，docs/demo/industry-space.md）：登记状态正常经营一项、异常四项各一组，第一次加入时只显示正常经营的，
+  // 登记状态为空的（兜底一项）也不显示；优质企业标签按"/"的多值字段。cbrs_num（人）、zczb_num（万元，外币按汇率折成人民币）
+  // 是只给过滤用的数值字段，详情照原文显示 cbrs、zczb。分组、分档、标签名单按用户 2026-12-01 确认的推荐
   [
     'csxhjctb_qyjy',
     [
@@ -333,6 +332,27 @@ const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField
           { name: '异常', keys: ENTERPRISE_ABNORMAL }
         ],
         initial: [ENTERPRISE_NORMAL]
+      },
+      { property: 'yzqybq', label: '优质企业标签', separator: '/', values: ENTERPRISE_TAGS, otherLabel: '无标签' },
+      {
+        property: 'cbrs_num',
+        label: '参保人数',
+        ranges: [
+          { label: '10 人以下' },
+          { min: 10, label: '10～49 人' },
+          { min: 50, label: '50～99 人' },
+          { min: 100, label: '100 人以上' }
+        ]
+      },
+      {
+        property: 'zczb_num',
+        label: '注册资本',
+        ranges: [
+          { label: '100 万以下' },
+          { min: 100, label: '100～499 万' },
+          { min: 500, label: '500～999 万' },
+          { min: 1000, label: '1000 万以上' }
+        ]
       }
     ]
   ]

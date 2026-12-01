@@ -1,12 +1,27 @@
-// @vitest-environment node
+// 不写 node 环境：经 feature-query 导入 @mx/map-tools（连着 TSX），node 环境加载不了（testing.md）
+import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
+import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { detailSpecOf } from '@/features/resource-map/detail-fields';
-import { defaultFilterOf, featurePasses } from '@/features/resource-map/feature-filter';
-import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from '@/features/resource-map/filter-fields';
+import {
+  defaultFilterOf,
+  type FeatureFilter,
+  featurePasses,
+  filterExpression
+} from '@/features/resource-map/feature-filter';
+import { featureAlert, featureRows } from '@/features/resource-map/feature-query';
+import {
+  CLASS_FIELD,
+  filterFieldsOf,
+  rangeBandsOf,
+  rangeFieldOf,
+  registeredFieldOf
+} from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { resourceStyle, themeChoices } from '@/features/resource-map/style-registry';
+import { overlayMatcher, valueOverlaysOf } from '@/features/resource-map/value-overlays';
 import { required } from '@/shared/testing/required';
-import { decodeEnterprises, enterpriseFileSchema } from './enterprise-data';
+import { decodeEnterprises, type DemoEnterprise, enterpriseFileSchema } from './enterprise-data';
 import { DEMO_ENTERPRISE_CODE as CODE } from './enterprise-resource';
 
 // 企业点在 features/resource-map 几张登记表里的登记和 Mock 的数据对得上：数据或登记的写法不一样时，
@@ -39,6 +54,54 @@ const raw = await loadFile();
 const file = enterpriseFileSchema.parse(raw);
 const enterprises = decodeEnterprises(raw, new Date(2026, 11, 1));
 const [NORMAL] = file.statuses;
+const ABNORMAL = file.statuses.slice(1);
+
+type Properties = DemoEnterprise['properties'];
+
+// 过滤条件编译一次，再对每家企业求值：和地图同一个表达式（featurePasses 每次都重新编译，3500 家太慢）
+function passesWith(filter: FeatureFilter): (properties: Properties) => boolean {
+  const compiled = featureFilter(required(filterExpression(CODE, filter), '过滤条件'), 'filter');
+  return properties => compiled.filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+}
+
+const guidsWhere = (test: (properties: Properties) => boolean) =>
+  enterprises.filter(({ properties }) => test(properties)).map(({ guid }) => guid);
+
+const overlayOf = (id: string) => required(valueOverlaysOf(CODE).find(overlay => overlay.id === id), `叠加项 ${id}`);
+
+// 分档字段：每家企业按地图的表达式通过了哪几档（应当正好一档），和按数值在 JS 里算的档不一样的
+function misbanded(id: string): string[] {
+  const bands = rangeBandsOf(required(rangeFieldOf(CODE, id), `分档字段 ${id}`));
+  const keys = [...bands.map(({ key }) => key), OTHER_ITEM];
+  const tests = keys.map(key => [key, passesWith({ [id]: [key] })] as const);
+  const expected = (value: unknown) =>
+    typeof value === 'number' && value >= 0
+      ? (bands.findLast(({ min }) => value >= min)?.key ?? OTHER_ITEM)
+      : OTHER_ITEM;
+  return enterprises.flatMap(({ guid, properties }) => {
+    const hits = tests.filter(([, test]) => test(properties)).map(([key]) => key);
+    const want = expected(properties[id]);
+    const right = hits.length === 1 && hits[0] === want;
+    return right ? [] : [`${guid} ${String(properties[id])}：落在 ${hits.join('、')}，应为 ${want}`];
+  });
+}
+
+// 过滤字段各项的名称
+const filterLabels = (id: string) =>
+  required(filterFieldsOf(CODE).find(field => field.id === id), `过滤字段 ${id}`).values.map(({ label }) => label);
+
+// 分档字段各档的下限
+const bandMins = (id: string) =>
+  rangeBandsOf(required(rangeFieldOf(CODE, id), `分档字段 ${id}`)).map(({ min }) => min);
+
+// 数据里这个属性的值有哪几种类型
+const typesOf = (id: string) => [...new Set(enterprises.map(({ properties }) => typeof properties[id]))].toSorted();
+
+// 详情有没有警示条
+const alerted = (properties: Properties) => featureAlert(CODE, properties) !== null;
+
+// 成立日期那一行
+const foundedRow = (properties: Properties) => featureRows(CODE, properties).filled.find(({ key }) => key === 'clrq');
 
 describe('企业点的登记和 Mock 的数据', () => {
   it('按行业类别（hylb）配色：字典的取值就是数据的 33 个行业，先后一样；图例不出专题标签，分类字段叫行业类别', () => {
@@ -61,7 +124,7 @@ describe('企业点的登记和 Mock 的数据', () => {
       return saturation < 0.3 || reds.some(red => hueGap(hue, red) < 20);
     });
 
-    expect(hueAndSaturation('#9AA0A6').saturation).toBeLessThan(0.3);
+    expect(hueAndSaturation(required(overlayOf('abnormal').tint, '异常的改色').color).saturation).toBeLessThan(0.3);
     expect(near.map(({ label, color: hex }) => `${label} ${hex}`)).toStrictEqual([]);
   });
 
@@ -80,6 +143,104 @@ describe('企业点的登记和 Mock 的数据', () => {
     expect(blank.length).toBeGreaterThan(0);
     expect(shown.length).toBeGreaterThan(0);
     expect(shown.length).toBe(enterprises.filter(({ properties }) => properties.djzt === NORMAL).length);
+  });
+
+  it('过滤字段依次是行业类别、登记状态、优质企业标签、参保人数、注册资本；人数、资本按档，最后是"没有值"', () => {
+    expect(filterFieldsOf(CODE).map(({ id, label }) => [id, label])).toStrictEqual([
+      [CLASS_FIELD, '行业类别'],
+      ['djzt', '登记状态'],
+      ['yzqybq', '优质企业标签'],
+      ['cbrs_num', '参保人数'],
+      ['zczb_num', '注册资本']
+    ]);
+    expect(filterLabels('yzqybq')).toStrictEqual([...file.tags, '无标签']);
+    expect(filterLabels('cbrs_num')).toStrictEqual(['10 人以下', '10～49 人', '50～99 人', '100 人以上', '没有值']);
+    expect(filterLabels('zczb_num')).toStrictEqual(['100 万以下', '100～499 万', '500～999 万', '1000 万以上', '没有值']);
+    // 档的边界和名称对得上
+    expect([bandMins('cbrs_num'), bandMins('zczb_num')]).toStrictEqual([
+      [0, 10, 50, 100],
+      [0, 100, 500, 1000]
+    ]);
+    // 分档字段不当取值字段用，取值字段也不当分档
+    expect([registeredFieldOf(CODE, 'cbrs_num'), rangeFieldOf(CODE, 'djzt')]).toStrictEqual([undefined, undefined]);
+  });
+
+  it('优质企业标签：取值就是数据的 4 种标签，按"/"的多值字段；只勾"无标签"时显示的正好是没有标签的企业', () => {
+    const field = registeredFieldOf(CODE, 'yzqybq');
+    const listed = guidsWhere(passesWith({ yzqybq: ['上市公司'] }));
+
+    expect([field?.values, field?.separator]).toStrictEqual([file.tags, '/']);
+    expect(guidsWhere(passesWith({ yzqybq: [OTHER_ITEM] }))).toStrictEqual(
+      guidsWhere(({ yzqybq }) => yzqybq === undefined)
+    );
+    expect(listed.length).toBeGreaterThan(0);
+    expect(listed).toStrictEqual(guidsWhere(({ yzqybq }) => String(yzqybq).split('/').includes('上市公司')));
+  });
+
+  it('参保人数、注册资本按档过滤：每家企业正好落在一档，和按数值算的一样；没有人数的算"没有值"，资本都有', () => {
+    const unbanded = (id: string) => guidsWhere(passesWith({ [id]: [OTHER_ITEM] }));
+
+    expect([typesOf('cbrs_num'), typesOf('zczb_num')]).toStrictEqual([['number', 'undefined'], ['number']]);
+    expect(misbanded('cbrs_num')).toStrictEqual([]);
+    expect(misbanded('zczb_num')).toStrictEqual([]);
+    expect(unbanded('cbrs_num').length).toBeGreaterThan(0);
+    expect(unbanded('cbrs_num')).toStrictEqual(guidsWhere(({ cbrs_num: count }) => count === undefined));
+    // Mock 没有缺注册资本的，"没有值"一家也没有；改了生成工具时这里提醒
+    expect(unbanded('zczb_num')).toStrictEqual([]);
+  });
+
+  it('异常：过滤的"异常"一组、详情的警示条、地图的置灰是同一组取值，按 MapLibre 求值对每一家企业结果一致', () => {
+    const spec = required(detailSpecOf(CODE), '企业点的详情字段');
+    const tint = overlayOf('abnormal');
+    const greyed = overlayMatcher(tint);
+    const grouped = passesWith({ djzt: ABNORMAL });
+    const group = registeredFieldOf(CODE, 'djzt')?.groups?.find(({ name }) => name === '异常');
+
+    expect(guidsWhere(properties => alerted(properties) !== greyed(properties))).toStrictEqual([]);
+    expect(guidsWhere(properties => alerted(properties) !== grouped(properties))).toStrictEqual([]);
+    expect(guidsWhere(alerted).length).toBeGreaterThan(0);
+    expect(guidsWhere(alerted)).toStrictEqual(guidsWhere(({ djzt }) => ABNORMAL.includes(String(djzt))));
+    expect([spec.alert?.field, tint.property]).toStrictEqual(['djzt', 'djzt']);
+    expect([group?.keys, spec.alert?.values, tint.values]).toStrictEqual([ABNORMAL, ABNORMAL, ABNORMAL]);
+    expect(featureAlert(CODE, { djzt: '异常：已注销' })).toBe('登记状态：异常：已注销');
+  });
+
+  it('优质企业的小标命中的正是有标签的企业，都是正常经营；默认过滤下看不到灰点，星都在', () => {
+    const quality = overlayOf('quality');
+    const starOn = overlayMatcher(quality);
+    const starred = guidsWhere(starOn);
+    const shown = passesWith(defaultFilterOf(filterFieldsOf(CODE)));
+    const greyed = overlayMatcher(overlayOf('abnormal'));
+    const shownGuids = new Set(guidsWhere(shown));
+
+    expect(valueOverlaysOf(CODE).map(({ id }) => id)).toStrictEqual(['abnormal', 'quality']);
+    expect([quality.property, quality.values, quality.separator]).toStrictEqual([
+      'yzqybq',
+      registeredFieldOf(CODE, 'yzqybq')?.values,
+      '/'
+    ]);
+    expect(starred.length).toBeGreaterThan(0);
+    expect(starred).toStrictEqual(guidsWhere(({ yzqybq }) => yzqybq !== undefined));
+    expect(guidsWhere(properties => starOn(properties) && properties.djzt !== NORMAL)).toStrictEqual([]);
+    expect(guidsWhere(properties => shown(properties) && greyed(properties))).toStrictEqual([]);
+    expect(starred.filter(guid => !shownGuids.has(guid))).toStrictEqual([]);
+  });
+
+  it('成立日期下面一行"成立 N 年"：有成立日期的都有年数，0 年照写；没有成立日期的整行"-"', () => {
+    const dated = enterprises.filter(({ properties }) => properties.clrq !== undefined);
+    const undated = enterprises.filter(({ properties }) => properties.clrq === undefined);
+    const wrong = dated.filter(
+      ({ properties }) => foundedRow(properties)?.secondary !== `成立 ${String(properties.clnx)} 年`
+    );
+    const filled = undated.filter(({ properties }) => {
+      const row = foundedRow(properties);
+      return row?.value !== null || row.secondary !== undefined;
+    });
+
+    expect(wrong.map(({ guid }) => guid)).toStrictEqual([]);
+    expect(dated.some(({ properties }) => properties.clnx === 0)).toBe(true);
+    expect(undated.length).toBeGreaterThan(0);
+    expect(filled.map(({ guid }) => guid)).toStrictEqual([]);
   });
 
   it('详情、标注、过滤登记的字段都是 Mock 给出的属性', () => {

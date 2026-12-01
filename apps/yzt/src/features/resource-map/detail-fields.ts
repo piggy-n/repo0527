@@ -1,3 +1,4 @@
+import { ENTERPRISE_ABNORMAL } from './class-dictionaries';
 import type { FieldFormat } from './field-format';
 
 // 点选详情的字段：按 code 登记，一个资源一行（标题和分类字段、字段的先后和叫法、必显、格式、附注、隐藏的字段、
@@ -81,7 +82,8 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
     { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
   ],
   // 企业点（演示的 Mock，字段照第二批设计的 3.3）：业务字段都必显，人数、资本、成立日期照原文显示；
-  // 只给过滤用的数值字段和成立年数不列
+  // 登记状态异常的标题下面一条警示（取值同过滤的异常一组和地图的置灰），成立日期下面一行"成立 N 年"
+  // （后端算好的 clnx，Mock 按当天算，前端不推算）；只给过滤用的数值字段和成立年数不列
   [
     'csxhjctb_qyjy',
     {
@@ -95,9 +97,10 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
         { field: 'yzqybq', label: '优质企业标签', always: true },
         { field: 'cbrs', label: '参保人数', always: true },
         { field: 'zczb', label: '注册资本', always: true },
-        { field: 'clrq', label: '成立日期', always: true }
+        { field: 'clrq', label: '成立日期', always: true, note: { field: 'clnx', prefix: '成立 ', suffix: ' 年' } }
       ],
-      hidden: ['cbrs_num', 'zczb_num', 'clnx']
+      hidden: ['cbrs_num', 'zczb_num', 'clnx'],
+      alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL }
     }
   ]
 ];

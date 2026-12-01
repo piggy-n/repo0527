@@ -5,6 +5,7 @@ import {
 } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import type { ResourceGeometry } from './catalog';
+import { ENTERPRISE_ABNORMAL, ENTERPRISE_TAGS } from './class-dictionaries';
 import type { PointReachStop } from './labels';
 import { containsCondition, matchExpression } from './match-expression';
 import {
@@ -93,7 +94,32 @@ export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, w
 // 产业面的空置（用户 2026-11-30：红色虚线外框加地块中间的徽标）：180 实测利用状态在用 873、空置 37、在建 25；
 // 产业点的 2 个空置先不标，要不要标待用户定
 const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([
-  ['csxhjctb_cya', [{ id: 'vacant', label: '空置', property: 'status', values: ['空置'] }]]
+  ['csxhjctb_cya', [{ id: 'vacant', label: '空置', property: 'status', values: ['空置'] }]],
+  // 企业点（演示的 Mock，docs/demo/industry-space.md）：异常的企业只把填充换成中灰，形状、大小、描边不变；有优质企业标签的
+  // 在点的右上角画一个金色五角星，不管几个标签只画一个（用户 2026-12-01 按推荐定）
+  [
+    'csxhjctb_qyjy',
+    [
+      {
+        id: 'abnormal',
+        label: '异常',
+        property: 'djzt',
+        values: ENTERPRISE_ABNORMAL,
+        outline: null,
+        badge: null,
+        tint: { color: '#9AA0A6' }
+      },
+      {
+        id: 'quality',
+        label: '优质企业',
+        property: 'yzqybq',
+        values: ENTERPRISE_TAGS,
+        separator: '/',
+        outline: null,
+        badge: { shape: 'star', color: '#F2A900' }
+      }
+    ]
+  ]
 ]);
 
 const NONE: readonly ValueOverlay[] = [];
