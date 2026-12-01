@@ -2,8 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import { computed, effectScope, shallowRef } from 'vue';
 import type { ViewKind } from '@mx/map-core';
-import type { ResourceTreeCategory } from '@/features/resource-map/api';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import type { ResourceLayerSetId } from '@/features/resource-map/composables/useResourceLayers';
 import {
   addedCodes,
@@ -15,6 +13,8 @@ import {
   withRemoved
 } from '@/features/resource-map/resource-layers';
 import type { SceneModel } from '@/features/scene-models/catalog';
+import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 import { type CurrentLayers, useCurrentLayers } from './useCurrentLayers';
 

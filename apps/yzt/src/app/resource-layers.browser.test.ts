@@ -3,7 +3,6 @@ import { type CameraState, type MapLibreMapOptions, MapLibreView, MapSession, ty
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import type { FeatureFilter } from '@/features/resource-map/feature-filter';
 import { pointsInBox } from '@/features/resource-map/feature-query';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
@@ -17,6 +16,7 @@ import {
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
 import { selectionGroup } from '@/features/resource-map/selection-style';
 import { resourceHighlightStyle } from '@/features/resource-map/style-registry';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素、读画面，只有 app 和 MapLibre 适配器能导入 maplibre-gl

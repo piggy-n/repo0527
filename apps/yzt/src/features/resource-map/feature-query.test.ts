@@ -13,8 +13,8 @@ import type {
 import { isValidPolygonal, QUERY_VERTEX_LIMIT, screenBoxPolygon, vertexCount } from '@mx/map-tools';
 import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
-import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
-import { buildCatalog } from './catalog';
+import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,

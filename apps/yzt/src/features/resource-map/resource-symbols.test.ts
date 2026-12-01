@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { createMemoryStore } from '@/shared/storage/key-value-store';
 import { createTestPreferenceScope } from '@/shared/storage/testing';
 import { PREFERENCE_WRITE_DEBOUNCE } from '@/shared/storage/use-preference';
-import type { ResourceTreeLayer } from './api';
-import { buildCatalog } from './catalog';
 import { useResourceSymbols } from './composables/useResourceSymbols';
 import { POINT_SHAPE_NAMES } from './point-shapes';
 import {

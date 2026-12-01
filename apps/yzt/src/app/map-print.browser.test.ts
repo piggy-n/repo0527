@@ -3,7 +3,6 @@ import { type CameraState, MapLibreView, MapSession, type StyleGroup } from '@mx
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import { LANDUSE_GROUPS } from '@/features/resource-map/landuse';
 import { printEntries, renderedClasses, resourcePrintBlocks } from '@/features/resource-map/print-legend';
 import {
@@ -15,6 +14,7 @@ import {
 import { boundaryPrintBlock } from '@/shared/map/boundary/boundary-print';
 import { composePrintImage } from '@/shared/map/print/print-image';
 import type { PrintLegendBlock } from '@/shared/map/print/print-legend';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 
 // 地图打印（ADR 0174）放在真实的 MapLibre 上：截图、整屏查画出来的取值、合成带图例的图片。
 // 数据换成内联 GeoJSON；测试页面没有普惠体，文字按后备字体画，这里只看排法和颜色

@@ -7,7 +7,7 @@ import {
   type VectorSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
-import type { Resource, ResourceGeometry } from './catalog';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { labeledCodes, labelFieldsOf } from './label-fields';
 import {
   codeDefaultLabel,

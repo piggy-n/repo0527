@@ -12,7 +12,6 @@ import { useResourcePanelLayout } from '@/features/resource-map/composables/useR
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
 import { resourceRequests } from '@/features/resource-map/layer-panel';
 import { printEntries, renderedClasses, resourcePrintBlocks } from '@/features/resource-map/print-legend';
-import { useResourceCatalogQuery } from '@/features/resource-map/queries';
 import { roamPlaceOf } from '@/features/scene-models/catalog';
 import { modelPrintBlock, printedModels } from '@/features/scene-models/print-legend';
 import { IndoorMapDialog } from '@/features/scene-models/components/IndoorMapDialog';
@@ -59,6 +58,7 @@ import { useMapLoadMarks } from '@/shared/map/useMapLoadMarks';
 import { useSwitchTo3dMarks } from '@/shared/map/useSwitchTo3dMarks';
 import { MapViewControls } from '@/shared/map/view-controls/MapViewControls';
 import { SCROLL_ZOOM_RATES } from '@/shared/map/view-controls/zoom';
+import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
 import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './CurrentMapPage.module.scss';
 import { CurrentMapLayerPanel } from './layer-panel/CurrentMapLayerPanel';

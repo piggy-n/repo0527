@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
-import type { ResourceTreeLayer } from './api';
-import { buildCatalog } from './catalog';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import type { FeatureFilter } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';

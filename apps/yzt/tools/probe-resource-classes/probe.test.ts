@@ -290,7 +290,7 @@ async function loadRegistry(): Promise<RegistryModule> {
 
 describe('和样式登记表一致', () => {
   it('跳过的低级别等于资源的最小显示级别：两边多一个、少一个都不行', () => {
-    const file = new URL('../../src/features/resource-map/resource-min-zooms.json', import.meta.url);
+    const file = new URL('../../src/shared/resource-catalog/resource-min-zooms.json', import.meta.url);
     expect(ZOOM_FLOORS).toStrictEqual(JSON.parse(readFileSync(file, 'utf8')));
   });
 

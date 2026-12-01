@@ -13,7 +13,7 @@
 | 瓦片里的图层名例外 | `style-registry.ts` 的 `SOURCE_LAYER_EXCEPTIONS` | 默认等于 `<code>_<年份>`，不一样时登记，否则地图上什么也不画 | 0041 |
 | 标注字段 | `src/features/resource-map/label-fields.ts` 的 `ROWS`、`FIELD_NAMES` | 一个资源一行，第一个是默认字段；只列瓦片里有的、业务上看得懂的 | 0160 |
 | 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173 |
-| 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
+| 最小显示级别 | `src/shared/resource-catalog/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
 | 默认符号 | `src/features/resource-map/resource-symbol-defaults.json` | 只由 `symbols:import` 写入（[storage.md](../modules/storage.md)"发布的默认符号"） | 0154 |
 | 规则清单 | `style-registry.test.ts` 的 `RULE_CODES`，`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`，`tools/probe-resource-classes/tile-check.test.ts` 里 `rules` 的个数 | 加、删分类规则时三处一起改，测试保证和登记表一致 | 0123 |
 

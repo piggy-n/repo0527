@@ -18,8 +18,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
-import type { ResourceTreeCategory, ResourceTreeLayer } from '../api';
-import { buildCatalog } from '../catalog';
+import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { NO_FILTER } from '../feature-filter';
 import { CLASS_FIELD } from '../filter-fields';
 import type { PickCandidate } from '../feature-query';

@@ -54,7 +54,7 @@
 |---|---|---|---|---|
 | 三维模型清单 | `dist/3dt/manifest.json` | `apps/yzt/public/3dt/manifest.json`（全集）；构建时设了部署站点 `YZT_SITE` 的，去掉 `apps/yzt/tools/site/sites.json` 里这台服务器缺的模型 | 资源图层面板的目录里列出哪些三维模型、在哪个市、什么类型；格式由代码里的 zod 校验，逐项说明和按站点发布见 [3dt-manifest.md](3dt-manifest.md) | 0081、0149、0164 |
 | 三维的设备档位 | `dist/scene-tier.json` | `apps/yzt/public/scene-tier.json` | 瓦片缓存、每帧上传、泼溅预算用哪一档：`auto`（按型号查显存定档，仓库发布的就是它）、`low`、`standard`、`high`、`workstation`，读不到时按 `auto`；一个浏览器可以用地址栏的 `?scene-tier=` 自己设定、代替这个文件；逐项说明见 [scene-tier.md](scene-tier.md) | 0155、0166 |
-| 资源的最小显示级别 | `dist/resource-min-zooms.json` | `apps/yzt/src/features/resource-map/resource-min-zooms.json` | 每个资源放大到几级才显示；读不到或格式不对时用构建时带上的，`VITE_RESOURCE_MIN_ZOOM_ENABLED=false` 时不读 | 0132、0137 |
+| 资源的最小显示级别 | `dist/resource-min-zooms.json` | `apps/yzt/src/shared/resource-catalog/resource-min-zooms.json` | 每个资源放大到几级才显示；读不到或格式不对时用构建时带上的，`VITE_RESOURCE_MIN_ZOOM_ENABLED=false` 时不读 | 0132、0137 |
 
 ## 开发和工具用的环境变量
 

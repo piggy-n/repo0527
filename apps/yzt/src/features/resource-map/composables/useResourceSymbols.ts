@@ -1,7 +1,7 @@
 import { computed, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
+import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
-import type { Resource, ResourceCatalog } from '../catalog';
 import { classItems } from '../classification';
 import { labelFieldsOf } from '../label-fields';
 import {

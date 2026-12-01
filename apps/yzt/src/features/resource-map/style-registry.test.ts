@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
-import type { Resource, ResourceGeometry } from './catalog';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { classItems, OTHER_ITEM } from './classification';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';

@@ -1,5 +1,5 @@
 import { createExpression, type StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { Resource, ResourceGeometry } from './catalog';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import {
   BASIN_TYPES,
   BOUNDARY_TYPES,
@@ -194,9 +194,6 @@ export function resourceStyle(code: string): ResourceStyle {
 
 /** 新出现的资源的透明度：100%（ADR 0053 第 6 节；旧项目是 0.9）。已经存下的透明度保留原值 */
 export const DEFAULT_OPACITY = 1;
-
-/** 数据源的最大级别：更高的级别由 MapLibre 放大，不再向后端请求 */
-export const SOURCE_MAXZOOM = 15;
 
 /** 瓦片集名，也是瓦片地址的一段 */
 export function tilesetOf(code: string, year: number): string {

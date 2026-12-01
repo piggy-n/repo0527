@@ -4,8 +4,6 @@ import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
 import { ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, effectScope, nextTick, shallowRef, watchEffect } from 'vue';
-import type { ResourceTreeCategory } from '@/features/resource-map/api';
-import { buildCatalog, type ResourceCatalog } from '@/features/resource-map/catalog';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
 import { type ResourceLayers, useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
@@ -18,6 +16,8 @@ import { type SceneModels, useSceneModels } from '@/features/scene-models/compos
 import { LAYER_HINTS, type LayerHint } from '@/shared/config/layer-hints';
 import { ALL_REQUEST_KINDS } from '@/shared/map/request-status/request-status';
 import type { RequestStatus } from '@/shared/map/request-status/useRequestStatus';
+import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
+import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 import { LayerPopover } from '@/shared/map/layer-panel/LayerPopover';
 import { PanelToolbar } from '@/shared/map/layer-panel/PanelToolbar';

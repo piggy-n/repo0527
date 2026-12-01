@@ -4,8 +4,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import { ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it } from 'vitest';
 import { defineComponent, nextTick, shallowRef } from 'vue';
-import type { ResourceTreeCategory } from '../api';
-import { buildCatalog, type ResourceCatalog } from '../catalog';
+import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
+import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { type ResourceLayers, useResourceLayers } from '../composables/useResourceLayers';
 import { BatchYearSelect } from './BatchYearSelect';
 

@@ -3,7 +3,7 @@ import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { defineComponent, h, nextTick, shallowRef } from 'vue';
 import { LayerPopover } from '@/shared/map/layer-panel/LayerPopover';
-import { buildCatalog } from '../catalog';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceSymbols } from '../composables/useResourceSymbols';
 import { SymbolEditor } from './SymbolEditor';
 

@@ -12,8 +12,8 @@ import type {
 } from '@mx/map-core';
 import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-tools';
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { type FeatureRecord, isFeatureGuid } from './api';
-import type { Resource, ResourceGeometry } from './catalog';
 import { type FeatureFilter, featurePasses } from './feature-filter';
 import { isLabelLayer } from './labels';
 import { LANDUSE_FIELD_LABELS } from './landuse';

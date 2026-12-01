@@ -3,10 +3,10 @@ import { ElColorPicker, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, shallowRef } from 'vue';
 import type { SymbolTarget } from '../resource-symbols';
-import type { ResourceTreeLayer } from '../api';
-import { buildCatalog } from '../catalog';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
 import { COLOR_PRESETS } from '../palette';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 import { SymbolEditor } from './SymbolEditor';
 

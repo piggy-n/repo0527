@@ -2,8 +2,8 @@
 import type { SourceActivity } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
 import { type CatalogNode, expandedByDefault, leavesOf } from '@/shared/map/layer-panel/catalog-tree';
-import type { ResourceTreeCategory } from './api';
-import { buildCatalog } from './catalog';
+import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { currentLayers, resourceCatalogNodes, resourceCodeOfKey, resourceKey, resourceRequests } from './layer-panel';
 import {
   EMPTY_RESOURCE_LAYERS,

@@ -1,7 +1,7 @@
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { shallowRef } from 'vue';
-import { buildCatalog } from '../catalog';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { OTHER_ITEM } from '../classification';
 import { type FeatureFilter as Filter, NO_FILTER, normalizedFilter } from '../feature-filter';
 import { CLASS_FIELD, filterFieldsOf } from '../filter-fields';

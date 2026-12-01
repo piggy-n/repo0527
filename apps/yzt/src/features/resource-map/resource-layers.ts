@@ -5,7 +5,8 @@ import {
   type VectorSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
-import type { Resource, ResourceCatalog, ResourceGeometry } from './catalog';
+import type { Resource, ResourceCatalog, ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import { SOURCE_MAXZOOM } from '@/shared/resource-catalog/min-zooms';
 import { type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
 import { filterFieldsOf } from './filter-fields';
 import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resourceLabelLayer } from './labels';
@@ -17,7 +18,6 @@ import {
   resourceLabel,
   resourceStyleLayers,
   resourceStyle,
-  SOURCE_MAXZOOM,
   sourceLayerOf,
   tilesetOf
 } from './style-registry';

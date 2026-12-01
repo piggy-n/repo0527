@@ -1,7 +1,7 @@
 import type { ExpressionSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
-import type { Resource, ResourceGeometry } from './catalog';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { labelFieldsOf } from './label-fields';
 import { type PointShape, shapeReach } from './point-shapes';
 import { normalizeColor, sdfOpacity, sizeStops, type SymbolSize } from './symbols';

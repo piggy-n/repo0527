@@ -1,8 +1,8 @@
-import { buildCatalog } from '@/features/resource-map/catalog';
 import { sceneManifestSchema } from '@/features/scene-models/api';
 import { buildModelCatalog } from '@/features/scene-models/catalog';
 import { type BasemapId, type BasemapThumbnail, basemapThumbnails } from '@/shared/map/basemap/basemap-style';
 import type { RequestItem } from '@/shared/map/request-status/request-status';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import imagery from './sample-imagery.svg?url';
 import vector from './sample-vector.svg?url';
 

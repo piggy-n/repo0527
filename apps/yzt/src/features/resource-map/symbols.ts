@@ -6,7 +6,7 @@ import {
   type SymbolLayerSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleImages } from '@mx/map-core';
-import type { ResourceGeometry } from './catalog';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { ClassItem, SymbolClasses } from './classification';
 import {
   BLANK_PATTERN_IMAGE_ID,

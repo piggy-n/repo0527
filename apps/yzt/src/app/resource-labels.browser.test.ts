@@ -3,7 +3,6 @@ import { type CameraState, MapLibreView, MapSession, type StyleGroup, type ToolV
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import { type PickResource, pickResources, planIdentify } from '@/features/resource-map/feature-query';
 import { selectionLabelsGroup } from '@/features/resource-map/labels';
 import {
@@ -16,6 +15,7 @@ import {
 } from '@/features/resource-map/resource-layers';
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
 import { pointMarkOf } from '@/features/resource-map/style-registry';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 
 // 资源的标注放在真实 MapLibre 上（ADR 0160）：推导出的 resources、resource-labels、selection-labels 分组，数据换成内联 GeoJSON。
 // 样式不写 glyphs；测试页面没有加载普惠体，文字按后备字体画，这里只看放置、过滤、点选和字形请求，不看字形

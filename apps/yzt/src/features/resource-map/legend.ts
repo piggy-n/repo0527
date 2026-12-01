@@ -1,5 +1,5 @@
 import { Color } from '@maplibre/maplibre-gl-style-spec';
-import type { Resource, ResourceGeometry } from './catalog';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
 import { type FeatureFilter, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
