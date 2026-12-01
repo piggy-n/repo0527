@@ -674,6 +674,13 @@ function defaultLabelFields(code: string): { readonly name: readonly string[]; r
   return { name: ['zldwmc', 'name'], category: [] };
 }
 
+// 属性按小写的字段名：原来的字段名和值
+type FieldEntries = ReadonlyMap<string, { readonly key: string; readonly value: unknown }>;
+
+function fieldEntries(properties: Readonly<FeatureRecord>): FieldEntries {
+  return new Map(Object.entries(properties).map(([key, value]) => [key.toLowerCase(), { key, value }]));
+}
+
 // 字段编码大小写不敏感，同字段行的中文名
 function firstText(properties: Readonly<FeatureRecord>, keys: readonly string[]): string | null {
   const values = new Map(Object.entries(properties).map(([key, value]) => [key.toLowerCase(), value]));
@@ -747,6 +754,27 @@ function registeredRow(field: DetailField, key: string, value: unknown): Feature
   return secondary === undefined ? { key, label, value: text } : { key, label, value: text, secondary };
 }
 
+/** 警示条的文字"叫法：原值"：登记了警示条、取值命中时有，原值照写不改写；否则为 null */
+export function featureAlert(
+  code: string,
+  properties: Readonly<FeatureRecord>,
+  spec: DetailSpec | null = detailSpecOf(code)
+): string | null {
+  if (!spec?.alert) {
+    return null;
+  }
+  const { field, values } = spec.alert;
+  // 只认整个取值相等的字符串，同叠加项的 match
+  const value = fieldEntries(properties).get(field)?.value;
+  if (typeof value !== 'string' || !values.includes(value)) {
+    return null;
+  }
+  // 叫法用登记的，没写时同没登记叫法的字段
+  const label =
+    spec.fields.find(item => item.field === field)?.label ?? LANDUSE_FIELD_LABELS[field.toUpperCase()] ?? field;
+  return `${label}：${value}`;
+}
+
 /**
  * 详情的字段行，没有值的另放一组。没登记的资源按接口返回的顺序；登记了的，登记的字段按登记的顺序排在前面，
  * 没列出的按接口返回的顺序接在后面，隐藏的不列
@@ -767,7 +795,7 @@ export function featureRows(
   };
   const listed = new Set<string>();
   if (spec) {
-    const entries = new Map(Object.entries(properties).map(([key, value]) => [key.toLowerCase(), { key, value }]));
+    const entries = fieldEntries(properties);
     for (const field of spec.fields) {
       listed.add(field.field);
       const entry = entries.get(field.field);

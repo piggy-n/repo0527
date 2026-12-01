@@ -2,13 +2,15 @@ import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import { ElIcon, ElTooltip } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, type VNode, watch } from 'vue';
+import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { FeatureRecord } from '../api';
+import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
+  featureAlert,
   featureLabel,
   type FeatureRow,
   featureRows,
@@ -54,10 +56,20 @@ function countOf({ mode, candidates, pages }: CandidateList): string {
   return mode === 'box' ? `地图上已画出的 ${candidates.length} 个` : `共 ${candidates.length} 个`;
 }
 
-// 提示条：说明、警告、出错，可以带一个操作（如重试）
-function renderNotice(tone: NoticeTone, text: string, action?: { readonly label: string; readonly run: () => void }) {
+// 提示条：说明、警告、出错，可以带一个操作（如重试）；和别的按条件出现的块并列时给 key
+function renderNotice(
+  tone: NoticeTone,
+  text: string,
+  action?: { readonly label: string; readonly run: () => void },
+  key?: string
+) {
   return (
-    <div class={[styles.notice, styles[tone]]} role={tone === 'error' ? 'alert' : undefined} data-notice={tone}>
+    <div
+      key={key}
+      class={[styles.notice, styles[tone]]}
+      role={tone === 'error' ? 'alert' : undefined}
+      data-notice={tone}
+    >
       <SvgIcon class={styles.noticeIcon} name={NOTICE_ICONS[tone]} size={14} />
       <span class={styles.noticeText}>{text}</span>
       {action && (
@@ -123,7 +135,9 @@ const renderRow = ({ key, label, value, secondary }: FeatureRow) => (
 export const FeatureDetailPanel = defineComponent({
   name: 'FeatureDetailPanel',
   props: {
-    pick: { type: Object as PropType<FeaturePick>, required: true }
+    pick: { type: Object as PropType<FeaturePick>, required: true },
+    /** 详情字段的登记，按 code；不传时用登记表，开发页的样例传自己的 */
+    specOf: { type: Function as PropType<DetailSpecOf>, default: detailSpecOf }
   },
   setup(props) {
     // 很快结束的识别和加载不显示提示（.claude/rules/ui.md"加载状态"）
@@ -163,7 +177,7 @@ export const FeatureDetailPanel = defineComponent({
     const showEmpty = ref(false);
 
     const renderRows = (code: string, properties: Readonly<FeatureRecord>) => {
-      const { filled, empty } = featureRows(code, properties);
+      const { filled, empty } = featureRows(code, properties, props.specOf(code));
       let summary = '';
       if (!showEmpty.value) {
         summary = filled.length > 0 ? `另有 ${empty.length} 个字段没有值` : `${empty.length} 个字段都没有值`;
@@ -208,6 +222,7 @@ export const FeatureDetailPanel = defineComponent({
     const renderCandidates = (list: CandidateList, more: MoreStatus) => {
       const { mode, target, pages } = list;
       const { code, name } = target.resource;
+      const spec = props.specOf(code);
       return (
         <>
           {renderTitle(mode === 'box' ? `框选 · ${name}` : name, `${target.year} · ${countOf(list)}`)}
@@ -223,7 +238,7 @@ export const FeatureDetailPanel = defineComponent({
           >
             <ul class={styles.candidates} style={wrapperProps.value.style}>
               {visible.value.map(({ data: candidate, index }) => {
-                const label = featureLabel(code, candidate.properties);
+                const label = featureLabel(code, candidate.properties, spec);
                 return (
                   <li key={candidate.key}>
                     <button type="button" class={styles.candidate} onClick={() => choose(index)}>
@@ -266,7 +281,10 @@ export const FeatureDetailPanel = defineComponent({
       const { resource, year } = candidate.target;
       // 详情到了用完整的属性，之前先用识别时拿到的
       const properties = status?.kind === 'ready' ? status.detail.properties : candidate.properties;
-      const title = featureLabel(resource.code, properties).name ?? resource.name;
+      const spec = props.specOf(resource.code);
+      const title = featureLabel(resource.code, properties, spec).name ?? resource.name;
+      // 警示条在标题下面、字段前面，和标题一样先按识别时的属性
+      const alert = featureAlert(resource.code, properties, spec);
       const actions: VNode[] = [];
       if (canGoBack) {
         actions.push(
@@ -295,7 +313,8 @@ export const FeatureDetailPanel = defineComponent({
       return (
         <>
           {renderTitle(title, `${resource.name} · ${year}`, actions, unsupported ? renderUnsupportedHint() : undefined)}
-          {renderDetailBody(candidate)}
+          {alert !== null && renderNotice('warning', alert, undefined, 'alert')}
+          <Fragment key="body">{renderDetailBody(candidate)}</Fragment>
         </>
       );
     };

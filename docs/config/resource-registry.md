@@ -13,7 +13,7 @@
 | 瓦片里的图层名例外 | `style-registry.ts` 的 `SOURCE_LAYER_EXCEPTIONS` | 默认等于 `<code>_<年份>`，不一样时登记，否则地图上什么也不画 | 0041 |
 | 标注字段 | `src/features/resource-map/label-fields.ts` 的 `ROWS`、`FIELD_NAMES` | 一个资源一行，第一个是默认字段；只列瓦片里有的、业务上看得懂的 | 0160 |
 | 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查，多值字段加分隔符 `separator`；可以另加取值的分组 `groups`、新出现时的默认勾选 `initial`、兜底一项的叫法 `otherLabel`；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173 |
-| 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、隐藏的字段；见"详情字段怎么选" | 0047 |
+| 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、隐藏的字段、警示条；见"详情字段怎么选" | 0047 |
 | 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | — |
 | 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边和徽标；见"叠加项怎么登记" | — |
 | 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
@@ -129,13 +129,15 @@ ADR 0173 的规则：
 | `fields[].always` | 没有值时也留在有值的一组，显示"-"；属性里没有这个字段时也列出 | 没有值时放进收起的"没有值"一组 |
 | `fields[].format` | 取值的格式，现在只有面积 `{ kind: 'area', zeroIsEmpty? }` | 原样显示 |
 | `hidden` | 不列出的字段 | 只隐藏 `guid`、`geom`、`geometry` |
+| `alert` | 警示条 `{ field, values }`：这个字段的取值是其中一个（整个取值相等）时，详情标题下面一条橙色的警告，写"叫法：原值" | 没有警示条 |
 
 - 没有值：`null`、空串、`-9999`、`-999`（数字或字符串）；"-"可能有意义，算有值
 - 面积（`field-format.ts` 的 `formatArea`）：第一行平方米取整，第二行灰色的公顷和亩，最多两位小数，1 亩 = 10000/15 平方米，如"12,085 平方米"、"1.21 公顷 · 18.13 亩"；`null`、空串、小于 0（含 `-9999`）是没有值，不是数字的原样显示。`zeroIsEmpty: true` 时 0 也是没有值，只给不会是 0 的量用（占地面积），扣除地类面积这类 0 有意义的不开
 - 选字段：业务字段在前（产业面是空间类型、利用状态、产业阶段、产业类型、占地面积，都必显），后面接沿用三调叫法的字段；和别的字段重复的（`cc` 和 `ccn`）、全是同一个占位值的（`changetype` 全是"-"）放进 `hidden`；含义不明的不登记，按接口的顺序显示编码
 - 标题字段要是瓦片里有的：14 级以上的候选用瓦片的属性
 - 叫法：同一个属性在详情、标注、过滤、专题里叫法一致，`label-fields.test.ts` 检查（只看写了 `label` 的字段）
-- 登记检查（`detail-fields.test.ts`）：字段名是小写、不重复；隐藏的字段是小写、不在 `fields` 里；`title`、`category` 的字段都在 `fields` 里；`PROBED` 里列了的资源，登记和隐藏的字段都要是探查到的属性，新登记的资源把探查到的属性也加进去
+- 警示条（`feature-query.ts` 的 `featureAlert`）：字段要在 `fields` 里，叫法用登记的；只认整个取值相等的字符串（同叠加项），原值照写、不改写；详情到了以前按候选的属性（14 级以上是瓦片的），到了按完整的属性；只是显示，不影响过滤和点选。和叠加项分开登记：同一组取值又要在地图上标出来、在过滤里成组时，取值写成一个常量，几处共用
+- 登记检查（`detail-fields.test.ts`）：字段名是小写、不重复；隐藏的字段是小写、不在 `fields` 里；`title`、`category` 的字段都在 `fields` 里；`PROBED` 里列了的资源，登记和隐藏的字段都要是探查到的属性，新登记的资源把探查到的属性也加进去；警示条的字段在 `fields` 里、取值不为空不重复，字段能过滤时取值都在过滤字段的取值里
 
 ### 专题怎么登记
 
