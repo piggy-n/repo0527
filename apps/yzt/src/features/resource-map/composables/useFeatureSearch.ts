@@ -173,7 +173,8 @@ export function useFeatureSearch(resources: Pick<ResourceLayers, 'state' | 'conf
     }
     return {
       kind: 'results',
-      key: first.key,
+      // 条件相同的两次输入共用一个查询，批次里记的是先到的那次；不是旧结果时写这次的
+      key: stale ? first.key : search,
       candidates: listed.value,
       total: last.total,
       scanned: Math.min(last.loaded * SEARCH_PAGE_SIZE, last.total),
@@ -194,14 +195,15 @@ export function useFeatureSearch(resources: Pick<ResourceLayers, 'state' | 'conf
     start();
   };
 
+  // 条件比的是拼出的条件：只差会被去掉的字符、代码的大小写时查询的 key 不变，查询不会自己重查
   const submit = () => {
     stop();
-    const next = keyword.value.trim();
-    if (next !== submitted.value) {
-      submitted.value = next;
-      return;
-    }
-    if (state.value.kind === 'failed') {
+    const failed = state.value.kind === 'failed';
+    const before = key.value;
+    submitted.value = keyword.value.trim();
+    const after = key.value;
+    const same = before && after && before.layerCode === after.layerCode && before.conditions === after.conditions;
+    if (failed && same) {
       void query.refetch();
     }
   };
