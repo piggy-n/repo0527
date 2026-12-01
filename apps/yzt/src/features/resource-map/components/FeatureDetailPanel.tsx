@@ -102,12 +102,16 @@ function renderTitle(title: string, meta: string, actions: VNode[] = [], hint?: 
   );
 }
 
-// 字段名表里没有的显示字段编码；没有值的显示灰色的 -
-const renderRow = ({ key, label, value }: FeatureRow) => (
+// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算的（面积）下面再一行灰色的，数字不从中间断开
+const renderRow = ({ key, label, value, secondary }: FeatureRow) => (
   <div key={key} class={styles.row}>
     <dt title={label ?? key}>{label ?? <span class={styles.code}>{key}</span>}</dt>
-    <dd class={value === null && styles.dim} data-empty={value === null || undefined}>
+    <dd
+      class={[value === null && styles.dim, secondary !== undefined && styles.measured]}
+      data-empty={value === null || undefined}
+    >
       {value ?? '-'}
+      {secondary !== undefined && <span class={styles.secondary}>{secondary}</span>}
     </dd>
   </div>
 );
@@ -158,8 +162,8 @@ export const FeatureDetailPanel = defineComponent({
     // 没有值的字段默认收起；展开后换了要素仍展开，面板关闭时恢复
     const showEmpty = ref(false);
 
-    const renderRows = (properties: Readonly<FeatureRecord>) => {
-      const { filled, empty } = featureRows(properties);
+    const renderRows = (code: string, properties: Readonly<FeatureRecord>) => {
+      const { filled, empty } = featureRows(code, properties);
       let summary = '';
       if (!showEmpty.value) {
         summary = filled.length > 0 ? `另有 ${empty.length} 个字段没有值` : `${empty.length} 个字段都没有值`;
@@ -239,11 +243,12 @@ export const FeatureDetailPanel = defineComponent({
 
     const renderDetailBody = (candidate: PickCandidate) => {
       const status = props.pick.detail.value;
+      const { code } = candidate.target.resource;
       switch (status?.kind) {
         case 'ready':
-          return renderRows(status.detail.properties);
+          return renderRows(code, status.detail.properties);
         case 'unsupported':
-          return renderRows(candidate.properties);
+          return renderRows(code, candidate.properties);
         case 'failed':
           return renderNotice('error', `详情加载失败：${messageOf(status.error)}`, {
             label: '重试',

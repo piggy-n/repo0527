@@ -14,7 +14,9 @@ import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import { type FeatureRecord, isFeatureGuid } from './api';
 import type { Resource, ResourceGeometry } from './catalog';
+import { type DetailField, type DetailSpec, detailSpecOf } from './detail-fields';
 import { type FeatureFilter, featurePasses } from './feature-filter';
+import { formatFieldValue, plainText } from './field-format';
 import { isLabelLayer } from './labels';
 import { LANDUSE_FIELD_LABELS } from './landuse';
 import { markDistance } from './point-shapes';
@@ -649,8 +651,9 @@ export function isEmptyValue(value: unknown): boolean {
   return PLACEHOLDERS.has(value);
 }
 
-// 名称、分类按资源取哪些字段，按顺序取第一个有值的（设计稿 5D.6）
-function labelFieldsOf(code: string): { readonly name: readonly string[]; readonly category: readonly string[] } {
+// 没登记详情字段的资源，名称、分类取哪些字段，按顺序取第一个有值的（设计稿 5D.6）：地类取地类名称和编码，
+// 城市现状数据取 name、没有时取分类名称，分类取 type、没有时取分类名称，其他取坐落单位名称或 name、没有分类
+function defaultLabelFields(code: string): { readonly name: readonly string[]; readonly category: readonly string[] } {
   if (isLanduse(code)) {
     return { name: ['dlmc'], category: ['dlbm'] };
   }
@@ -680,9 +683,13 @@ export interface FeatureLabel {
   readonly category: string | null;
 }
 
-/** 名称：地类取地类名称，城市现状数据取 name、没有时取分类名称，其他取坐落单位名称或 name；分类：地类编码，城市现状数据的 type 或分类名称 */
-export function featureLabel(code: string, properties: Readonly<FeatureRecord>): FeatureLabel {
-  const fields = labelFieldsOf(code);
+/** 名称和分类：登记了详情字段的按登记的标题、分类字段，没登记的按资源的前缀（defaultLabelFields） */
+export function featureLabel(
+  code: string,
+  properties: Readonly<FeatureRecord>,
+  spec: DetailSpec | null = detailSpecOf(code)
+): FeatureLabel {
+  const fields = spec ? { name: spec.title, category: spec.category } : defaultLabelFields(code);
   const name = firstText(properties, fields.name);
   const category = firstText(properties, fields.category);
   return { name, category: category === name ? null : category };
@@ -691,13 +698,15 @@ export function featureLabel(code: string, properties: Readonly<FeatureRecord>):
 /** 详情的一行 */
 export interface FeatureRow {
   readonly key: string;
-  /** 字段名表里没有时为 null，显示字段编码 */
+  /** 没登记叫法、字段名表里也没有时为 null，显示字段编码 */
   readonly label: string | null;
   /** 没有值时为 null */
   readonly value: string | null;
+  /** 值下面灰色的第二行（面积的换算） */
+  readonly secondary?: string;
 }
 
-/** 详情的字段：有值的和没有值的分开，各自按接口返回的顺序 */
+/** 详情的字段：有值的和没有值的分开；必显的字段没有值时也在有值的一组 */
 export interface FeatureRows {
   readonly filled: readonly FeatureRow[];
   readonly empty: readonly FeatureRow[];
@@ -706,19 +715,63 @@ export interface FeatureRows {
 // 主键和几何不在详情里列出
 const HIDDEN_FIELDS = new Set(['guid', 'geom', 'geometry']);
 
-/** 详情的字段行：字段名按三调的字段名表（大小写不敏感），所有资源都用；没有值的另放一组 */
-export function featureRows(properties: Readonly<FeatureRecord>): FeatureRows {
+// 没登记叫法和格式的字段：叫法查三调的字段名表（大小写不敏感），没有值时为 null
+function plainRow(key: string, value: unknown): FeatureRow {
+  const label = LANDUSE_FIELD_LABELS[key.toUpperCase()] ?? null;
+  return { key, label, value: isEmptyValue(value) ? null : plainText(value) };
+}
+
+// 登记的字段：叫法先用登记的，格式按登记的
+function registeredRow(field: DetailField, key: string, value: unknown): FeatureRow {
+  const plain = plainRow(key, value);
+  const label = field.label ?? plain.label;
+  if (!field.format) {
+    return { ...plain, label };
+  }
+  const formatted = formatFieldValue(field.format, value);
+  if (!formatted) {
+    return { key, label, value: null };
+  }
+  const { text, secondary } = formatted;
+  return secondary === undefined ? { key, label, value: text } : { key, label, value: text, secondary };
+}
+
+/**
+ * 详情的字段行，没有值的另放一组。没登记的资源按接口返回的顺序；登记了的，登记的字段按登记的顺序排在前面，
+ * 没列出的按接口返回的顺序接在后面，隐藏的不列
+ */
+export function featureRows(
+  code: string,
+  properties: Readonly<FeatureRecord>,
+  spec: DetailSpec | null = detailSpecOf(code)
+): FeatureRows {
   const filled: FeatureRow[] = [];
   const empty: FeatureRow[] = [];
-  for (const [key, value] of Object.entries(properties)) {
-    if (HIDDEN_FIELDS.has(key.toLowerCase())) {
-      continue;
-    }
-    const label = LANDUSE_FIELD_LABELS[key.toUpperCase()] ?? null;
-    if (isEmptyValue(value)) {
-      empty.push({ key, label, value: null });
+  const add = (row: FeatureRow, always = false) => {
+    if (always || row.value !== null) {
+      filled.push(row);
     } else {
-      filled.push({ key, label, value: typeof value === 'string' ? value : JSON.stringify(value) });
+      empty.push(row);
+    }
+  };
+  const listed = new Set<string>();
+  if (spec) {
+    const entries = new Map(Object.entries(properties).map(([key, value]) => [key.toLowerCase(), { key, value }]));
+    for (const field of spec.fields) {
+      listed.add(field.field);
+      const entry = entries.get(field.field);
+      if (entry) {
+        add(registeredRow(field, entry.key, entry.value), field.always);
+      } else if (field.always) {
+        add(registeredRow(field, field.field, null), true);
+      }
+    }
+  }
+  const hidden = new Set([...HIDDEN_FIELDS, ...(spec?.hidden ?? [])]);
+  for (const [key, value] of Object.entries(properties)) {
+    const lower = key.toLowerCase();
+    if (!hidden.has(lower) && !listed.has(lower)) {
+      add(plainRow(key, value));
     }
   }
   return { filled, empty };
