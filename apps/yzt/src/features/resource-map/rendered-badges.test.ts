@@ -114,7 +114,8 @@ describe('badgeFrame', () => {
     const tiny = badgeFrame(flatView().view, { size: narrow, zoom: ZOOM, scope: null });
     expect(tiny.visible(at(BADGE_INSET, 300))).toBe(false);
     expect(tiny.visibleArea(WHOLE)).toBeNull();
-    expect(badgeFrame(flatView([], Infinity).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea(WHOLE)).toBeNull();
+    const sky = badgeFrame(flatView([], Infinity).view, { size: SIZE, zoom: ZOOM, scope: null });
+    expect(sky.visibleArea(WHOLE)).toBeNull();
   });
 
   it('看得见的范围只取给的外包框附近（三维看到地平线时地面很大，不整个和区划求交）', () => {
@@ -246,6 +247,30 @@ describe('renderedBadgeAnchors', () => {
     expect(x).toBeLessThanOrEqual(400 - BADGE_INSET);
     expect(y).toBeGreaterThanOrEqual(200 + BADGE_INSET);
     expect(y).toBeLessThanOrEqual(215);
+  });
+
+  it.each([
+    [60, 521],
+    [45, 530]
+  ])('区划的 %i° 锐角卡着地块：跳到两条边内移线的交点，离两条边都不近于 BADGE_INSET', (angle, parcelEast) => {
+    // 区划是顶点在屏幕 (500, 300)、向右张开的楔形；地块从 x = 480 到 parcelEast，交集是角尖上的一小块
+    const half = ((angle / 2) * Math.PI) / 180;
+    const spread = 500 * Math.tan(half);
+    const ring = [at(500, 300), at(1000, 300 - spread), at(1000, 300 + spread), at(500, 300)].map(([lng, lat]) => [
+      lng,
+      lat
+    ]);
+    const wedge: Polygon = { type: 'Polygon', coordinates: [ring] };
+    const parcel: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(480, 350), ...at(parcelEast, 250)) };
+    const { view } = flatView([parcel]);
+
+    const [point] = required(firstRound(view, [TARGET], wedge).get(TARGET.code), '资源的锚点').data.features;
+    const [lng = 0, lat = 0] = required(point, '徽标').geometry.coordinates;
+    const { x, y } = view.project([lng, lat]);
+    expect(x).toBeLessThanOrEqual(parcelEast);
+    // 离两条边都不近于 BADGE_INSET：在角平分线附近，离顶点至少 BADGE_INSET / sin(半角)
+    expect(x - 500).toBeGreaterThanOrEqual(BADGE_INSET / Math.sin(half) - 0.01);
+    expect(Math.abs(y - 300)).toBeLessThan(1);
   });
 
   it('区划里露出的不到徽标半径：挪开后出了这块地，不放', () => {

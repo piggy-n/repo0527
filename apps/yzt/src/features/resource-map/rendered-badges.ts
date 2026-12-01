@@ -187,8 +187,30 @@ function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionSco
   return clearance === null || clearance.distance >= BADGE_INSET;
 }
 
-// 离区划的边太近时最多挪几次：角上要挪开两条边，锐角处可能要来回几次
+// 离区划的边太近时最多挪几次：直边一次，角上两次（离开一条，再跳到两条边内移线的交点），再多是几条边挤在一起
 const CLEAR_STEPS = 4;
+
+// 挪开后离边的距离：BADGE_INSET 再多半个像素
+const CLEAR_DISTANCE = BADGE_INSET + 0.5;
+
+// 一条区划边往区划里内移 CLEAR_DISTANCE 的线（屏幕上）：单位法向从边指向区划里面，线上的点 q 满足 n · q = offset
+interface OffsetLine {
+  readonly nx: number;
+  readonly ny: number;
+  readonly offset: number;
+}
+
+// 两条内移线的交点；两条边平行（中间是一条缝）时为 null
+function crossing(a: OffsetLine, b: OffsetLine): ScreenPoint | null {
+  const determinant = a.nx * b.ny - a.ny * b.nx;
+  if (Math.abs(determinant) < 1e-6) {
+    return null;
+  }
+  return {
+    x: (a.offset * b.ny - a.ny * b.offset) / determinant,
+    y: (a.nx * b.offset - a.offset * b.nx) / determinant
+  };
+}
 
 // 看得见的地面裁到一块地附近；什么都不剩时为 null
 function groundNear(ground: Polygon, near: BBox): Polygon | null {
@@ -199,7 +221,7 @@ function groundNear(ground: Polygon, near: BBox): Polygon | null {
 /**
  * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里并且离区划的边不近于 BADGE_INSET（徽标不压到区划外的遮罩下面）
  * 的点看得见，按点的对象记下；看得见的范围是内缩框里拾取到的地面（visibleGround，只算一次），裁到给的那块地附近再和区划求交
- * （三维看到地平线时地面能有上百公里宽，整个和区划求交要上百毫秒）；离区划的边太近的点沿最近那条边的法向往区划里挪开
+ * （三维看到地平线时地面能有上百公里宽，整个和区划求交要上百毫秒）；离区划的边太近的点往区划里挪开（clear）
  */
 export function badgeFrame(
   view: Pick<ToolView, 'project' | 'pick'>,
@@ -260,19 +282,24 @@ export function badgeFrame(
       if (point === null) {
         return null;
       }
-      // 每次离开最近的那条边，挪到离它 BADGE_INSET 再多半个像素；区划的角上两条边都近，挪开一条再挪另一条
+      // 离开最近的那条边，挪到离它 CLEAR_DISTANCE；刚离开一条又近了另一条（区划的角上，锐角时来回挪收敛得很慢）时，
+      // 直接跳到两条边内移线的交点，离两条边都是 CLEAR_DISTANCE。每次挪完都再量一次
       let current = point;
-      for (let step = 0; step < CLEAR_STEPS; step++) {
+      let left: OffsetLine | null = null;
+      for (let step = 0; step <= CLEAR_STEPS; step++) {
         const clearance = edgeClearance(view, scope, current);
         if (clearance === null || clearance.distance >= BADGE_INSET) {
           return step === 0 ? lngLat : groundAt(at => view.pick(at, { ground: true }), current);
         }
         const { distance, from } = clearance;
-        if (distance === 0) {
+        if (step === CLEAR_STEPS || distance === 0) {
           return null;
         }
-        const scale = (BADGE_INSET + 0.5) / distance;
-        current = { x: from.x + (current.x - from.x) * scale, y: from.y + (current.y - from.y) * scale };
+        const [nx, ny] = [(current.x - from.x) / distance, (current.y - from.y) / distance];
+        const line: OffsetLine = { nx, ny, offset: nx * from.x + ny * from.y + CLEAR_DISTANCE };
+        const away = { x: from.x + nx * CLEAR_DISTANCE, y: from.y + ny * CLEAR_DISTANCE };
+        current = (left && crossing(left, line)) ?? away;
+        left = line;
       }
       return null;
     }
