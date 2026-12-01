@@ -3,6 +3,7 @@ import { type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl
 import { describe, expect, it } from 'vitest';
 import type { Resource, ResourceGeometry } from './catalog';
 import { classItems, OTHER_ITEM } from './classification';
+import { registeredFieldOf } from './filter-fields';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';
 import {
@@ -13,8 +14,10 @@ import {
   pointLooks,
   pointMarkOf,
   resourceHighlightStyle,
+  type ResourceStyle,
   resourceStyle,
   resourceStyleLayers,
+  type ResourceTheme,
   sourceLayerOf,
   symbolModeOf,
   themeChoices,
@@ -557,6 +560,53 @@ describe('默认样式', () => {
 const fillColorOf = (layer: ReturnType<typeof mainLayer>, properties: Record<string, string>) =>
   layer?.type === 'fill' ? colorOf(layer.paint['fill-color'], properties) : undefined;
 
+// 过滤登记里一个属性的字段：图例按它淡显，取值要和专题的取值一样
+type FieldOf = (property: string) => { readonly values: readonly string[]; readonly separator?: string } | undefined;
+
+// 测试的登记换掉另外的专题
+const broken = (...others: ResourceTheme[]): ResourceStyle => ({ ...THEMED_STYLE, themes: { label: '类型', others } });
+
+// 一个资源登记的专题哪里不合要求：id 是存储的键（小写字母开头，不会和界面上基本专题的写法重名），id、名称不重复；
+// 规则能被 MapLibre 解析，取值、名称、颜色不重复；摘要是规则里的取值；有同属性的单值过滤字段时取值一样
+function themeProblems(code: string, style: ResourceStyle, propertyField: FieldOf): string[] {
+  const { themes } = style;
+  if (!themes) {
+    return [];
+  }
+  const problems: string[] = [];
+  if (!style.color) {
+    problems.push(`${code}：没有基本专题的配色规则`);
+  }
+  const ids = themes.others.map(theme => theme.id);
+  problems.push(...ids.filter((id, index) => ids.indexOf(id) !== index).map(id => `${code}：专题 ${id} 重复`));
+  problems.push(...ids.filter(id => !/^[a-z][a-z0-9-]*$/.test(id)).map(id => `${code}：专题 id ${id} 不合要求`));
+  const labels = [themes.label, ...themes.others.map(theme => theme.label)];
+  problems.push(
+    ...labels.filter((label, index) => labels.indexOf(label) !== index).map(label => `${code}：专题名称 ${label} 重复`)
+  );
+  for (const { id, color: rule, summary } of themes.others) {
+    if (!parsesAsColor(colorExpression(rule))) {
+      problems.push(`${code}.${id}：规则解析不了`);
+    }
+    if (rule.kind !== 'values') {
+      continue;
+    }
+    const keys = rule.entries.map(item => item.value);
+    const names = rule.entries.map(item => item.label);
+    if ([keys, names, rule.entries.map(item => item.color)].some(repeated)) {
+      problems.push(`${code}.${id}：取值、名称或颜色重复`);
+    }
+    problems.push(
+      ...(summary ?? []).filter(key => !keys.includes(key)).map(key => `${code}.${id}：摘要的取值 ${key} 不合要求`)
+    );
+    const field = propertyField(rule.property);
+    if (field && field.separator === undefined && field.values.join('|') !== keys.join('|')) {
+      problems.push(`${code}.${id}：和过滤字段 ${rule.property} 的取值不同`);
+    }
+  }
+  return problems;
+}
+
 describe('专题', () => {
   const BLUE = 'rgba(0, 0, 255, 1)';
   const fill = resource(THEMED_CODE, 'fill', 1);
@@ -665,6 +715,37 @@ describe('专题', () => {
     const layout = resourceHighlightStyle(point, '#f5222d', override, THEMED_STYLE)?.layout;
     const image = (stage: string) => String(paintValueOf('symbol', 'icon-image', layout?.['icon-image'], { stage }));
     expect([image('未来'), image('传统')]).toStrictEqual(['resources-shape-star', 'resources-shape-circle']);
+  });
+
+  it('登记的检查能查出不合要求的专题', () => {
+    const [stage] = THEMED_STYLE.themes?.others ?? [];
+    if (!stage || stage.color.kind !== 'values') {
+      throw new Error('测试的专题登记少了');
+    }
+    const sameColor = { ...stage.color, entries: stage.color.entries.map(entry => ({ ...entry, color: '#000000' })) };
+
+    expect(themeProblems('x', THEMED_STYLE, () => undefined)).toStrictEqual([]);
+    expect(themeProblems('x', broken(stage, stage), () => undefined)).toContain('x：专题 stage 重复');
+    expect(themeProblems('x', broken({ ...stage, id: '$base' }), () => undefined)).toContain('x：专题 id $base 不合要求');
+    expect(themeProblems('x', broken({ ...stage, label: '类型' }), () => undefined)).toContain('x：专题名称 类型 重复');
+    expect(themeProblems('x', broken({ ...stage, color: sameColor }), () => undefined)).toContain(
+      'x.stage：取值、名称或颜色重复'
+    );
+    expect(themeProblems('x', broken({ ...stage, summary: ['$other'] }), () => undefined)).toContain(
+      'x.stage：摘要的取值 $other 不合要求'
+    );
+    expect(themeProblems('x', { themes: THEMED_STYLE.themes }, () => undefined)).toContain('x：没有基本专题的配色规则');
+    const field = { property: 'stage', values: ['传统', '新兴'] };
+    expect(themeProblems('x', THEMED_STYLE, property => (property === 'stage' ? field : undefined))).toContain(
+      'x.stage：和过滤字段 stage 的取值不同'
+    );
+  });
+
+  it('登记的专题都合要求：id、名称不重复，规则能被 MapLibre 解析、取值和颜色不重复，摘要是实际有的取值，和同属性的过滤字段取值相同', () => {
+    const problems = RULE_CODES.flatMap(code =>
+      themeProblems(code, resourceStyle(code), property => registeredFieldOf(code, property))
+    );
+    expect(problems).toStrictEqual([]);
   });
 
   it('专题的图层能通过 MapLibre 的校验', () => {
