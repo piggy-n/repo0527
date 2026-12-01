@@ -43,6 +43,15 @@ export function normalizedFilter(fields: readonly FilterField[], filter: Feature
   return sameFilter(next, filter) ? filter : next;
 }
 
+/**
+ * 资源第一次出现时的条件：登记了默认勾选（initial）的字段只勾这些，经 normalizedFilter 整理；都没登记时是 NO_FILTER。
+ * 只给新出现的资源用，存下的条件（包括清空以后的）照旧
+ */
+export function defaultFilterOf(fields: readonly FilterField[]): FeatureFilter {
+  const initial = fields.flatMap(field => (field.initial ? [[field.id, field.initial] as const] : []));
+  return normalizedFilter(fields, Object.fromEntries(initial));
+}
+
 /** 两个条件相同（字段和取值都一样，不管先后） */
 export function sameFilter(a: FeatureFilter, b: FeatureFilter): boolean {
   return filterKey(a) === filterKey(b);

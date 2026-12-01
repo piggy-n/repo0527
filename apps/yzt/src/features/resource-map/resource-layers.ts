@@ -6,8 +6,8 @@ import {
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
 import type { Resource, ResourceCatalog, ResourceGeometry } from './catalog';
-import { type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
-import { filterFieldsOf } from './filter-fields';
+import { defaultFilterOf, type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
+import { filterFieldsOf, type FilterFieldsOf } from './filter-fields';
 import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resourceLabelLayer } from './labels';
 import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
 import {
@@ -103,10 +103,11 @@ export function latestYear(resource: Resource): number {
   return resource.years[resource.years.length - 1];
 }
 
-// 登记表里默认勾选的资源（地类图斑）默认加入并显示
-function defaultDisplay(resource: Resource): ResourceDisplay {
+// 登记表里默认勾选的资源（地类图斑）默认加入并显示；过滤字段登记了默认勾选的，按它过滤
+function defaultDisplay(resource: Resource, fieldsOf: FilterFieldsOf): ResourceDisplay {
   const shown = resourceStyle(resource.code).checked ?? false;
-  return { added: shown, checked: shown, opacity: DEFAULT_OPACITY, year: latestYear(resource), labeled: false, filter: NO_FILTER };
+  const filter = defaultFilterOf(fieldsOf(resource.code));
+  return { added: shown, checked: shown, opacity: DEFAULT_OPACITY, year: latestYear(resource), labeled: false, filter };
 }
 
 /** 画在地图上：已加入当前地图并且显示 */
@@ -202,10 +203,11 @@ export function withMoved(state: ResourceLayersState, code: string, to: number):
   return { ...state, order: [...reordered, ...rest] };
 }
 
-// 年份仍在资源的年份里就保留，否则改用最新的一年；过滤条件按现在能过滤的字段整理（ADR 0173）；加入、勾选和透明度保留
-function keptDisplay(display: ResourceDisplay, resource: Resource): ResourceDisplay {
+// 年份仍在资源的年份里就保留，否则改用最新的一年；过滤条件按现在能过滤的字段整理（ADR 0173），不换成默认的条件；
+// 加入、勾选和透明度保留
+function keptDisplay(display: ResourceDisplay, resource: Resource, fieldsOf: FilterFieldsOf): ResourceDisplay {
   const year = resource.years.includes(display.year) ? display.year : latestYear(resource);
-  const filter = normalizedFilter(filterFieldsOf(resource.code), display.filter);
+  const filter = normalizedFilter(fieldsOf(resource.code), display.filter);
   return year === display.year && filter === display.filter ? display : { ...display, year, filter };
 }
 
@@ -217,18 +219,23 @@ function mergedOrder(previous: readonly string[], catalog: ResourceCatalog): str
 }
 
 /**
- * 目录（重新）加载后按资源合并显示状态（ADR 0041 第 3 节）：仍有的资源保留加入、勾选、透明度和顺序，年份不再有效时改用最新的一年；
- * 新出现的用登记表的默认值，排在最后；目录里没有了的删掉。顺序不再按目录树整理（ADR 0157）。
- * 持久化恢复的状态同样经过这里，不直接使用存下的值
+ * 目录（重新）加载后按资源合并显示状态（ADR 0041 第 3 节）：仍有的资源保留加入、勾选、透明度、过滤和顺序，年份不再有效时改用最新的一年；
+ * 新出现的用登记表的默认值（过滤是登记的默认勾选），排在最后；目录里没有了的删掉。顺序不再按目录树整理（ADR 0157）。
+ * 持久化恢复的状态同样经过这里，不直接使用存下的值；fieldsOf 只有测试换掉
  */
-export function mergeDisplayState(previous: ResourceLayersState, catalog: ResourceCatalog): ResourceLayersState {
+export function mergeDisplayState(
+  previous: ResourceLayersState,
+  catalog: ResourceCatalog,
+  fieldsOf: FilterFieldsOf = filterFieldsOf
+): ResourceLayersState {
   if (previous.catalog === catalog) {
     return previous;
   }
   const displays = new Map<string, ResourceDisplay>();
   for (const resource of catalog.resources.values()) {
     const display = previous.displays.get(resource.code);
-    displays.set(resource.code, display ? keptDisplay(display, resource) : defaultDisplay(resource));
+    const merged = display ? keptDisplay(display, resource, fieldsOf) : defaultDisplay(resource, fieldsOf);
+    displays.set(resource.code, merged);
   }
   return { catalog, displays, order: mergedOrder(previous.order, catalog) };
 }

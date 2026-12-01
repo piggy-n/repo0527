@@ -153,7 +153,7 @@ export const FeatureFilter = defineComponent({
     const renderGroup = (current: FilterField, group: FilterGroup, kept: ReadonlySet<string>): VNode[] => {
       const values = group.keys.flatMap(key => current.values.find(value => value.key === key) ?? []);
       const [single] = values;
-      // 只有一项的组（未匹配的地类）直接列出
+      // 只有一项的组（未匹配的地类、登记的字段的兜底）直接列出
       if (values.length === 1 && single) {
         return [renderValue(current, single, kept)];
       }

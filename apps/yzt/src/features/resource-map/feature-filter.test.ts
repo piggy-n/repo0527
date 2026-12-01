@@ -4,6 +4,7 @@ import { GRASSLAND_LANDUSE } from './class-dictionaries';
 import { OTHER_ITEM } from './classification';
 import {
   conditionText,
+  defaultFilterOf,
   featurePasses,
   filterConditions,
   filterExpression,
@@ -16,7 +17,15 @@ import {
   sameFilter,
   withFieldKept
 } from './feature-filter';
-import { CLASS_FIELD, type FilterField, filterFieldsOf, pickValues, registeredFieldOf } from './filter-fields';
+import {
+  CLASS_FIELD,
+  type FilterField,
+  filterFieldsOf,
+  pickValues,
+  registeredFieldOf,
+  registeredFilterField
+} from './filter-fields';
+import { STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
 
 const SCHOOL = 'csxhjctb_xxa';
 
@@ -189,6 +198,24 @@ describe('过滤条件的整理', () => {
     expect(keptKeys(kinds, NO_FILTER).size).toBe(kinds.values.length);
     expect(withFieldKept(fields, filter, 'type', keysOf(kinds))).toBe(NO_FILTER);
     expect(() => withFieldKept(fields, filter, 'name', ['某某学校'])).toThrow('不能按 name 过滤');
+  });
+
+  it('资源第一次出现时的条件：登记了默认勾选的字段只勾这些（兜底不勾），别的字段不过滤', () => {
+    const status = registeredFilterField(STATUS_FIELD);
+    const tags = registeredFilterField(TAG_FIELD);
+
+    expect(defaultFilterOf([status, tags])).toStrictEqual({ state: ['正常'] });
+    expect(defaultFilterOf([tags, { ...tags, id: 'kinds', initial: ['乙'] }])).toStrictEqual({ kinds: ['乙'] });
+  });
+
+  it('默认条件经过整理：都没登记默认勾选时是 NO_FILTER；不认识的取值去掉，勾了全部等于不过滤', () => {
+    const status = registeredFilterField(STATUS_FIELD);
+
+    expect(defaultFilterOf([registeredFilterField(TAG_FIELD)])).toBe(NO_FILTER);
+    expect(defaultFilterOf([])).toBe(NO_FILTER);
+    expect(defaultFilterOf(filterFieldsOf(SCHOOL))).toBe(NO_FILTER);
+    expect(defaultFilterOf([{ ...status, initial: ['注销', '迁出'] }])).toStrictEqual({ state: ['注销'] });
+    expect(defaultFilterOf([{ ...status, initial: keysOf(status) }])).toBe(NO_FILTER);
   });
 
   it('比较条件不管字段和取值的先后', () => {
