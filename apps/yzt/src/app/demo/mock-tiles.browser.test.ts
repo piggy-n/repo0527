@@ -5,9 +5,11 @@ import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fetchResourceTree } from '@/features/resource-map/api';
 import { buildCatalog, type ResourceCatalog } from '@/features/resource-map/catalog';
+import { featurePasses } from '@/features/resource-map/feature-filter';
 import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
+  type ResourceLayersState,
   resourceSourceId,
   resourcesGroup,
   resourceTileBase
@@ -15,6 +17,7 @@ import {
 import { appConfig } from '@/shared/config/app-config';
 import { configureHttp } from '@/shared/http/configure';
 import { backendTransformRequest } from '@/shared/map/backend-request';
+import { required } from '@/shared/testing/required';
 import { DEMO_ENTERPRISE_CODE, DEMO_ENTERPRISE_TILESET } from './enterprise-resource';
 import { loadDemoEnterprises } from './enterprises';
 import { DEMO_HTTP_MOCK, installDemoTiles } from './install';
@@ -57,8 +60,8 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// 企业点加入地图并显示，其余资源照默认
-function setup(catalog: ResourceCatalog, camera: CameraState) {
+// 企业点加入地图并显示，过滤照第一次出现时的默认条件，其余资源照默认
+function enterpriseShown(catalog: ResourceCatalog): ResourceLayersState {
   const merged = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog);
   const displays = new Map(
     [...merged.displays].map(([code, display]) => [
@@ -66,8 +69,12 @@ function setup(catalog: ResourceCatalog, camera: CameraState) {
       code === DEMO_ENTERPRISE_CODE ? { ...display, added: true, checked: true } : display
     ])
   );
+  return { ...merged, displays };
+}
+
+function setup(state: ResourceLayersState, camera: CameraState) {
   const resources = resourcesGroup({
-    state: { ...merged, displays },
+    state,
     invalid: new Map(),
     tileBase: resourceTileBase(appConfig.apiBaseUrl, window.location.origin)
   });
@@ -138,12 +145,14 @@ describe('演示的企业点瓦片（yzt-demo 协议）', () => {
     configureHttp({ mock: { adapter, mapUrl: DEMO_HTTP_MOCK.mapUrl } });
     installDemoTiles(addProtocol, true);
     const catalog = buildCatalog(await fetchResourceTree());
-    // 视图对着第一家企业，13 级
-    const [first] = await loadDemoEnterprises();
-    if (!first) {
-      throw new Error('没有企业点的数据');
-    }
-    using page = setup(catalog, { center: [...first.lngLat], zoom: 13, bearing: 0, pitch: 0 });
+    const state = enterpriseShown(catalog);
+    const { filter } = required(state.displays.get(DEMO_ENTERPRISE_CODE), '企业点的显示状态');
+    // 视图对着默认过滤下显示的第一家企业，13 级：重新生成数据后，第一家可能是异常或登记状态为空、被藏掉的
+    const first = required(
+      (await loadDemoEnterprises()).find(({ properties }) => featurePasses(DEMO_ENTERPRISE_CODE, filter, properties)),
+      '默认过滤下显示的企业'
+    );
+    using page = setup(state, { center: [...first.lngLat], zoom: 13, bearing: 0, pitch: 0 });
 
     await rendered(page.map);
     const features = page.map
