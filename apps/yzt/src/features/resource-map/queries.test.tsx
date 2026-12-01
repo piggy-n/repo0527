@@ -349,12 +349,12 @@ describe('useFeatureSearchQuery', () => {
     mountSearch(first);
     await vi.waitFor(() => expect(search.data.value).toBeDefined());
 
-    searchKey.value = keyOf('华科');
+    searchKey.value = keyOf('鼓楼');
     await vi.waitFor(() => expect(search.isFetching.value).toBe(true));
     expect(search.isPlaceholderData.value).toBe(true);
     expect(search.data.value?.pages[0]?.key).toBe(first);
 
-    gates.get(keyOf('华科').conditions)?.();
+    gates.get(keyOf('鼓楼').conditions)?.();
     await vi.waitFor(() => expect(search.isFetching.value).toBe(false));
     searchKey.value = keyOf('光科', OTHER_LAYER);
     await vi.waitFor(() => expect(search.isFetching.value).toBe(true));
@@ -368,9 +368,9 @@ describe('useFeatureSearchQuery', () => {
     mountSearch(first);
     await vi.waitFor(() => expect(search.fetchStatus.value).toBe('fetching'));
 
-    searchKey.value = keyOf('华科');
+    searchKey.value = keyOf('鼓楼');
 
-    await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('华科'));
+    await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('鼓楼'));
     expect(queryClient.getQueryState(resourceMapKeys.search(LAYER, first.conditions))?.fetchStatus).toBe('idle');
   });
 });

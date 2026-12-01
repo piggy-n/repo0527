@@ -170,16 +170,16 @@ describe('detailSpecOf', () => {
       title: [],
       category: [],
       fields: [
-        { field: 'clrq', format: { kind: 'area' }, note: { field: 'Clnx' } },
+        { field: 'jcrq', format: { kind: 'area' }, note: { field: 'Jcnx' } },
         { field: 'opened', note: { field: 'age' } }
       ],
-      hidden: ['clnx', 'age']
+      hidden: ['jcnx', 'age']
     };
 
     expect(problemsOf('test_wrong', wrong)).toStrictEqual([
-      'test_wrong.clrq 的附注 Clnx 不是小写',
-      'test_wrong.clrq 的附注 Clnx 不在隐藏的字段里',
-      'test_wrong.clrq 有格式又有附注'
+      'test_wrong.jcrq 的附注 Jcnx 不是小写',
+      'test_wrong.jcrq 的附注 Jcnx 不在隐藏的字段里',
+      'test_wrong.jcrq 有格式又有附注'
     ]);
   });
 
