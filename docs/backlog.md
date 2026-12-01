@@ -17,6 +17,7 @@
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
 - 字典项管理、资源的查询配置：后端没有接口，前端先放在内存里（刷新丢失）；接口就绪后换成查询和写操作，再定数据查询的属性条件是否改由查询配置驱动，见 [dictionary](modules/dictionary.md)"待办"
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
+- 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"
 - 文件管理：真实后端和业务文档恢复后验收上传响应与部分成功、下载文件名、失败体、权限；真实 DOCX、其他图片编码、部署浏览器的 PDF，清单见 [file-management](modules/file-management.md)"后续验收"
 - 最小显示级别：`.env` 的 `VITE_RESOURCE_MIN_ZOOM_ENABLED` 现在是 `false`（用户 2026-11-04 确定暂时不改），层级和部署文件都没生效；打开后在真实后端上换一次文件确认，并看 6 MB 的压力（[迁移记录](archive/migration.md)"最小显示级别的实测"）
