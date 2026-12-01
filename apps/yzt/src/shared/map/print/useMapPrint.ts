@@ -1,6 +1,6 @@
 import type { MapSnapshot } from '@mx/map-core';
 import type { MapContext, MapViewport } from '@mx/map-vue';
-import { onScopeDispose, type Ref, ref } from 'vue';
+import { nextTick, onScopeDispose, type Ref, ref } from 'vue';
 import { canvasBlob } from '../../file-transfer';
 import { printFileName } from './print-file-name';
 import {
@@ -46,6 +46,11 @@ export interface MapPrintOptions {
    * 和截下的画面是同一个状态
    */
   readonly legend: (view: MapViewport, size: { readonly width: number; readonly height: number }) => PrintLegendBlock[];
+  /**
+   * 画面完整以后、截图之前，同步刷新跟着画面算的内容（如资源叠加项的徽标），不抛错；返回 true 表示改了要提交的样式，
+   * 等它提交、再等一次画面完整后截图
+   */
+  readonly beforeCapture?: () => boolean;
 }
 
 /** 截下的画面和这一刻的图例；不带图例时没有查，是空的 */
@@ -141,6 +146,15 @@ export function useMapPrint(map: MapContext, options: MapPrintOptions): MapPrint
     }
   };
 
+  // 截图前刷新跟着画面算的内容：变了就等绑定的样式在 pre 时机提交，再等一次画面完整。"不等了"已经点过时不再等：
+  // 中止过的 skip 不会再发出 abort，等待就停不下来
+  const refreshBeforeCapture = async (wait: () => Promise<void>, skip?: AbortSignal) => {
+    if (options.beforeCapture?.() && !skip?.aborted) {
+      await nextTick();
+      await wait();
+    }
+  };
+
   const run = async (settings: PrintSettings): Promise<PrintResult | null> => {
     if (disposed || current) {
       return null;
@@ -152,6 +166,8 @@ export function useMapPrint(map: MapContext, options: MapPrintOptions): MapPrint
     error.value = '';
     try {
       await waitComplete(signal, operation.skip.signal);
+      signal.throwIfAborted();
+      await refreshBeforeCapture(() => waitComplete(signal, operation.skip.signal), operation.skip.signal);
       await fontsReady();
       signal.throwIfAborted();
       const view = map.view.value;
@@ -184,6 +200,9 @@ export function useMapPrint(map: MapContext, options: MapPrintOptions): MapPrint
     error,
     capture: async (legend, signal) => {
       await map.whenComplete(signal);
+      if (!current) {
+        await refreshBeforeCapture(() => map.whenComplete(signal));
+      }
       if (current) {
         throw new DOMException('正在导出，不截预览', 'AbortError');
       }

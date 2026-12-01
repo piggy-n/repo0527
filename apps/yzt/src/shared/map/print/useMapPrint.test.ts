@@ -67,12 +67,17 @@ function fakeMap(viewport: MapViewport | null) {
 
 const BLOCKS: PrintLegendBlock[] = [{ title: null, rows: [{ label: '学校点层（2025）', drawSwatch: () => undefined }] }];
 
-function setup(viewport: MapViewport | null) {
+function setup(viewport: MapViewport | null, beforeCapture?: () => boolean) {
   const { map, completions } = fakeMap(viewport);
   const legend = vi.fn<MapPrintOptions['legend']>(() => BLOCKS);
   const scope = effectScope();
   const print = scope.run(() =>
-    useMapPrint(map, { name: '现状底图', omitGroups: ['measure', 'selection'], legend })
+    useMapPrint(map, {
+      name: '现状底图',
+      omitGroups: ['measure', 'selection'],
+      legend,
+      ...(beforeCapture ? { beforeCapture } : {})
+    })
   );
   if (!print) {
     throw new Error('没有创建打印');
@@ -257,6 +262,68 @@ describe('useMapPrint', () => {
     await settle();
     missing.completions[0]?.resolve();
     expect(await empty).toBeNull();
+  });
+});
+
+describe('useMapPrint 的 beforeCapture', () => {
+  it('画面完整后刷新；刷新改了样式时等提交、再等一次画面完整才截图，没改时不多等', async () => {
+    const { viewport, snapshots } = fakeViewport();
+    const changed = { value: true };
+    const beforeCapture = vi.fn<() => boolean>(() => changed.value);
+    const { print, completions } = setup(viewport, beforeCapture);
+
+    const running = print.run(settings({ legend: 'side', double: false }));
+    await settle();
+    expect(beforeCapture).not.toHaveBeenCalled();
+    completions[0]?.resolve();
+    await settle();
+    expect(beforeCapture).toHaveBeenCalledTimes(1);
+    expect(completions).toHaveLength(2);
+    expect(snapshots).toStrictEqual([]);
+    completions[1]?.resolve();
+    expect(await running).not.toBeNull();
+    expect(snapshots).toHaveLength(1);
+
+    changed.value = false;
+    const again = print.run(settings({ legend: 'side', double: false }));
+    await settle();
+    completions[2]?.resolve();
+    expect(await again).not.toBeNull();
+    expect(completions).toHaveLength(3);
+    expect(snapshots).toHaveLength(2);
+  });
+
+  it('点过"不等了"时刷新了也不再等', async () => {
+    const { viewport, snapshots } = fakeViewport();
+    const beforeCapture = vi.fn<() => boolean>(() => true);
+    const { print, completions } = setup(viewport, beforeCapture);
+
+    const running = print.run(settings({ legend: 'side', double: false }));
+    await settle();
+    print.skipWait();
+    // 先看有没有再等：再等的话这次导出停不下来
+    await settle();
+    expect(beforeCapture).toHaveBeenCalledTimes(1);
+    expect(completions).toHaveLength(1);
+    expect(await running).not.toBeNull();
+    expect(snapshots).toHaveLength(1);
+  });
+
+  it('预览的截图同样：刷新改了样式时再等一次画面完整', async () => {
+    const { viewport, snapshots } = fakeViewport();
+    const { print, completions } = setup(viewport, () => true);
+    const { signal } = new AbortController();
+
+    const capturing = print.capture(false, signal);
+    await settle();
+    completions[0]?.resolve();
+    await settle();
+    expect(completions).toHaveLength(2);
+    expect(completions[1]?.signal).toBe(signal);
+    expect(snapshots).toStrictEqual([]);
+    completions[1]?.resolve();
+    expect(await capturing).not.toBeNull();
+    expect(snapshots).toHaveLength(1);
   });
 });
 
