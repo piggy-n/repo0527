@@ -273,7 +273,7 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     if (target.overlay !== undefined) {
       const { overlay: id, part } = target;
       const overlay = valueOverlaysOf(code).find(entry => entry.id === id);
-      const defaults = overlay && overlayDefaultSymbol(resource, overlay, part);
+      const defaults = overlay && overlayDefaultSymbol(resource, overlay, part, resourceStyle(code));
       return defaults ? { resource, defaults, fields: OVERLAY_FIELDS[part] } : null;
     }
     const { item, theme } = target;

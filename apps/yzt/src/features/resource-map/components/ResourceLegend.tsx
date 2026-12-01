@@ -5,6 +5,7 @@ import { SvgIcon } from '@/shared/icons/SvgIcon';
 import rowStyles from '@/shared/map/layer-panel/layer-row.module.scss';
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
+import { useSelectedItems } from '../composables/useSelectedItems';
 import { type LegendEntry, legendEntries } from '../legend';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendPreview } from './LegendPreview';
@@ -54,7 +55,7 @@ export const ResourceLegend = defineComponent({
     // 图例根节点用于查找真实滚动容器
     const element = ref<HTMLElement>();
     // 按类别配色时样式设置里选中的类别，按资源记：点了子图例的一类时就是它
-    const selectedItems = ref<ReadonlyMap<string, string>>(new Map());
+    const selectedItems = useSelectedItems(props.symbols);
     // 从叠加项进的样式设置：进来时焦点给这一项的那一块
     const focusOverlay = ref<string | null>(null);
     // 进入设置前的列表位置，返回时恢复
@@ -81,7 +82,7 @@ export const ResourceLegend = defineComponent({
     let focusAfterSwitch = false;
     const openSettings = (code: string, item?: string, overlay?: string) => {
       if (item !== undefined) {
-        selectedItems.value = new Map([...selectedItems.value, [code, item]]);
+        selectedItems.select(code, item);
       }
       focusOverlay.value = overlay ?? null;
       browseScroll = scrollContainer()?.scrollTop ?? 0;
@@ -164,14 +165,6 @@ export const ResourceLegend = defineComponent({
       collapsed.value = next;
     };
 
-    // 切换专题：选中的类别属于原来的专题，清掉，进样式设置时是新专题的第一类
-    const selectTheme = (code: string, theme: string | undefined) => {
-      const next = new Map(selectedItems.value);
-      next.delete(code);
-      selectedItems.value = next;
-      props.symbols.setTheme(code, theme);
-    };
-
     // 登记了专题的资源在子图例最上面一行切换专题，点了立即换（方案甲）
     const renderThemes = (entry: Exclude<LegendEntry, { kind: 'symbol' }>) =>
       entry.themes && (
@@ -179,7 +172,7 @@ export const ResourceLegend = defineComponent({
           key="themes"
           themes={entry.themes}
           theme={entry.theme}
-          onSelect={(theme: string | undefined) => selectTheme(entry.code, theme)}
+          onSelect={(theme: string | undefined) => props.symbols.setTheme(entry.code, theme)}
         />
       );
 
@@ -224,11 +217,9 @@ export const ResourceLegend = defineComponent({
         symbols={props.symbols}
         entry={entry}
         focusOverlay={focusOverlay.value}
-        selected={selectedItems.value.get(entry.code)}
+        selected={selectedItems.selectedOf(entry.code)}
         onBack={returnToLegend}
-        onUpdate:selected={(key: string) => {
-          selectedItems.value = new Map([...selectedItems.value, [entry.code, key]]);
-        }}
+        onUpdate:selected={(key: string) => selectedItems.select(entry.code, key)}
       />
     );
 
