@@ -138,6 +138,19 @@
   .dim {
     color: var(--color-text-placeholder);
   }
+
+  // 有换算的值（面积）只在空格处折行，数字不从中间断开
+  .measured {
+    word-break: normal;
+  }
+}
+
+// 值下面灰色的换算
+.secondary {
+  display: block;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
 }
 
 // 字段名表里没有的字段编码

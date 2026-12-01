@@ -5,12 +5,33 @@ import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
+import { required } from '@/shared/testing/required';
 import type { ResourceTreeCategory } from '../api';
 import { buildCatalog } from '../catalog';
+import type { DetailSpec } from '../detail-fields';
 import { NO_FILTER } from '../feature-filter';
 import type { PickCandidate, PickResource } from '../feature-query';
 import type { CandidateList, FeatureDetailStatus, FeaturePick, FeaturePickState } from '../composables/useFeaturePick';
 import { FeatureDetailPanel } from './FeatureDetailPanel';
+import styles from './FeatureDetailPanel.module.scss';
+
+// 测试用的详情登记，不依赖真实资源的登记：标题取空间类型，分类取利用状态，三个必显字段（一个是面积），隐藏 cc
+const PARCEL_SPEC = vi.hoisted(
+  (): DetailSpec => ({
+    title: ['kind'],
+    category: ['status'],
+    fields: [
+      { field: 'kind', label: '空间类型', always: true },
+      { field: 'status', label: '利用状态', always: true },
+      { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
+    ],
+    hidden: ['cc']
+  })
+);
+vi.mock('../detail-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('../detail-fields')>();
+  return { ...actual, detailSpecOf: (code: string) => (code === 'test_parcel' ? PARCEL_SPEC : actual.detailSpecOf(code)) };
+});
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 
@@ -20,7 +41,8 @@ const tree: ResourceTreeCategory[] = [
     name: '测试',
     children: [
       { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] },
-      { code: 'szy_kt', name: '坑塘', geoType: 'Polygon', yearList: [2025] }
+      { code: 'szy_kt', name: '坑塘', geoType: 'Polygon', yearList: [2025] },
+      { code: 'test_parcel', name: '产业地块', geoType: 'Polygon', yearList: [2026] }
     ]
   }
 ];
@@ -36,6 +58,7 @@ function targetOf(code: string, year: number): PickResource {
 
 const DLTB = targetOf('bgdc_dltb', 2022);
 const SZY = targetOf('szy_kt', 2025);
+const PARCEL = targetOf('test_parcel', 2026);
 
 function candidate(target: PickResource, index: number, properties: Record<string, unknown>): PickCandidate {
   const guid = String(index).repeat(32);
@@ -293,6 +316,63 @@ describe('FeatureDetailPanel', () => {
     const { pick } = fakePick({ kind: 'detail', candidate: plain, back: null }, { kind: 'loading' });
 
     expect(titleOf(mountPanel(pick))).toBe('地类图斑');
+  });
+
+  it('登记了详情字段的资源：候选每行的名称、分类用登记的字段', async () => {
+    const list: CandidateList = {
+      id: 3,
+      mode: 'pick',
+      target: PARCEL,
+      candidates: [
+        candidate(PARCEL, 5, { name: '不用的名称', kind: '工业空间', status: '空置' }),
+        candidate(PARCEL, 6, { kind: '', status: '在用' })
+      ],
+      pages: null
+    };
+    const wrapper = mountPanel(fakePick({ kind: 'candidates', list, more: { kind: 'idle' } }).pick);
+    await nextTick();
+
+    expect(candidateRows(wrapper)).toStrictEqual([
+      ['1', '工业空间', '空置'],
+      ['2', '未命名', '在用']
+    ]);
+  });
+
+  it('登记了详情字段的资源：标题和字段按登记；必显字段没有值时直接列出灰色的"-"，不算进"另有"；面积两行', async () => {
+    const properties = {
+      guid: '7'.repeat(32),
+      cc: '1001',
+      farea: '12085.0',
+      bsm: '3201',
+      kind: '工业空间',
+      status: '-9999',
+      ifcon: '-9999'
+    };
+    const parcel = candidate(PARCEL, 7, properties);
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: parcel, back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick);
+
+    expect(titleOf(wrapper)).toBe('工业空间');
+    const fields = wrapper.findAll('dl > div');
+    expect(fields.map(row => row.get('dt').text())).toStrictEqual(['空间类型', '利用状态', '占地面积', '标识码']);
+    const status = required(fields[1], '利用状态的行').get('dd');
+    expect([status.text(), status.attributes('data-empty')]).toStrictEqual(['-', 'true']);
+    expect(wrapper.text()).toContain('另有 1 个字段没有值');
+
+    // 面积：值一行，下面灰色的换算一行；只在空格处折行
+    const area = required(fields[2], '占地面积的行').get('dd');
+    const lines = [...area.element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
+    expect(lines.map(node => node.textContent)).toStrictEqual(['12,085 平方米', '1.21 公顷 · 18.13 亩']);
+    expect(area.get('span').classes()).toContain(styles.secondary);
+    expect(area.classes()).toContain(styles.measured);
+    // 别的值没有第二行
+    expect(wrapper.findAll(`.${styles.secondary}`)).toHaveLength(1);
+
+    await button(wrapper, '显示').trigger('click');
+    expect(rows(wrapper).at(-1)).toStrictEqual(['ifcon', '-']);
   });
 
   it('框选的列表：标题注明框选；渲染要素的写"地图上已画出的"，后端的写总数并提示低级别看不到高亮', async () => {

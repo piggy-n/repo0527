@@ -15,11 +15,13 @@ import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
+import type { DetailSpec } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
   featureBounds,
   featureLabel,
+  type FeatureRow,
   featureRows,
   identifyGeometry,
   identifyStep,
@@ -971,7 +973,27 @@ describe('featureLabel', () => {
     expect(featureLabel('szy_market', { name: { text: '某市场' } }).name).toBeNull();
     expect(featureLabel('bgdc_cjdcqjx', { bsm: '320321125000000165' })).toStrictEqual({ name: null, category: null });
   });
+
+  it('登记了详情字段的资源按登记的标题、分类字段，不用前缀的规则；登记的字段都没有值时为 null', () => {
+    const spec: DetailSpec = { title: ['type', 'ccn'], category: ['ccn'], fields: [] };
+    const parcel = { name: '不用的名称', type: '医药制造业', ccn: '工业空间' };
+
+    expect(featureLabel('csxhjctb_parcel', parcel, spec)).toStrictEqual({ name: '医药制造业', category: '工业空间' });
+    expect(featureLabel('csxhjctb_parcel', { ...parcel, type: '-9999' }, spec)).toStrictEqual({
+      name: '工业空间',
+      category: null
+    });
+    expect(featureLabel('csxhjctb_parcel', { name: '某地块', ccn: '' }, spec)).toStrictEqual({
+      name: null,
+      category: null
+    });
+    // 没登记时仍按前缀
+    expect(featureLabel('csxhjctb_parcel', parcel, null)).toStrictEqual({ name: '不用的名称', category: '医药制造业' });
+  });
 });
+
+// 详情行的字段编码、叫法和值
+const cells = (rows: readonly FeatureRow[]) => rows.map(({ key, label, value }) => [key, label, value]);
 
 describe('featureRows', () => {
   const properties = {
@@ -990,7 +1012,7 @@ describe('featureRows', () => {
   };
 
   it('不列主键和几何；有值的和没有值的分开，各自按返回的顺序', () => {
-    const { filled, empty } = featureRows(properties);
+    const { filled, empty } = featureRows('bgdc_dltb', properties);
 
     expect(filled.map(row => [row.key, row.value])).toStrictEqual([
       ['bsm', '320826211000006380'],
@@ -1008,7 +1030,7 @@ describe('featureRows', () => {
   });
 
   it('字段名按三调的字段名表（大小写不敏感），不分资源；表里没有的为 null', () => {
-    const { filled, empty } = featureRows(properties);
+    const { filled, empty } = featureRows('bgdc_dltb', properties);
 
     expect([...filled, ...empty].map(row => row.label)).toStrictEqual([
       '标识码',
@@ -1021,6 +1043,77 @@ describe('featureRows', () => {
       '扣除地类系数',
       null
     ]);
+  });
+
+  // 测试用的登记：三个必显字段（一个是面积），一个沿用三调叫法的，一个不必显的；隐藏两个
+  const PARCEL: DetailSpec = {
+    title: ['kind'],
+    category: [],
+    fields: [
+      { field: 'kind', label: '空间类型', always: true },
+      { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+      { field: 'status', label: '利用状态', always: true },
+      { field: 'dlmc' },
+      { field: 'note', label: '说明' }
+    ],
+    hidden: ['cc', 'changetype']
+  };
+  const parcel = {
+    guid: guid('b'),
+    changetype: '-',
+    dlbm: '0601',
+    FAREA: '12085.0',
+    cc: '1001',
+    bsm: '3201',
+    kind: '工业空间',
+    dlmc: '工业用地',
+    note: '',
+    ifcon: '是'
+  };
+
+  it('登记了的资源：登记的字段按登记的顺序在前，没列出的按返回的顺序在后，隐藏的不列；叫法先用登记的', () => {
+    const { filled, empty } = featureRows('csxhjctb_parcel', parcel, PARCEL);
+
+    expect(cells(filled)).toStrictEqual([
+      ['kind', '空间类型', '工业空间'],
+      ['FAREA', '占地面积', '12,085 平方米'],
+      ['status', '利用状态', null],
+      ['dlmc', '地类名称', '工业用地'],
+      ['dlbm', '地类编码', '0601'],
+      ['bsm', '标识码', '3201'],
+      ['ifcon', null, '是']
+    ]);
+    expect(cells(empty)).toStrictEqual([['note', '说明', null]]);
+  });
+
+  it('面积带第二行的换算；必显字段没有值（占位值、0）时留在有值的一组，值为 null', () => {
+    const area = (value: unknown) =>
+      featureRows('csxhjctb_parcel', { ...parcel, FAREA: value }, PARCEL).filled.find(row => row.key === 'FAREA');
+
+    expect(area('12085.0')).toStrictEqual({
+      key: 'FAREA',
+      label: '占地面积',
+      value: '12,085 平方米',
+      secondary: '1.21 公顷 · 18.13 亩'
+    });
+    expect(area(94253.8)?.secondary).toBe('9.43 公顷 · 141.38 亩');
+    for (const value of [0, '0.0', -9999, '-9999.0', null]) {
+      expect(area(value)).toStrictEqual({ key: 'FAREA', label: '占地面积', value: null });
+    }
+    // 没有格式的字段没有第二行
+    const { filled } = featureRows('csxhjctb_parcel', parcel, PARCEL);
+    expect(filled.filter(row => row.secondary !== undefined).map(row => row.key)).toStrictEqual(['FAREA']);
+  });
+
+  it('不必显的登记字段属性里没有时不列；登记的字段名大小写不敏感', () => {
+    const { filled, empty } = featureRows('csxhjctb_parcel', { KIND: '仓储空间', STATUS: '在用' }, PARCEL);
+
+    expect(cells(filled)).toStrictEqual([
+      ['KIND', '空间类型', '仓储空间'],
+      ['farea', '占地面积', null],
+      ['STATUS', '利用状态', '在用']
+    ]);
+    expect(empty).toStrictEqual([]);
   });
 });
 
