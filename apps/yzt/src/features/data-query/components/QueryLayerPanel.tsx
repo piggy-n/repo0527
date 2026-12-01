@@ -221,7 +221,9 @@ export const QueryLayerPanel = defineComponent({
                 emptyText="没有条件时查询范围内的全部数据"
                 onAdd={(field: string) => props.layers.addCondition(key, field)}
                 onRemove={(condition: number) => props.layers.removeCondition(key, condition)}
-                onUpdate={(condition: number, patch: ConditionPatch) => props.layers.updateCondition(key, condition, patch)}
+                onUpdate={(condition: number, patch: ConditionPatch) =>
+                  props.layers.updateCondition(key, condition, patch)
+                }
               />
             ]
           }}
@@ -253,7 +255,9 @@ export const QueryLayerPanel = defineComponent({
             />
           ],
           catalog: () =>
-            props.catalog ? [<ResourceYearTree catalog={props.catalog} layers={props.layers} search={keyword.value} />] : [],
+            props.catalog
+              ? [<ResourceYearTree catalog={props.catalog} layers={props.layers} search={keyword.value} />]
+              : [],
           currentTools: () => [<PanelToolbar items={moveTools.value} label="图层的操作" onAction={onMoveTool} />],
           current: renderCurrent,
           footer: slots.footer && (() => slots.footer?.() ?? []),

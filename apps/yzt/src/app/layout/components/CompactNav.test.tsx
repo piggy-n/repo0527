@@ -37,16 +37,13 @@ afterEach(() => {
 
 describe('CompactNav', () => {
   it('一级项带图标；查询统计自成一块，前后有分隔线，子页面缩进；标出当前页', async () => {
-    expect(await openMenu(Role.admin, '/land-change-query')).toEqual([
+    expect(await openMenu(Role.admin, '/data-query')).toEqual([
       '[图标] 资源管理',
       '[图标] 现状底图',
       '——',
       '[标题+图标] 查询统计',
       '[分组] 数据查询',
-      '  国土变更调查 (当前)',
-      '  城市国土空间监测',
-      '  森林草原湿地荒漠调查监测',
-      '  水资源基础调查',
+      '  数据查询 (当前)',
       '[分组] 专项统计',
       '  城市国土空间监测基本统计',
       '  城市国土空间监测指标',

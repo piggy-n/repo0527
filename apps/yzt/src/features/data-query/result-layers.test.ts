@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { QueryRequest } from './api';
 import {
   featureCollection,
+  type MapLayer,
   mvtTiles,
   PREVIEW_GROUP,
   previewGroup,
@@ -11,16 +12,17 @@ import {
   RESULT_GROUP,
   resultGroup
 } from './result-layers';
-import { QUERY_TOPICS } from './topics';
 
 const BASE = queryTileBase('/backend', 'http://localhost:5173');
-const [SCHOOL_POINTS, SCHOOL_AREAS] = QUERY_TOPICS['space-monitoring'].layers;
-const [TOWN] = QUERY_TOPICS['land-change'].layers;
+const SCHOOL_POINTS: MapLayer = { key: 'csxhjctb_xxp_2022', shape: 'point' };
+const TOWN: MapLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon' };
+const VILLAGES: MapLayer = { key: 'bgdc_cjdcq_2024', shape: 'polygon', minzoom: 8 };
 
-function vectorTiles(group: ReturnType<typeof previewGroup>, id: string): string {
-  const source = group.sources[id] as VectorSourceSpecification | undefined;
-  return source?.tiles?.[0] ?? '';
+function vectorSource(group: ReturnType<typeof previewGroup>, id: string): VectorSourceSpecification {
+  return group.sources[id] as VectorSourceSpecification;
 }
+
+const tilesQuery = (source: VectorSourceSpecification) => new URL(source.tiles?.[0] ?? '').searchParams;
 
 describe('MVT 地址', () => {
   it('同源的 /backend 换成绝对地址；条件做 URL 编码，瓦片坐标的占位符原样保留', () => {
@@ -36,53 +38,99 @@ describe('MVT 地址', () => {
 
 describe('previewGroup', () => {
   it('没有图层时是空分组', () => {
-    expect(previewGroup(null, BASE)).toStrictEqual({ sources: {}, layers: [] });
+    expect(previewGroup([], BASE)).toStrictEqual({ sources: {}, layers: [] });
   });
 
-  it('点层只画灰点，面层画填充和边线；都是全省、不带条件，瓦片里的图层名就是表名', () => {
-    expect(previewGroup(SCHOOL_POINTS ?? null, BASE).layers.map(({ id, type }) => [id, type])).toStrictEqual([
-      [`${PREVIEW_GROUP}-point`, 'circle']
+  it('每个图层一个数据源：点层只画灰点，其余画填充和边线；全省、不带条件，瓦片里的图层名就是表名', () => {
+    const group = previewGroup([SCHOOL_POINTS, TOWN], BASE);
+    expect(group.layers.map(({ id, type }) => [id, type])).toStrictEqual([
+      [`${PREVIEW_GROUP}-bgdc_czcdyd_2025-fill`, 'fill'],
+      [`${PREVIEW_GROUP}-bgdc_czcdyd_2025-line`, 'line'],
+      [`${PREVIEW_GROUP}-csxhjctb_xxp_2022-point`, 'circle']
     ]);
-    const town = previewGroup(TOWN ?? null, BASE);
-    expect(town.layers.map(({ id }) => id)).toStrictEqual([`${PREVIEW_GROUP}-fill`, `${PREVIEW_GROUP}-line`]);
-    expect(town.layers.every(layer => 'source-layer' in layer && layer['source-layer'] === 'bgdc_czcdyd_2025')).toBe(true);
-    const query = new URL(vectorTiles(town, PREVIEW_GROUP)).searchParams;
-    expect([query.get('xzqdm'), query.get('conditions')]).toStrictEqual(['320000', '']);
+    expect(
+      group.layers.every(
+        layer => 'source-layer' in layer && layer['source-layer'] === layer.source.slice(PREVIEW_GROUP.length + 1)
+      )
+    ).toBe(true);
+    const query = tilesQuery(vectorSource(group, `${PREVIEW_GROUP}-bgdc_czcdyd_2025`));
+    expect([query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]).toStrictEqual([
+      'bgdc_czcdyd_2025',
+      '320000',
+      ''
+    ]);
+  });
+
+  it('列表最上面的图层画在最上面（分组里排在最后）', () => {
+    const group = previewGroup([TOWN, SCHOOL_POINTS], BASE);
+    expect(group.layers.at(-1)?.id).toBe(`${PREVIEW_GROUP}-bgdc_czcdyd_2025-line`);
+  });
+
+  it('资源目录写了最小显示级别的，数据源从那一级起；没写的从 3 级起', () => {
+    const group = previewGroup([VILLAGES, TOWN], BASE);
+    expect(vectorSource(group, `${PREVIEW_GROUP}-bgdc_cjdcq_2024`).minzoom).toBe(8);
+    expect(vectorSource(group, `${PREVIEW_GROUP}-bgdc_czcdyd_2025`).minzoom).toBe(3);
   });
 });
 
 describe('resultGroup', () => {
   const attribute: QueryRequest = {
     kind: 'attribute',
-    origin: 'attribute',
-    layerCode: 'csxhjctb_xxa_2022',
+    layerCode: 'bgdc_czcdyd_2025',
     xzqdm: '320100',
-    conditions: "TYPE IN ('小学')"
+    conditions: "CZCLX IN ('201')"
   };
-  const geometry: QueryRequest = { kind: 'geometry', layerCode: 'csxhjctb_xxp_2022', geometry: '{}', bounds: [0, 0, 1, 1] };
+  const geometry: QueryRequest = {
+    kind: 'geometry',
+    layerCode: 'csxhjctb_xxp_2022',
+    geometry: '{}',
+    bounds: [0, 0, 1, 1],
+    conditions: ''
+  };
+  const points = featureCollection([{ guid: 'a', geom: { type: 'Point', coordinates: [118, 32] } }]);
 
   it('属性类按查询的区划和条件出 MVT；面层画边线', () => {
-    const group = resultGroup(attribute, SCHOOL_AREAS ?? null, null, BASE);
-    expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-line`]);
-    const query = new URL(vectorTiles(group, RESULT_GROUP)).searchParams;
+    const group = resultGroup([{ ...TOWN, request: attribute }], [null], BASE);
+    expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-bgdc_czcdyd_2025-line`]);
+    const query = tilesQuery(vectorSource(group, `${RESULT_GROUP}-bgdc_czcdyd_2025`));
     expect([query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]).toStrictEqual([
-      'csxhjctb_xxa_2022',
+      'bgdc_czcdyd_2025',
       '320100',
-      "TYPE IN ('小学')"
+      "CZCLX IN ('201')"
     ]);
   });
 
-  it('空间类等命中的要素到了才出图层，点、线、面都画；没有命中时是空分组', () => {
-    expect(resultGroup(geometry, SCHOOL_POINTS ?? null, null, BASE).layers).toStrictEqual([]);
-    expect(resultGroup(geometry, SCHOOL_POINTS ?? null, featureCollection([]), BASE).layers).toStrictEqual([]);
-    const collection = featureCollection([{ guid: 'a', geom: { type: 'Point', coordinates: [118, 32] } }]);
-    const group = resultGroup(geometry, SCHOOL_POINTS ?? null, collection, BASE);
-    expect(group.sources[RESULT_GROUP]).toStrictEqual({ type: 'geojson', data: collection });
-    expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-line`, `${RESULT_GROUP}-point`]);
+  it('空间类等命中的要素到了才出图层，点、线、面都画；没有命中时没有图层', () => {
+    expect(resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [null], BASE).layers).toStrictEqual([]);
+    const empty = resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [featureCollection([])], BASE);
+    expect(empty).toStrictEqual({ sources: {}, layers: [] });
+
+    const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [points], BASE);
+    expect(group.sources[`${RESULT_GROUP}-csxhjctb_xxp_2022`]).toStrictEqual({ type: 'geojson', data: points });
+    expect(group.layers.map(({ id }) => id)).toStrictEqual([
+      `${RESULT_GROUP}-csxhjctb_xxp_2022-line`,
+      `${RESULT_GROUP}-csxhjctb_xxp_2022-point`
+    ]);
     expect(group.layers.some(layer => 'source-layer' in layer)).toBe(false);
   });
 
+  it('几个图层各一个数据源，列表最上面的画在最上面', () => {
+    const group = resultGroup(
+      [
+        { ...SCHOOL_POINTS, request: geometry },
+        { ...TOWN, request: attribute }
+      ],
+      [points, null],
+      BASE
+    );
+    expect(Object.keys(group.sources)).toStrictEqual([
+      `${RESULT_GROUP}-bgdc_czcdyd_2025`,
+      `${RESULT_GROUP}-csxhjctb_xxp_2022`
+    ]);
+    expect(group.layers.at(-1)?.id).toBe(`${RESULT_GROUP}-csxhjctb_xxp_2022-point`);
+  });
+
   it('没有查询时是空分组', () => {
-    expect(resultGroup(null, null, null, BASE)).toStrictEqual({ sources: {}, layers: [] });
+    expect(resultGroup([], [], BASE)).toStrictEqual({ sources: {}, layers: [] });
   });
 });

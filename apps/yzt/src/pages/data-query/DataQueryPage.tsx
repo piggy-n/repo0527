@@ -1,12 +1,12 @@
 import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
-import { defineComponent, type PropType, ref, watch } from 'vue';
-import { QueryPanel } from '@/features/data-query/components/QueryPanel';
-import { notifySubmit } from '@/features/data-query/components/query-messages';
+import { defineComponent, ref, watch } from 'vue';
+import { QueryFooter } from '@/features/data-query/components/QueryFooter';
+import { QueryLayerPanel } from '@/features/data-query/components/QueryLayerPanel';
+import { notifyDrawn, notifySubmit } from '@/features/data-query/components/query-messages';
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
 import { PREVIEW_GROUP, RESULT_GROUP } from '@/features/data-query/result-layers';
-import { QUERY_TOPICS, type QueryTopic, type TopicId } from '@/features/data-query/topics';
 import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
 import { useBasemap } from '@/shared/map/basemap/useBasemap';
@@ -20,13 +20,13 @@ import { SCROLL_ZOOM_RATES } from '@/shared/map/view-controls/zoom';
 import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './DataQueryPage.module.scss';
 
-// 一个专题的查询页：左上查询面板，底部横跨整页的查询结果，右上地图控制和底图卡（2026-10-30）
-const DataQueryView = defineComponent({
-  name: 'DataQueryView',
-  props: {
-    topic: { type: Object as PropType<QueryTopic>, required: true }
-  },
-  setup(props) {
+/**
+ * 数据查询（ADR 0176，四个专题合成一个页面）：左边资源图层面板（资源目录、图层、空间选择方式、查询），
+ * 底部横跨整页的查询结果，右上地图控制和底图卡（2026-10-30）
+ */
+export const DataQueryPage = defineComponent({
+  name: 'DataQueryPage',
+  setup() {
     // 预览压在注记下面，结果和画的范围在边界上面（同旧页面）
     const map = provideMap({
       groups: ['basemap', PREVIEW_GROUP, 'basemap-labels', 'boundaries', RESULT_GROUP, 'draw'],
@@ -36,35 +36,46 @@ const DataQueryView = defineComponent({
     // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认只显示省界（同旧页面）
     const basemap = useBasemap({ preferences: usePreferenceScope() });
     const boundaries = useBoundaries();
-    const query = useDataQuery({ topic: props.topic, map, onDrawSubmit: notifySubmit });
+    const query = useDataQuery({ map, onScopeSubmit: notifySubmit });
+    const { results } = query;
 
-    map.registerTools(query.spatial.draw.tools);
+    map.registerTools(query.scope.draw.tools);
     map.bindStyle({
       basemap: basemap.deriveGroup,
       [PREVIEW_GROUP]: query.derivePreview,
       'basemap-labels': basemap.deriveLabelsGroup,
       boundaries: boundaries.deriveGroup,
-      [RESULT_GROUP]: query.result.deriveGroup,
-      draw: query.spatial.draw.deriveGroup
+      [RESULT_GROUP]: results.deriveGroup,
+      draw: query.scope.draw.deriveGroup
     });
 
     const collapsed = ref(false);
     const basemapOpen = ref(false);
     const boundariesOpen = ref(false);
     const resultView = ref<ResultView>('expanded');
+    const hasResult = () => results.runs.value.length > 0;
     // 窄屏时查询面板和其余的（结果、底图、行政区边界）只显示最后操作的一边
     const sides = useSideExclusion({
       leftExpanded: () => !collapsed.value,
-      rightOpen: () => basemapOpen.value || boundariesOpen.value || query.result.request.value !== null
+      rightOpen: () => basemapOpen.value || boundariesOpen.value || hasResult()
     });
 
     // 每次查询都展开结果（同旧页面），窄屏时显示结果
     watch(
-      () => query.result.request.value,
-      request => {
-        if (request !== null) {
+      () => results.runs.value,
+      runs => {
+        if (runs.length > 0) {
           resultView.value = 'expanded';
           sides.activate('right');
+        }
+      }
+    );
+    // 空间类的查询画完了报画了几个；同一个查询再提交也提示（每次是新的对象）
+    watch(
+      () => results.drawn.value,
+      outcome => {
+        if (outcome) {
+          notifyDrawn(outcome);
         }
       }
     );
@@ -72,7 +83,7 @@ const DataQueryView = defineComponent({
     const changeCollapsed = (value: boolean) => {
       collapsed.value = value;
       if (value) {
-        query.spatial.draw.stop();
+        query.scope.draw.stop();
       } else {
         sides.activate('left');
       }
@@ -89,8 +100,6 @@ const DataQueryView = defineComponent({
         sides.activate('right');
       }
     };
-
-    const hasResult = () => query.result.request.value !== null;
 
     const maximized = () => resultView.value === 'maximized' && hasResult();
 
@@ -117,14 +126,32 @@ const DataQueryView = defineComponent({
     );
 
     return () => (
-      <div class={styles.root} data-data-query-page={props.topic.id}>
-        <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS}scrollZoomRates={SCROLL_ZOOM_RATES} />
-        <BoxSelectOverlay pick={query.spatial.draw} />
+      <div class={styles.root} data-data-query-page>
+        <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
+        <BoxSelectOverlay pick={query.scope.draw} />
         <div class={styles.overlay}>
-          {/* 查询面板和结果在同一列：结果横跨整页，面板让出它的高度；结果最大化时面板不显示（2026-10-29） */}
+          {/* 面板和结果在同一列：结果横跨整页，面板让出它的高度；结果最大化时面板不显示（2026-10-29） */}
           <div key="main" class={[styles.main, maximized() && styles.mainMaximized]}>
             <div key="left" class={styles.left} v-show={!maximized()}>
-              <QueryPanel query={query} collapsed={!sides.left.value} onUpdate:collapsed={changeCollapsed} />
+              <QueryLayerPanel
+                catalog={query.catalog.value}
+                status={query.catalogStatus.value}
+                layers={query.layers}
+                collapsed={!sides.left.value}
+                onRetry={query.retryCatalog}
+                onUpdate:collapsed={changeCollapsed}
+              >
+                {{
+                  footer: () => [
+                    <QueryFooter
+                      scope={query.scope}
+                      busy={query.busy.value}
+                      onSubmit={() => notifySubmit(query.submit())}
+                      onReset={query.reset}
+                    />
+                  ]
+                }}
+              </QueryLayerPanel>
             </div>
             {hasResult() && (
               <div
@@ -133,7 +160,7 @@ const DataQueryView = defineComponent({
                 v-show={sides.right.value}
               >
                 <QueryResultPanel
-                  result={query.result}
+                  result={results}
                   exporter={query.exporter}
                   view={resultView.value}
                   onUpdate:view={(view: ResultView) => (resultView.value = view)}
@@ -146,19 +173,5 @@ const DataQueryView = defineComponent({
         <MapStatusNotice />
       </div>
     );
-  }
-});
-
-/**
- * 数据查询（查询统计菜单下的四个页面共用，专题由路由的 props 给出）。专题变了按专题加 key 整页重建，条件、结果、
- * 地图都不带过去（同旧页面的 resetQueryModuleState）；四个路由各自经 withMapRuntime 包一层，切路由本来就重建，实测页换专题靠这个 key
- */
-export const DataQueryPage = defineComponent({
-  name: 'DataQueryPage',
-  props: {
-    topic: { type: String as PropType<TopicId>, required: true }
-  },
-  setup(props) {
-    return () => <DataQueryView key={props.topic} topic={QUERY_TOPICS[props.topic]} />;
   }
 });

@@ -3,16 +3,15 @@ import { drawGroup, polygonOf } from '@mx/map-tools';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import type { QueryRequest, ResultFeatures } from '@/features/data-query/api';
-import { featureCollection, RESULT_GROUP, resultGroup } from '@/features/data-query/result-layers';
-import { QUERY_TOPICS } from '@/features/data-query/topics';
+import { featureCollection, type MapLayer, RESULT_GROUP, resultGroup } from '@/features/data-query/result-layers';
 
 // 数据查询的空间结果和画的范围放在真实 MapLibre 上：分组推导出来的图层能画出要素、没有报错。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素，只有 app 和 MapLibre 适配器能导入 maplibre-gl
 
 const WAIT_TIMEOUT = 10_000;
 const CAMERA: CameraState = { center: [118.8, 32.05], zoom: 10, bearing: 0, pitch: 0 };
-const SCHOOL_POINTS = QUERY_TOPICS['space-monitoring'].layers[0];
-const PARCELS = QUERY_TOPICS['land-change'].layers[1];
+const SCHOOL_POINTS: MapLayer = { key: 'csxhjctb_xxp_2022', shape: 'point' };
+const PARCELS: MapLayer = { key: 'bgdc_dltb_2022', shape: 'polygon' };
 
 const RECTANGLE = polygonOf([
   [118.7, 32.1],
@@ -25,7 +24,8 @@ const geometryRequest = (layerCode: string): QueryRequest => ({
   kind: 'geometry',
   layerCode,
   geometry: JSON.stringify(RECTANGLE),
-  bounds: [118.7, 31.98, 118.9, 32.1]
+  bounds: [118.7, 31.98, 118.9, 32.1],
+  conditions: ''
 });
 
 // 接口返回的形状：点层是点，地类图斑是面
@@ -114,15 +114,19 @@ describe('数据查询的结果与画的范围', () => {
 
     const rendered = nextRender(map, '结果渲染完成');
     session.style.setGroups({
-      [RESULT_GROUP]: resultGroup(geometryRequest(SCHOOL_POINTS.table), SCHOOL_POINTS, featureCollection(POINTS), ''),
+      [RESULT_GROUP]: resultGroup(
+        [{ ...SCHOOL_POINTS, request: geometryRequest(SCHOOL_POINTS.key) }],
+        [featureCollection(POINTS)],
+        ''
+      ),
       draw: drawGroup({ kind: 'rectangle', polygon: RECTANGLE, pixelSize: 0.001 }, null)
     });
     await rendered;
 
     expect(ctx.errors).toStrictEqual([]);
     expect(ctx.view.state).toBe('ready');
-    expect(renderedCount(map, `${RESULT_GROUP}-point`)).toBe(2);
-    expect(renderedCount(map, `${RESULT_GROUP}-line`)).toBe(0);
+    expect(renderedCount(map, `${RESULT_GROUP}-${SCHOOL_POINTS.key}-point`)).toBe(2);
+    expect(renderedCount(map, `${RESULT_GROUP}-${SCHOOL_POINTS.key}-line`)).toBe(0);
     expect(renderedCount(map, 'draw-fill')).toBeGreaterThan(0);
     expect(renderedCount(map, 'draw-line-completed')).toBeGreaterThan(0);
   });
@@ -133,11 +137,14 @@ describe('数据查询的结果与画的范围', () => {
     await nextRender(map, '首次渲染完成');
 
     const rendered = nextRender(map, '结果渲染完成');
-    session.style.setGroup(RESULT_GROUP, resultGroup(geometryRequest(PARCELS.table), PARCELS, featureCollection(AREAS), ''));
+    session.style.setGroup(
+      RESULT_GROUP,
+      resultGroup([{ ...PARCELS, request: geometryRequest(PARCELS.key) }], [featureCollection(AREAS)], '')
+    );
     await rendered;
 
     expect(ctx.errors).toStrictEqual([]);
-    expect(renderedCount(map, `${RESULT_GROUP}-line`)).toBeGreaterThan(0);
-    expect(renderedCount(map, `${RESULT_GROUP}-point`)).toBe(0);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-line`)).toBeGreaterThan(0);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-point`)).toBe(0);
   });
 });

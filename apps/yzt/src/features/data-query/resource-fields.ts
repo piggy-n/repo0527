@@ -18,7 +18,7 @@ export interface ResourceFields {
 
 // 结果表的列沿用旧页面，字段名按接口实际返回修正（学校的 ifch → iftc，地类图斑的 Tbxhmc → tbxhmc）；
 // 接口不返回的列（学校、医院的 gxsj，医院的 quota、bz）保留，显示为空，记在 docs/archive/migration.md
-export const SCHOOL_COLUMNS: readonly ResultColumn[] = [
+const SCHOOL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'cc', label: '变化(或细化)后类型代码' },
   { prop: 'ccn', label: '变化(或细化)后类型名称' },
   { prop: 'name', label: '学校名称' },
@@ -27,7 +27,7 @@ export const SCHOOL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'gxsj', label: '更新时间' }
 ];
 
-export const HOSPITAL_COLUMNS: readonly ResultColumn[] = [
+const HOSPITAL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'cc', label: '变化(或细化)后类型代码' },
   { prop: 'ccn', label: '变化(或细化)后类型名称' },
   { prop: 'name', label: '医疗机构名称' },
@@ -39,7 +39,7 @@ export const HOSPITAL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'bz', label: '备注' }
 ];
 
-export const TOWN_COLUMNS: readonly ResultColumn[] = [
+const TOWN_COLUMNS: readonly ResultColumn[] = [
   { prop: 'bsm', label: '标识码' },
   { prop: 'ysdm', label: '要素代码' },
   { prop: 'czclx', label: '城镇村等用地类型' },
@@ -49,7 +49,7 @@ export const TOWN_COLUMNS: readonly ResultColumn[] = [
   { prop: 'bz', label: '备注' }
 ];
 
-export const PARCEL_COLUMNS: readonly ResultColumn[] = [
+const PARCEL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'bsm', label: '标识码' },
   { prop: 'tbbh', label: '图斑编号' },
   { prop: 'dlbm', label: '地类编码' },

@@ -1,16 +1,34 @@
-import type { ExpressionSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type {
+  ExpressionSpecification,
+  LayerSpecification,
+  SourceSpecification
+} from '@maplibre/maplibre-gl-style-spec';
 import type { Feature, FeatureCollection } from 'geojson';
 import type { StyleGroup } from '@mx/map-core';
 import type { QueryRequest, ResultFeatures } from './api';
-import type { QueryLayer } from './topics';
 
-/** 选了图层还没查询时的灰色预览（全省、不带条件）；压在注记下面，同旧页面 */
+/** 勾着的图层的灰色预览（全省、不带条件）；压在注记下面，同旧页面 */
 export const PREVIEW_GROUP = 'query-preview';
-/** 查询结果：属性类是带条件的 MVT，空间类是命中的要素 */
+/** 查询结果：全省、行政区是带条件的 MVT，画的范围、shp 是命中的要素 */
 export const RESULT_GROUP = 'query-result';
 
-/** 全省的行政区划代码：预览、高级查询没写区划时用 */
+/** 全省的行政区划代码：没选范围时用 */
 export const PROVINCE_CODE = '320000';
+
+/** 预览和结果的画法：点层画点，其余画面和线 */
+export type LayerShape = 'point' | 'polygon';
+
+/** 地图上的一个图层：表名、画法、最小显示级别（同资源目录，没有时用 MVT 的默认） */
+export interface MapLayer {
+  readonly key: string;
+  readonly shape: LayerShape;
+  readonly minzoom?: number;
+}
+
+/** 查询了的图层 */
+export interface QueriedLayer extends MapLayer {
+  readonly request: QueryRequest;
+}
 
 const POINTS: ExpressionSpecification = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
 const POLYGONS: ExpressionSpecification = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
@@ -22,7 +40,7 @@ const RESULT_COLOR = '#F5222D';
 
 const EMPTY_GROUP: StyleGroup = Object.freeze({ sources: Object.freeze({}), layers: Object.freeze([]) });
 
-// MVT 的级别范围同旧页面
+// MVT 的级别范围同旧页面；资源目录写了最小显示级别的（单张瓦片太大）从那一级起
 const TILE_ZOOMS = { minzoom: 3, maxzoom: 18 } as const;
 
 /** 查询瓦片的地址：同源的 /backend 换成绝对地址（MapLibre 在 Worker 里请求） */
@@ -36,57 +54,76 @@ export function mvtTiles(tileBase: string, layerCode: string, xzqdm: string, con
   return [`${tileBase}?${query.toString()}&z={z}&x={x}&y={y}`];
 }
 
-/** 预览：点层画灰点，面层画灰色的填充和边线；没有图层时为空分组 */
-export function previewGroup(layer: QueryLayer | null, tileBase: string): StyleGroup {
-  if (layer === null) {
-    return EMPTY_GROUP;
-  }
-  const source = PREVIEW_GROUP;
-  const common = { source, 'source-layer': layer.table } as const;
-  const layers: LayerSpecification[] =
-    layer.geometry === 'point'
-      ? [
-          {
-            id: `${PREVIEW_GROUP}-point`,
-            type: 'circle',
-            ...common,
-            filter: POINTS,
-            paint: {
-              'circle-radius': 4,
-              'circle-color': PREVIEW_COLOR,
-              'circle-opacity': 0.55,
-              'circle-stroke-width': 1,
-              'circle-stroke-color': PREVIEW_STROKE,
-              'circle-stroke-opacity': 0.8
-            }
-          }
-        ]
-      : [
-          {
-            id: `${PREVIEW_GROUP}-fill`,
-            type: 'fill',
-            ...common,
-            filter: POLYGONS,
-            paint: { 'fill-color': PREVIEW_COLOR, 'fill-opacity': 0.25 }
-          },
-          {
-            id: `${PREVIEW_GROUP}-line`,
-            type: 'line',
-            ...common,
-            paint: { 'line-color': PREVIEW_STROKE, 'line-width': 1, 'line-opacity': 0.45 }
-          }
-        ];
+function vectorSource(tileBase: string, layer: MapLayer, xzqdm: string, conditions: string): SourceSpecification {
   return {
-    sources: { [source]: { type: 'vector', tiles: mvtTiles(tileBase, layer.table, PROVINCE_CODE, ''), ...TILE_ZOOMS } },
-    layers
+    type: 'vector',
+    tiles: mvtTiles(tileBase, layer.key, xzqdm, conditions),
+    minzoom: Math.max(TILE_ZOOMS.minzoom, layer.minzoom ?? 0),
+    maxzoom: TILE_ZOOMS.maxzoom
   };
 }
 
-// 结果的样式：面和线画红色边线，点画带白边的红点（同旧页面）
-function resultLayers(sourceLayer: string | null, geometry: QueryLayer['geometry'] | 'mixed'): LayerSpecification[] {
-  const common = { source: RESULT_GROUP, ...(sourceLayer !== null && { 'source-layer': sourceLayer }) };
+function previewLayers(source: string, layer: MapLayer): LayerSpecification[] {
+  const common = { source, 'source-layer': layer.key } as const;
+  if (layer.shape === 'point') {
+    return [
+      {
+        id: `${source}-point`,
+        type: 'circle',
+        ...common,
+        filter: POINTS,
+        paint: {
+          'circle-radius': 4,
+          'circle-color': PREVIEW_COLOR,
+          'circle-opacity': 0.55,
+          'circle-stroke-width': 1,
+          'circle-stroke-color': PREVIEW_STROKE,
+          'circle-stroke-opacity': 0.8
+        }
+      }
+    ];
+  }
+  return [
+    {
+      id: `${source}-fill`,
+      type: 'fill',
+      ...common,
+      filter: POLYGONS,
+      paint: { 'fill-color': PREVIEW_COLOR, 'fill-opacity': 0.25 }
+    },
+    {
+      id: `${source}-line`,
+      type: 'line',
+      ...common,
+      filter: ['!', POINTS],
+      paint: { 'line-color': PREVIEW_STROKE, 'line-width': 1, 'line-opacity': 0.45 }
+    }
+  ];
+}
+
+/**
+ * 预览：每个勾着的图层一个数据源，点层画灰点，其余画灰色的填充和边线。layers 从上到下，
+ * 分组里的图层从下往上排（后面的画在上面）；没有图层时为空分组
+ */
+export function previewGroup(layers: readonly MapLayer[], tileBase: string): StyleGroup {
+  if (layers.length === 0) {
+    return EMPTY_GROUP;
+  }
+  const sources: Record<string, SourceSpecification> = {};
+  const styleLayers: LayerSpecification[] = [];
+  for (const layer of layers.toReversed()) {
+    const source = `${PREVIEW_GROUP}-${layer.key}`;
+    sources[source] = vectorSource(tileBase, layer, PROVINCE_CODE, '');
+    styleLayers.push(...previewLayers(source, layer));
+  }
+  return { sources, layers: styleLayers };
+}
+
+// 结果的样式：面和线画红色边线，点画带白边的红点（同旧页面）；空间类的要素可能是点、线、面，都画
+function resultLayers(source: string, sourceLayer: string | null, shape: LayerShape | 'mixed'): LayerSpecification[] {
+  const common = { source, ...(sourceLayer !== null && { 'source-layer': sourceLayer }) };
   const line: LayerSpecification = {
-    id: `${RESULT_GROUP}-line`,
+    id: `${source}-line`,
     type: 'line',
     ...common,
     filter: ['!', POINTS],
@@ -94,7 +131,7 @@ function resultLayers(sourceLayer: string | null, geometry: QueryLayer['geometry
     paint: { 'line-color': RESULT_COLOR, 'line-width': 2, 'line-opacity': 0.8 }
   };
   const point: LayerSpecification = {
-    id: `${RESULT_GROUP}-point`,
+    id: `${source}-point`,
     type: 'circle',
     ...common,
     filter: POINTS,
@@ -105,10 +142,10 @@ function resultLayers(sourceLayer: string | null, geometry: QueryLayer['geometry
       'circle-stroke-color': '#FFFFFF'
     }
   };
-  if (geometry === 'mixed') {
+  if (shape === 'mixed') {
     return [line, point];
   }
-  return geometry === 'point' ? [point] : [line];
+  return shape === 'point' ? [point] : [line];
 }
 
 /** 空间查询命中的要素转成 GeoJSON；属性放主键，用不到别的 */
@@ -120,30 +157,27 @@ export function featureCollection(features: ResultFeatures): FeatureCollection {
 }
 
 /**
- * 结果分组：属性类按查询的条件出 MVT；空间类等命中的要素到了才出图层（后端可能返回点、线、面，都画）。
- * 没有查询时为空分组
+ * 结果分组：每个图层一个数据源，属性类按查询的条件出 MVT，空间类等命中的要素（features，顺序同 layers）到了才出图层。
+ * layers 从上到下，分组里的图层从下往上排；没有结果时为空分组
  */
 export function resultGroup(
-  request: QueryRequest | null,
-  layer: QueryLayer | null,
-  features: FeatureCollection | null,
+  layers: readonly QueriedLayer[],
+  features: readonly (FeatureCollection | null)[],
   tileBase: string
 ): StyleGroup {
-  if (request === null || layer === null) {
-    return EMPTY_GROUP;
+  const sources: Record<string, SourceSpecification> = {};
+  const styleLayers: LayerSpecification[] = [];
+  for (const [index, layer] of [...layers.entries()].toReversed()) {
+    const source = `${RESULT_GROUP}-${layer.key}`;
+    const { request } = layer;
+    const found = features[index] ?? null;
+    if (request.kind === 'attribute') {
+      sources[source] = vectorSource(tileBase, layer, request.xzqdm, request.conditions);
+      styleLayers.push(...resultLayers(source, layer.key, layer.shape));
+    } else if (found !== null && found.features.length > 0) {
+      sources[source] = { type: 'geojson', data: found };
+      styleLayers.push(...resultLayers(source, null, 'mixed'));
+    }
   }
-  if (request.kind === 'attribute') {
-    const tiles = mvtTiles(tileBase, request.layerCode, request.xzqdm, request.conditions);
-    return {
-      sources: { [RESULT_GROUP]: { type: 'vector', tiles, ...TILE_ZOOMS } },
-      layers: resultLayers(layer.table, layer.geometry)
-    };
-  }
-  if (features === null || features.features.length === 0) {
-    return EMPTY_GROUP;
-  }
-  return {
-    sources: { [RESULT_GROUP]: { type: 'geojson', data: features } },
-    layers: resultLayers(null, 'mixed')
-  };
+  return styleLayers.length === 0 ? EMPTY_GROUP : { sources, layers: styleLayers };
 }

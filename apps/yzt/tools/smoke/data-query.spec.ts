@@ -16,11 +16,36 @@ interface Backend {
   tileStatus: number;
   // 结果表分页的接口和参数
   pages: { readonly endpoint: string; readonly params: URLSearchParams }[];
-  // 空间查询命中要素时收到的几何
-  geometries: QueryGeometry[];
+  // 空间查询命中要素时收到的几何和条件
+  geometries: { readonly geometry: QueryGeometry; readonly conditions: string | null }[];
   // 导出的接口和请求体
   exports: { readonly endpoint: string; readonly body: unknown }[];
 }
+
+// 资源目录的样本（结构同 /resource-map/base/tree 的实测）：学校点层一年，地类图斑两年
+const layer = (code: string, name: string, geoType: string, yearList: number[]) => ({
+  code,
+  name,
+  geoType,
+  yearList,
+  resource: '土地资源'
+});
+const TREE = [
+  {
+    code: null,
+    name: '基础库',
+    children: [
+      {
+        code: 'tdzy',
+        name: '土地资源',
+        children: [
+          layer('csxhjctb_xxp', '学校点层', 'Point', [2022]),
+          layer('bgdc_dltb', '地类图斑', 'Polygon', [2022, 2023])
+        ]
+      }
+    ]
+  }
+];
 
 // 本地接口样本：结构按 2026-10-28 只读核对的真实接口（docs/archive/migration.md），成功时没有信封
 const SCHOOLS = [
@@ -37,10 +62,14 @@ const FEATURES = [
   { guid: 'b', geom: '{"type":"Point","coordinates":[118.77,32.05]}' }
 ];
 
+const SCHOOL_CONDITIONS = "TYPE IN ('普通高等学校本科院校','小学','高级中学','托儿所')";
+const PARCEL_CONDITIONS = "DLBM IN ('0101','0102','0103')";
+
 // 产物测试只使用本地接口样本，不导入源码；没有列出的接口交给公共夹具
 const test = base.extend<{ backend: Backend }>({
   backend: [async ({ context }, use) => {
     const backend: Backend = { tiles: [], tileTokens: [], tileStatus: 200, pages: [], geometries: [], exports: [] };
+    await context.route('**/backend/resource-map/base/tree', route => route.fulfill({ json: { code: 200, data: TREE } }));
     await context.route('**/backend/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -54,7 +83,10 @@ const test = base.extend<{ backend: Backend }>({
         backend.pages.push({ endpoint, params: url.searchParams });
         await route.fulfill({ json: resultPage(SCHOOLS) });
       } else if (endpoint === '/api/query/scope/geojson' && request.method() === 'GET') {
-        backend.geometries.push(JSON.parse(url.searchParams.get('geometry') ?? 'null') as QueryGeometry);
+        backend.geometries.push({
+          geometry: JSON.parse(url.searchParams.get('geometry') ?? 'null') as QueryGeometry,
+          conditions: url.searchParams.get('conditions')
+        });
         await route.fulfill({ json: FEATURES });
       } else if (endpoint.startsWith('/api/export/') && request.method() === 'POST') {
         backend.exports.push({ endpoint, body: request.postDataJSON() });
@@ -71,7 +103,7 @@ const test = base.extend<{ backend: Backend }>({
   }, { auto: true }]
 });
 
-async function openQuery(page: Page, path: string) {
+async function openQuery(page: Page, path = '/data-query') {
   await page.goto('/login');
   await page.getByPlaceholder('请输入账号').fill('smoke');
   await page.getByPlaceholder('请输入密码').fill('smoke-password');
@@ -81,21 +113,14 @@ async function openQuery(page: Page, path: string) {
   await expect(page.locator('[data-data-query-page] .maplibregl-canvas')).toBeVisible();
 }
 
-// 页签里只有一个图层下拉，在第一行
-async function chooseLayer(page: Page, label: string) {
-  await page.locator('[data-query-panel] .el-select__wrapper').first().click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
-
-// 顶栏"查询统计"的两级面板：进入数据查询页时默认显示数据查询这一组
-async function openTopic(page: Page, label: string) {
-  await page.getByRole('button', { name: '查询统计' }).click();
-  await page.getByRole('link', { name: label, exact: true }).click();
+// 点资源名下面的年份标签：加入这一年
+async function addYear(page: Page, name: string, year: number) {
+  await page.getByRole('button', { name: `${name} ${year}`, exact: true }).click();
 }
 
 test('MapLibre 在 Worker 里发出的瓦片请求带登录 token', async ({ page, backend }) => {
-  await openQuery(page, '/space-monitoring-query');
-  await chooseLayer(page, '学校点层');
+  await openQuery(page);
+  await addYear(page, '学校点层', 2022);
   await expect.poll(() => backend.tileTokens.length).toBeGreaterThan(0);
 
   const token = await page.evaluate(() => {
@@ -107,54 +132,91 @@ test('MapLibre 在 Worker 里发出的瓦片请求带登录 token', async ({ pag
 });
 
 test('瓦片返回 401 时结束会话，提示后回到登录页', async ({ page, backend }) => {
-  await openQuery(page, '/space-monitoring-query');
+  await openQuery(page);
   backend.tileStatus = 401;
-  await chooseLayer(page, '学校点层');
+  await addYear(page, '学校点层', 2022);
 
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText('登录状态已过期，请重新登录')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('yzt.session'))).toBeNull();
 });
 
-test('属性查询：选图层先请求全省的预览瓦片；查询后结果表、条数和带条件的结果瓦片；导出 Excel 以图层名下载', async ({ page, backend }) => {
+test('四个专题原来的地址跳到数据查询；顶栏"数据查询"下只有一项', async ({ page }) => {
   await openQuery(page, '/space-monitoring-query');
-  const panel = page.locator('[data-query-panel]');
-  await expect(panel).toContainText('城市国土空间监测查询');
+  await expect(page).toHaveURL(/\/data-query$/);
 
-  await chooseLayer(page, '学校点层');
-  await expect(panel.locator('[data-condition="TYPE"]')).toBeVisible();
+  await page.getByRole('button', { name: '查询统计' }).click();
+  const group = page.getByRole('button', { name: '数据查询' });
+  await group.hover();
+  await expect(page.getByRole('link', { name: '数据查询', exact: true })).toBeVisible();
+});
+
+test('全省查询：加入图层先请求全省的预览瓦片；查询后按图层的页签、条数和带条件的结果瓦片；导出以"资源名-年份"下载', async ({ page, backend }) => {
+  await openQuery(page);
+  const panel = page.locator('[data-layer-panel]');
+  await addYear(page, '学校点层', 2022);
+  await expect(panel.locator('[data-current-row="csxhjctb_xxp_2022"]')).toContainText('学校点层');
   await expect.poll(() => backend.tiles.some(params =>
     params.get('layerCode') === 'csxhjctb_xxp_2022' && params.get('xzqdm') === '320000' && params.get('conditions') === ''
   )).toBe(true);
 
+  await panel.getByRole('button', { name: '学校点层2022的筛选条件' }).click();
+  const conditions = page.getByRole('dialog', { name: '学校点层2022的筛选条件' });
+  await expect(conditions.locator('[data-condition="TYPE"]')).toBeVisible();
+  await conditions.getByRole('button', { name: '关闭' }).click();
+
   await panel.getByRole('button', { name: '查询', exact: true }).click();
   const result = page.locator('[data-query-result]');
-  await expect(result).toContainText('学校点层查询结果');
+  await expect(result).toContainText('查询结果');
+  await expect(result.getByRole('tab', { name: '学校点层-2022' })).toHaveAttribute('aria-selected', 'true');
   await expect(result).toContainText('2 条');
   await expect(result.locator('.el-table__body tr')).toHaveCount(2);
   await expect(result.locator('.el-table__body')).toContainText('南京市琅琊路小学');
-  const conditions = "TYPE IN ('普通高等学校本科院校','小学','高级中学','托儿所')";
   expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('conditions'), params.get('pageSize')]))
-    .toEqual([['/api/query/attr/page', conditions, '100']]);
-  await expect.poll(() => backend.tiles.some(params => params.get('conditions') === conditions)).toBe(true);
+    .toEqual([['/api/query/attr/page', SCHOOL_CONDITIONS, '100']]);
+  await expect.poll(() => backend.tiles.some(params => params.get('conditions') === SCHOOL_CONDITIONS)).toBe(true);
 
   await result.getByRole('button', { name: '导出' }).click();
   const popover = page.locator('[data-export-popover]');
   await expect(popover.locator('.el-checkbox.is-checked')).toHaveText(['Excel']);
   const downloading = page.waitForEvent('download');
   await popover.getByRole('button', { name: '确定', exact: true }).click();
-  expect((await downloading).suggestedFilename()).toBe('学校点层.xlsx');
+  expect((await downloading).suggestedFilename()).toBe('学校点层-2022.xlsx');
   expect(backend.exports).toEqual([{
     endpoint: '/api/export/region',
-    body: { layerCode: 'csxhjctb_xxp_2022', xzqdm: '320000', relation: '', conditions, format: 'excel', fileName: '学校点层' }
+    body: {
+      layerCode: 'csxhjctb_xxp_2022',
+      xzqdm: '320000',
+      relation: '',
+      conditions: SCHOOL_CONDITIONS,
+      format: 'excel',
+      fileName: '学校点层-2022'
+    }
   }]);
 });
 
-test('空间查询：已选图层时框选画完直接查询，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {
-  await openQuery(page, '/space-monitoring-query');
-  const panel = page.locator('[data-query-panel]');
-  await panel.locator('.el-radio-button', { hasText: '空间查询' }).click();
-  await chooseLayer(page, '学校点层');
+test('资源的全选：两个年份都加入，查询后两个页签，切页签查那个图层', async ({ page, backend }) => {
+  await openQuery(page);
+  const panel = page.locator('[data-layer-panel]');
+  await panel.getByRole('checkbox', { name: '地类图斑的全部年份' }).check();
+  await expect(panel.locator('[data-current-row]')).toHaveCount(2);
+
+  await panel.getByRole('button', { name: '查询', exact: true }).click();
+  const result = page.locator('[data-query-result]');
+  await expect(result.getByRole('tab')).toHaveText(['地类图斑-2023', '地类图斑-2022']);
+  await expect(result).toContainText('2 条');
+  await result.getByRole('tab', { name: '地类图斑-2022' }).click();
+  await expect.poll(() => backend.pages.map(({ params }) => params.get('layerCode'))).toEqual([
+    'bgdc_dltb_2023',
+    'bgdc_dltb_2022'
+  ]);
+  expect(backend.pages.every(({ params }) => params.get('conditions') === PARCEL_CONDITIONS)).toBe(true);
+});
+
+test('框选：有勾着的图层时画完直接查询，带条件，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {
+  await openQuery(page);
+  const panel = page.locator('[data-layer-panel]');
+  await addYear(page, '学校点层', 2022);
   await panel.getByRole('button', { name: '框选' }).click();
   await expect(panel.getByRole('button', { name: '框选' })).toHaveAttribute('aria-pressed', 'true');
 
@@ -176,38 +238,13 @@ test('空间查询：已选图层时框选画完直接查询，报命中数，�
   await expect(panel).toContainText('已绘制矩形范围');
   await expect(panel.getByRole('button', { name: '框选' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-query-result]')).toContainText('2 条');
-  expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('layerCode')]))
-    .toEqual([['/api/query/scope/geojson/page', 'csxhjctb_xxp_2022']]);
+  expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('layerCode'), params.get('conditions')]))
+    .toEqual([['/api/query/scope/geojson/page', 'csxhjctb_xxp_2022', SCHOOL_CONDITIONS]]);
   expect(backend.geometries).toHaveLength(1);
-  const [geometry] = backend.geometries;
+  const [{ geometry, conditions } = { geometry: null, conditions: null }] = backend.geometries;
+  expect(conditions).toBe(SCHOOL_CONDITIONS);
   expect(geometry?.type).toBe('Polygon');
   const ring = geometry?.coordinates[0] ?? [];
   expect(ring).toHaveLength(5);
   expect(ring.at(-1)).toEqual(ring[0]);
-});
-
-test('从顶栏切到别的专题时整页重建，条件、结果和地图都不带过去；建设中的专题只有说明', async ({ page }) => {
-  await openQuery(page, '/space-monitoring-query');
-  const panel = page.locator('[data-query-panel]');
-  await chooseLayer(page, '学校点层');
-  await panel.getByRole('button', { name: '查询', exact: true }).click();
-  await expect(page.locator('[data-query-result]')).toContainText('2 条');
-  const canvas = await page.locator('[data-data-query-page] .maplibregl-canvas').elementHandle();
-
-  await openTopic(page, '国土变更调查');
-  await expect(page).toHaveURL(/\/land-change-query$/);
-  await expect(page.locator('[data-data-query-page="land-change"]')).toBeVisible();
-  await expect(panel).toContainText('国土变更调查查询');
-  await expect(panel).toContainText('请选择图层');
-  await expect(panel).toContainText('请先选择图层');
-  await expect(page.locator('[data-query-result]')).toHaveCount(0);
-  expect(await canvas.evaluate((element: { isConnected: boolean }) => element.isConnected)).toBe(false);
-  await expect(page.locator('[data-data-query-page] .maplibregl-canvas')).toBeVisible();
-
-  await openTopic(page, '森林草原湿地荒漠调查监测');
-  await expect(page).toHaveURL(/\/forest-grass-wetland-desert-query$/);
-  await expect(panel).toContainText('森林草原湿地荒漠调查监测');
-  await expect(panel).toContainText('建设中');
-  await expect(panel.getByRole('radiogroup')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: '查询', exact: true })).toHaveCount(0);
 });

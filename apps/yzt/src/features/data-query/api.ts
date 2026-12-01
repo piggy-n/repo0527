@@ -21,12 +21,13 @@ const featuresSchema = z.array(z.object({ guid: z.string(), geom: geometryTextSc
 
 export type ResultFeatures = z.infer<typeof featuresSchema>;
 
-/** 一次查询：属性类（属性、自然语言、高级）按行政区划和条件，空间类按画的范围或上传的 shp */
+/**
+ * 一个图层的一次查询（ADR 0176 第 7 节）：全省、行政区按区划代码查属性接口，画的范围、上传的 shp 查空间接口；
+ * 都带这个图层的条件（接口的 conditions，没有条件时是空字符串）
+ */
 export type QueryRequest =
   | {
       readonly kind: 'attribute';
-      /** 从哪个页签发起：切页签时决定是否保留结果，高级查询不能导出 */
-      readonly origin: 'attribute' | 'natural' | 'advanced';
       readonly layerCode: string;
       readonly xzqdm: string;
       readonly conditions: string;
@@ -38,6 +39,7 @@ export type QueryRequest =
       readonly geometry: string;
       /** 几何的外包框，定位用 */
       readonly bounds: ViewBounds;
+      readonly conditions: string;
     }
   | {
       readonly kind: 'shp';
@@ -45,6 +47,7 @@ export type QueryRequest =
       /** 每选一次文件加 1；查询缓存按它区分不同的文件（File 序列化后都是空对象） */
       readonly fileId: number;
       readonly file: File;
+      readonly conditions: string;
     };
 
 export interface PageParams {
@@ -67,10 +70,13 @@ export function fetchResultPage(request: QueryRequest, { pageNum, pageSize }: Pa
     return http.get('/api/query/attr/page', { ...options, query: { layerCode, xzqdm, conditions, pageNum, pageSize } });
   }
   if (request.kind === 'geometry') {
-    const { layerCode, geometry } = request;
-    return http.get('/api/query/scope/geojson/page', { ...options, query: { layerCode, geometry, pageNum, pageSize } });
+    const { layerCode, geometry, conditions } = request;
+    return http.get('/api/query/scope/geojson/page', {
+      ...options,
+      query: { layerCode, geometry, conditions, pageNum, pageSize }
+    });
   }
-  const query = { layerCode: request.layerCode, pageNum, pageSize };
+  const query = { layerCode: request.layerCode, conditions: request.conditions, pageNum, pageSize };
   return http.post('/api/query/scope/shp/page', shpForm(request.file), { ...options, query });
 }
 
@@ -81,10 +87,10 @@ export function fetchResultFeatures(
 ) {
   const options = { schema: featuresSchema, envelope: false, signal } as const;
   if (request.kind === 'geometry') {
-    const { layerCode, geometry } = request;
-    return http.get('/api/query/scope/geojson', { ...options, query: { layerCode, geometry } });
+    const { layerCode, geometry, conditions } = request;
+    return http.get('/api/query/scope/geojson', { ...options, query: { layerCode, geometry, conditions } });
   }
-  const query = { layerCode: request.layerCode };
+  const query = { layerCode: request.layerCode, conditions: request.conditions };
   return http.post('/api/query/scope/shp', shpForm(request.file), { ...options, query });
 }
 
@@ -100,7 +106,7 @@ export function exportFileName(baseName: string, formats: readonly ExportFormat[
   return only === 'excel' ? `${baseName}.xlsx` : `${baseName}_${only}.zip`;
 }
 
-/** 导出最后一次成功的查询；高级查询不能导出（同旧页面），由调用方先排除 */
+/** 导出一个图层最后一次成功的查询 */
 export function exportResult(
   request: QueryRequest,
   formats: readonly ExportFormat[],
@@ -116,14 +122,15 @@ export function exportResult(
     return fetchFile('/api/export/region', { ...options, body });
   }
   if (request.kind === 'geometry') {
-    const { layerCode, geometry } = request;
-    const body = { layerCode, geometry, relation: 'INTERSECTS', conditions: '', format, fileName: baseName };
+    const { layerCode, geometry, conditions } = request;
+    const body = { layerCode, geometry, relation: 'INTERSECTS', conditions, format, fileName: baseName };
     return fetchFile('/api/export/geojson', { ...options, body });
   }
   // shp 的导出要把上传的文件再传一次（同旧页面）
   const body = shpForm(request.file);
   body.append('layerCode', request.layerCode);
   body.append('relation', 'INTERSECTS');
+  body.append('conditions', request.conditions);
   body.append('format', format);
   body.append('fileName', baseName);
   return fetchFile('/api/export/shp', { ...options, body });

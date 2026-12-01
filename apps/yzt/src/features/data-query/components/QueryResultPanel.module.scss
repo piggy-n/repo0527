@@ -55,3 +55,8 @@
   flex: 1;
   min-height: 0;
 }
+
+// 标题下面一行页签：每个图层一个，同资源图层面板里的标签
+.tabs {
+  padding-top: var(--space-sm);
+}

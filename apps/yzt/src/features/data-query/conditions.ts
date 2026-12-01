@@ -1,5 +1,4 @@
 import type { ConditionField, InputOperator } from './layer-fields';
-import type { NaturalLanguageRule } from './topics';
 
 /** 条件之间的连接：写在前一个条件上，连接它和下一个（同旧页面） */
 export type LinkType = 'AND' | 'OR';
@@ -65,83 +64,4 @@ export function conditionsText(conditions: readonly Condition[]): string {
 export function layerSql(table: string, conditions: readonly Condition[]): string {
   const text = conditionsText(conditions);
   return text === '' ? `SELECT * FROM ${table}` : `SELECT * FROM ${table} WHERE ${text}`;
-}
-
-/** 面板上显示的 SQL：行政区划和条件，同旧页面"显示 SQL 语句"的写法 */
-export function attributeSql(table: string, region: string | null, conditions: readonly Condition[]): string {
-  const parts = [region === null ? '' : `xzqdm = ${quoteValue(region)}`, conditionsText(conditions)].filter(Boolean);
-  return `SELECT * FROM ${table} WHERE ${parts.join(' AND ')}`;
-}
-
-/** 高级查询可以点击插入的运算符，同旧页面 */
-export const ADVANCED_OPERATORS = ['<', '=', '>', '<=', '<>', '>=', 'LIKE', 'AND', 'OR', 'NOT'] as const;
-
-/** 点击字段、运算符、唯一值时插入到 SQL 末尾；SQL 为空时先写 SELECT * FROM 表 WHERE */
-export function insertToken(sql: string, table: string, token: string): string {
-  return `${sql === '' ? `SELECT * FROM ${table} WHERE ` : sql}${token} `;
-}
-
-/** 高级查询解析出的接口参数；没写表名、也没选图层时 layerCode 为 null */
-export interface AdvancedParams {
-  readonly layerCode: string | null;
-  readonly xzqdm: string;
-  readonly conditions: string;
-}
-
-const REGION_PATTERN = String.raw`\bxzqdm\s*=\s*['"]?\d{6,}['"]?`;
-
-// 从地址里复制来的 SQL 先解码；去掉末尾的分号
-function normalizeSql(text: string): string {
-  const raw = text.trim();
-  if (/%(?:20|27|22|28|29|2C|3D|25)/i.test(raw)) {
-    try {
-      return decodeURIComponent(raw).replace(/;+$/, '').trim();
-    } catch {
-      // 不完整的百分号编码按原文处理
-    }
-  }
-  return raw.replace(/;+$/, '').trim();
-}
-
-// 去掉首尾多余的连接符，避免接口再拼接时变成不合法的 SQL
-function cleanConditions(text: string): string {
-  return text
-    .trim()
-    .replace(/;+$/, '')
-    .replace(/^\s*(AND|OR)\s+/i, '')
-    .replace(/\s+(AND|OR)\s*$/i, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-/**
- * 把输入框里的完整 SQL 或条件片段拆成接口参数（旧页面的规则）：表名取 FROM 后面的，没有时用选中的图层；
- * WHERE 里的 xzqdm 拆出来单独传，没有时用 fallbackRegion
- */
-export function parseAdvancedSql(text: string, fallbackTable: string | null, fallbackRegion: string): AdvancedParams {
-  const sql = normalizeSql(text);
-  const select = /^\s*SELECT\s+\*\s+FROM\s+(\S+)(?:\s+WHERE\s+([\s\S]*))?\s*$/i.exec(sql);
-  const layerCode = select?.[1]?.replace(/[`'"]/g, '') ?? fallbackTable;
-  const where = select ? (select[2] ?? '') : sql.replace(/^\s*WHERE\s+/i, '');
-  const region = new RegExp(REGION_PATTERN, 'i').exec(where);
-  const xzqdm = region?.[0].match(/\d{6,}/)?.[0] ?? fallbackRegion;
-  const conditions = region
-    ? where
-        .replace(new RegExp(String.raw`^\s*${REGION_PATTERN}\s+(AND|OR)\s+`, 'i'), '')
-        .replace(new RegExp(String.raw`\s+(AND|OR)\s+${REGION_PATTERN}\s*$`, 'i'), '')
-        .replace(new RegExp(String.raw`\s+(AND|OR)\s+${REGION_PATTERN}\s+(AND|OR)\s+`, 'i'), ' $2 ')
-        .replace(new RegExp(String.raw`^\s*${REGION_PATTERN}\s*$`, 'i'), '')
-    : where;
-  return { layerCode, xzqdm, conditions: cleanConditions(conditions) };
-}
-
-const normalizeText = (text: string) => text.replace(/\s+/g, '');
-
-/** 自然语言的模拟解析：先找示例原样相同的规则，再找包含全部关键词的；都没有时为 undefined */
-export function matchNaturalRule(text: string, rules: readonly NaturalLanguageRule[]): NaturalLanguageRule | undefined {
-  const input = normalizeText(text);
-  return (
-    rules.find(rule => rule.examples.some(example => normalizeText(example) === input)) ??
-    rules.find(rule => rule.keywords.every(keyword => input.includes(normalizeText(keyword))))
-  );
 }

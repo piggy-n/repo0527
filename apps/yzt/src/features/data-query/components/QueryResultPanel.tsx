@@ -5,11 +5,12 @@ import { ElButton, ElPagination, ElTable, ElTableColumn, vLoading } from 'elemen
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { TableLoadError } from '@/shared/table/TableLoadError';
+import { PanelTabs } from '@/shared/map/layer-panel/PanelTabs';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
-import { RESULT_PAGE_SIZE, type QueryResult } from '../composables/useQueryResult';
-import type { ResultColumn } from '../topics';
+import { type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
+import type { ResultColumn } from '../resource-fields';
 import { ExportButton } from './ExportButton';
 import styles from './QueryResultPanel.module.scss';
 
@@ -30,12 +31,15 @@ function formatter({ prop, decimals }: ResultColumn) {
   };
 }
 
-/** 查询结果（地图底部）：图层名、条数和导出，表格按图层的列显示，分页每页 100 条 */
+/**
+ * 查询结果（地图底部，ADR 0176 第 7 节）：标题写当前页签的条数，每个图层一个页签（资源名-年份），表格按图层的列显示，
+ * 分页每页 100 条；导出当前页签的图层
+ */
 export const QueryResultPanel = defineComponent({
   name: 'QueryResultPanel',
   directives: { loading: vLoading },
   props: {
-    result: { type: Object as PropType<QueryResult>, required: true },
+    result: { type: Object as PropType<QueryResults>, required: true },
     exporter: { type: Object as PropType<QueryExport>, required: true },
     view: { type: String as PropType<ResultView>, required: true }
   },
@@ -62,7 +66,7 @@ export const QueryResultPanel = defineComponent({
     };
 
     const renderTable = () => {
-      const columns = props.result.layer.value?.columns ?? [];
+      const columns = props.result.columns.value;
       return (
         <div class={styles.table}>
           <ElTable data={props.result.page.value?.list ?? []} height="100%" v-loading={showMask.value}>
@@ -96,6 +100,19 @@ export const QueryResultPanel = defineComponent({
       />
     );
 
+    // 每个图层一个页签，顺序同图层列表
+    const renderTabs = () => (
+      <div class={styles.tabs}>
+        <PanelTabs
+          tabs={props.result.runs.value.map(run => ({ id: run.key, label: run.label }))}
+          value={props.result.active.value?.key ?? ''}
+          label="查询结果的图层"
+          kind="current"
+          onUpdate:value={(key: string) => props.result.setActive(key)}
+        />
+      </div>
+    );
+
     return () => {
       const { view } = props;
       const collapsed = view === 'collapsed';
@@ -106,7 +123,7 @@ export const QueryResultPanel = defineComponent({
             {{
               header: () => (
                 <div class={styles.header}>
-                  <MxTitle level="panel">{`${props.result.layer.value?.label ?? ''}查询结果`}</MxTitle>
+                  <MxTitle level="panel">查询结果</MxTitle>
                   {!loading && !props.result.isError.value && (
                     <span class={styles.count}>{props.result.total.value} 条</span>
                   )}
@@ -132,6 +149,7 @@ export const QueryResultPanel = defineComponent({
                   />
                 )
               ],
+              subheader: collapsed ? undefined : renderTabs,
               default: () => (collapsed ? null : renderTable()),
               footer: collapsed ? undefined : renderPagination
             }}

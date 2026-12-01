@@ -117,4 +117,17 @@ describe('路由表', () => {
       expect(dashboard?.meta?.keepAlive).not.toBe(true);
     }
   });
+  it('数据查询四合一成一个页面（ADR 0176）：四个专题原来的地址都跳到它', () => {
+    const page = records.find(record => record.name === RouteName.dataQuery);
+    expect(page?.path).toBe('data-query');
+    expect(page?.meta?.roles).toBeUndefined();
+    for (const path of [
+      'land-change-query',
+      'space-monitoring-query',
+      'forest-grass-wetland-desert-query',
+      'water-resource-basic-query'
+    ]) {
+      expect(records.find(record => record.path === path)?.redirect).toStrictEqual({ name: RouteName.dataQuery });
+    }
+  });
 });

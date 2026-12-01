@@ -54,12 +54,8 @@ export const navItems: readonly NavItem[] = [
     groups: [
       {
         label: '数据查询',
-        links: [
-          { label: '国土变更调查', route: RouteName.landChangeQuery },
-          { label: '城市国土空间监测', route: RouteName.spaceMonitoringQuery },
-          { label: '森林草原湿地荒漠调查监测', route: RouteName.forestGrassWetlandDesertQuery },
-          { label: '水资源基础调查', route: RouteName.waterResourceBasicQuery }
-        ]
+        // 四合一成一个页面（ADR 0176），用户 2026-11-30 定只放一项
+        links: [{ label: '数据查询', route: RouteName.dataQuery }]
       },
       {
         label: '专项统计',

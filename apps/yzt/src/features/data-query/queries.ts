@@ -1,4 +1,4 @@
-import { hashKey, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { hashKey, useQueries, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from 'vue';
 import { fetchResultFeatures, fetchResultPage, type PageParams, type QueryRequest, type ResultPage } from './api';
 
@@ -11,7 +11,7 @@ export interface ResultPageParams extends PageParams {
 export const dataQueryKeys = {
   all: ['data-query'] as const,
   page: (params: ResultPageParams) => [...dataQueryKeys.all, 'page', params] as const,
-  features: (request: QueryRequest | null) => [...dataQueryKeys.all, 'features', request] as const
+  features: (request: QueryRequest) => [...dataQueryKeys.all, 'features', request] as const
 };
 
 const sameRequest = (a: QueryRequest | null, b: QueryRequest | null) => hashKey([a]) === hashKey([b]);
@@ -40,19 +40,20 @@ export function useResultPageQuery(params: ComputedRef<ResultPageParams>) {
   return { ...query, rememberPage };
 }
 
-/** 空间查询命中的全部要素，画在地图上；属性类的查询不请求 */
-export function useResultFeaturesQuery(request: MaybeRefOrGetter<QueryRequest | null>) {
-  return useQuery({
-    queryKey: computed(() => dataQueryKeys.features(toValue(request))),
-    queryFn: ({ queryKey: [, , current], signal }) => {
-      if (current === null || current.kind === 'attribute') {
-        throw new Error('属性类的查询不请求要素');
-      }
-      return fetchResultFeatures(current, signal);
-    },
-    enabled: computed(() => {
-      const current = toValue(request);
-      return current !== null && current.kind !== 'attribute';
-    })
+/** 空间类的查询命中的全部要素，画在地图上（每个图层一个查询，顺序同 requests）；属性类的不请求 */
+export function useResultFeaturesQueries(requests: MaybeRefOrGetter<readonly QueryRequest[]>) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(requests).map(request => ({
+        queryKey: dataQueryKeys.features(request),
+        queryFn: ({ signal }: { signal: AbortSignal }) => {
+          if (request.kind === 'attribute') {
+            throw new Error('属性类的查询不请求要素');
+          }
+          return fetchResultFeatures(request, signal);
+        },
+        enabled: request.kind !== 'attribute'
+      }))
+    )
   });
 }

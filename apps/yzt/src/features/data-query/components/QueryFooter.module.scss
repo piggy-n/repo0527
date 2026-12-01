@@ -1,7 +1,33 @@
-// 三种方式等宽排一行：图标在上、文字在下；正在画的方式主色实心（同地图工具栏的当前工具）
+// 数据查询面板的底栏（ADR 0176 第 6 节）：空间选择方式、范围、查询和重置，区块之间 8
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  width: 100%;
+}
+
+// 同面板两段的标题（"资源""图层"）：竖条加 14 号半粗
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--color-text-title);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+
+  &::before {
+    content: '';
+    width: 4px;
+    height: 14px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+}
+
+// 四种方式等宽排一行：图标在上、文字在下；正在用的方式主色实心（同地图工具栏的当前工具）
 .methods {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--space-sm);
 }
 
@@ -11,7 +37,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  height: 60px;
+  height: 56px;
   padding: 0 var(--space-xs);
   border: 0;
   border-radius: var(--radius-sm);
@@ -68,4 +94,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.region {
+  width: 100%;
+}
+
+// 查询在前、重置在后，各占一半（同旧页面，也同筛选栏的"查询 / 重置"）
+.buttons {
+  display: flex;
+  gap: var(--space-sm);
+  padding-top: var(--space-xs);
+
+  > :global(.el-button) {
+    flex: 1;
+    margin-left: 0;
+  }
 }

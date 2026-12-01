@@ -30,7 +30,11 @@ export function hasLayer(entries: readonly QueryLayerEntry[], code: string, year
 }
 
 /** 资源的这些年份加入了多少；资源没有年份时算没有 */
-export function selectionOf(entries: readonly QueryLayerEntry[], code: string, years: readonly number[]): YearSelection {
+export function selectionOf(
+  entries: readonly QueryLayerEntry[],
+  code: string,
+  years: readonly number[]
+): YearSelection {
   const added = years.filter(year => hasLayer(entries, code, year)).length;
   if (added === 0) {
     return 'none';

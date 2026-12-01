@@ -2,9 +2,9 @@ import { LatestController } from '@mx/utils';
 import { computed, type ComputedRef, getCurrentScope, onScopeDispose, readonly, type Ref, ref } from 'vue';
 import { saveFile } from '@/shared/file-transfer';
 import { type ExportFormat, exportResult } from '../api';
-import type { QueryResult } from './useQueryResult';
+import type { QueryResults } from './useQueryResults';
 
-/** 导出最后一次成功的查询（同旧页面）：导出的范围和地图、结果表一致，不受表单里没提交的修改影响 */
+/** 导出当前页签的图层最后一次成功的查询（同旧页面）：导出的范围和地图、结果表一致，不受面板里没提交的修改影响 */
 export interface QueryExport {
   readonly exporting: Readonly<Ref<boolean>>;
   /** 不能导出的原因；可以导出时为 null */
@@ -16,7 +16,7 @@ export interface QueryExport {
 }
 
 export function useQueryExport(
-  result: Pick<QueryResult, 'request' | 'layer' | 'initialLoading' | 'isError' | 'total'>
+  result: Pick<QueryResults, 'active' | 'initialLoading' | 'isError' | 'total'>
 ): QueryExport {
   if (!getCurrentScope()) {
     throw new Error('useQueryExport 只能在组件的 setup 或 effectScope 中调用');
@@ -27,12 +27,8 @@ export function useQueryExport(
   onScopeDispose(() => downloads[Symbol.dispose]());
 
   const blocked = computed(() => {
-    const request = result.request.value;
-    if (request === null) {
+    if (result.active.value === null) {
       return '请先完成一次查询后再导出';
-    }
-    if (request.kind === 'attribute' && request.origin === 'advanced') {
-      return '高级查询暂不支持导出';
     }
     if (result.initialLoading.value) {
       return '查询中';
@@ -45,16 +41,15 @@ export function useQueryExport(
     blocked,
     formats: readonly(formats),
     run: async selected => {
-      const request = result.request.value;
-      const layer = result.layer.value;
-      if (exporting.value || blocked.value !== null || request === null || layer === null) {
+      const run = result.active.value;
+      if (exporting.value || blocked.value !== null || run === null) {
         return false;
       }
       formats.value = selected;
       const signal = downloads.next();
       exporting.value = true;
       try {
-        const file = await exportResult(request, selected, layer.label, signal);
+        const file = await exportResult(run.request, selected, run.label, signal);
         if (signal.aborted) {
           return false;
         }

@@ -1,0 +1,257 @@
+import { bbox } from '@turf/bbox';
+import type { StyleGroup, ViewBounds } from '@mx/map-core';
+import type { CameraOperation, MapContext } from '@mx/map-vue';
+import { LatestController } from '@mx/utils';
+import type { FeatureCollection } from 'geojson';
+import {
+  computed,
+  type ComputedRef,
+  getCurrentScope,
+  nextTick,
+  onScopeDispose,
+  readonly,
+  type Ref,
+  type ShallowRef,
+  shallowReadonly,
+  shallowRef,
+  toRaw,
+  watch
+} from 'vue';
+import { appConfig } from '@/shared/config/app-config';
+import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
+import { findRegion } from '@/shared/map/region/region-catalog';
+import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
+import { usePagedList } from '@/shared/table/usePagedList';
+import type { QueryRequest, ResultPage } from '../api';
+import { useResultFeaturesQueries, useResultPageQuery } from '../queries';
+import type { ResultColumn } from '../resource-fields';
+import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
+import type { ScopeTarget } from './useQueryScope';
+
+/** 每页条数，同旧页面 */
+export const RESULT_PAGE_SIZE = 100;
+
+// 定位到结果时最多放大到这一级，同旧页面
+const FIT_MAX_ZOOM = 14;
+// 画的范围按外包框放大一倍定位，周围的结果也看得到（同旧页面）
+const SHAPE_FIT_SCALE = 2;
+// 没登记结果列的资源按返回的字段显示，几何不显示
+const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['geom', 'geometry', 'shape', 'the_geom']);
+
+/** 一个图层的一次查询：结果的一个页签 */
+export interface LayerRun {
+  /** 表名，也是页签的身份 */
+  readonly key: string;
+  /** 页签上的名称：资源名-年份 */
+  readonly label: string;
+  readonly shape: LayerShape;
+  readonly minzoom?: number;
+  /** 登记的结果列；没登记时按返回的字段显示 */
+  readonly columns: readonly ResultColumn[] | null;
+  readonly request: QueryRequest;
+}
+
+/** 空间类的查询画完了：页面据此提示（如"空间查询成功，已绘制 N 个结果"）；每次提交一个新的对象 */
+export type DrawOutcome = { readonly status: 'success'; readonly total: number } | { readonly status: 'error' };
+
+/** 数据查询的结果（ADR 0176 第 7 节）：一次查询每个图层一个页签，结果表只请求当前页签的那一页，地图上画全部图层的结果 */
+export interface QueryResults {
+  /** 最后一次提交的查询，从上到下同图层列表；清除后为空 */
+  readonly runs: Readonly<ShallowRef<readonly LayerRun[]>>;
+  readonly active: ComputedRef<LayerRun | null>;
+  readonly columns: ComputedRef<readonly ResultColumn[]>;
+  readonly page: ComputedRef<ResultPage | undefined>;
+  readonly total: ComputedRef<number>;
+  readonly pageNum: Readonly<Ref<number>>;
+  readonly initialLoading: ComputedRef<boolean>;
+  readonly refreshing: ComputedRef<boolean>;
+  readonly isError: Readonly<Ref<boolean>>;
+  readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
+  /** 提交一次查询：第一个页签、第 1 页，同一个查询再提交时重新请求；定位到查询的范围 */
+  readonly submit: (runs: readonly LayerRun[], target: ScopeTarget) => void;
+  readonly clear: () => void;
+  /** 换页签：回到那个页签上次看的页 */
+  readonly setActive: (key: string) => void;
+  readonly setPage: (page: number) => void;
+  readonly refresh: () => Promise<void>;
+  /** 绑定到 query-result 分组 */
+  readonly deriveGroup: () => StyleGroup;
+}
+
+export interface QueryResultsOptions {
+  readonly map: Pick<MapContext, 'beginCameraOperation'>;
+  /** 测试时传入；默认是共用的区划边界 */
+  readonly loader?: RegionBoundaryLoader;
+}
+
+// 外包框以中心放大 scale 倍
+function scaleBounds([west, south, east, north]: ViewBounds, scale: number): ViewBounds {
+  const [halfWidth, halfHeight] = [((east - west) * scale) / 2, ((north - south) * scale) / 2];
+  const [centerX, centerY] = [(west + east) / 2, (south + north) / 2];
+  return [centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight];
+}
+
+function boundsOf(collections: readonly FeatureCollection[]): ViewBounds {
+  const [west, south, east, north] = bbox({
+    type: 'FeatureCollection',
+    features: collections.flatMap(collection => collection.features)
+  });
+  return [west, south, east, north];
+}
+
+// 等结果面板挂上再定位：定位要避开它，登记的悬浮元素是在定位的那一刻量的（ADR 0029）
+async function fitAfterRender(
+  operation: CameraOperation,
+  signal: AbortSignal,
+  bounds: () => ViewBounds | Promise<ViewBounds>
+): Promise<void> {
+  try {
+    await nextTick();
+    const target = await bounds();
+    if (!signal.aborted) {
+      operation.run(camera => camera.fitBounds(target, { maxZoom: FIT_MAX_ZOOM }));
+    }
+  } catch {
+    // 边界加载失败时不定位，结果照常显示
+  }
+}
+
+export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: QueryResultsOptions): QueryResults {
+  if (!getCurrentScope()) {
+    throw new Error('useQueryResults 只能在组件的 setup 或 effectScope 中调用');
+  }
+  const runs = shallowRef<readonly LayerRun[]>([]);
+  const activeKey = shallowRef<string | null>(null);
+  // 各页签上次看的页
+  let pagesSeen = new Map<string, number>();
+  const list = usePagedList({
+    emptyFilters: (): { request: QueryRequest | null } => ({ request: null }),
+    // 表单是 reactive 的，交给查询缓存前取回原始对象
+    normalize: filters => ({ request: filters.request && toRaw(filters.request) }),
+    useQuery: useResultPageQuery
+  });
+  list.changePageSize(RESULT_PAGE_SIZE);
+  const tileBase = queryTileBase(appConfig.apiBaseUrl, window.location.origin);
+
+  const active = computed(() => runs.value.find(run => run.key === activeKey.value) ?? null);
+  const requests = computed(() => runs.value.map(run => run.request));
+  const features = useResultFeaturesQueries(requests);
+  // 交给会话的 GeoJSON 换新对象，不原地修改（ADR 0022）
+  const collections = computed(() =>
+    features.value.map(result => (result.data ? featureCollection(result.data) : null))
+  );
+
+  const columns = computed((): readonly ResultColumn[] => {
+    const run = active.value;
+    if (run?.columns) {
+      return run.columns;
+    }
+    const first = list.page.value?.list[0];
+    return first
+      ? Object.keys(first)
+          .filter(prop => !GEOMETRY_FIELDS.has(prop.toLowerCase()))
+          .map(prop => ({ prop, label: prop }))
+      : [];
+  });
+
+  const show = (run: LayerRun | null) => {
+    activeKey.value = run?.key ?? null;
+    list.filterForm.request = run?.request ?? null;
+    list.search();
+    const seen = run ? pagesSeen.get(run.key) : undefined;
+    if (seen !== undefined) {
+      list.pageNum.value = seen;
+    }
+  };
+
+  // 空间类等全部图层的要素都到了，报一次画了多少（同旧页面的提示）
+  const drawn = shallowRef<DrawOutcome | null>(null);
+  let awaitingDraw = false;
+  watch(features, results => {
+    const spatial = results.filter((_, index) => runs.value[index]?.request.kind !== 'attribute');
+    if (!awaitingDraw || spatial.length === 0 || spatial.some(result => result.isFetching)) {
+      return;
+    }
+    awaitingDraw = false;
+    if (spatial.every(result => result.isError)) {
+      drawn.value = { status: 'error' };
+      return;
+    }
+    drawn.value = { status: 'success', total: spatial.reduce((sum, result) => sum + (result.data?.length ?? 0), 0) };
+  });
+
+  // 定位：全省、行政区定位到区划，画的范围定位到放大一倍的外包框，shp 等命中的要素到了再定位
+  const focuses = new LatestController();
+  onScopeDispose(() => focuses[Symbol.dispose]());
+  let pendingShp: ((bounds: ViewBounds) => void) | null = null;
+  watch(collections, current => {
+    const found = current.filter((collection): collection is FeatureCollection => (collection?.features.length ?? 0) > 0);
+    if (pendingShp && found.length > 0 && !features.value.some(result => result.isFetching)) {
+      const run = pendingShp;
+      pendingShp = null;
+      run(boundsOf(found));
+    }
+  });
+
+  const focus = (target: ScopeTarget) => {
+    pendingShp = null;
+    const signal = focuses.next();
+    const operation = map.beginCameraOperation();
+    if (target.kind === 'attribute') {
+      const region = findRegion(target.xzqdm);
+      const bounds = async () => (region ? (await loader.load(region)).bounds : JIANGSU_BOUNDS);
+      void fitAfterRender(operation, signal, bounds);
+      return;
+    }
+    if (target.kind === 'geometry') {
+      void fitAfterRender(operation, signal, () => scaleBounds(target.bounds, SHAPE_FIT_SCALE));
+      return;
+    }
+    pendingShp = bounds => void fitAfterRender(operation, signal, () => bounds);
+  };
+
+  return {
+    runs: shallowReadonly(runs),
+    active,
+    columns,
+    page: list.page,
+    total: list.total,
+    pageNum: readonly(list.pageNum),
+    initialLoading: list.initialLoading,
+    refreshing: list.refreshing,
+    isError: list.isError,
+    drawn: shallowReadonly(drawn),
+    submit: (next, target) => {
+      runs.value = next;
+      pagesSeen = new Map();
+      awaitingDraw = target.kind !== 'attribute';
+      show(next[0] ?? null);
+      focus(target);
+    },
+    clear: () => {
+      awaitingDraw = false;
+      pendingShp = null;
+      focuses.abort();
+      if (runs.value.length > 0) {
+        runs.value = [];
+        pagesSeen = new Map();
+        show(null);
+      }
+    },
+    setActive: key => {
+      const run = runs.value.find(item => item.key === key);
+      if (!run || run.key === activeKey.value) {
+        return;
+      }
+      if (activeKey.value !== null) {
+        pagesSeen.set(activeKey.value, list.pageNum.value);
+      }
+      show(run);
+    },
+    setPage: page => {
+      list.pageNum.value = page;
+    },
+    refresh: list.refresh,
+    deriveGroup: () => resultGroup(runs.value, collections.value, tileBase)
+  };
+}

@@ -1,5 +1,4 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
-import type { TopicId } from '@/features/data-query/topics';
 import { Role } from '@/shared/auth/roles';
 import { RouteName } from '@/shared/router/route-names';
 import { AppLayout } from '../layout/AppLayout';
@@ -36,18 +35,17 @@ export const loadCurrentMapPage = withMapRuntime(() =>
   import('@/pages/current-map/CurrentMapPage').then(({ CurrentMapPage }) => CurrentMapPage)
 );
 
-// 数据查询的四个页面共用一个组件，专题由 props 传入；换专题时页面按专题重建（DataQueryPage）
+// 数据查询四合一成一个页面（ADR 0176）：四个专题原来的地址跳到它
 const loadDataQueryPage = withMapRuntime(() =>
   import('@/pages/data-query/DataQueryPage').then(({ DataQueryPage }) => DataQueryPage)
 );
 
-const dataQueryRoute = (path: string, name: RouteName, topic: TopicId, title: string): RouteRecordRaw => ({
-  path,
-  name,
-  component: loadDataQueryPage,
-  props: { topic },
-  meta: { title }
-});
+const OLD_DATA_QUERY_PATHS = [
+  'land-change-query',
+  'space-monitoring-query',
+  'forest-grass-wetland-desert-query',
+  'water-resource-basic-query'
+];
 
 // 地址和各角色能访问的页面沿用旧项目
 const businessRoutes: RouteRecordRaw[] = [
@@ -57,15 +55,13 @@ const businessRoutes: RouteRecordRaw[] = [
     component: loadCurrentMapPage,
     meta: { title: '现状底图', keepAlive: true }
   },
-  dataQueryRoute('land-change-query', RouteName.landChangeQuery, 'land-change', '国土变更调查查询'),
-  dataQueryRoute('space-monitoring-query', RouteName.spaceMonitoringQuery, 'space-monitoring', '城市国土空间监测查询'),
-  dataQueryRoute(
-    'forest-grass-wetland-desert-query',
-    RouteName.forestGrassWetlandDesertQuery,
-    'forest-grass-wetland-desert',
-    '森林草原湿地荒漠调查监测'
-  ),
-  dataQueryRoute('water-resource-basic-query', RouteName.waterResourceBasicQuery, 'water-resource', '水资源基础调查'),
+  {
+    path: 'data-query',
+    name: RouteName.dataQuery,
+    component: loadDataQueryPage,
+    meta: { title: '数据查询' }
+  },
+  ...OLD_DATA_QUERY_PATHS.map((path): RouteRecordRaw => ({ path, redirect: { name: RouteName.dataQuery } })),
   {
     path: 'space-monitoring-basic-statistics',
     name: RouteName.spaceMonitoringBasicStatistics,

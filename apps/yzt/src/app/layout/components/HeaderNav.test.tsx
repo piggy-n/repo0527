@@ -41,7 +41,7 @@ describe('HeaderNav', () => {
   });
 
   it('普通用户看到数据下载；在查询统计的子页面时选中查询统计', async () => {
-    const wrapper = await mountNav(Role.user, '/land-change-query');
+    const wrapper = await mountNav(Role.user, '/data-query');
 
     expect(desktopNav(wrapper)).toEqual({
       labels: ['现状底图', '查询统计', '数据下载', '文件管理', 'AI+'],
