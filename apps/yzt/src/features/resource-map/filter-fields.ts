@@ -16,7 +16,7 @@ export interface FilterValue {
   readonly code?: string;
 }
 
-/** 取值的一组：地类按一级类分组，组也能整组勾选 */
+/** 取值的一组：地类按一级类分组，登记的字段可以另分组；组也能整组勾选，只有一项的组平铺 */
 export interface FilterGroup {
   readonly name: string;
   readonly keys: readonly string[];
@@ -28,19 +28,33 @@ export interface FilterField {
   readonly id: string;
   readonly label: string;
   readonly values: readonly FilterValue[];
-  /** 分组（地类）；没有时平铺 */
+  /** 分组（地类、登记了分组的字段）；没有时平铺 */
   readonly groups?: readonly FilterGroup[];
+  /** 资源第一次出现时勾着的取值的键；没有时全勾 */
+  readonly initial?: readonly string[];
 }
 
-// 登记的字段：属性名、叫法、取值（瓦片里的值，也是显示的名称）
-interface RegisteredField {
+/** 资源能过滤的字段，按 code：登记表的是 filterFieldsOf，测试可以换成自己的登记 */
+export type FilterFieldsOf = (code: string) => readonly FilterField[];
+
+/** 登记的字段：属性名、叫法、取值（瓦片里的值，也是显示的名称） */
+export interface RegisteredField {
   readonly property: string;
   readonly label: string;
   /** 单值字段是整个取值，多值字段是拆开后的单项 */
   readonly values: readonly string[];
   /** 多值字段：一个要素的几项用它连起来，按"包含"过滤，含一项勾着的取值就显示 */
   readonly separator?: string;
+  /** 取值的分组：覆盖全部取值，每个只在一组；兜底一项自动接在最后、单独一组 */
+  readonly groups?: readonly FilterGroup[];
+  /** 资源第一次出现时勾着的取值：不为空，都在 values 里；兜底一项不勾 */
+  readonly initial?: readonly string[];
+  /** 兜底一项（列表以外的取值、空值）的叫法 */
+  readonly otherLabel?: string;
 }
+
+// 兜底一项默认的叫法
+const OTHER_LABEL = '未列出的取值';
 
 // 学校的办学类型（type）：2026-11-02 探查的全部取值（学校面层 2025 年），按学段从低到高排；名称就是取值
 const SCHOOL_KINDS: readonly string[] = [
@@ -283,6 +297,24 @@ export function registeredFieldOf(code: string, id: string): RegisteredField | u
   return REGISTERED_FIELDS.get(code)?.find(field => field.property === id);
 }
 
+/** 登记了过滤字段的资源（检查登记用） */
+export function filterFieldCodes(): readonly string[] {
+  return [...REGISTERED_FIELDS.keys()];
+}
+
+/** 登记的字段能过滤的样子：取值后面接兜底一项；有分组时兜底单独一组接在最后，界面上平铺 */
+export function registeredFilterField(field: RegisteredField): FilterField {
+  const { property, label, values, groups, initial, otherLabel } = field;
+  const other: FilterValue = { key: OTHER_ITEM, label: otherLabel ?? OTHER_LABEL };
+  return {
+    id: property,
+    label,
+    values: [...values.map(value => ({ key: value, label: value })), other],
+    ...(groups ? { groups: [...groups, { name: other.label, keys: [OTHER_ITEM] }] } : {}),
+    ...(initial ? { initial } : {})
+  };
+}
+
 const LANDUSE_CODES = new Set(LANDUSE_GROUPS.flatMap(group => group.classes.map(item => item.code)));
 
 // 地类的分组：一级类（只留资源有的类），历史地类一组，未匹配的地类单独一项
@@ -323,13 +355,7 @@ export function filterFieldsOf(code: string): readonly FilterField[] {
   if (cached) {
     return cached;
   }
-  const registered = (REGISTERED_FIELDS.get(code) ?? []).map(
-    ({ property, label, values }): FilterField => ({
-      id: property,
-      label,
-      values: [...values.map(value => ({ key: value, label: value })), { key: OTHER_ITEM, label: '未列出的取值' }]
-    })
-  );
+  const registered = (REGISTERED_FIELDS.get(code) ?? []).map(registeredFilterField);
   const classification = classField(code);
   const fields = classification ? [classification, ...registered] : registered;
   fieldCache.set(code, fields);

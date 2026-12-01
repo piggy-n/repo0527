@@ -4,8 +4,9 @@ import type { StyleGroup } from '@mx/map-core';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
+import { OTHER_ITEM } from './classification';
 import { featurePasses, NO_FILTER } from './feature-filter';
-import { CLASS_FIELD } from './filter-fields';
+import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
   badgeKeyOf,
@@ -36,7 +37,9 @@ import { type BadgeAnchors, NO_POINTS } from './overlay-badges';
 import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
+import { fromStoredResourceLayers } from './resource-layers-preference';
 import { resourceStyle } from './style-registry';
+import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
 import { testOverlaysOf, VACANT } from './test-overlays';
 
 // 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），别的资源照登记表
@@ -218,6 +221,59 @@ describe('mergeDisplayState', () => {
 
     expect(next.displays.get('csxhjctb_hydl')?.year).toBe(2023);
     expect(next.displays.get('bgdc_cjdcq')?.year).toBe(2025);
+  });
+});
+
+// test_status 的条件
+const statusFilterOf = (state: ResourceLayersState) => state.displays.get(STATUS_CODE)?.filter;
+
+// 存下的一套只有 test_status：filter 不给时是登记默认勾选以前存下的
+const storedStatus = (filter?: Record<string, readonly string[]>) =>
+  fromStoredResourceLayers({
+    displays: { [STATUS_CODE]: { added: true, checked: true, opacity: 1, year: 2026, ...(filter ? { filter } : {}) } },
+    order: [STATUS_CODE]
+  });
+
+describe('mergeDisplayState：过滤字段登记了默认勾选时', () => {
+  // test_status 的"状态"登记了只勾"正常"，别的资源照登记表
+  const STATUS = layer(STATUS_CODE, 'Point', 2026);
+  const statusFields = [registeredFilterField(STATUS_FIELD)];
+  const fieldsOf: FilterFieldsOf = code => (code === STATUS_CODE ? statusFields : filterFieldsOf(code));
+
+  it('新出现的资源按默认勾选过滤，加入当前地图时照旧；没登记默认勾选的资源不过滤', () => {
+    const state = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, STATUS), fieldsOf);
+
+    expect(state.displays.get(STATUS_CODE)).toStrictEqual({
+      added: false,
+      checked: false,
+      opacity: 1,
+      year: 2026,
+      labeled: false,
+      filter: { state: ['正常'] }
+    });
+    expect(statusFilterOf(withAdded(state, [STATUS_CODE]))).toStrictEqual({ state: ['正常'] });
+    expect(state.displays.get('bgdc_dltb')?.filter).toBe(NO_FILTER);
+  });
+
+  it('目录刷新时不重设：清空了的仍是不过滤，改过的照旧', () => {
+    const first = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, STATUS), fieldsOf);
+    const cleared = withDisplay(first, STATUS_CODE, { filter: NO_FILTER });
+    const changed = withDisplay(first, STATUS_CODE, { filter: { state: ['吊销', OTHER_ITEM] } });
+
+    expect(statusFilterOf(mergeDisplayState(cleared, catalogOf(DLTB, STATUS, HYDL), fieldsOf))).toBe(NO_FILTER);
+    expect(statusFilterOf(mergeDisplayState(changed, catalogOf(STATUS), fieldsOf))).toStrictEqual({
+      state: ['吊销', OTHER_ITEM]
+    });
+  });
+
+  it('存下的条件照旧（ADR 0042）：清空以后存下的 {}、登记默认勾选以前存下的没有 filter，都不换成默认的', () => {
+    expect(statusFilterOf(mergeDisplayState(storedStatus({}), catalogOf(STATUS), fieldsOf))).toBe(NO_FILTER);
+    expect(statusFilterOf(mergeDisplayState(storedStatus(), catalogOf(STATUS), fieldsOf))).toBe(NO_FILTER);
+    // 存下的资源以外，新出现的照样按默认勾选
+    const next = mergeDisplayState(storedStatus({}), catalogOf(STATUS, layer('test_other', 'Point', 2026)), code =>
+      code === 'test_other' ? statusFields : fieldsOf(code)
+    );
+    expect(next.displays.get('test_other')?.filter).toStrictEqual({ state: ['正常'] });
   });
 });
 

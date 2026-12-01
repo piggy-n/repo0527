@@ -11,7 +11,19 @@ import { CLASS_FIELD } from '../filter-fields';
 import { EMPTY_RESOURCE_LAYERS, validateCatalog } from '../resource-layers';
 import type { ResourceSymbolOverride } from '../resource-symbols';
 import type { SymbolOverride } from '../symbols';
+import { STATUS_CODE } from '../test-filter-fields';
 import { type ResourceLayersOptions, useResourceLayers } from './useResourceLayers';
+
+// 测试里登记的过滤字段：test_status 的"状态"只勾"正常"（test-filter-fields.ts），别的资源照登记表
+vi.mock('../filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('../filter-fields')>();
+  const fields = await import('../test-filter-fields');
+  const statusFields = [actual.registeredFilterField(fields.STATUS_FIELD)];
+  return {
+    ...actual,
+    filterFieldsOf: (code: string) => (code === fields.STATUS_CODE ? statusFields : actual.filterFieldsOf(code))
+  };
+});
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
 
@@ -551,5 +563,23 @@ describe('useResourceLayers：要素过滤（ADR 0173）', () => {
 
     expect(ctx.owner.forSet('2d').state.value.displays.get('bgdc_dltb')?.filter).toStrictEqual({ [CLASS_FIELD]: ['0101'] });
     expect(ctx.owner.forSet('3d').state.value.displays.get('bgdc_dltb')?.filter).toBe(NO_FILTER);
+  });
+
+  it('新出现的资源两套各自按登记的默认勾选过滤；清空只改当前那一套、就是不过滤，目录刷新时不重设', async () => {
+    using ctx = setup({ perDimension: true }, MAPLIBRE_LIKE);
+    const STATUS = layer(STATUS_CODE, 'Point', 2026);
+    const filterIn = (set: '2d' | '3d') => ctx.owner.forSet(set).state.value.displays.get(STATUS_CODE)?.filter;
+    ctx.catalog.value = catalogOf(DLTB, STATUS);
+    await nextTick();
+
+    expect(filterIn('2d')).toStrictEqual({ state: ['正常'] });
+    expect(filterIn('3d')).toStrictEqual({ state: ['正常'] });
+
+    ctx.owner.setFilter(STATUS_CODE, NO_FILTER);
+    ctx.catalog.value = catalogOf(DLTB, STATUS, HYDL);
+    await nextTick();
+
+    expect(filterIn('2d')).toBe(NO_FILTER);
+    expect(filterIn('3d')).toStrictEqual({ state: ['正常'] });
   });
 });
