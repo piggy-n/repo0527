@@ -198,9 +198,10 @@ test('全省查询：加入图层先请求全省的预览瓦片；查询后按�
 test('资源的全选：两个年份都加入，查询后两个页签，切页签查那个图层', async ({ page, backend }) => {
   await openQuery(page);
   const panel = page.locator('[data-layer-panel]');
-  // Element 的原生复选框是隐藏的，点看得见的框
-  await panel.locator('[data-resource="bgdc_dltb"] .el-checkbox__inner').click();
-  await expect(panel.getByRole('checkbox', { name: '地类图斑的全部年份' })).toBeChecked();
+  // 点资源这一行全选（名称后面的复选框只是图形，同现状底图的资源树）
+  const parcel = panel.locator('[data-resource="bgdc_dltb"]');
+  await parcel.getByTitle('地类图斑', { exact: true }).click();
+  await expect(parcel).toHaveAttribute('data-selection', 'all');
   await expect(panel.locator('[data-current-row]')).toHaveCount(2);
 
   await panel.getByRole('button', { name: '查询', exact: true }).click();

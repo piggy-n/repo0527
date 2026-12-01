@@ -49,9 +49,9 @@ function matches(value: string, data: TreeNodeData): boolean {
 }
 
 /**
- * 数据查询的资源目录（ADR 0176 第 3 节，原型 local/design/resource-year/ 的 ①）：资源一行是三态复选框、几何图标、名称，
- * 下一行是它全部年份的标签（新的在前）。点标签加入或移出这一年；复选框没全选时全选、全选时全不选，点资源名同点复选框；
- * 加入了至少一年时整块浅蓝底。分类默认全部展开，搜索时只留匹配的
+ * 数据查询的资源目录（ADR 0176 第 3 节）：资源一行是几何图标、名称和行尾的三态复选框（同现状底图的资源树，用户 2026-11-30），
+ * 下一行是它全部年份的标签（新的在前）。点标签加入或移出这一年；点资源这一行（复选框只是图形）没全选时全选、全选时全不选。
+ * 加入了没有只看复选框和标签，没有底色。分类默认全部展开，搜索时只留匹配的
  */
 export const ResourceYearTree = defineComponent({
   name: 'ResourceYearTree',
@@ -77,7 +77,7 @@ export const ResourceYearTree = defineComponent({
       { flush: 'post' }
     );
 
-    // 点资源名同点复选框；分类由 ElTree 展开、收起
+    // 点资源这一行：全选或全不选（行尾的复选框不接指针，点在框上也是点在行上）；分类由 ElTree 展开、收起
     const onNodeClick = (data: TreeNodeData) => {
       const key: unknown = data.key;
       const resource =
@@ -93,24 +93,23 @@ export const ResourceYearTree = defineComponent({
       const { layers } = props;
       const selection = layers.selectionOf(resource);
       return (
-        <div
-          class={[styles.resource, selection !== 'none' && styles.selected]}
-          data-resource={resource.code}
-          data-selection={selection}
-        >
+        <div class={styles.resource} data-resource={resource.code} data-selection={selection}>
           <div class={styles.line}>
-            <span class={styles.check} onClick={(event: MouseEvent) => event.stopPropagation()}>
-              <ElCheckbox
-                class="checkbox-quiet"
-                modelValue={selection === 'all'}
-                indeterminate={selection === 'some'}
-                aria-label={`${resource.name}的全部年份`}
-                onChange={() => layers.toggleAll(resource)}
-              />
-            </span>
             <SvgIcon class={styles.icon} name={GEOMETRY_ICONS[resource.geometry]} size={16} />
             <span class={styles.name} title={resource.name}>
               {resource.name}
+            </span>
+            {/* 行尾的复选框只是图形，单击的是整行；加入了几年写成看不见的文字 */}
+            {selection !== 'none' && (
+              <span class={styles.hiddenText}>{selection === 'all' ? '已加入全部年份' : '已加入部分年份'}</span>
+            )}
+            <span class={styles.end} aria-hidden="true">
+              <ElCheckbox
+                class={['checkbox-quiet', styles.check]}
+                modelValue={selection === 'all'}
+                indeterminate={selection === 'some'}
+                tabindex={-1}
+              />
             </span>
           </div>
           <div class={styles.years} onClick={(event: MouseEvent) => event.stopPropagation()}>

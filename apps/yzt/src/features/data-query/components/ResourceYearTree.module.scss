@@ -1,10 +1,11 @@
-// 资源目录（ADR 0176 第 3 节）：分类一行 32；资源两行，名称一行 24、下面一行年份标签 22；加入了的整块浅蓝底（原型 ①）
+// 资源目录（ADR 0176 第 3 节）：分类一行 32；资源两行，名称一行 24、下面一行年份标签 22。名称这一行同现状底图的资源树：
+// 图标、名称、行尾 30 宽的复选框，没有加入了的底色（用户 2026-11-30）
 
 .tree {
   --el-tree-node-content-height: 32px;
 
   :global(.el-tree-node__content) {
-    padding-right: 8px;
+    padding-right: 4px;
   }
 
   // 资源的两行：高度随标签折行变，箭头的占位对着名称那一行
@@ -13,17 +14,10 @@
     height: auto;
     padding-top: 4px;
     padding-bottom: 6px;
+    cursor: pointer;
   }
 
-  :global(.el-tree-node__content):has(> .selected) {
-    background-color: var(--color-primary-alpha-10);
-  }
-
-  :global(.el-tree-node__content):has(> .selected):hover {
-    background-color: var(--color-primary-alpha-14);
-  }
-
-  // 悬停这一行时复选框的边框变主色（同 checkbox-quiet 的约定）
+  // 悬停这一行时复选框的边框变主色（同现状底图资源树的 checkbox-quiet）
   :global(.el-tree-node__content):hover :global(.el-checkbox.checkbox-quiet:not(.is-disabled)) {
     --checkbox-quiet-border: var(--color-primary);
   }
@@ -37,6 +31,7 @@
 }
 
 .resource {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -47,19 +42,9 @@
 .line {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
   height: 24px;
-}
-
-.check {
-  display: inline-flex;
-  flex: none;
-
-  :global(.el-checkbox) {
-    height: auto;
-    margin-right: 0;
-  }
 }
 
 .icon {
@@ -76,12 +61,41 @@
   text-overflow: ellipsis;
 }
 
-// 年份标签和名称左对齐：复选框 14 + 8，图标 16 + 8
+// 行尾的复选框：30 宽的格子里居中（同现状底图资源树的行尾）
+.end {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 24px;
+}
+
+// 只是图形，不接指针：点在框上就是点在行上。接了的话点到它的 label，焦点会进 input，浏览器还会再点一次 input
+.check:global(.el-checkbox) {
+  flex: none;
+  height: auto;
+  margin-right: 0;
+  pointer-events: none;
+}
+
+// 读屏的"已加入"：看不见、不占位置
+.hiddenText {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+// 年份标签和名称左对齐：图标 16 + 6
 .years {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
-  padding-left: 46px;
+  padding-left: 22px;
   cursor: default;
 }
 

@@ -53,15 +53,19 @@ describe('ResourceYearTree', () => {
     expect(button.attributes('aria-pressed')).toBe('false');
   });
 
-  it('复选框三态：选了一部分是横杠；没全选时点了全选，全选时点了全不选', async () => {
+  it('名称后面的复选框三态：选了一部分是横杠；点这一行没全选时全选，全选时全不选', async () => {
     const { layers, wrapper } = mountTree();
     layers.toggleYear('csxhjctb_hydl', 2024);
     await nextTick();
     const row = resourceRow(wrapper, 'csxhjctb_hydl');
+    const name = row.get('span[title="水域线层"]');
     expect(row.attributes('data-selection')).toBe('some');
     expect(row.find('.el-checkbox__input').classes()).toContain('is-indeterminate');
+    // 同现状底图的资源树：复选框在名称后面，只是图形
+    expect(name.element.compareDocumentPosition(row.get('.el-checkbox').element)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(row.find('span[aria-hidden="true"] .el-checkbox').exists()).toBe(true);
 
-    await row.get('input[type="checkbox"]').setValue(true);
+    await name.trigger('click');
     expect(layers.entries.value.map(entry => entry.key)).toStrictEqual([
       'csxhjctb_hydl_2025',
       'csxhjctb_hydl_2023',
@@ -69,12 +73,12 @@ describe('ResourceYearTree', () => {
     ]);
     expect(row.attributes('data-selection')).toBe('all');
 
-    await row.get('input[type="checkbox"]').setValue(false);
+    await name.trigger('click');
     expect(layers.entries.value).toStrictEqual([]);
     expect(row.attributes('data-selection')).toBe('none');
   });
 
-  it('点资源名同点复选框；点标签不会再触发一次', async () => {
+  it('点资源名、行尾的空白都是全选；点标签不会再触发一次', async () => {
     const { layers, wrapper } = mountTree();
     await resourceRow(wrapper, 'szy_kt').get('span[title="坑塘"]').trigger('click');
     expect(layers.selectionOf(required(catalog.resources.get('szy_kt'), '坑塘'))).toBe('all');
@@ -83,12 +87,17 @@ describe('ResourceYearTree', () => {
     expect(layers.entries.value.map(entry => entry.key)).toStrictEqual(['bgdc_dltb_2022', 'szy_kt_2025']);
   });
 
-  it('加入了至少一年的资源整块标记为选中', async () => {
+  it('加入了没有只看复选框和标签，没有底色；读屏写加入了几年', async () => {
     const { layers, wrapper } = mountTree();
-    expect(resourceRow(wrapper, 'csxhjctb_hydl').classes().some(name => name.includes('selected'))).toBe(false);
+    const row = () => resourceRow(wrapper, 'csxhjctb_hydl');
+    expect(row().text()).not.toContain('已加入');
     layers.toggleYear('csxhjctb_hydl', 2023);
     await nextTick();
-    expect(resourceRow(wrapper, 'csxhjctb_hydl').classes().some(name => name.includes('selected'))).toBe(true);
+    expect(row().classes().some(name => name.includes('selected'))).toBe(false);
+    expect(row().text()).toContain('已加入部分年份');
+    layers.toggleAll(required(catalog.resources.get('csxhjctb_hydl'), '水域线层'));
+    await nextTick();
+    expect(row().text()).toContain('已加入全部年份');
   });
 
   it('搜索：只留名称匹配的资源和它们的分类', async () => {
