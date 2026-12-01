@@ -61,6 +61,12 @@ export function conditionsText(conditions: readonly Condition[]): string {
     .join('');
 }
 
+/** 图层的筛选条件里显示的 SQL：只有这个图层的条件，范围（全省、行政区、画的范围）不写在里面（ADR 0176） */
+export function layerSql(table: string, conditions: readonly Condition[]): string {
+  const text = conditionsText(conditions);
+  return text === '' ? `SELECT * FROM ${table}` : `SELECT * FROM ${table} WHERE ${text}`;
+}
+
 /** 面板上显示的 SQL：行政区划和条件，同旧页面"显示 SQL 语句"的写法 */
 export function attributeSql(table: string, region: string | null, conditions: readonly Condition[]): string {
   const parts = [region === null ? '' : `xzqdm = ${quoteValue(region)}`, conditionsText(conditions)].filter(Boolean);

@@ -5,6 +5,7 @@ import {
   type Condition,
   conditionsText,
   insertToken,
+  layerSql,
   matchNaturalRule,
   newCondition,
   parseAdvancedSql,
@@ -72,6 +73,15 @@ describe('conditionsText', () => {
     ];
     expect(conditionsText(conditions)).toBe("NAME LIKE '%中学%' OR CZCMJ > '10'");
     expect(conditionsText([condition(GRADE)])).toBe('');
+  });
+});
+
+describe('layerSql', () => {
+  it('只有这个图层的条件，范围不写在里面；没填的条件不写，都没填时没有 WHERE', () => {
+    expect(layerSql('bgdc_dltb_2025', [condition(TYPE), condition(NAME, { value: '' })])).toBe(
+      "SELECT * FROM bgdc_dltb_2025 WHERE TYPE IN ('小学','高级中学')"
+    );
+    expect(layerSql('bgdc_dltb_2025', [condition(NAME, { value: '' })])).toBe('SELECT * FROM bgdc_dltb_2025');
   });
 });
 

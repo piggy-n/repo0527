@@ -1,15 +1,18 @@
 import { Search } from '@element-plus/icons-vue';
 import { ElButton, ElInput, ElTooltip } from 'element-plus';
-import { computed, defineComponent, nextTick, type PropType, ref, type SlotsType, type VNode } from 'vue';
+import { computed, defineComponent, nextTick, type PropType, ref, type SlotsType, type VNode, watch } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import { CurrentLayerList } from '@/shared/map/layer-panel/CurrentLayerList';
 import { LayerPanelShell, type PanelFloatingContext } from '@/shared/map/layer-panel/LayerPanelShell';
+import { LayerPopover } from '@/shared/map/layer-panel/LayerPopover';
 import rowStyles from '@/shared/map/layer-panel/layer-row.module.scss';
 import { type PanelToolItem, PanelToolbar } from '@/shared/map/layer-panel/PanelToolbar';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { ResourceCatalog } from '@/shared/resource-catalog/catalog';
-import type { QueryLayers } from '../composables/useQueryLayers';
-import type { MoveTarget } from '../query-layers';
+import { layerSql } from '../conditions';
+import type { ConditionPatch, QueryLayers } from '../composables/useQueryLayers';
+import type { MoveTarget, QueryLayerEntry } from '../query-layers';
+import { ConditionEditor } from './ConditionEditor';
 import { ResourceYearTree } from './ResourceYearTree';
 import styles from './QueryLayerPanel.module.scss';
 
@@ -20,14 +23,10 @@ const MOVES: readonly { readonly target: MoveTarget; readonly icon: IconName; re
   { target: 'bottom', icon: 'move-bottom', label: '置底' }
 ];
 
-/** 浮层插槽的参数：外壳给的面板和列表，加上筛选条件对着的行 */
-export interface QueryFloatingContext extends PanelFloatingContext {
-  readonly anchor: () => HTMLElement | null;
-}
-
 /**
  * 数据查询的资源图层面板（ADR 0176）：外壳同现状底图（资源、可拖动的分割线、图层），上段是搜索和年份标签的资源目录，
- * 下段是图层列表和排序的工具栏，每行是名称、年份、筛选条件和移除；筛选条件的浮层、空间选择方式和查询按钮由页面经插槽给出
+ * 下段是图层列表和排序的工具栏，每行是名称、年份、筛选条件和移除。点"筛选条件"在面板右边打开这个图层的条件，箭头对着这一行；
+ * 空间选择方式和查询按钮由页面经底栏插槽给出
  */
 export const QueryLayerPanel = defineComponent({
   name: 'QueryLayerPanel',
@@ -36,33 +35,46 @@ export const QueryLayerPanel = defineComponent({
     status: { type: String as PropType<'ready' | 'loading' | 'failed'>, required: true },
     layers: { type: Object as PropType<QueryLayers>, required: true },
     collapsed: { type: Boolean, default: false },
-    /** 开着筛选条件的图层；没有时为 null */
-    conditionsOf: { type: String as PropType<string | null>, default: null }
+    /** 手机宽度：筛选条件盖在面板下段上 */
+    sheet: { type: Boolean, default: false }
   },
   emits: {
     retry: () => true,
-    'update:collapsed': (collapsed: boolean) => typeof collapsed === 'boolean',
-    /** 点了某行的"筛选条件"：页面开关浮层 */
-    conditions: (key: string) => typeof key === 'string'
+    'update:collapsed': (collapsed: boolean) => typeof collapsed === 'boolean'
   },
   slots: Object as SlotsType<{
-    floating: (context: QueryFloatingContext) => VNode[];
-    footer: () => VNode[];
+    footer?: () => VNode[];
   }>,
   setup(props, { emit, slots }) {
     const keyword = ref('');
     // 分割线的位置不记偏好：数据查询每次进来都从这里开始
     const ratio = ref(0.4);
     const listElement = ref<HTMLElement | null>(null);
+    // 开着筛选条件的图层；移出了就关上
+    const conditionsOf = ref<string | null>(null);
 
-    const nameOf = (key: string) => {
-      const entry = props.layers.entries.value.find(item => item.key === key);
-      const resource = entry && props.catalog?.resources.get(entry.code);
-      return resource && entry ? `${resource.name}-${entry.year}` : key;
-    };
     const entryOf = (key: string) => props.layers.entries.value.find(item => item.key === key);
+    const nameOfEntry = (entry: QueryLayerEntry) => props.catalog?.resources.get(entry.code)?.name ?? entry.code;
+    const nameOf = (key: string) => {
+      const entry = entryOf(key);
+      return entry ? `${nameOfEntry(entry)}-${entry.year}` : key;
+    };
     const rowElement = (key: string) =>
       listElement.value?.querySelector<HTMLElement>(`[data-current-row="${CSS.escape(key)}"]`) ?? null;
+
+    watch(
+      () => props.layers.entries.value,
+      entries => {
+        if (conditionsOf.value !== null && !entries.some(entry => entry.key === conditionsOf.value)) {
+          conditionsOf.value = null;
+        }
+      }
+    );
+
+    const toggleConditions = (key: string) => {
+      props.layers.select(key);
+      conditionsOf.value = conditionsOf.value === key ? null : key;
+    };
 
     const moveTools = computed((): PanelToolItem[] => {
       const key = props.layers.selected.value;
@@ -87,10 +99,9 @@ export const QueryLayerPanel = defineComponent({
       if (!entry) {
         return [];
       }
-      const resource = props.catalog?.resources.get(entry.code);
-      const name = resource?.name ?? entry.code;
+      const name = nameOfEntry(entry);
       const fields = props.layers.fieldsOf(key);
-      const open = props.conditionsOf === key;
+      const open = conditionsOf.value === key;
       const button = (
         <ElButton
           size="small"
@@ -100,10 +111,7 @@ export const QueryLayerPanel = defineComponent({
           disabled={fields.length === 0}
           aria-pressed={open}
           aria-label={`${name}${entry.year}的筛选条件`}
-          onClick={() => {
-            props.layers.select(key);
-            emit('conditions', key);
-          }}
+          onClick={() => toggleConditions(key)}
         >
           筛选条件
         </ElButton>
@@ -164,7 +172,7 @@ export const QueryLayerPanel = defineComponent({
             onMove={(key: string, to: number) => props.layers.moveTo(key, to)}
             onActivate={(key: string) => {
               if (props.layers.fieldsOf(key).length > 0) {
-                emit('conditions', key);
+                toggleConditions(key);
               }
             }}
             onRemove={(key: string) => props.layers.remove(key)}
@@ -172,6 +180,52 @@ export const QueryLayerPanel = defineComponent({
             {{ row: ({ key }: { key: string }) => renderRow(key) }}
           </CurrentLayerList>
         </div>
+      ];
+    };
+
+    const renderConditions = (context: PanelFloatingContext): VNode[] => {
+      const key = conditionsOf.value;
+      const entry = key === null ? undefined : entryOf(key);
+      if (key === null || !entry) {
+        return [];
+      }
+      const name = nameOfEntry(entry);
+      const close = () => (conditionsOf.value = null);
+      return [
+        <LayerPopover
+          open
+          panel={context.panel}
+          list={context.list}
+          layout={context.layout}
+          anchor={() => rowElement(key)}
+          sheet={props.sheet}
+          width={320}
+          label={`${name}${entry.year}的筛选条件`}
+          onClose={close}
+        >
+          {{
+            header: () => [
+              <span class={styles.popName} title={`${name}-${entry.year}`}>
+                {`${name}-${entry.year}`}
+              </span>,
+              <span class={styles.popLabel}>筛选条件</span>,
+              <button type="button" class={styles.popButton} aria-label="关闭" title="关闭" onClick={close}>
+                <SvgIcon name="close" size={16} />
+              </button>
+            ],
+            default: () => [
+              <ConditionEditor
+                conditions={entry.conditions}
+                fields={props.layers.remainingFields(key)}
+                sql={layerSql(key, entry.conditions)}
+                emptyText="没有条件时查询范围内的全部数据"
+                onAdd={(field: string) => props.layers.addCondition(key, field)}
+                onRemove={(condition: number) => props.layers.removeCondition(key, condition)}
+                onUpdate={(condition: number, patch: ConditionPatch) => props.layers.updateCondition(key, condition, patch)}
+              />
+            ]
+          }}
+        </LayerPopover>
       ];
     };
 
@@ -203,11 +257,7 @@ export const QueryLayerPanel = defineComponent({
           currentTools: () => [<PanelToolbar items={moveTools.value} label="图层的操作" onAction={onMoveTool} />],
           current: renderCurrent,
           footer: slots.footer && (() => slots.footer?.() ?? []),
-          floating: (context: PanelFloatingContext) =>
-            slots.floating?.({
-              ...context,
-              anchor: () => (props.conditionsOf === null ? null : rowElement(props.conditionsOf))
-            }) ?? []
+          floating: renderConditions
         }}
       </LayerPanelShell>
     );

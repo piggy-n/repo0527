@@ -2,7 +2,7 @@ import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { defineComponent, h, nextTick, ref } from 'vue';
+import { defineComponent, h, nextTick } from 'vue';
 import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { resourceTreeData } from '@/shared/resource-catalog/test-data';
@@ -14,8 +14,6 @@ const catalog = buildCatalog(resourceTreeData() as unknown as ResourceTreeCatego
 
 function mountPanel() {
   const layers = useQueryLayers();
-  const opened: string[] = [];
-  const conditionsOf = ref<string | null>(null);
   const Page = defineComponent(() => {
     provideMap({ groups: [], camera: CAMERA });
     return () =>
@@ -24,14 +22,12 @@ function mountPanel() {
         {
           catalog,
           status: 'ready',
-          layers,
-          conditionsOf: conditionsOf.value,
-          onConditions: (key: string) => opened.push(key)
+          layers
         },
         { footer: () => [h('span', { 'data-slot': 'footer' }, '查询')] }
       );
   });
-  return { wrapper: mount(Page), layers, opened, conditionsOf };
+  return { wrapper: mount(Page), layers };
 }
 
 const rowOf = (wrapper: ReturnType<typeof mountPanel>['wrapper'], key: string) =>
@@ -60,20 +56,41 @@ describe('QueryLayerPanel', () => {
     );
   });
 
-  it('点筛选条件：选中这一行，交给页面开关浮层；开着的按钮显示按下', async () => {
-    const { wrapper, layers, opened, conditionsOf } = mountPanel();
+  it('点筛选条件：选中这一行，在面板右边打开这个图层的条件；再点或点关闭收起', async () => {
+    const { wrapper, layers } = mountPanel();
     layers.toggleYear('bgdc_dltb', 2022);
     layers.toggleYear('szy_kt', 2025);
     await nextTick();
     const button = rowOf(wrapper, 'bgdc_dltb_2022').get('[aria-label="地类图斑2022的筛选条件"]');
 
     await button.trigger('click');
-    expect(opened).toStrictEqual(['bgdc_dltb_2022']);
     expect(layers.selected.value).toBe('bgdc_dltb_2022');
-
-    conditionsOf.value = 'bgdc_dltb_2022';
-    await nextTick();
     expect(button.attributes('aria-pressed')).toBe('true');
+    const popover = wrapper.get('[role="dialog"]');
+    expect(popover.attributes('aria-label')).toBe('地类图斑2022的筛选条件');
+    expect(popover.text()).toContain('地类图斑-2022');
+    expect(popover.find('[data-condition="DLBM"]').exists()).toBe(true);
+
+    await popover.get('[aria-label="关闭"]').trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    await button.trigger('click');
+    await button.trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+  });
+
+  it('条件只改这个图层：删掉条件；移出图层时浮层关上', async () => {
+    const { wrapper, layers } = mountPanel();
+    layers.toggleYear('bgdc_dltb', 2022);
+    await nextTick();
+    await rowOf(wrapper, 'bgdc_dltb_2022').get('[aria-label="地类图斑2022的筛选条件"]').trigger('click');
+
+    await wrapper.get('[aria-label="删除条件：地类编码"]').trigger('click');
+    expect(layers.entries.value[0]?.conditions).toStrictEqual([]);
+    expect(wrapper.get('[role="dialog"]').text()).toContain('没有条件时查询范围内的全部数据');
+
+    layers.remove('bgdc_dltb_2022');
+    await nextTick();
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
 
   it('移除', async () => {
