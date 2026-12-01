@@ -296,11 +296,11 @@ describe('useFeatureSearch：输入', () => {
     search(owner, ' %_ ');
     expect(kindOf(owner)).toBe('idle');
 
-    search(owner, '91320214ma1111111a');
+    search(owner, '12320000mb0000000x');
     await settled(owner);
-    expect(requests.map(({ conditions }) => conditions)).toStrictEqual([`"code" = '91320214MA1111111A'`]);
+    expect(requests.map(({ conditions }) => conditions)).toStrictEqual([`"code" = '12320000MB0000000X'`]);
     const state = owner.state.value;
-    expect(state.kind === 'results' && [state.key.match, state.key.text]).toStrictEqual([null, '91320214ma1111111a']);
+    expect(state.kind === 'results' && [state.key.match, state.key.text]).toStrictEqual([null, '12320000mb0000000x']);
   });
 });
 
@@ -417,15 +417,15 @@ describe('useFeatureSearch：结果', () => {
     retried.open();
     await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(2)]));
 
-    search(owner, '华科');
+    search(owner, '鼓楼');
     await vi.waitFor(() => expect(kindOf(owner)).toBe('failed'));
     owner.submit();
     await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(4)]));
     expect(requests.map(({ conditions }) => conditions)).toStrictEqual([
       named('学校'),
       named('学校'),
-      named('华科'),
-      named('华科')
+      named('鼓楼'),
+      named('鼓楼')
     ]);
   });
 
@@ -446,7 +446,7 @@ describe('useFeatureSearch：结果', () => {
     search(owner, '12320000MB0000000X');
     await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(4)]));
     // 失败后换成别的条件：查询按新的 key 自己请求，只发一次
-    search(owner, '华科');
+    search(owner, '鼓楼');
     await vi.waitFor(() => expect(kindOf(owner)).toBe('failed'));
     search(owner, '宏达');
     await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(6)]));
@@ -456,7 +456,7 @@ describe('useFeatureSearch：结果', () => {
       named('学校'),
       `"code" = '12320000MB0000000X'`,
       `"code" = '12320000MB0000000X'`,
-      named('华科'),
+      named('鼓楼'),
       named('宏达')
     ]);
   });
@@ -500,14 +500,14 @@ describe('useFeatureSearch：换条件', () => {
     search(owner, '宏达');
     await settled(owner);
 
-    search(owner, '华科');
+    search(owner, '鼓楼');
 
     expect([summaryOf(owner), listed(owner)]).toStrictEqual([
       { text: '宏达', total: 25, scanned: 20, filtered: false, stale: true, hasMore: false, more: 'idle' },
       [guid(1)]
     ]);
     later.open();
-    await vi.waitFor(() => expect(summaryOf(owner)).toMatchObject({ text: '华科', stale: false }));
+    await vi.waitFor(() => expect(summaryOf(owner)).toMatchObject({ text: '鼓楼', stale: false }));
     expect(listed(owner)).toStrictEqual([guid(2)]);
   });
 
@@ -526,10 +526,10 @@ describe('useFeatureSearch：换条件', () => {
     owner.input('');
     expect(kindOf(owner)).toBe('idle');
 
-    search(owner, '华科');
+    search(owner, '鼓楼');
 
     expect(kindOf(owner)).toBe('searching');
-    await vi.waitFor(() => expect(fetchStatusOf(queryClient, SCHOOLS, named('华科'))).toBe('fetching'));
+    await vi.waitFor(() => expect(fetchStatusOf(queryClient, SCHOOLS, named('鼓楼'))).toBe('fetching'));
     expect(kindOf(owner)).toBe('searching');
     later.open();
     await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(2)]));
@@ -570,14 +570,14 @@ describe('useFeatureSearch：换条件', () => {
     const { owner, queryClient } = setup();
     search(owner, '宏达');
     await vi.waitFor(() => expect(fetchStatusOf(queryClient, SCHOOLS, named('宏达'))).toBe('fetching'));
-    search(owner, '华科');
+    search(owner, '鼓楼');
     await settled(owner);
 
     first.open();
     await new Promise(resolve => setTimeout(resolve, 50));
 
     expect([summaryOf(owner), listed(owner)]).toStrictEqual([
-      { text: '华科', total: 1, scanned: 1, filtered: false, stale: false, hasMore: false, more: 'idle' },
+      { text: '鼓楼', total: 1, scanned: 1, filtered: false, stale: false, hasMore: false, more: 'idle' },
       [guid(2)]
     ]);
   });
@@ -616,7 +616,7 @@ describe('useFeatureSearch：换条件', () => {
     const { owner, wrapper, queryClient } = setup();
     search(owner, '宏达');
     await vi.waitFor(() => expect(fetchStatusOf(queryClient, SCHOOLS, named('宏达'))).toBe('fetching'));
-    owner.input('华科');
+    owner.input('鼓楼');
 
     wrapper.unmount();
     await vi.advanceTimersByTimeAsync(SEARCH_DELAY);

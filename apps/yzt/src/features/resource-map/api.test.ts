@@ -269,9 +269,9 @@ describe('要素搜索', () => {
 
   it('按名称包含查：去掉首尾空白，去掉 % _ \\（按字面查），单引号写两次；关键字是整理过的', () => {
     expect(searchCondition(FIRM, ' 无锡 ')).toStrictEqual(byName('无锡'));
-    expect(searchCondition(FIRM, "奥'利")).toStrictEqual({ conditions: `"qymc" LIKE '%奥''利%'`, match: "奥'利" });
+    expect(searchCondition(FIRM, "百'合")).toStrictEqual({ conditions: `"qymc" LIKE '%百''合%'`, match: "百'合" });
     expect(searchCondition(FIRM, '100%_无\\锡')).toStrictEqual(byName('100无锡'));
-    expect(searchCondition(FIRM, ' 华科 % ')).toStrictEqual(byName('华科'));
+    expect(searchCondition(FIRM, ' 鼓楼 % ')).toStrictEqual(byName('鼓楼'));
   });
 
   it('整理后没有字时为 null，不查', () => {
@@ -285,18 +285,18 @@ describe('要素搜索', () => {
   });
 
   it('18 位统一社会信用代码（不分大小写）按代码精确查；字符集不对、位数不对、没登记代码字段时按名称', () => {
-    const exact = { conditions: `"uscc" = '91320214MA1111111A'`, match: null };
-    expect(searchCondition(FIRM, '91320214ma1111111a')).toStrictEqual(exact);
-    expect(searchCondition(FIRM, ' 91320214MA1111111A ')).toStrictEqual(exact);
+    const exact = { conditions: `"uscc" = '12320000MB0000000A'`, match: null };
+    expect(searchCondition(FIRM, '12320000mb0000000a')).toStrictEqual(exact);
+    expect(searchCondition(FIRM, ' 12320000MB0000000A ')).toStrictEqual(exact);
 
     const named = [
-      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `91320214MA1111111${letter}`),
-      '91320214MA1111111',
-      '91320214MA1111111AB',
-      '91320214MA11111无锡'
+      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `12320000MB0000000${letter}`),
+      '12320000MB0000000',
+      '12320000MB0000000AB',
+      '12320000MB00000无锡'
     ];
     expect(named.map(keyword => searchCondition(FIRM, keyword))).toStrictEqual(named.map(byName));
-    expect(searchCondition({ name: 'qymc' }, '91320214MA1111111A')).toStrictEqual(byName('91320214MA1111111A'));
+    expect(searchCondition({ name: 'qymc' }, '12320000MB0000000A')).toStrictEqual(byName('12320000MB0000000A'));
   });
 
   it('按条件查属性：全省、分页，返回没有信封', async () => {
