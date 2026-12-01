@@ -319,7 +319,8 @@ const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField
   ],
   // 企业点（演示的 Mock，docs/demo/industry-space.md）：登记状态正常经营一项、异常四项各一组，第一次加入时只显示正常经营的，
   // 登记状态为空的（兜底一项）也不显示；优质企业标签按"/"的多值字段。cbrs_num（人）、zczb_num（万元，外币按汇率折成人民币）
-  // 是只给过滤用的数值字段，详情照原文显示 cbrs、zczb。分组、分档、标签名单按用户 2026-12-01 确认的推荐
+  // 是只给过滤用的数值字段，详情照原文显示 cbrs、zczb。分组、分档的边界、标签名单按用户 2026-12-01 确认的推荐；
+  // 参保人数的档名去掉了推荐里的"（含 0）"、中间两档补了"人"，待用户确认
   [
     'csxhjctb_qyjy',
     [
