@@ -428,6 +428,62 @@ describe('useFeatureSearch：结果', () => {
       named('华科')
     ]);
   });
+
+  it('第一批失败后改的输入拼出同样的条件（多了会被去掉的字符、代码换了大小写）：回车也马上重查', async () => {
+    let calls = 0;
+    const requests = mockSearch(() => {
+      calls += 1;
+      return calls % 2 === 1 ? FAILURE : page(1, [school(calls)]);
+    });
+    const { owner } = setup();
+    search(owner, '学校');
+    await vi.waitFor(() => expect(kindOf(owner)).toBe('failed'));
+
+    search(owner, '学校%');
+    await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(2)]));
+    search(owner, '12320000mb0000000x');
+    await vi.waitFor(() => expect(kindOf(owner)).toBe('failed'));
+    search(owner, '12320000MB0000000X');
+    await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(4)]));
+    // 失败后换成别的条件：查询按新的 key 自己请求，只发一次
+    search(owner, '华科');
+    await vi.waitFor(() => expect(kindOf(owner)).toBe('failed'));
+    search(owner, '宏达');
+    await vi.waitFor(() => expect(listed(owner)).toStrictEqual([guid(6)]));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests.map(({ conditions }) => conditions)).toStrictEqual([
+      named('学校'),
+      named('学校'),
+      `"code" = '12320000MB0000000X'`,
+      `"code" = '12320000MB0000000X'`,
+      named('华科'),
+      named('宏达')
+    ]);
+  });
+
+  it('两次输入拼出同样的条件：不重查，结果的 text 是这次的输入（"没有找到"里写它）', async () => {
+    const requests = mockSearch(() => page(0, []));
+    const { owner } = setup();
+    search(owner, '12320000mb0000000x');
+    await settled(owner);
+    search(owner, '12320000MB0000000X');
+    expect(summaryOf(owner)).toMatchObject({ text: '12320000MB0000000X', stale: false });
+
+    search(owner, '学校%');
+    await vi.waitFor(() => expect(summaryOf(owner)).toMatchObject({ text: '学校%', stale: false }));
+    search(owner, '学校');
+    const state = owner.state.value;
+    expect(state.kind === 'results' && [state.key.text, state.key.match, state.stale]).toStrictEqual([
+      '学校',
+      '学校',
+      false
+    ]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(requests.map(({ conditions }) => conditions)).toStrictEqual([
+      `"code" = '12320000MB0000000X'`,
+      named('学校')
+    ]);
+  });
 });
 
 describe('useFeatureSearch：换条件', () => {
