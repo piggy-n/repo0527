@@ -300,7 +300,7 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
 
 **执行了什么**：Node 运行 `tools/symbol-defaults/cli.ts`，它用 Vite 的 `runnerImport` 加载 `symbol-defaults/import.ts`，用页面的 schema 和登记表校验、合并，打印"资源 / 取值 / 字段：旧 → 新"的差异；默认只打印，`--write` 才写入。`--login <登录名>` 在文件里有几个账号时选一个，`--only code1,code2` 只导入部分资源。导出文件的相对路径按运行 pnpm 时所在的目录解析。
 
-**注意事项**：导出文件含登录名，放在 `local/symbol-defaults/`，不要提交。只有统一样式的资源离线确认不了还在不在目录里，工具列出来，对照页面核对。写入后看 `git diff`，按级别 1 检查后提交。
+**注意事项**：导出文件含登录名，放在 `local/symbol-defaults/`，不要提交。只有统一样式的资源离线确认不了还在不在目录里，工具列出来，对照页面核对。专题和叠加项的样式不导入，列为跳过，现在的发布默认里有的原样写回。写入后看 `git diff`，按级别 1 检查后提交。
 
 ### `pnpm --filter yzt land-space:data <xlsx 路径>`
 
