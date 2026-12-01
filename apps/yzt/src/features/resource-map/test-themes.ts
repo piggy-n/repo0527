@@ -40,6 +40,20 @@ export const THEMED_STYLE: ResourceStyle = {
   }
 };
 
+/** 只给基本专题起名的假资源 */
+export const NAMED_CODE = 'test_named';
+
+/** 基本专题叫"种类"（kind），没有别的专题 */
+export const NAMED_STYLE: ResourceStyle = {
+  color: { kind: 'values', property: 'kind', entries: KINDS, fallback: '#999999' },
+  themes: { label: '种类', others: [] }
+};
+
+/** 测试登记的样式，按 code；不是测试的资源时为 undefined */
+export function testThemedStyle(code: string): ResourceStyle | undefined {
+  return code === THEMED_CODE ? THEMED_STYLE : code === NAMED_CODE ? NAMED_STYLE : undefined;
+}
+
 /** 登记的过滤字段：阶段和专题同属性（图例按它淡显），标签是多值字段 */
 export const THEMED_FIELDS: readonly {
   readonly property: string;

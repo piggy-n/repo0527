@@ -27,7 +27,7 @@ import {
 } from './style-registry';
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
 import { VACANT } from './test-overlays';
-import { THEMED_CODE, THEMED_STYLE } from './test-themes';
+import { NAMED_STYLE, THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
   colorOf,
   defaultColorExpression as colorExpression,
@@ -622,6 +622,12 @@ describe('专题', () => {
     ]);
     expect(themeChoices(resourceStyle('csxhjctb_hydl'))).toStrictEqual([]);
     expect(themeChoices({ themes: THEMED_STYLE.themes })).toStrictEqual([]);
+  });
+
+  it('只给基本专题起名（没有别的专题）时没有能选的专题，不出专题标签；当前专题总是基本专题', () => {
+    expect(themeChoices(NAMED_STYLE)).toStrictEqual([]);
+    expect(activeTheme(NAMED_STYLE, { theme: 'stage' })).toBeUndefined();
+    expect(themeProblems('x', NAMED_STYLE, () => undefined)).toStrictEqual([]);
   });
 
   it('当前专题：选的、登记里也有的；没选、登记里没有的是基本专题', () => {

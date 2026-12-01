@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OTHER_ITEM } from './classification';
 import { CLASS_FIELD, filterFieldsOf } from './filter-fields';
-import { THEMED_CODE } from './test-themes';
+import { NAMED_CODE, THEMED_CODE } from './test-themes';
 
 // 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
@@ -10,7 +10,7 @@ vi.mock('./style-registry', async importOriginal => {
   const themes = await import('./test-themes');
   return {
     ...actual,
-    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+    resourceStyle: (code: string) => themes.testThemedStyle(code) ?? actual.resourceStyle(code)
   };
 });
 
@@ -27,6 +27,10 @@ describe('分类字段的叫法', () => {
         ]
       }
     ]);
+  });
+
+  it('只给基本专题起名的资源，分类字段用这个名称', () => {
+    expect(filterFieldsOf(NAMED_CODE).map(({ id, label }) => [id, label])).toStrictEqual([[CLASS_FIELD, '种类']]);
   });
 
   it('没登记专题的资源仍叫"分类""地类"', () => {
