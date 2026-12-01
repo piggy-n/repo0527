@@ -10,6 +10,8 @@ export interface ScreenBox {
 export interface RenderedQueryOptions {
   /** 只查这些数据源的图层 */
   readonly sources: readonly string[];
+  /** 只查这些图层：和 sources 的图层取交集，已应用的样式里没有的忽略；不传时查 sources 的全部图层 */
+  readonly layers?: readonly string[];
   /** 要渲染用的几何时传 true：换算成经纬度有开销，只要属性时不取 */
   readonly withGeometry?: boolean;
 }

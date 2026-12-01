@@ -2152,6 +2152,23 @@ describe('MapLibreView', () => {
       ]);
     });
 
+    it('queries only the given layers among those of the sources; nothing when none is left', async () => {
+      using ctx = setup();
+      ctx.map.fire('style.load');
+      ctx.session.style.setGroups({ basemap: lineGroup('tdt'), business: lineGroup('dltb') });
+      await nextMicrotask();
+      ctx.map.rendered = [{ source: 'dltb', layer: { id: 'dltb-line' }, properties: { guid: 'a' }, geometry: POINT }];
+      ctx.map.calls.length = 0;
+
+      // 别的数据源的图层、样式里没有的图层都不交给 MapLibre
+      expect(
+        ctx.view.queryRendered({ x: 1, y: 2 }, { sources: ['dltb'], layers: ['dltb-line', 'tdt-line', 'missing'] })
+      ).toStrictEqual([{ sourceId: 'dltb', layerId: 'dltb-line', properties: { guid: 'a' } }]);
+      expect(ctx.view.queryRendered({ x: 1, y: 2 }, { sources: ['dltb'], layers: ['tdt-line'] })).toStrictEqual([]);
+      expect(ctx.view.queryRendered({ x: 1, y: 2 }, { sources: ['dltb'], layers: [] })).toStrictEqual([]);
+      expect(ctx.map.calls).toStrictEqual([['queryRenderedFeatures', [1, 2], { layers: ['dltb-line'] }]]);
+    });
+
     it('passes keys pressed on the focused map; Escape ends a temporary tool', () => {
       using ctx = setup();
       const { tool, inputs } = recordingTool();

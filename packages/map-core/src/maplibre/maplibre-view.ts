@@ -745,10 +745,10 @@ export class MapLibreView<const G extends string> implements MapView {
     return this.#kind === '3d' ? ((map.getBearing() % 360) + 360) % 360 : null;
   }
 
-  /** 这些数据源在已应用的样式里的图层上画出的要素，从上到下；几何只在要时换算 */
+  /** 这些数据源在已应用的样式里的图层（给出 layers 时只取其中的）上画出的要素，从上到下；几何只在要时换算 */
   queryRendered(
     area: ScreenPoint | ScreenBox,
-    { sources, withGeometry = false }: RenderedQueryOptions
+    { sources, layers: only, withGeometry = false }: RenderedQueryOptions
   ): RenderedFeature[] {
     const map = this.#readyMap();
     // 就绪后整体重建时状态仍是 ready，但新样式的图层要等加载完成才能查询
@@ -756,9 +756,10 @@ export class MapLibreView<const G extends string> implements MapView {
       return [];
     }
     const wanted = new Set(sources);
-    // 按加载完成的样式找图层，传给 MapLibre 的图层都存在
+    const picked = only && new Set(only);
+    // 按加载完成的样式找图层，传给 MapLibre 的图层都存在；只查给出的图层时，MapLibre 不解码别的图层上的要素
     const layers = this.#mapStyle.style.layers.flatMap(layer =>
-      'source' in layer && wanted.has(layer.source) ? [layer.id] : []
+      'source' in layer && wanted.has(layer.source) && (!picked || picked.has(layer.id)) ? [layer.id] : []
     );
     if (layers.length === 0) {
       return [];
