@@ -240,6 +240,14 @@ describe('FeatureSearchPanel', () => {
     expect(findButton(wrapper, '加载更多').exists()).toBe(true);
   });
 
+  it('显示旧结果时都被筛掉了：照旧写数量，不写"没有找到"上一次的字，没有加载更多', () => {
+    const stale = results({ candidates: [], total: 300, scanned: 100, filtered: true, stale: true });
+    const wrapper = mountPanel(fakeSearch(stale).search);
+    expect(wrapper.text()).toContain('已筛出 0 个，200 个未筛');
+    expect(wrapper.text()).not.toContain('没有找到');
+    expect(wrapper.text()).not.toContain('加载更多');
+  });
+
   it('搜索失败：显示原因，重试调 retry', async () => {
     const { search } = fakeSearch({ kind: 'failed', error: new Error('系统异常') });
     const wrapper = mountPanel(search);
