@@ -4,6 +4,7 @@ import { useSessionStore } from '@/shared/auth/session-store';
 import { configureHttp } from '@/shared/http/configure';
 import { RouteName } from '@/shared/router/route-names';
 import { navigate } from '@/shared/router/navigate';
+import { demoHttpHooks } from './demo/install';
 import { endSession } from './session-end';
 
 /** 向 shared/http 注入登录 token、过期检查、路由跳转和错误提示；router 由参数传入，测试时可以换成内存路由 */
@@ -35,6 +36,8 @@ export function setupHttp(router: Router): void {
     },
     onError: error => {
       ElMessage.error({ message: error.message, grouping: true });
-    }
+    },
+    // 演示的 Mock（只在演示分支，docs/demo/industry-space.md）：开关关着时不装，请求照常
+    ...demoHttpHooks()
   });
 }

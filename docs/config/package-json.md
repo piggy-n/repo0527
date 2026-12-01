@@ -147,7 +147,9 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
   },
   "dependencies": {
     "@element-plus/icons-vue": "catalog:",
+    "@maplibre/geojson-vt": "^6.1.2",
     "@maplibre/maplibre-gl-style-spec": "catalog:",
+    "@maplibre/vt-pbf": "^4.3.2",
     "@tanstack/vue-query": "^5.104.1",
     "@turf/bbox": "^7.4.0",
     "@turf/bbox-clip": "^7.4.0",
@@ -280,6 +282,7 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
 | `@turf/union` | 被瓦片切开的面合成一块（资源叠加项的徽标每块地一个），只在 `shared/map/polygon-anchor.ts` 中使用。turf v7 的单个包，版本同其他 turf 包，自带类型；底层同 `@turf/intersect`，是 `polyclip-ts`（依赖都已经在锁文件里）。有退化输入时可能抛错，调用方退回最大的一片 | `@turf/intersect`（只能求交）、直接用 `polyclip-ts`（要另外声明一个 0.x 的包） |
 | `polylabel` | 面的不可达极点（离边最远的内部点），给资源叠加项的徽标找地块中间的位置，只在 `shared/map/polygon-anchor.ts` 中使用。Mapbox 的库，MapLibre 给面放标注用的也是这个算法；ISC 许可，纯 ESM，依赖 `tinyqueue` 3（锁文件里原有）；不带类型。精度太粗时直接返回角点、距离为 0，调用方按短边限制精度 | `@turf/point-on-feature`（不保证在中间）、`@turf/center-of-mass`（凹多边形可能落在外面） |
 | `@types/polylabel` | polylabel 的类型（它不自带），只在开发时使用；2.x 对应 polylabel 2，签名对照过 `polylabel.js`（环的数组、精度，返回带 `distance` 的坐标） | — |
+| `@maplibre/geojson-vt`、`@maplibre/vt-pbf` | 只在演示分支：企业点的 Mock 瓦片（[industry-space](../demo/industry-space.md)），把 3500 个点按要的瓦片切开（geojson-vt）、编码成 MVT（vt-pbf），只在 `app/demo/mock-tiles.ts` 中使用，开关打开、第一次请求企业点瓦片时才加载。两个都是 maplibre-gl 6.12 自己的依赖，版本同它用的（6.1.2、4.3.2，锁文件里原有，用 `pnpm add --offline` 安装），自带类型；挑到 `main` 时不带过去 | 手写只编点的编码器（约 80 行，参考 `tools/probe-resource-classes/test-tile.ts`） |
 | `shpjs` | 读 Shapefile 的 .shp，按 .prj 用 proj4 转为经纬度（ADR 0121），只在 `shared/map/area/area-file.ts` 中使用，在 Worker 里按需动态导入。MIT 许可；6.x 是纯 ESM，依赖 `proj4`、`but-unzip`、`parsedbf`；不带类型声明，只在 `shared/map/area/shpjs.d.ts` 声明用到的 `parseShp`（`tsconfig.worker.json` 要包含这个文件） | 自己写 .shp 解析和投影换算、`shapefile`（不读 .prj，2019 年后没有发布） |
 | `fflate` | 解压上传的 Shapefile 压缩包（ADR 0121），只在 `shared/map/area/area-file.ts` 中使用：先只读目录、按解压后的大小拦下过大的压缩包，再解压用得上的文件。MIT 许可，无依赖，自带类型；0.x 的小版本按大版本对待。依赖树里原有同一版本 | shpjs 自带的解压（读不到目录，说不清缺了哪个文件）、JSZip |
 | `d3-force` | 资源管理"自助取数"知识图谱的力导布局（ADR 0089、0126），只在 `features/resource-management/extraction/graph-layout.ts` 中使用，随关系图的运行时懒加载。精确锁定旧项目 D3 7.9 的子包版本，和 `d3-geo`、`d3-polygon` 一样；依赖 `d3-dispatch`、`d3-quadtree`、`d3-timer`。类型来自 `@types/d3-force` | ECharts 自带的力导（坐标和旧页面不同）、G6 4（ADR 0089） |

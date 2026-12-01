@@ -1,0 +1,283 @@
+import { AxiosHeaders, CanceledError, getAdapter } from 'axios';
+import { HttpResponse, http as mock } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import {
+  fetchFeatureDetail,
+  fetchResourceTree,
+  queryFeatureAttributes,
+  queryFeaturesAt
+} from '@/features/resource-map/api';
+import { http } from '@/shared/http/client';
+import { configureHttp } from '@/shared/http/configure';
+import { ApiError } from '@/shared/http/errors';
+import type { DemoEnterprise } from './enterprise-data';
+import { demoTileUrl } from './enterprise-resource';
+import {
+  createDemoAdapter,
+  DEMO_ENTERPRISE_NODE,
+  pageOf,
+  parseConditions,
+  withDemoResources
+} from './mock-backend';
+import { TEST_ENTERPRISES } from './test-enterprises';
+
+const LAYER = 'csxhjctb_qyjy_2026';
+const server = setupServer();
+
+const layer = (code: string, name: string) => ({ code, name, geoType: 'Point', yearList: [2026] });
+const area = (code: string, name: string) => ({ code, name, geoType: 'Polygon', yearList: [2026] });
+
+// 实测的结构：顶层分组、分类、图层；同一个编码按年份逐条返回
+function treeWith(...layers: readonly object[]) {
+  return {
+    code: 200,
+    msg: '操作成功',
+    data: [
+      { code: null, name: '基础库', children: [{ code: 'land', name: '城市细化监测', children: layers }] },
+      { code: null, name: '公共库', children: [] }
+    ]
+  };
+}
+
+const layersOf = (body: unknown) =>
+  z
+    .object({ data: z.array(z.object({ children: z.array(z.object({ children: z.array(z.unknown()) })) })) })
+    .parse(body).data[0]?.children[0]?.children;
+
+beforeAll(() => {
+  server.listen({ onUnhandledRequest: 'error' });
+});
+
+afterEach(() => {
+  server.resetHandlers();
+  configureHttp({});
+  vi.restoreAllMocks();
+});
+
+afterAll(() => {
+  server.close();
+});
+
+describe('withDemoResources', () => {
+  it('企业点插在产业点后面；产业点有几条时插在最后一条后面', () => {
+    const cya = area('csxhjctb_cya', '产业面');
+    const cyp = layer('csxhjctb_cyp', '产业点');
+    const cypOld = { ...cyp, yearList: [2025] };
+    const other = area('csxhjctb_xxa', '学校面');
+
+    const body = withDemoResources(treeWith(cya, cyp, cypOld, other));
+
+    expect(layersOf(body)).toStrictEqual([cya, cyp, cypOld, DEMO_ENTERPRISE_NODE, other]);
+    expect(DEMO_ENTERPRISE_NODE).toStrictEqual({
+      code: 'csxhjctb_qyjy',
+      name: '企业点',
+      geoType: 'Point',
+      yearList: [2026]
+    });
+  });
+
+  it('没有产业点时插在产业面后面', () => {
+    const cya = area('csxhjctb_cya', '产业面');
+    const other = area('csxhjctb_xxa', '学校面');
+
+    expect(layersOf(withDemoResources(treeWith(cya, other)))).toStrictEqual([cya, DEMO_ENTERPRISE_NODE, other]);
+  });
+
+  it('都没有时、不是成功的返回体时原样返回', () => {
+    const tree = treeWith(area('csxhjctb_xxa', '学校面'));
+    const failed = { code: 500, msg: '系统异常' };
+
+    expect(withDemoResources(tree)).toBe(tree);
+    expect(withDemoResources(failed)).toBe(failed);
+    expect(withDemoResources({ code: 200, data: [] })).toStrictEqual({ code: 200, data: [] });
+  });
+
+  it('树里已经有企业点时不插，在控制台警告', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const tree = treeWith(layer('csxhjctb_cyp', '产业点'), layer('csxhjctb_qyjy', '企业点'));
+
+    expect(withDemoResources(tree)).toBe(tree);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+});
+
+describe('parseConditions', () => {
+  it('认得前端会发的三种条件和 AND；单引号写两次', () => {
+    expect(parseConditions(`"guid" = '${'a'.repeat(32)}'`)).toStrictEqual([{ field: 'guid', equals: 'a'.repeat(32) }]);
+    expect(parseConditions(`"qymc" like '%华科%' AND "uscc" = '91320214MA1111111A'`)).toStrictEqual([
+      { field: 'qymc', contains: '华科' },
+      { field: 'uscc', equals: '91320214MA1111111A' }
+    ]);
+    expect(parseConditions(`"qymc" LIKE '%奥''利 AND 新%'`)).toStrictEqual([
+      { field: 'qymc', contains: "奥'利 AND 新" }
+    ]);
+    expect(parseConditions('')).toStrictEqual([]);
+  });
+
+  it.each([
+    `"qymc" = '华科'`,
+    `"guid" LIKE '%a%'`,
+    `"qymc" LIKE '华科%'`,
+    `"qymc" LIKE '%华_科%'`,
+    `"hylb" = '汽车制造业'`,
+    `"guid" = 'a' OR "guid" = 'b'`,
+    `"guid" LIKE '%'`
+  ])('认不出的条件：%s', conditions => {
+    expect(parseConditions(conditions)).toBeNull();
+  });
+});
+
+describe('pageOf', () => {
+  it('同 PageHelper 的分页结构', () => {
+    const items = Array.from({ length: 25 }, (_, index) => index);
+
+    expect(pageOf(items, 2, 10)).toStrictEqual({
+      total: 25,
+      list: [10, 11, 12, 13, 14, 15, 16, 17, 18, 19],
+      pageNum: 2,
+      pageSize: 10,
+      size: 10,
+      startRow: 11,
+      endRow: 20,
+      pages: 3,
+      prePage: 1,
+      nextPage: 3,
+      isFirstPage: false,
+      isLastPage: false,
+      hasPreviousPage: true,
+      hasNextPage: true,
+      navigatePages: 8,
+      navigatepageNums: [1, 2, 3],
+      navigateFirstPage: 1,
+      navigateLastPage: 3
+    });
+    expect(pageOf([], 1, 10)).toMatchObject({ total: 0, list: [], size: 0, startRow: 0, endRow: 0, pages: 0 });
+  });
+});
+
+describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）', () => {
+  let enterprises: () => Promise<readonly DemoEnterprise[]>;
+
+  beforeEach(() => {
+    enterprises = () => Promise.resolve(TEST_ENTERPRISES);
+    const adapter = createDemoAdapter({ enterprises: () => enterprises(), fallback: getAdapter(['xhr', 'fetch']) });
+    configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });
+  });
+
+  const guid = TEST_ENTERPRISES[0]?.guid ?? '';
+
+  it('资源树先取真实的，再插入企业点', async () => {
+    const cyp = layer('csxhjctb_cyp', '产业点');
+    server.use(mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(treeWith(cyp))));
+
+    const tree = await fetchResourceTree();
+
+    expect(layersOf({ data: tree })).toStrictEqual([cyp, DEMO_ENTERPRISE_NODE]);
+  });
+
+  it('按 guid 查详情：属性和点几何各一条', async () => {
+    const detail = await fetchFeatureDetail(LAYER, guid);
+
+    expect(detail).toStrictEqual({
+      properties: TEST_ENTERPRISES[0]?.properties,
+      geometry: { type: 'Point', coordinates: [120.35, 31.5] }
+    });
+  });
+
+  it('按名称模糊查、分页；单引号写两次的名称也查得到', async () => {
+    const pageSchema = z.object({ total: z.number(), list: z.array(z.object({ qymc: z.string() })) });
+    const search = (conditions: string, pageNum: number, pageSize: number) =>
+      http.get('/api/query/attr/page', {
+        schema: pageSchema,
+        envelope: false,
+        query: { layerCode: LAYER, xzqdm: '320000', conditions, pageNum, pageSize }
+      });
+
+    const first = await search(`"qymc" LIKE '%华科%'`, 1, 1);
+    const second = await search(`"qymc" LIKE '%华科%'`, 2, 1);
+    const quoted = await search(`"qymc" LIKE '%奥''利%'`, 1, 10);
+
+    expect(first).toStrictEqual({ total: 2, list: [{ qymc: '无锡华科机械有限公司' }] });
+    expect(second).toStrictEqual({ total: 2, list: [{ qymc: '无锡华科电子有限公司' }] });
+    expect(quoted.list.map(({ qymc }) => qymc)).toStrictEqual(["无锡奥'利新材料有限公司"]);
+  });
+
+  it('认不出的条件、范围查询回失败信封：按业务错误处理', async () => {
+    const wrongCondition = http.get('/api/query/attr/page', {
+      schema: z.unknown(),
+      envelope: false,
+      silent: true,
+      query: { layerCode: LAYER, conditions: `"hylb" = '汽车制造业'` }
+    });
+    const scope = queryFeaturesAt(LAYER, { type: 'Point', coordinates: [120, 31] }, { pageNum: 1, pageSize: 10 });
+    const reasons = (await Promise.allSettled([wrongCondition, scope])).map(
+      (result): unknown => (result.status === 'rejected' ? result.reason : null)
+    );
+    const failed = reasons.map(reason => (reason instanceof ApiError ? [reason.kind, reason.message] : []));
+
+    expect(failed).toStrictEqual([
+      ['business', `Mock 不认识的查询条件："hylb" = '汽车制造业'`],
+      ['business', 'Mock 没有实现企业点的范围查询']
+    ]);
+  });
+
+  it('别的资源、别的接口交给默认的适配器，照常请求后端', async () => {
+    const seen: string[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        seen.push(new URL(request.url).searchParams.get('layerCode') ?? '');
+        return HttpResponse.json({ total: 0, list: [] });
+      })
+    );
+
+    await queryFeatureAttributes('csxhjctb_cyp_2026', guid);
+
+    expect(seen).toStrictEqual(['csxhjctb_cyp_2026']);
+  });
+
+  it('数据还没读到时取消：经 shared/http 按取消结束', async () => {
+    let markCalled: (() => void) | undefined;
+    const called = new Promise<void>(resolve => {
+      markCalled = resolve;
+    });
+    let release: (() => void) | undefined;
+    enterprises = () => {
+      markCalled?.();
+      return new Promise(resolve => {
+        release = () => resolve(TEST_ENTERPRISES);
+      });
+    };
+    const controller = new AbortController();
+
+    const pending = queryFeatureAttributes(LAYER, guid, controller.signal).catch((error: unknown) => error);
+    await called;
+    controller.abort();
+    release?.();
+
+    expect(await pending).toMatchObject({ kind: 'canceled' } satisfies Partial<ApiError>);
+  });
+});
+
+describe('createDemoAdapter 的取消', () => {
+  it('数据读到时请求已经取消：以 CanceledError 结束，不再回答', async () => {
+    const controller = new AbortController();
+    const adapter = createDemoAdapter({
+      enterprises: () => {
+        controller.abort();
+        return Promise.resolve(TEST_ENTERPRISES);
+      },
+      fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
+    });
+    const config = {
+      url: '/api/query/attr/page',
+      method: 'get',
+      params: { layerCode: LAYER },
+      signal: controller.signal,
+      headers: new AxiosHeaders()
+    };
+
+    await expect(adapter(config)).rejects.toBeInstanceOf(CanceledError);
+  });
+});

@@ -66,7 +66,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 
 | 变量 | 值 | 读取位置 | 说明 |
 |---|---|---|---|
-| `VITE_DEMO_MOCK` | `.env` 是 `false`，`.env.demo` 是 `true` | `appConfig.demoMock` | 产业空间演示的 Mock（[industry-space](../demo/industry-space.md)）。注入点有两个：`HttpHooks.mock` 的 `adapter`（接口请求换成它的 axios 适配器）和 `mapUrl`（地图发往后端的地址先问它）。`false` 时两个都不装，请求和没有这个开关以前完全一样。用 `--mode demo` 打开，代码不判断模式名；测试里固定为 `false`（`vite.config.ts` 的 `test.env`），要它的用例自己打开。写错时启动就报错 |
+| `VITE_DEMO_MOCK` | `.env` 是 `false`，`.env.demo` 是 `true` | `appConfig.demoMock`；`app/demo/install.ts` 的 `demoHttpHooks`（`app/http.ts` 交给 `configureHttp`）、`installDemoTiles`（地图页的运行时 `map-runtime-provider.ts` 注册协议） | 产业空间演示的 Mock（[industry-space](../demo/industry-space.md)）：`true` 时资源树多一个企业点，它的属性查询、几何查询和瓦片由页面里的 Mock 回答，数据是入库的 `app/demo/enterprises.json`；其余接口照常请求后端、照常要登录。注入点有两个：`HttpHooks.mock` 的 `adapter`（接口请求换成它的 axios 适配器）和 `mapUrl`（地图发往后端的地址先问它）。`false` 时两个都不装、不注册协议，请求和没有这个开关以前完全一样（数据和处理函数是单独的分块，不下载）。用 `--mode demo` 打开，代码不判断模式名；测试里固定为 `false`（`vite.config.ts` 的 `test.env`），要它的用例自己打开。写错时启动就报错 |
 
 三维引擎不再用变量选择：Cesium 引擎已移除，`VITE_MAP_3D_ENGINE` 跟着删掉，三维只有 MapLibre + Three.js（ADR 0153）。三维里显示资源图层、点/框选识别，由 app 注入的能力决定，没有开关（ADR 0157）。
 

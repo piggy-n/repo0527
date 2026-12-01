@@ -32,7 +32,9 @@
   },
   "dependencies": {
     "@element-plus/icons-vue": "catalog:",
+    "@maplibre/geojson-vt": "^6.1.2",
     "@maplibre/maplibre-gl-style-spec": "catalog:",
+    "@maplibre/vt-pbf": "^4.3.2",
     "@tanstack/vue-query": "^5.104.1",
     "@turf/bbox": "^7.4.0",
     "@turf/bbox-clip": "^7.4.0",

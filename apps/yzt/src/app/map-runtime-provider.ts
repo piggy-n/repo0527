@@ -9,6 +9,7 @@ import {
   type MapRuntimePreloader,
   type SceneEngine
 } from '@mx/map-vue';
+import { addProtocol } from 'maplibre-gl';
 import { type Component, defineComponent, h, provide } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
 import { reportMapError } from '@/shared/map/backend-request';
@@ -18,6 +19,7 @@ import {
   SCENE_TIER_NOTICE,
   type SceneTierSource
 } from '@/shared/map/scene-tier/scene-tier';
+import { installDemoTiles } from './demo/install';
 import { pageTerrain } from './map-terrain';
 import { pageSceneTierSetting } from './scene-tier-setting';
 
@@ -66,9 +68,11 @@ const preloadScene = () => Promise.all([MAPLIBRE_ENGINE.loadRenderer(), pageScen
  * 地图错误的报告器也从这里提供：瓦片的 401 按登录过期处理，页面不用各写一遍。
  * 三维引擎和它的能力也在这里注入（ADR 0147 第 3 节），页面和拥有者只看能力；三维降档的提示从这里取（ADR 0155）；
  * 服务器底图的探测结果也从这里提供，底图的拥有者创建时就确定可选的底图（ADR 0165 第 4 节）；
- * 二维、三维各用哪种鼠标操作、三维的地形按部署的 .env（ADR 0168、0170）
+ * 二维、三维各用哪种鼠标操作、三维的地形按部署的 .env（ADR 0168、0170）。
+ * 演示分支的 Mock 打开时，企业点瓦片的协议在这里注册，在页面创建地图之前（docs/demo/industry-space.md）
  */
 export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader, servers: ServerBasemaps): Component {
+  installDemoTiles(addProtocol);
   return defineComponent({
     name: 'MapRuntimeProvider',
     setup() {

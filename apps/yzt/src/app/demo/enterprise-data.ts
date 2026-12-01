@@ -3,11 +3,6 @@ import { z } from 'zod';
 // 演示的企业点（docs/demo/industry-space.md）：enterprises.json 由 tools/demo-enterprises 生成，按列存储；
 // 这里校验格式，换成要素的属性（字段照第二批设计的 3.3，同时是给后端的建议）
 
-/** 企业点的资源编码和年份：演示时由 Mock 插进资源树 */
-export const DEMO_ENTERPRISE_CODE = 'csxhjctb_qyjy';
-export const DEMO_ENTERPRISE_NAME = '企业点';
-export const DEMO_ENTERPRISE_YEAR = 2026;
-
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 const columnsSchema = z.object({

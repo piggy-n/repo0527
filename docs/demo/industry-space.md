@@ -161,6 +161,32 @@ node tools/demo-enterprises/cli.ts [--base-url=http://192.168.1.180:18010] [--ou
 - 属性照第二批设计的 3.3：`guid`、`qymc`、`uscc`、`hylb`、`djzt`、`yzqybq`、`cbrs`（"34人"）、`zczb`（"2,000万(元)"）、`clrq`、`cbrs_num`、`zczb_num`（万元，外币按汇率折算）、`clnx`；没有值的字段不写。`clnx`（成立年数）不存，Mock 按当天算（`app/demo/enterprise-data.ts` 的 `decodeEnterprises`）
 - 和设计的不同：设计说也读产业点（`csxhjctb_cyp`）的属性，但企业数只按产业面的面积分，产业点用不上，没有读
 
+### 页面里的 Mock
+
+开关是 `.env` 的 `VITE_DEMO_MOCK`（[env](../config/env.md)"演示的 Mock"），`.env.demo` 把它打开：
+
+```
+pnpm --filter yzt dev --mode demo                  # 本机开发服务器，接口照常代理到 180
+pnpm --filter yzt exec vite build --mode demo      # 演示用的产物（公网的配置加上 Mock）
+```
+
+2026-12-01 `vite build --mode demo` 构建通过、产物检查通过：Mock 的处理函数（`mock-backend`、`mock-tiles`）、数据（`enterprises-*.json`，约 520 KB）各是一个按需加载的分块，入口只多了 `install.ts` 和 `enterprise-resource.ts`；还没部署到 180:5173 试过。
+
+Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机 dev、`vite preview`、180:5173 的静态产物都能演示：
+
+- 两个注入点在 shared 里：`HttpHooks.mock` 的 `adapter`（`shared/http/client.ts` 把它交给 axios，登录过期的判断在它之前）和 `mapUrl`（`shared/map/backend-request.ts` 的 `backendTransformRequest` 先问它，有新地址时不带 token）。开关关着时都不装
+- `install.ts` 是一层薄壳，跟着 `app/http.ts` 进入口包；处理函数、编码器和数据都在第一次用到时动态导入，失败时下次重新加载
+- `mock-backend.ts`（axios 的适配器）：
+  - `GET /resource-map/base/tree`：先用默认的适配器取真实的树，在 `csxhjctb_cyp` 最后一条的后面插入企业点（`csxhjctb_qyjy`，"企业点"，点，2026 年）；没有产业点时插在产业面后面，都没有就不插；树里已经有这个编码时不插，在控制台警告
+  - `GET /api/query/attr/page`，`layerCode` 是 `csxhjctb_qyjy_2026` 时：只认 `"guid" = '…'`、`"uscc" = '…'`、`"qymc" LIKE '%…%'` 和 AND（单引号写两次），没有条件是全部；认不出的回失败信封 `{ code: 500, msg }`；分页结构同 PageHelper（字段照 180 的 attr/page）
+  - `GET /api/query/scope/geojson`：按同样的条件回 `[{ guid, geom }]`，`geom` 是点的 GeoJSON 字符串；`scope/geojson/page` 回失败信封"Mock 没有实现"（二维、三维的点选和框选都用渲染要素，不走它，误用时暴露出来）
+  - 其余请求交给 `getAdapter(['xhr', 'fetch'])`，进度和取消照常；数据读到时请求已经取消的，以 `CanceledError` 结束
+- `mock-tiles.ts`（MapLibre 的自定义协议 `yzt-demo://tiles/<瓦片集>/<z>/<x>/<y>`）：`mapUrl` 把 `/api/tiles/csxhjctb_qyjy_2026/{z}/{x}/{y}.pbf` 改成这个地址；协议在主线程用 `@maplibre/geojson-vt` 切、`@maplibre/vt-pbf` 编码（Worker 里的请求由 MapLibre 转回主线程），图层名用 `sourceLayerOf`，z0～15（`SOURCE_MAXZOOM`），没有企业的瓦片是 0 字节，跟着瓦片的取消信号。协议由地图页的运行时（`map-runtime-provider.ts` 的 `withRuntimeLoader`）在创建地图之前注册，对整个页面生效
+- 数据 `enterprises.json` 用 `?url` 导入、`fetch` 读，接口和瓦片共用一份；成立年数按打开页面的这一天算
+- 浏览器测试 `app/demo/mock-tiles.browser.test.ts` 照生产的路走一遍：Mock 往资源树里插入企业点，资源图层推导出数据源，瓦片地址改成协议，画在真实 MapLibre 上，查得到带着属性的企业点；不登录、不请求后端。默认样式下的截图在 worktree 的 `local/demo-shots/batch2-mock-points.png`（无锡方向 2129 家）
+- 和设计的不同：设计说在 `app/map-runtime.ts` 注册协议，但测量工具（`tools/measure-3d`）也导入它，它不能读 `appConfig`（`app/map-terrain.ts` 的注释），所以放在地图页的运行时 `map-runtime-provider.ts`；开关在 `install.ts` 里判断（`demoHttpHooks`、`installDemoTiles` 的 `enabled` 默认取 `appConfig.demoMock`），测试可以直接传
+- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现
+
 ## 要提给后端的
 
 - 瓦片里没有地块的标注点：徽标现在由前端在画面停下后合并各片求位置；有标注点字段或单独的点瓦片可以省掉这一步，资源标注也能每块地一个

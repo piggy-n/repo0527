@@ -9,7 +9,7 @@ import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { http } from '@/shared/http/client';
-import { configureHttp } from '@/shared/http/configure';
+import { configureHttp, getHttpHooks } from '@/shared/http/configure';
 import { RouteName } from '@/shared/router/route-names';
 import { setupHttp } from './http';
 import { installAuthGuard } from './router/auth-guard';
@@ -183,5 +183,25 @@ describe('setupHttp', () => {
 
     expect(useSessionStore().session).toBeNull();
     expect(warning).toHaveBeenCalledOnce();
+  });
+});
+
+describe('setupHttp 和演示的 Mock', () => {
+  it('开关关着时不装 mock：请求照常发出', () => {
+    expect(getHttpHooks().mock).toBeUndefined();
+  });
+
+  it('开关打开时装上 mock', async () => {
+    vi.resetModules();
+    vi.stubEnv('VITE_DEMO_MOCK', 'true');
+    const [{ setupHttp: setup }, configure, { DEMO_HTTP_MOCK }] = await Promise.all([
+      import('./http'),
+      import('@/shared/http/configure'),
+      import('./demo/install')
+    ]);
+
+    setup(router);
+
+    expect(configure.getHttpHooks().mock).toBe(DEMO_HTTP_MOCK);
   });
 });
