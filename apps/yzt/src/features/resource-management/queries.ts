@@ -6,6 +6,7 @@ import {
   changeResourceDirectory,
   createDataApplication,
   type DataApplication,
+  fetchResourceCount,
   fetchResourceDetail,
   fetchResourceDirectory,
   fetchResourcePage,
@@ -46,7 +47,9 @@ export const resourceManagementKeys = {
   details: () => [...resourceManagementKeys.all, 'detail'] as const,
   detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const,
   transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
-  transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const
+  transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const,
+  counts: () => [...resourceManagementKeys.all, 'count'] as const,
+  count: (name: string | null) => [...resourceManagementKeys.counts(), name] as const
 };
 
 /** 资源目录；当前选中的目录由列表的拥有者从缓存推导 */
@@ -125,6 +128,29 @@ export function useTransferTreeQuery(targetId: MaybeRefOrGetter<string | null>) 
       select: (tree: TransferDirectory[]) => ({ targetId: current, tree })
     };
   }));
+}
+
+/**
+ * 资源节点下的资源条数（按名称，同列表），决定目录行尾显示哪些操作；不是资源节点时传 null，不请求。
+ * 结果标上所属名称（同 useResourcePageQuery 的 select），改名后的当轮不把旧名称的条数当成新名称的
+ */
+export function useResourceCountQuery(name: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(name);
+    return {
+      queryKey: resourceManagementKeys.count(current),
+      queryFn: current === null ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchResourceCount(current, signal),
+      select: (count: number) => ({ name: current, count })
+    };
+  }));
+}
+
+/** 别处查到的资源条数（新增下级、删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+export function useResourceCountCache() {
+  const queryClient = useQueryClient();
+  return (name: string, count: number) => {
+    queryClient.setQueryData(resourceManagementKeys.count(name), count);
+  };
 }
 
 // 下面的写操作都不传 signal：请求发出后后端就会执行，组件卸载也不取消。
@@ -220,7 +246,10 @@ interface TransferSubmission {
   token: string | undefined;
 }
 
-/** 调入资源：资源换了所属的资源节点，成功后刷新全部列表（目标和原来所在的目录）和详情（所属资源）；可选树随弹窗关闭丢弃 */
+/**
+ * 调入资源：资源换了所属的资源节点，成功后刷新全部列表（目标和原来所在的目录）、详情（所属资源）和
+ * 各节点的资源条数（行尾操作跟着变）；可选树随弹窗关闭丢弃
+ */
 export function useResourceTransferMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -231,6 +260,8 @@ export function useResourceTransferMutation() {
     },
     onSuccess: async (_data, { token }) => {
       if (sessionGuard.isCurrent(token)) {
+        // 条数在后台刷新、不等：每个资源节点一个请求，确定按钮不跟着等，调入的结果看列表就够了
+        void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.counts() });
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() })

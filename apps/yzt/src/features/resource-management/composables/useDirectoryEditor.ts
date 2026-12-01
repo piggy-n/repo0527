@@ -4,7 +4,7 @@ import { useSessionGuard } from '@/shared/auth/session-guard';
 import { ApiError } from '@/shared/http/errors';
 import { fetchResourceCount, type ResourceDirectory, type ResourceDirectoryChange } from '../api';
 import { ancestorPath, directoryNames, findDirectory, isResourceNode, nextSort } from '../directory-tree';
-import { useResourceDirectoryMutation } from '../queries';
+import { useResourceCountCache, useResourceDirectoryMutation } from '../queries';
 
 /** 目录名称的最大长度，和旧页面的输入框一致 */
 export const DIRECTORY_NAME_MAX_LENGTH = 20;
@@ -43,6 +43,7 @@ function toChange(target: DirectoryTarget, name: string, tree: ResourceDirectory
  */
 export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const mutation = useResourceDirectoryMutation();
+  const rememberCount = useResourceCountCache();
   const sessionGuard = useSessionGuard();
   const target = shallowRef<DirectoryTarget | null>(null);
   const name = ref('');
@@ -93,6 +94,8 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     check.value = { state: 'checking' };
     try {
       const count = await fetchResourceCount(node.name, signal);
+      // 行尾按它重新决定显示哪些操作（之前条数读失败或已经过时，按钮才会出现在这里）
+      rememberCount(node.name, count);
       if (signal.aborted) {
         return;
       }

@@ -15,16 +15,19 @@ import {
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, reactive, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
-import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
+import { TreeRow } from '@/shared/tree-row/TreeRow';
 import type { ResourceDirectory } from '../api';
 import { DIRECTORY_NAME_MAX_LENGTH, useDirectoryEditor } from '../composables/useDirectoryEditor';
+import { useResourceTransfer } from '../composables/useResourceTransfer';
 import { findDirectory, findDirectoryByName, isResourceNode } from '../directory-tree';
 import { resourceDirectoryIcon } from '../directory-icons';
+import { DirectoryActions } from './DirectoryActions';
+import { ResourceTransferDialog } from './ResourceTransferDialog';
 import styles from './ResourceManagement.module.scss';
 
 /**
- * 资源目录面板：多级目录树和行内维护，选中只跟随 props.selected；
- * 交互见 docs/modules/resource-management.md 的"多级目录"
+ * 资源目录面板：多级目录树、行内维护和调入资源，选中只跟随 props.selected；
+ * 交互见 docs/modules/resource-management.md 的"多级目录""调入资源"
  */
 export const ResourceDirectoryPanel = defineComponent({
   name: 'ResourceDirectoryPanel',
@@ -36,7 +39,9 @@ export const ResourceDirectoryPanel = defineComponent({
     // 编辑查询配置、导入期间不能改目录
     maintenanceDisabled: Boolean,
     // 切换前的确认（例如查询配置有未保存的修改、导入中），返回 false 时不切换
-    beforeSelect: Function as PropType<(id: string) => Promise<boolean>>
+    beforeSelect: Function as PropType<(id: string) => Promise<boolean>>,
+    // 组件样例：不读资源条数（不请求接口）
+    skipCounts: Boolean
   },
   emits: {
     select: (_id: string) => true,
@@ -46,11 +51,13 @@ export const ResourceDirectoryPanel = defineComponent({
     const layout = useSplitLayout();
     const tree = ref<TreeInstance>();
     const editor = useDirectoryEditor(() => props.nodes);
+    const transfer = useResourceTransfer();
     const showLoading = useDelayedFlag(() => props.loading);
     const showSaving = useDelayedFlag(editor.pending);
     const showChecking = useDelayedFlag(() => editor.check.value.state === 'checking');
-    // 写入中、编辑查询配置或导入期间不能维护；还有进行中的维护（删除前查资源条数、等确认）时也不能再开一次
-    const entriesDisabled = () => editor.pending.value || props.maintenanceDisabled || editor.target.value !== null;
+    // 写入中（含调入资源）、编辑查询配置或导入期间不能维护；还有进行中的维护（删除前查资源条数、等确认）时也不能再开一次
+    const entriesDisabled = () =>
+      editor.pending.value || transfer.pending.value || props.maintenanceDisabled || editor.target.value !== null;
     // 写入会换一份树的数据、重建节点；收起的目录节点记在这里，重建后不再展开，新增的默认展开
     const collapsed = reactive(new Set<string>());
     const expandedKeys = computed(() => {
@@ -204,40 +211,38 @@ export const ResourceDirectoryPanel = defineComponent({
       }
     }
 
+    // 调到这个资源节点下
+    function startTransfer(id: string) {
+      const location = findDirectory(props.nodes, id);
+      if (location) {
+        transfer.open(location);
+      }
+    }
+
+    // 调入后选中目标，右侧列出调进来的资源（窄屏时抽屉保持打开，同新增）
+    async function transferred(id: string) {
+      const location = findDirectory(props.nodes, id);
+      if (location) {
+        location.ancestors.forEach(node => collapsed.delete(node.id));
+        await selectNode(location.node, false);
+      }
+    }
+
     function renderNode({ data }: { data: ResourceDirectory }) {
-      const disabled = entriesDisabled();
-      const directory = !isResourceNode(data);
       return (
         <TreeRow name={data.name} icon={resourceDirectoryIcon(data)}>
           {{
-            actions: () => [
-              <TreeAction
-                key="add"
-                icon="tree-node-add"
-                label="新增下级"
-                ariaLabel={`在${data.name}新增下级`}
-                disabled={disabled}
-                onClick={() => void editor.open('add', data.id)}
-              />,
-              <TreeAction
-                key="edit"
-                icon="tree-node-edit"
-                label="编辑"
-                ariaLabel={`编辑${data.name}`}
-                disabled={disabled}
-                onClick={() => void editor.open('rename', data.id)}
-              />,
-              <TreeAction
-                key="remove"
-                icon="trash"
-                label="删除"
-                ariaLabel={`删除${data.name}`}
-                tip={directory ? '先删除下级目录' : undefined}
-                danger
-                disabled={disabled || directory}
-                onClick={() => void remove(data.id)}
+            actions: () => (
+              <DirectoryActions
+                node={data}
+                disabled={entriesDisabled()}
+                skipCounts={props.skipCounts}
+                onAdd={() => void editor.open('add', data.id)}
+                onTransfer={() => startTransfer(data.id)}
+                onEdit={() => void editor.open('rename', data.id)}
+                onRemove={() => void remove(data.id)}
               />
-            ]
+            )
           }}
         </TreeRow>
       );
@@ -375,7 +380,8 @@ export const ResourceDirectoryPanel = defineComponent({
               </ElAlert>
             ),
             props.nodes.length > 0 ? renderTree() : renderEmpty(),
-            renderDialog()
+            renderDialog(),
+            <ResourceTransferDialog key="transfer" owner={transfer} onTransferred={id => void transferred(id)} />
           ]
         }}
       </MxPanel>

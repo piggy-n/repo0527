@@ -113,10 +113,10 @@ describe('查询配置面板', () => {
     expect(configured).toEqual([null]);
   });
 
-  it('修改：关联弹窗只有字典能选，预览字典项；确认后显示字典名称，保存后配置字典项带上它', async () => {
+  it('编辑：关联弹窗只有字典能选，预览字典项；确认后显示字典名称，保存后配置字典项带上它', async () => {
     const { configured, landClass } = await mountPanel();
     const success = vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-    await click(document, '修改');
+    await click(document, '编辑');
 
     await click(document, '图斑名称关联字典');
     const dialog = openDialog();
@@ -147,7 +147,7 @@ describe('查询配置面板', () => {
 
   it('已关联的字段可以解除关联；下拉控件没有关联字典时保存失败并显示原因', async () => {
     const { owner, landClass } = await mountPanel();
-    await click(document, '修改');
+    await click(document, '编辑');
     owner.startLink('BSM');
     owner.finishLink(landClass);
     await flushPromises();
@@ -165,43 +165,43 @@ describe('查询配置面板', () => {
     expect(owner.editing.value).toBe(true);
   });
 
-  it('头部原位切换：查看时返回、修改；编辑时换成取消编辑、保存，不显示返回、没有底栏；焦点交给换上来的按钮', async () => {
+  it('头部原位切换：查看时返回、编辑；编辑时换成取消编辑、保存，不显示返回、没有底栏；焦点交给换上来的按钮', async () => {
     const { owner } = await mountPanel();
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-    expect(headerButtons()).toEqual(['返回', '修改']);
+    expect(headerButtons()).toEqual(['返回', '编辑']);
 
-    await click(document, '修改');
+    await click(document, '编辑');
     expect(headerButtons()).toEqual(['取消编辑', '保存']);
     expect(document.querySelector('[data-query-config] footer')).toBeNull();
     expect(focused()).toBe('取消编辑');
     expect(button(document, '保存')?.disabled).toBe(true);
 
-    // 没有修改：直接退出编辑，焦点回到修改
+    // 没有修改：直接退出编辑，焦点回到「编辑」
     await click(document, '取消编辑');
-    expect(headerButtons()).toEqual(['返回', '修改']);
-    expect(focused()).toBe('修改');
+    expect(headerButtons()).toEqual(['返回', '编辑']);
+    expect(focused()).toBe('编辑');
 
     // 有修改时确认放弃后才退出
-    await click(document, '修改');
+    await click(document, '编辑');
     owner.setEnabled('BSM', false);
     await flushPromises();
     await click(document, '取消编辑');
     expect(owner.confirming.value).toBe(true);
     owner.answerDiscard(true);
     await flushPromises();
-    expect(headerButtons()).toEqual(['返回', '修改']);
-    expect(focused()).toBe('修改');
+    expect(headerButtons()).toEqual(['返回', '编辑']);
+    expect(focused()).toBe('编辑');
 
-    // 保存后同样回到修改
-    await click(document, '修改');
+    // 保存后同样回到「编辑」
+    await click(document, '编辑');
     owner.setEnabled('BSM', false);
     await flushPromises();
     await click(document, '保存');
-    expect(headerButtons()).toEqual(['返回', '修改']);
-    expect(focused()).toBe('修改');
+    expect(headerButtons()).toEqual(['返回', '编辑']);
+    expect(focused()).toBe('编辑');
   });
 
-  it('导入紧跟属性结构描述表标题：编辑中不能导入；上传中返回、修改、配置字典项不能点，成功后显示结果并重读字段', async () => {
+  it('导入紧跟属性结构描述表标题：编辑中不能导入；上传中返回、编辑、配置字典项不能点，成功后显示结果并重读字段', async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => {
       release = resolve;
@@ -229,7 +229,7 @@ describe('查询配置面板', () => {
     const section = required(document.querySelector('[data-query-config] h3')?.parentElement?.parentElement, '区块标题行');
     expect(section.textContent).toBe('属性结构描述表导入（支持 .xlsx、.xls）');
 
-    await click(document, '修改');
+    await click(document, '编辑');
     expect(button(document, '导入')?.disabled).toBe(true);
     await click(document, '取消编辑');
     expect(button(document, '导入')?.disabled).toBe(false);
@@ -240,14 +240,14 @@ describe('查询配置面板', () => {
     await flushPromises();
     expect(owner.importer.pending.value).toBe(true);
     expect(button(document, '返回')?.disabled).toBe(true);
-    expect(button(document, '修改')?.disabled).toBe(true);
+    expect(button(document, '编辑')?.disabled).toBe(true);
     expect(button(document, '导入')?.disabled).toBe(true);
     expect(button(document.querySelector('.el-table__body tr'), '配置字典项')?.disabled).toBe(true);
 
     release();
     await vi.waitFor(() => expect(document.querySelector('[data-query-config] [role="status"]')?.textContent).toBe('导入成功'));
     expect(button(document, '返回')?.disabled).toBe(false);
-    expect(button(document, '修改')?.disabled).toBe(false);
+    expect(button(document, '编辑')?.disabled).toBe(false);
     expect(button(document.querySelector('.el-table__body tr'), '配置字典项')?.disabled).toBe(false);
     await vi.waitFor(() => expect(rows()[1]?.[0]).toBe('导入后的名称'));
     expect(reads).toBe(1);

@@ -1,4 +1,4 @@
-import { ArrowLeft, EditPen, Link } from '@element-plus/icons-vue';
+import { ArrowLeft, Link } from '@element-plus/icons-vue';
 import { MxPanel, MxSection } from '@mx/ui';
 import {
   ElAlert,
@@ -14,6 +14,7 @@ import {
 } from 'element-plus';
 import { defineComponent, nextTick, type PropType, type Ref, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { QueryConfigRow, useQueryConfig } from '../composables/useQueryConfig';
 import { QUERY_CONTROL_LABELS, QUERY_CONTROLS, type QueryControl } from '../query-config';
 import styles from './QueryConfigPanel.module.scss';
@@ -31,7 +32,7 @@ function focusAction(action: Ref<HTMLElement | undefined>) {
 }
 
 /**
- * 资源的查询配置：在主区里替换列表显示。头部查看时是"返回""修改"，编辑时原位换成"取消编辑""保存"，不显示"返回"；
+ * 资源的查询配置：在主区里替换列表显示。头部查看时是"返回""编辑"，编辑时原位换成"取消编辑""保存"，不显示"返回"；
  * 属性规范的导入紧跟"属性结构描述表"标题；草稿、保存和导入由拥有者（useQueryConfig）处理
  */
 export const QueryConfigPanel = defineComponent({
@@ -292,8 +293,8 @@ export const QueryConfigPanel = defineComponent({
             </ElButton>
           </span>
           <span key="edit" ref={editAction}>
-            <ElButton type="primary" icon={EditPen} disabled={!loaded || importing} onClick={beginEdit}>
-              修改
+            <ElButton type="primary" disabled={!loaded || importing} onClick={beginEdit}>
+              {{ icon: () => <SvgIcon name="tree-node-edit" />, default: () => '编辑' }}
             </ElButton>
           </span>
         </>

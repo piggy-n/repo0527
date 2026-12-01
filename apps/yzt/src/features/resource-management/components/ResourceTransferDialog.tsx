@@ -33,7 +33,11 @@ export const ResourceTransferDialog = defineComponent({
   props: {
     owner: { type: Object as PropType<ReturnType<typeof useResourceTransfer>>, required: true }
   },
-  setup(props) {
+  emits: {
+    // 调入完成，targetId 是调到的资源节点
+    transferred: (_targetId: string) => true
+  },
+  setup(props, { emit }) {
     const tree = ref<TreeInstance>();
     const keyword = ref('');
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
@@ -78,9 +82,12 @@ export const ResourceTransferDialog = defineComponent({
     }
 
     async function confirm() {
+      // 成功后拥有者会关闭弹窗、清掉目标，先记下
+      const targetId = props.owner.target.value?.id;
       const count = await props.owner.submit();
-      if (count > 0) {
+      if (count > 0 && targetId) {
         ElMessage.success(`已调入 ${count} 项资源`);
+        emit('transferred', targetId);
       }
     }
 

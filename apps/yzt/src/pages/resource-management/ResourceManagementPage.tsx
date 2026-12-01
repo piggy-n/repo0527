@@ -1,4 +1,4 @@
-import { Connection, FolderAdd } from '@element-plus/icons-vue';
+import { Connection } from '@element-plus/icons-vue';
 import { MxPanel, MxSplitLayout } from '@mx/ui';
 import { ElAlert, ElButton, ElMessage, ElPagination } from 'element-plus';
 import { computed, defineComponent } from 'vue';
@@ -14,7 +14,6 @@ import { ResourceDirectoryPanel } from '@/features/resource-management/component
 import { ResourceFilterBar } from '@/features/resource-management/components/ResourceFilterBar';
 import { ResourceServiceDialogs } from '@/features/resource-management/components/ResourceServiceDialogs';
 import { ResourceTable } from '@/features/resource-management/components/ResourceTable';
-import { ResourceTransferDialog } from '@/features/resource-management/components/ResourceTransferDialog';
 import { useDataApplication } from '@/features/resource-management/composables/useDataApplication';
 import { useDataExtraction } from '@/features/resource-management/composables/useDataExtraction';
 import { useLayerServices } from '@/features/resource-management/composables/useLayerServices';
@@ -22,7 +21,6 @@ import { useQueryConfig } from '@/features/resource-management/composables/useQu
 import { useResourceDetail } from '@/features/resource-management/composables/useResourceDetail';
 import { useResourceList } from '@/features/resource-management/composables/useResourceList';
 import { useResourceStatus } from '@/features/resource-management/composables/useResourceStatus';
-import { useResourceTransfer } from '@/features/resource-management/composables/useResourceTransfer';
 import { ancestorPath, findDirectory } from '@/features/resource-management/directory-tree';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { navigate } from '@/shared/router/navigate';
@@ -30,8 +28,8 @@ import { RouteName } from '@/shared/router/route-names';
 import styles from './ResourceManagementPage.module.scss';
 
 /**
- * 资源管理（管理员）：左侧资源目录；右侧是资源列表，查看时换成只读的详情，查询配置时换成字段的查询配置（编辑、导入都在这里）；
- * 列表头部的"调入资源"把别的目录下的资源调到当前资源节点下。写入成功后由查询缓存刷新数据
+ * 资源管理（管理员）：左侧资源目录（维护和调入资源在行尾）；右侧是资源列表，查看时换成只读的详情，
+ * 查询配置时换成字段的查询配置（编辑、导入都在这里）。写入成功后由查询缓存刷新数据
  */
 export const ResourceManagementPage = defineComponent({
   name: 'ResourceManagementPage',
@@ -46,7 +44,6 @@ export const ResourceManagementPage = defineComponent({
     const services = useLayerServices();
     const extraction = useDataExtraction();
     const application = useDataApplication();
-    const transfer = useResourceTransfer();
     const session = useSessionStore();
     // 离开页面前确认查询配置未保存的修改，导入中不能离开；会话已结束（退出、过期）时直接放行，回到登录页
     onBeforeRouteLeave(async () => !session.isActive() || (await queryConfig.allowLeave()));
@@ -84,15 +81,6 @@ export const ResourceManagementPage = defineComponent({
       );
     }
 
-    // 调到当前选中的资源节点下
-    function startTransfer() {
-      const id = list.directoryId.value;
-      const location = id ? findDirectory(directoryQuery.data.value ?? [], id) : undefined;
-      if (location) {
-        transfer.open(location);
-      }
-    }
-
     async function toggleStatus(row: ResourceRecord) {
       const result = await status.toggle(row.id);
       if (result?.kind === 'success') {
@@ -106,25 +94,14 @@ export const ResourceManagementPage = defineComponent({
       return (
         <MxPanel
           headerTone="muted"
-          class={styles.list}
           title={list.selectedDirectory.value?.name ?? '资源列表'}
           description={parentPath.value || undefined}
         >
           {{
-            // 按钮各包一层 span：间距只由 MxPanel 的头部决定，不叠加 Element 相邻按钮的外边距
             actions: () => (
-              <>
-                <span>
-                  <ElButton icon={FolderAdd} disabled={!list.selectedDirectory.value} onClick={startTransfer}>
-                    调入资源
-                  </ElButton>
-                </span>
-                <span>
-                  <ElButton type="primary" icon={Connection} onClick={extraction.start}>
-                    自助取数
-                  </ElButton>
-                </span>
-              </>
+              <ElButton type="primary" icon={Connection} onClick={extraction.start}>
+                自助取数
+              </ElButton>
             ),
             default: () => [
               <ResourceFilterBar
@@ -206,7 +183,6 @@ export const ResourceManagementPage = defineComponent({
         <ResourceServiceDialogs owner={services} />
         <DataExtractionDialog owner={extraction} />
         <DataApplicationDialog owner={application} />
-        <ResourceTransferDialog owner={transfer} />
       </>
     );
   }

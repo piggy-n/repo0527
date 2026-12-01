@@ -33,6 +33,8 @@ interface Backend {
   writes: string[];
   reads: string[];
   pages: { resource: string; pageNum: number; pageSize: number; layerName?: string; year?: string }[];
+  // 只查一条的是资源条数（目录行尾按它显示操作），按名称记在这里，不算列表请求
+  counts: string[];
   // 没有资源的节点名称：列表为空，可以新增下级、删除
   empty: Set<string>;
   // 调入资源：可选树按哪个目标读的，调入时收到的表单
@@ -46,7 +48,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
   resourceBackend: [async ({ context }, use) => {
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
-      writes: [], reads: [], pages: [], imports: [], detailYear: 2025, imported: false,
+      writes: [], reads: [], pages: [], counts: [], imports: [], detailYear: 2025, imported: false,
       empty: new Set(['三区三线', '永久基本农田']), transferTrees: [], transfers: [] };
     const enabled = new Map<string, string>();
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
@@ -130,7 +132,11 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failYears;
       } else if (endpoint === '/resource-management/layer/page') {
         const params = request.postDataJSON() as Backend['pages'][number];
-        backend.pages.push(params);
+        if (params.pageSize === 1) {
+          backend.counts.push(params.resource);
+        } else {
+          backend.pages.push(params);
+        }
         await backend.holdPage;
         fail = backend.failPage;
         const moved = (transferred.get(params.resource) ?? []).map((name, index) => ({
@@ -248,6 +254,25 @@ async function settleAnimations(page: Page) {
   await page.evaluate('Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getTiming().iterations)).map(a => a.finished.catch(() => {})))');
 }
 
+/**
+ * 等一个资源节点的资源条数（只查一条的列表请求）返回、行尾按它渲染完；在触发请求之前调用，返回等待的函数。
+ * 读的期间删除、新增下级也不显示，断言它们不在之前要先等，否则条数读到以前就通过了
+ */
+function countLoaded(page: Page, name: string) {
+  const response = page.waitForResponse(item => {
+    if (!item.url().endsWith('/backend/resource-management/layer/page')) {
+      return false;
+    }
+    const body = item.request().postDataJSON() as { resource?: string; pageSize?: number } | null;
+    return body?.resource === name && body.pageSize === 1;
+  });
+  return async () => {
+    await response;
+    // 响应到了以后查询更新和渲染还要一两帧
+    await page.evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
+  };
+}
+
 /** 树里名称是这个的一行（.el-tree-node__content） */
 const treeRow = (page: Page, name: string) =>
   page.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
@@ -283,6 +308,8 @@ test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘�
   await expect(remove).toHaveCSS('color', 'rgb(138, 148, 166)');
   await remove.hover();
   await expect(remove).toHaveCSS('color', 'rgb(230, 75, 75)');
+  // 没有资源的资源节点四个操作都在；单独截一行看图标
+  await row.screenshot({ path: testInfo.outputPath('directory-row-empty.png') });
   await page.getByRole('button', { name: '编辑三区三线', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '编辑目录', exact: true });
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
@@ -376,9 +403,11 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   // 新增后选中新节点；三区三线有了下级，成了目录节点
   await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('新目录');
   await expect(page.locator('h2').filter({ hasText: '新目录' })).toBeVisible();
-  // 禁用的原因也在读屏名称里
-  const removeThree = page.getByRole('button', { name: '删除三区三线，先删除下级目录', exact: true, includeHidden: true });
-  await expect(removeThree).toBeDisabled();
+  // 有了下级：删除、调入资源不显示，不是显示了再禁用
+  await treeRow(page, '三区三线').hover();
+  await expect(page.getByRole('button', { name: '编辑三区三线', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '删除三区三线', exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '调入资源到三区三线', exact: true, includeHidden: true })).toHaveCount(0);
   await treeRow(page, '土地资源').click();
   await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
   await page.getByPlaceholder('请输入资源名称').fill('旧草稿');
@@ -388,17 +417,24 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await expect(rename.getByText('上级目录')).toHaveCount(0);
   await expect(rename.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await rename.getByPlaceholder('请输入目录名称').fill('土地调查');
+  const renamedCounted = countLoaded(page, '土地调查');
   await rename.getByPlaceholder('请输入目录名称').press('Enter');
   await expect(rename).not.toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('');
-  // 有资源的资源节点不能删
+  // 有资源的资源节点：删除、新增下级不显示，调入资源、编辑照常
+  await renamedCounted();
   await treeRow(page, '土地调查').hover();
-  await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
-  await expect(page.getByText('「土地调查」有 23 条资源，不能删除', { exact: true })).toBeVisible();
-  await expect(page.getByRole('dialog', { name: '删除目录', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '调入资源到土地调查', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '删除土地调查', exact: true, includeHidden: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '在土地调查新增下级', exact: true, includeHidden: true })).toHaveCount(0);
   expect(resourceBackend.writes).toHaveLength(3);
+  // 别处把资源调走以后（这里改本地接口），重新进入页面读到新的条数，删除出现
   resourceBackend.empty.add('土地调查');
+  const emptiedCounted = countLoaded(page, '土地调查');
+  await page.reload();
+  await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
+  await emptiedCounted();
   await treeRow(page, '土地调查').hover();
   await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '删除目录', exact: true });
@@ -444,15 +480,25 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
   await treeRow(page, '耕地保护区').click();
   await expect(current).toHaveText('耕地后备资源');
 
-  // 后端只支持调整资源的归属目录：目录树不勾选，入口在列表头部的"调入资源"
+  // 后端只支持调整资源的归属目录：目录树不勾选，调入资源在资源节点的行尾
   await expect(page.locator('.el-tree .el-checkbox')).toHaveCount(0);
 });
 
-test('调入资源：勾选别的目录下的资源调到当前节点，目录不能勾；失败保留，成功后列表刷新', async ({ page, resourceBackend }, testInfo) => {
+test('调入资源：资源节点行尾打开，勾选别的目录下的资源，目录不能勾；失败保留，成功后选中目标、列表刷新', async ({ page, resourceBackend }, testInfo) => {
+  const filledCounted = countLoaded(page, '耕地后备资源');
   await enter(page);
-  await treeRow(page, '耕地后备资源').click();
-  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
-  await page.getByRole('button', { name: '调入资源', exact: true }).click();
+  await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
+  // 有下级的目录节点不列资源，没有调入资源
+  await treeRow(page, '耕地保护区').hover();
+  await expect(page.getByRole('button', { name: '编辑耕地保护区', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '调入资源到耕地保护区', exact: true, includeHidden: true })).toHaveCount(0);
+  await treeRow(page, '耕地保护区').screenshot({ path: testInfo.outputPath('directory-row-directory.png') });
+  // 有资源的资源节点只有调入资源、编辑
+  await filledCounted();
+  await treeRow(page, '耕地后备资源').hover();
+  await expect(page.getByRole('button', { name: '删除耕地后备资源', exact: true, includeHidden: true })).toHaveCount(0);
+  await treeRow(page, '耕地后备资源').screenshot({ path: testInfo.outputPath('directory-row-filled.png') });
+  await page.getByRole('button', { name: '调入资源到耕地后备资源', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '调入资源', exact: true });
   await expect(dialog.getByText('主题库 / 耕地保护区 / 耕地后备资源', { exact: true })).toBeVisible();
   expect(resourceBackend.transferTrees).toEqual(['topic-1-1']);
@@ -497,11 +543,13 @@ test('调入资源：勾选别的目录下的资源调到当前节点，目录�
   await expect(page.getByText('已调入 2 项资源', { exact: true })).toBeVisible();
   expect(resourceBackend.transfers.at(-1)).toMatchObject({ id: 'topic-1-1', codes: 'szy_hl,szy_sk' });
   expect(resourceBackend.transfers.at(-1)?.contentType).toMatch(/^application\/x-www-form-urlencoded/);
-  // 列表重新读取，调进来的资源在当前节点下
+  // 选中调到的节点，列表里是调进来的资源
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
   await expect(page.locator('.el-table__row').filter({ hasText: '河流' })).toHaveCount(1);
   await expect(page.locator('.el-table__row').filter({ hasText: '水库' })).toHaveCount(1);
   // 再打开时重新读取，已调走的不在了
-  await page.getByRole('button', { name: '调入资源', exact: true }).click();
+  await treeRow(page, '耕地后备资源').hover();
+  await page.getByRole('button', { name: '调入资源到耕地后备资源', exact: true }).click();
   await expect(pick('湖泊')).toBeVisible();
   await expect(pick('河流')).toHaveCount(0);
   expect(resourceBackend.transferTrees).toEqual(['topic-1-1', 'topic-1-1']);
@@ -655,17 +703,13 @@ test('多尺寸布局、长名称、目录抽屉及窄屏弹窗', async ({ page 
   await page.screenshot({ path: testInfo.outputPath('resource-dialog-390.png') });
   await dialog.getByRole('button', { name: '取消', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  await page.getByRole('button', { name: '关闭资源目录', exact: true }).click();
 
-  // 调入资源弹窗：窄屏、矮屏都整个在窗口里
+  // 调入资源弹窗（资源节点行尾打开）：窄屏、矮屏都整个在窗口里；390 宽时目录还开在抽屉里
   const transfer = page.getByRole('dialog', { name: '调入资源', exact: true });
   const checkTransfer = async (width: number, height: number) => {
     await page.setViewportSize({ width, height });
-    // 列表标题不被头部的两个按钮挤成一个字：放不下时按钮换到下一行
-    await expect.poll(() => page.locator('h2').filter({ hasText: '水资源' }).evaluate(
-      (element: { scrollWidth: number; clientWidth: number }) => element.scrollWidth <= element.clientWidth
-    )).toBe(true);
-    await page.getByRole('button', { name: '调入资源', exact: true }).click();
+    await treeRow(page, '水资源').hover();
+    await page.getByRole('button', { name: '调入资源到水资源', exact: true }).click();
     await expect(transfer.getByText('河流', { exact: true })).toBeVisible();
     await settleAnimations(page);
     const panel = await transfer.locator('.el-dialog').boundingBox();
@@ -714,7 +758,7 @@ test('首次加载用骨架，查询期间保留行并显示遮罩，切页卸�
   expect(resourceBackend.writes).toEqual([]);
 });
 
-test('查看只读：头部只有返回，没有修改、导入和输入框；返回保留分页筛选', async ({ page, resourceBackend }) => {
+test('查看只读：头部只有返回，没有编辑、导入和输入框；返回保留分页筛选', async ({ page, resourceBackend }) => {
   await enter(page);
   await page.getByPlaceholder('请输入资源名称').fill('记录');
   await page.getByRole('button', { name: '查询', exact: true }).click();
@@ -745,10 +789,10 @@ test('查询配置编辑时头部原位换成取消编辑、保存，没有返�
   const panel = page.locator('[data-query-config]');
   const header = panel.locator('header');
   await expect(panel.locator('.el-table__row')).toHaveCount(33);
-  await expect(header.getByRole('button')).toHaveText(['返回', '修改']);
-  const modify = await header.getByRole('button', { name: '修改', exact: true }).boundingBox();
-  await header.getByRole('button', { name: '修改', exact: true }).click();
-  // 保存占住修改原来的位置（右边缘对齐），头部没有返回，焦点在取消编辑
+  await expect(header.getByRole('button')).toHaveText(['返回', '编辑']);
+  const modify = await header.getByRole('button', { name: '编辑', exact: true }).boundingBox();
+  await header.getByRole('button', { name: '编辑', exact: true }).click();
+  // 保存占住「编辑」原来的位置（右边缘对齐），头部没有返回，焦点在取消编辑
   await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
   await expect(header.getByRole('button', { name: '取消编辑', exact: true })).toBeFocused();
   const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
@@ -770,14 +814,14 @@ test('查询配置编辑时头部原位换成取消编辑、保存，没有返�
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(page).toHaveURL(/\/resource-management$/);
-  // 放弃后退出编辑，焦点回到修改，开关恢复
+  // 放弃后退出编辑，焦点回到「编辑」，开关恢复
   await header.getByRole('button', { name: '取消编辑', exact: true }).click();
   await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
-  await expect(header.getByRole('button')).toHaveText(['返回', '修改']);
-  await expect(header.getByRole('button', { name: '修改', exact: true })).toBeFocused();
+  await expect(header.getByRole('button')).toHaveText(['返回', '编辑']);
+  await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
   await expect(firstSwitch).toBeChecked();
   // 再次编辑后切目录并放弃，回到水资源的列表
-  await header.getByRole('button', { name: '修改', exact: true }).click();
+  await header.getByRole('button', { name: '编辑', exact: true }).click();
   await panel.locator('.el-table__row').first().locator('.el-switch').click();
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
   await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
@@ -785,7 +829,7 @@ test('查询配置编辑时头部原位换成取消编辑、保存，没有返�
   await expect(panel).toHaveCount(0);
 });
 
-test('详情加载、错误重试和空属性结构；查询配置加载中不能修改、不显示导入', async ({ page, resourceBackend }) => {
+test('详情加载、错误重试和空属性结构；查询配置加载中不能编辑、不显示导入', async ({ page, resourceBackend }) => {
   await enter(page);
   let release!: () => void;
   resourceBackend.holdDetail = new Promise<void>(resolve => { release = resolve; });
@@ -804,11 +848,11 @@ test('详情加载、错误重试和空属性结构；查询配置加载中不�
   await page.getByRole('button', { name: '查询配置', exact: true }).nth(1).click();
   const panel = page.locator('[data-query-config]');
   await expect(panel.locator('.el-skeleton')).toBeVisible();
-  await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeDisabled();
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
   release();
   await expect(panel.locator('.el-table__row')).toHaveCount(33);
-  await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
 });
 
@@ -842,7 +886,7 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
     expect(resourceBackend.imports[0].contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(resourceBackend.imports[0].token).toBeTruthy();
     await expect(upload).toBeDisabled();
-    await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
     await page.getByRole('link', { name: '文件管理', exact: true }).click();
@@ -854,7 +898,7 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   await expect(page.getByRole('status')).toHaveText('导入成功');
   await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
   expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(2);
-  await panel.getByRole('button', { name: '修改', exact: true }).click();
+  await panel.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(upload).toBeDisabled();
   await panel.getByRole('button', { name: '取消编辑', exact: true }).click();
   await expect(upload).toBeEnabled();
@@ -990,7 +1034,7 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
       (element: { scrollWidth: number }, viewportWidth) => element.scrollWidth <= viewportWidth, width
     )).toBe(true);
     const back = await header.getByRole('button', { name: '返回', exact: true }).boundingBox();
-    const modify = await header.getByRole('button', { name: '修改', exact: true }).boundingBox();
+    const modify = await header.getByRole('button', { name: '编辑', exact: true }).boundingBox();
     expect(back!.height).toBe(32);
     expect(modify!.height).toBe(32);
     const upload = await panel.getByRole('button', { name: '导入', exact: true }).boundingBox();
@@ -1003,11 +1047,13 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
     await expect.poll(() => panel.locator('.el-table__body-wrapper .el-scrollbar__wrap').evaluate(
       (element: { scrollTop: number }) => element.scrollTop
     )).toBeGreaterThan(0);
-    await expect(header.getByRole('button', { name: '修改', exact: true })).toBeInViewport();
+    await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeInViewport();
     await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeInViewport();
     await settleAnimations(page);
     await page.screenshot({ path: testInfo.outputPath(`query-config-${width}-${height}.png`) });
-    await header.getByRole('button', { name: '修改', exact: true }).click();
+    // 头部按钮单独截一张，看得清编辑的图标（同资源目录行尾的编辑）
+    await header.locator('[class*="_actions_"]').screenshot({ path: testInfo.outputPath(`query-config-actions-${width}.png`) });
+    await header.getByRole('button', { name: '编辑', exact: true }).click();
     await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
     const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
     expect(Math.abs(save!.x + save!.width - modify!.x - modify!.width)).toBeLessThanOrEqual(1);
@@ -1027,7 +1073,7 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
     await settleAnimations(page);
     await page.screenshot({ path: testInfo.outputPath(`discard-${width}-${height}.png`) });
     await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
-    await expect(header.getByRole('button', { name: '修改', exact: true })).toBeFocused();
+    await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
   };
   for (const [width, height] of [[1440, 900], [1200, 800], [1199, 800], [760, 640], [390, 844], [1440, 600]]) {
     // oxlint-disable-next-line no-await-in-loop -- 复用同一查询配置逐个验证尺寸，保存独立截图
@@ -1126,7 +1172,7 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('query-config.png') });
 
-  await panel.getByRole('button', { name: '修改', exact: true }).click();
+  await panel.getByRole('button', { name: '编辑', exact: true }).click();
   // 输入框上盖着显示选中项的层，点整个选择框
   await panel.locator('.el-table__row').nth(1).locator('.el-select').click();
   await page.getByRole('option', { name: '下拉多选', exact: true }).click();

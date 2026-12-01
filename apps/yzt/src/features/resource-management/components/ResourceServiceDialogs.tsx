@@ -1,4 +1,4 @@
-import { CopyDocument, Delete, EditPen, Plus } from '@element-plus/icons-vue';
+import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue';
 import { useClipboard } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import {
@@ -18,6 +18,7 @@ import {
   type FormRules
 } from 'element-plus';
 import { computed, defineComponent, ref, type PropType } from 'vue';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { LayerServiceEditor, LayerServicesOwner } from '../composables/useLayerServices';
 import {
   LAYER_SERVICE_LABELS,
@@ -136,8 +137,8 @@ export const ResourceServiceDialogs = defineComponent({
               {meta && <ElTag size="small" type="info">{meta.format}</ElTag>}
             </div>
             <div class={styles.actions}>
-              <ElButton size="small" link type="primary" icon={EditPen} onClick={() => owner.edit(item)}>
-                编辑
+              <ElButton size="small" link type="primary" onClick={() => owner.edit(item)}>
+                {{ icon: () => <SvgIcon name="tree-node-edit" />, default: () => '编辑' }}
               </ElButton>
               <ElButton size="small" link type="danger" icon={Delete} onClick={() => owner.requestRemoval(item)}>
                 删除

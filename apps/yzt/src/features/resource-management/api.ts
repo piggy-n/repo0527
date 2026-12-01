@@ -81,7 +81,7 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 资源节点下的资源条数：按名称查一条，取总数；给它新增下级、删除它之前用 */
+/** 资源节点下的资源条数：按名称查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
 export function fetchResourceCount(name: string, signal?: AbortSignal) {
   return fetchResourcePage({ resource: name, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
 }

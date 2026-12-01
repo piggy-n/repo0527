@@ -1,6 +1,7 @@
 import { ElTooltip } from 'element-plus';
 import { defineComponent, type PropType, type SlotsType, type VNodeChild } from 'vue';
 import { type IconName, SvgIcon } from '../icons/SvgIcon';
+import { MAP_TOOLTIP_PROPS } from '../map/tooltip';
 import styles from './TreeRow.module.scss';
 
 /** 树节点插槽里的一行：图标、名称（放不下时省略，悬停显示全名）、行尾操作（悬停或键盘焦点时出现） */
@@ -35,6 +36,7 @@ export const TreeRow = defineComponent({
 
 /**
  * 行尾的操作按钮：只有图标，悬停提示写操作名（label），读屏用 ariaLabel（带上节点名称）。
+ * 提示同现状底图的图标（MAP_TOOLTIP_PROPS：不淡入，移出立即关闭，用户 2026-12-01）。
  * 点击不冒泡，不会同时选中或展开节点；提示不接回车、空格，键盘按下去就是点按钮
  */
 export const TreeAction = defineComponent({
@@ -43,8 +45,6 @@ export const TreeAction = defineComponent({
     icon: { type: String as PropType<IconName>, required: true },
     label: { type: String, required: true },
     ariaLabel: { type: String, required: true },
-    // 提示换成别的文字，如禁用的原因
-    tip: String,
     danger: Boolean,
     disabled: Boolean
   },
@@ -53,14 +53,13 @@ export const TreeAction = defineComponent({
   },
   setup(props, { emit }) {
     return () => (
-      <ElTooltip content={props.tip ?? props.label} placement="top" showAfter={200} hideAfter={0} triggerKeys={[]}>
+      <ElTooltip {...MAP_TOOLTIP_PROPS} content={props.label} placement="top" triggerKeys={[]}>
         <span class={styles.tip}>
           <button
             type="button"
             class={[styles.action, props.danger && styles.danger]}
             disabled={props.disabled}
-            // 禁用的原因也给读屏
-            aria-label={props.disabled && props.tip ? `${props.ariaLabel}，${props.tip}` : props.ariaLabel}
+            aria-label={props.ariaLabel}
             onClick={(event: MouseEvent) => {
               event.stopPropagation();
               emit('click');

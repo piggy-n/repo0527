@@ -1,8 +1,3 @@
-// 窄屏时"调入资源""自助取数"放不下就换到标题下一行，不把标题挤成一个字（同查询配置面板）
-.list > header {
-  flex-wrap: wrap;
-}
-
 .filters {
   flex: none;
   margin-bottom: var(--space-lg);
