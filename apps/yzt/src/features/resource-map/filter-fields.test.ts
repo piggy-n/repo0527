@@ -6,10 +6,14 @@ import {
   type FilterField,
   filterFieldCodes,
   filterFieldsOf,
+  rangeBandsOf,
+  type RangeField,
+  rangeFieldOf,
+  rangeFilterField,
   type RegisteredField,
   registeredFilterField
 } from './filter-fields';
-import { STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
 
 // 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
@@ -83,6 +87,32 @@ describe('登记的字段：分组、默认勾选、兜底的叫法', () => {
   });
 });
 
+describe('数值分档的字段', () => {
+  it('各档的键按上下限写（存进偏好，格式不能变），最后是兜底"没有值"，没有分组和默认勾选', () => {
+    expect(rangeFilterField(STAFF_FIELD)).toStrictEqual({
+      id: 'staff',
+      label: '人数',
+      values: [
+        { key: '0-10', label: '10 以下' },
+        { key: '10-50', label: '10～49' },
+        { key: '50-100', label: '50～99' },
+        { key: '100-', label: '100 以上' },
+        { key: OTHER_ITEM, label: '没有值' }
+      ]
+    });
+  });
+
+  it('兜底写了叫法时用登记的；改了边界时键跟着变', () => {
+    const named = rangeFilterField({ ...STAFF_FIELD, otherLabel: '未填' });
+    expect(named.values.at(-1)).toStrictEqual({ key: OTHER_ITEM, label: '未填' });
+    const bands = rangeBandsOf({ ...STAFF_FIELD, ranges: [{ label: 'a' }, { min: 20, label: 'b' }] });
+    expect(bands).toStrictEqual([
+      { key: '0-20', label: 'a', min: 0 },
+      { key: '20-', label: 'b', min: 20 }
+    ]);
+  });
+});
+
 // 重复出现的项（第二次起）
 const repeated = (items: readonly string[]) => items.filter((item, index) => items.indexOf(item) !== index);
 
@@ -115,8 +145,39 @@ function fieldProblems(code: string, { id, values, groups, initial }: FilterFiel
   return problems;
 }
 
+// 分档字段哪里不合要求：至少两档，第一档不写下限，后面的档都有下限、大于 0、比上一档大（档连续、不重叠）；
+// 名称重复、兜底和某档重名交给 fieldProblems
+function rangeProblems(code: string, { property, ranges }: RangeField): string[] {
+  const where = `${code}.${property}`;
+  const problems = ranges.length < 2 ? [`${where}：至少要两档`] : [];
+  for (const [index, { min }] of ranges.entries()) {
+    const nth = `第 ${index + 1} 档`;
+    const previous = ranges[index - 1]?.min ?? 0;
+    if (index === 0) {
+      if (min !== undefined) {
+        problems.push(`${where}：第一档不写下限`);
+      }
+    } else if (min === undefined) {
+      problems.push(`${where}：${nth}没有下限`);
+    } else if (!Number.isFinite(min) || min <= 0) {
+      problems.push(`${where}：${nth}的下限 ${min} 要大于 0`);
+    } else if (min <= previous) {
+      problems.push(`${where}：${nth}的下限 ${min} 不大于上一档的 ${previous}`);
+    }
+  }
+  return problems;
+}
+
+// 一个资源里字段的 id（属性名）不重复：取值字段和分档字段登记在同一个属性上时，条件的键会撞
+function duplicateFields(code: string, fields: readonly FilterField[]): string[] {
+  return repeated(fields.map(({ id }) => id)).map(id => `${code}：字段 ${id} 登记了两次`);
+}
+
 // 测试的"状态"改几项
 const statusWith = (change: Partial<RegisteredField>) => registeredFilterField({ ...STATUS_FIELD, ...change });
+
+// 测试的"人数"换一套档
+const staffWith = (ranges: RangeField['ranges']): RangeField => ({ ...STAFF_FIELD, ranges });
 
 describe('过滤字段的登记检查', () => {
   it('查得出：组漏了取值、取值在两组、组名重复、兜底和取值重名；默认勾选是空的、不是取值、勾了全部', () => {
@@ -146,10 +207,48 @@ describe('过滤字段的登记检查', () => {
     expect(fieldProblems('x', all)).toStrictEqual(['x.state：默认勾选了全部取值']);
   });
 
+  it('分档查得出：少于两档、第一档写了下限、后面的档没有下限、下限不大于 0、不比上一档大；档名和兜底重名；字段登记了两次', () => {
+    expect(rangeProblems('x', STAFF_FIELD)).toStrictEqual([]);
+    expect(fieldProblems('x', rangeFilterField(STAFF_FIELD))).toStrictEqual([]);
+    expect(rangeProblems('x', staffWith([{ label: 'a' }]))).toStrictEqual(['x.staff：至少要两档']);
+    expect(
+      rangeProblems(
+        'x',
+        staffWith([
+          { min: 0, label: 'a' },
+          { label: 'b' },
+          { min: -5, label: 'c' },
+          { min: 50, label: 'd' },
+          { min: 50, label: 'e' },
+          { min: 20, label: 'f' }
+        ])
+      )
+    ).toStrictEqual([
+      'x.staff：第一档不写下限',
+      'x.staff：第 2 档没有下限',
+      'x.staff：第 3 档的下限 -5 要大于 0',
+      'x.staff：第 5 档的下限 50 不大于上一档的 50',
+      'x.staff：第 6 档的下限 20 不大于上一档的 50'
+    ]);
+    expect(fieldProblems('x', rangeFilterField({ ...STAFF_FIELD, otherLabel: '10 以下' }))).toStrictEqual([
+      'x.staff：名称 10 以下 重复'
+    ]);
+    const twice = [registeredFilterField(STATUS_FIELD), rangeFilterField({ ...STAFF_FIELD, property: 'state' })];
+    expect(duplicateFields('x', twice)).toStrictEqual(['x：字段 state 登记了两次']);
+  });
+
   it('登记的字段都合要求（分类字段一起查）', () => {
-    const problems = filterFieldCodes().flatMap(code =>
-      filterFieldsOf(code).flatMap(item => fieldProblems(code, item))
-    );
+    const codes = filterFieldCodes();
+    const problems = [
+      ...codes.flatMap(code => filterFieldsOf(code).flatMap(item => fieldProblems(code, item))),
+      ...codes.flatMap(code =>
+        filterFieldsOf(code).flatMap(({ id }) => {
+          const range = rangeFieldOf(code, id);
+          return range ? rangeProblems(code, range) : [];
+        })
+      ),
+      ...codes.flatMap(code => duplicateFields(code, filterFieldsOf(code)))
+    ];
 
     expect(filterFieldCodes().length).toBeGreaterThan(0);
     expect(problems).toStrictEqual([]);

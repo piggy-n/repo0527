@@ -3,7 +3,7 @@ import { LANDUSE_GROUPS } from './landuse';
 import { listedClassItems, resourceStyle } from './style-registry';
 
 // 要素过滤能用的字段（ADR 0173）：分类字段由样式登记表的配色规则推出，取值、名称和图例一样；别的字段按 code 登记在这里，
-// 一个资源一行，取值来自 probe:resource-classes 的探查，字段的叫法和代码的名称由人确认后再登记
+// 一个资源一行，取值来自 probe:resource-classes 的探查，字段的叫法和代码的名称由人确认后再登记；数值字段可以登记成分档
 
 /** 分类字段的 ID：按基本专题的分类，属性名由配色规则决定（地类图斑先按编码再按名称） */
 export const CLASS_FIELD = '$class';
@@ -53,8 +53,34 @@ export interface RegisteredField {
   readonly otherLabel?: string;
 }
 
+/** 数值分档的一档：从下限（含）到下一档的下限（不含），第一档不写下限、从 0 起，最后一档没有上限 */
+export interface RangeBand {
+  readonly label: string;
+  readonly min?: number;
+}
+
+/** 登记的数值分档字段：不会小于 0 的量（人数、金额），按档过滤；空、null、没有这个属性、转不成数字、小于 0 的算兜底一项 */
+export interface RangeField {
+  readonly property: string;
+  readonly label: string;
+  /** 从低到高，至少两档；第一档不写 min，其余的 min 大于 0、递增 */
+  readonly ranges: readonly RangeBand[];
+  /** 兜底一项的叫法，不写时是"没有值" */
+  readonly otherLabel?: string;
+}
+
+/** 分档的一档存进条件的样子：键按上下限写 */
+export interface RangeBandKey {
+  readonly key: string;
+  readonly label: string;
+  readonly min: number;
+}
+
 // 兜底一项默认的叫法
 const OTHER_LABEL = '未列出的取值';
+
+// 分档字段兜底一项默认的叫法
+const NO_VALUE_LABEL = '没有值';
 
 // 学校的办学类型（type）：2026-11-02 探查的全部取值（学校面层 2025 年），按学段从低到高排；名称就是取值
 const SCHOOL_KINDS: readonly string[] = [
@@ -154,8 +180,8 @@ const INDUSTRY_KINDS: readonly string[] = [
 ];
 
 // 用户 2026-11-24 确认先登记学校的 type（"只展示小学、大学"），叫"办学类型"：叫"类型"时和分类字段的"分类"分不清（同日用户选定）；
-// 别的字段确认叫法后再加（docs/backlog.md）
-const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
+// 别的字段确认叫法后再加（docs/backlog.md）；人数、金额这类数值字段登记成分档（RangeField）
+const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField)[]>([
   ['csxhjctb_xxa', [{ property: 'type', label: '办学类型', values: SCHOOL_KINDS }]],
   [
     'csxhjctb_xxp',
@@ -292,9 +318,24 @@ const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
   ]
 ]);
 
-/** 登记的字段的属性名、取值（不含兜底）和多值的分隔符：过滤表达式按它匹配 */
+/** 登记的取值字段（不含数值分档）的属性名、取值（不含兜底）和多值的分隔符：过滤表达式按它匹配 */
 export function registeredFieldOf(code: string, id: string): RegisteredField | undefined {
-  return REGISTERED_FIELDS.get(code)?.find(field => field.property === id);
+  return REGISTERED_FIELDS.get(code)?.find(
+    (field): field is RegisteredField => !('ranges' in field) && field.property === id
+  );
+}
+
+/** 登记的数值分档字段：过滤表达式按它分档 */
+export function rangeFieldOf(code: string, id: string): RangeField | undefined {
+  return REGISTERED_FIELDS.get(code)?.find((field): field is RangeField => 'ranges' in field && field.property === id);
+}
+
+/** 分档的各档：下限（第一档是 0）、叫法和存进条件的键；键按上下限写，改了边界的档存下的勾选不再认 */
+export function rangeBandsOf({ ranges }: RangeField): readonly RangeBandKey[] {
+  return ranges.map((band, index) => {
+    const min = band.min ?? 0;
+    return { key: `${min}-${ranges[index + 1]?.min ?? ''}`, label: band.label, min };
+  });
 }
 
 /** 登记了过滤字段的资源（检查登记用） */
@@ -314,6 +355,16 @@ export function registeredFilterField(field: RegisteredField, hideOther: boolean
     values: [...values.map(value => ({ key: value, label: value })), ...tail],
     ...(groups ? { groups: [...groups, ...tail.map(item => ({ name: item.label, keys: [item.key] }))] } : {}),
     ...(initial ? { initial } : {})
+  };
+}
+
+/** 分档字段能过滤的样子：各档后面接兜底一项（没有数值的），没有分组和默认勾选，界面上平铺 */
+export function rangeFilterField(field: RangeField): FilterField {
+  const other: FilterValue = { key: OTHER_ITEM, label: field.otherLabel ?? NO_VALUE_LABEL };
+  return {
+    id: field.property,
+    label: field.label,
+    values: [...rangeBandsOf(field).map(({ key, label }) => ({ key, label })), other]
   };
 }
 
@@ -358,8 +409,11 @@ export function filterFieldsOf(code: string): readonly FilterField[] {
   if (cached) {
     return cached;
   }
+  // 分档的"没有值"是一档，不是没对上字典的取值，不跟着 hideOther 去掉
   const { hideOther = false } = resourceStyle(code);
-  const registered = (REGISTERED_FIELDS.get(code) ?? []).map(field => registeredFilterField(field, hideOther));
+  const registered = (REGISTERED_FIELDS.get(code) ?? []).map(field =>
+    'ranges' in field ? rangeFilterField(field) : registeredFilterField(field, hideOther)
+  );
   const classification = classField(code);
   const fields = classification ? [classification, ...registered] : registered;
   fieldCache.set(code, fields);

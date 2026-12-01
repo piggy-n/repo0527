@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
 import { OTHER_ITEM } from './classification';
-import { featurePasses, NO_FILTER } from './feature-filter';
+import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
@@ -38,7 +38,8 @@ import { resourceStyle } from './style-registry';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
 import { testOverlaysOf, VACANT } from './test-overlays';
 
-// 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），别的资源照登记表
+// 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），staff 是数值分档
+// （test-filter-fields.ts 的"人数"），别的资源照登记表
 const TAGS = vi.hoisted(() => ({
   code: 'test_tags',
   fields: [
@@ -48,10 +49,13 @@ const TAGS = vi.hoisted(() => ({
 }));
 vi.mock('./filter-fields', async importOriginal => {
   const actual = await importOriginal<typeof import('./filter-fields')>();
+  const { STAFF_FIELD } = await import('./test-filter-fields');
   return {
     ...actual,
     registeredFieldOf: (code: string, id: string) =>
-      code === TAGS.code ? TAGS.fields.find(field => field.property === id) : actual.registeredFieldOf(code, id)
+      code === TAGS.code ? TAGS.fields.find(field => field.property === id) : actual.registeredFieldOf(code, id),
+    rangeFieldOf: (code: string, id: string) =>
+      code === TAGS.code && id === STAFF_FIELD.property ? STAFF_FIELD : actual.rangeFieldOf(code, id)
   };
 });
 
@@ -864,6 +868,27 @@ describe('要素过滤（ADR 0173）', () => {
     const none = derive(withDisplay(tagged, TAGS.code, { filter: { tags: [] } }));
     expect(validateStyleMin({ version: 8, sources: none.sources, layers: [...none.layers] })).toStrictEqual([]);
     expect(drawing(none, 'Polygon', { tags: '汽车制造业' })).not.toContain(id);
+  });
+
+  it('数值分档：样式合法（let、step）；数字、数字串按档画，空、null、没有属性、带单位的不画，勾上"没有值"时画；点选按同一个表达式', () => {
+    const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
+    const id = resourceSourceId(TAGS.code);
+    // 按条件画出的样式合法，逐个要素画不画，和点选的求值一致
+    const drawnWith = (filter: FeatureFilter, items: readonly Record<string, unknown>[]) => {
+      const group = derive(withDisplay(tagged, TAGS.code, { filter }));
+      expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+      const drawn = items.map(properties => drawing(group, 'Polygon', properties).includes(id));
+      expect(items.map(properties => featurePasses(TAGS.code, filter, properties))).toStrictEqual(drawn);
+      return drawn;
+    };
+
+    // 前四个有数值（两个在 10～49），后五个没有数值
+    const valued = [{ staff: 10 }, { staff: '49' }, { staff: 9 }, { staff: 50 }];
+    const empty = [{ staff: '' }, { staff: null }, {}, { staff: '34人' }, { staff: -9999 }];
+    const features = [...valued, ...empty];
+    const middle = [true, true, false, false];
+    expect(drawnWith({ staff: ['10-50'] }, features)).toStrictEqual([...middle, ...empty.map(() => false)]);
+    expect(drawnWith({ staff: ['10-50', OTHER_ITEM] }, features)).toStrictEqual([...middle, ...empty.map(() => true)]);
   });
 
   it('目录到了以后按能过滤的字段整理存下的条件：去掉不认识的取值和字段，没有可过滤字段的资源不过滤', () => {

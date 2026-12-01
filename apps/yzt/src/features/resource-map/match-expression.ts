@@ -55,3 +55,28 @@ export function containsCondition(
   }
   return ['let', ITEMS, ['concat', separator, ['to-string', input], separator], condition];
 }
+
+// 分档时属性换成的数值，每个要素只算一次
+const AMOUNT = 'amount';
+
+// 属性的数值：数字、能转成数字的非空字符串（瓦片里的数值常是字符串）照数值；空串、null、没有这个属性、转不成数字的是 -1。
+// 不能直接用 to-number：它把 null 和空串当成 0；数字也经 to-number，NaN 变成 -1
+function amountOf(input: ExpressionSpecification): ExpressionSpecification {
+  const parsed: ExpressionSpecification = ['case', ['==', input, ''], -1, ['to-number', input, -1]];
+  return ['match', ['typeof', input], ['number', 'string'], parsed, -1];
+}
+
+/**
+ * 数值分档：属性的数值落在哪一档就取那一档的结果；bands 是各档的下限（从小到大，第一个是 0）和结果，
+ * 小于 0 的（没有数值、-9999）取 fallback。恒真、恒假时直接给出 true、false
+ */
+export function rangeCondition(
+  input: ExpressionSpecification,
+  bands: readonly (readonly [min: number, output: boolean])[],
+  fallback: boolean
+): ExpressionSpecification | boolean {
+  if (bands.every(([, output]) => output === fallback)) {
+    return fallback;
+  }
+  return ['let', AMOUNT, amountOf(input), ['step', ['var', AMOUNT], fallback, ...bands.flat()]];
+}
