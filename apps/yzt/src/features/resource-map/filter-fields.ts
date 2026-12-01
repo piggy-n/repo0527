@@ -318,16 +318,41 @@ const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField
   ]
 ]);
 
+/** 资源登记的过滤字段（取值字段和数值分档），按 code：登记表的是 registeredFilters，测试可以换成自己的登记 */
+export type FilterRegistrationsOf = (code: string) => readonly (RegisteredField | RangeField)[];
+
+const registeredFilters: FilterRegistrationsOf = code => REGISTERED_FIELDS.get(code) ?? [];
+
 /** 登记的取值字段（不含数值分档）的属性名、取值（不含兜底）和多值的分隔符：过滤表达式按它匹配 */
-export function registeredFieldOf(code: string, id: string): RegisteredField | undefined {
-  return REGISTERED_FIELDS.get(code)?.find(
+export function registeredFieldOf(
+  code: string,
+  id: string,
+  registrationsOf: FilterRegistrationsOf = registeredFilters
+): RegisteredField | undefined {
+  return registrationsOf(code).find(
     (field): field is RegisteredField => !('ranges' in field) && field.property === id
   );
 }
 
 /** 登记的数值分档字段：过滤表达式按它分档 */
-export function rangeFieldOf(code: string, id: string): RangeField | undefined {
-  return REGISTERED_FIELDS.get(code)?.find((field): field is RangeField => 'ranges' in field && field.property === id);
+export function rangeFieldOf(
+  code: string,
+  id: string,
+  registrationsOf: FilterRegistrationsOf = registeredFilters
+): RangeField | undefined {
+  return registrationsOf(code).find((field): field is RangeField => 'ranges' in field && field.property === id);
+}
+
+/** 登记的字段能过滤的样子，按登记的先后：取值字段、分档字段各按自己的写法（不含分类字段） */
+export function registeredFilterFields(
+  code: string,
+  registrationsOf: FilterRegistrationsOf = registeredFilters
+): readonly FilterField[] {
+  // 分档的"没有值"是一档，不是没对上字典的取值，不跟着 hideOther 去掉
+  const { hideOther = false } = resourceStyle(code);
+  return registrationsOf(code).map(field =>
+    'ranges' in field ? rangeFilterField(field) : registeredFilterField(field, hideOther)
+  );
 }
 
 /** 分档的各档：下限（第一档是 0）、叫法和存进条件的键；键按上下限写，改了边界的档存下的勾选不再认 */
@@ -409,11 +434,7 @@ export function filterFieldsOf(code: string): readonly FilterField[] {
   if (cached) {
     return cached;
   }
-  // 分档的"没有值"是一档，不是没对上字典的取值，不跟着 hideOther 去掉
-  const { hideOther = false } = resourceStyle(code);
-  const registered = (REGISTERED_FIELDS.get(code) ?? []).map(field =>
-    'ranges' in field ? rangeFilterField(field) : registeredFilterField(field, hideOther)
-  );
+  const registered = registeredFilterFields(code);
   const classification = classField(code);
   const fields = classification ? [classification, ...registered] : registered;
   fieldCache.set(code, fields);

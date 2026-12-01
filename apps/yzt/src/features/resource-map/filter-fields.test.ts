@@ -11,10 +11,15 @@ import {
   rangeFieldOf,
   rangeFilterField,
   type RegisteredField,
-  registeredFilterField
+  registeredFieldOf,
+  registeredFilterField,
+  registeredFilterFields
 } from './filter-fields';
-import { STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { RANGE_CODE, STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
+
+// 测试的登记：一个资源上一个取值字段、一个分档字段，别的资源没登记
+const mixedRegistrations = (code: string) => (code === RANGE_CODE ? [STATUS_FIELD, STAFF_FIELD] : []);
 
 // 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
@@ -110,6 +115,25 @@ describe('数值分档的字段', () => {
       { key: '0-20', label: 'a', min: 0 },
       { key: '20-', label: 'b', min: 20 }
     ]);
+  });
+
+  it('和取值字段登记在一起时分开查：registeredFieldOf 只给取值字段，rangeFieldOf 只给分档字段', () => {
+    expect(registeredFieldOf(RANGE_CODE, 'state', mixedRegistrations)).toBe(STATUS_FIELD);
+    expect(registeredFieldOf(RANGE_CODE, 'staff', mixedRegistrations)).toBeUndefined();
+    expect(rangeFieldOf(RANGE_CODE, 'staff', mixedRegistrations)).toBe(STAFF_FIELD);
+    expect(rangeFieldOf(RANGE_CODE, 'state', mixedRegistrations)).toBeUndefined();
+    expect(rangeFieldOf(RANGE_CODE, 'missing', mixedRegistrations)).toBeUndefined();
+    expect(registeredFieldOf('test_other', 'state', mixedRegistrations)).toBeUndefined();
+  });
+
+  it('和取值字段登记在一起时建能过滤的字段各按自己的写法，按登记的先后', () => {
+    expect(registeredFilterFields(RANGE_CODE, mixedRegistrations)).toStrictEqual([
+      registeredFilterField(STATUS_FIELD),
+      rangeFilterField(STAFF_FIELD)
+    ]);
+    expect(registeredFilterFields('test_other', mixedRegistrations)).toStrictEqual([]);
+    // 登记表里的资源：filterFieldsOf 在分类字段后面接的就是这些（学校面登记了办学类型）
+    expect(filterFieldsOf('csxhjctb_xxa').slice(-1)).toStrictEqual(registeredFilterFields('csxhjctb_xxa'));
   });
 });
 
