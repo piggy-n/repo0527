@@ -347,7 +347,8 @@ describe('renderedLegend 的叠加项', () => {
       'resources-bgdc_dltb': [
         onLayer('resources-bgdc_dltb'),
         onLayer('resources-bgdc_dltb-outline'),
-        onLayer('resources-bgdc_dltb-overlay-vacant-badge'),
+        // 描边宽度为 0 时只有承载层（不画的 fill），照样认得出这个叠加项
+        onLayer('resources-bgdc_dltb-overlay-vacant-hit'),
         onLayer('resources-bgdc_dltb-overlay-idle-casing')
       ],
       'resources-test_farmland': [onLayer('resources-test_farmland-overlay-vacant')]
@@ -369,7 +370,7 @@ describe('renderedLegend 的叠加项', () => {
     const { view } = fakeView({
       'resources-bgdc_dltb': [
         onLayer('resources-bgdc_dltb', point(118.5, 31.5)),
-        onLayer('resources-bgdc_dltb-overlay-vacant-badge', point(120, 33))
+        onLayer('resources-bgdc_dltb-overlay-vacant-hit', point(120, 33))
       ]
     });
 

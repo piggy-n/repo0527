@@ -20,6 +20,7 @@ import { type FeatureFilter, isFiltering, normalizedFilter, sameFilter } from '.
 import { filterFieldsOf } from '../filter-fields';
 import { labelFieldsOf } from '../label-fields';
 import type { LabelEmphasis, LabelTarget } from '../labels';
+import type { BadgeAnchors } from '../overlay-badges';
 import {
   batchYearOptions,
   EMPTY_RESOURCE_LAYERS,
@@ -130,7 +131,8 @@ export interface ResourceLayers {
    * 条件同 pointHighlight
    */
   readonly pointMark: (code: string, zoom: number) => PointMarkOf | null;
-  readonly deriveGroup: () => StyleGroup;
+  /** resources 分组；badges 是叠加项徽标的锚点（useOverlayBadges），不传时徽标数据源都是空的、不画徽标 */
+  readonly deriveGroup: (badges?: BadgeAnchors) => StyleGroup;
   /**
    * 三维模型层的插槽（ADR 0161）：给出的资源（从上到下）里画在地图上的、最下面那个的最下面一层；都没画、三维里不显示资源图层时
    * 为 undefined。页面交给 bindSceneSlot，也用它判断有没有二维图层画在模型上面
@@ -418,14 +420,15 @@ export function useResourceLayers(
       const resource = drawnPoint(code);
       return resource && pointMarkOf(resource, zoom, options.symbols?.overrideOf(code));
     },
-    deriveGroup: () =>
+    deriveGroup: badges =>
       hiddenInScene.value
         ? NO_RESOURCES
         : resourcesGroup({
             state: state.value,
             invalid: configErrors.value,
             tileBase,
-            overrideOf: options.symbols?.overrideOf
+            overrideOf: options.symbols?.overrideOf,
+            ...(badges ? { badges } : {})
           }),
     sceneSlot: codes =>
       hiddenInScene.value

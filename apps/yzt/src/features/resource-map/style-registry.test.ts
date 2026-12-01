@@ -811,11 +811,11 @@ describe('叠加项的发布默认', () => {
   it('地图上的叠加图层用发布默认，用户的改动再叠加在上面', () => {
     const shipped = overlayStyleLayers(fill, VACANT, undefined, published);
     expect(paintOf(shipped, 'overlay-vacant')).not.toHaveProperty('line-dasharray');
-    expect(paintOf(shipped, 'overlay-vacant-badge')).toMatchObject({ 'icon-color': '#0000FF' });
+    expect(shipped.badge?.paint).toMatchObject({ 'icon-color': '#0000FF' });
 
     const changed = { overlays: { vacant: { outline: { outlineDash: 'dotted' } } } } as const;
     const user = overlayStyleLayers(fill, VACANT, changed, published);
     expect(paintOf(user, 'overlay-vacant')).toHaveProperty('line-dasharray');
-    expect(paintOf(user, 'overlay-vacant-badge')).toMatchObject({ 'icon-color': '#0000FF' });
+    expect(user.badge?.paint).toMatchObject({ 'icon-color': '#0000FF' });
   });
 });

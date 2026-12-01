@@ -367,6 +367,8 @@ export function isBodyLayerSuffix(suffix: string): boolean {
 export type ResourceLayerPart = ResourceLayerStyle & {
   readonly suffix?: 'pattern' | 'outline' | DashSuffix | `outline-${DashSuffix}` | `overlay-${string}`;
   readonly filter?: ExpressionSpecification;
+  /** 只供查询、不画（叠加项徽标的承载层）：不透明度是常量 0，不乘资源的透明度 */
+  readonly queryOnly?: true;
 };
 
 /** 资源的图层（从下到上）和它们用到的样式图片 */

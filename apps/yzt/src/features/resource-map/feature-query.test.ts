@@ -41,7 +41,7 @@ import {
 } from './feature-query';
 import { NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
-import type { ResourceDisplay, ResourceLayersState } from './resource-layers';
+import { resourceBadgeSourceId, type ResourceDisplay, type ResourceLayersState } from './resource-layers';
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType'], ...yearList: [number, ...number[]]) {
   return { code, name: `${code} 的名称`, geoType, yearList };
@@ -437,6 +437,8 @@ const groundBox = (box: ScreenBox) =>
   screenBoxPolygon(box, ({ x, y }): PickResult => ({ kind: 'hit', surface: 'map', lngLat: [x / 100, y / 100] }));
 
 const SZY = targetOf('szy_kt', 2025);
+// 面资源点选时连徽标数据源一起查
+const withBadges = (target: PickResource) => [target.sourceId, resourceBadgeSourceId(target.resource.code)];
 const LVLL = targetOf('csxhjctb_lvll', 2025);
 const LCTL = targetOf('csxhjctb_lctl', 2025);
 const CJDCQJX = targetOf('bgdc_cjdcqjx', 2022);
@@ -480,20 +482,27 @@ describe('planIdentify', () => {
 
     expect(queries).toStrictEqual([
       [{ from: { x: -8, y: -8 }, to: { x: 8, y: 8 } }, { sources: [LCTL.sourceId], withGeometry: true }],
-      [ORIGIN, { sources: [DLTB.sourceId], withGeometry: false }],
-      [ORIGIN, { sources: [SZY.sourceId], withGeometry: false }]
+      [ORIGIN, { sources: withBadges(DLTB), withGeometry: false }],
+      [ORIGIN, { sources: withBadges(SZY), withGeometry: false }]
     ]);
   });
 
-  it('点在叠加项的徽标、描边上也选中这个图斑（徽标伸出了小图斑也算），和填充按 guid 去重', () => {
-    const badge = 'resources-bgdc_dltb-overlay-vacant-badge';
-    const badgeOnly = [{ ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: badge }];
+  it('点在叠加项的徽标、描边上也选中这个图斑（徽标伸出了小图斑也算），和填充、承载层按 guid 去重', () => {
+    // 徽标画在徽标数据源上，点带着图斑的属性
+    const badgeOnly = [
+      {
+        ...rendered(resourceBadgeSourceId('bgdc_dltb'), { guid: guid('c') }, 0),
+        layerId: 'resources-bgdc_dltb-overlay-vacant-badge'
+      }
+    ];
     const [task] = planIdentify([DLTB], ORIGIN, 15, fakeView(badgeOnly).view) ?? [];
     expect(candidateSummary(task).map(([id]) => id)).toStrictEqual(['c']);
+    expect(task?.kind === 'rendered' && task.target).toBe(DLTB);
 
     const both = [
       ...badgeOnly,
       { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb-overlay-vacant' },
+      { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb-overlay-vacant-hit' },
       rendered(DLTB.sourceId, { guid: guid('c') }, 0)
     ];
     const [deduped] = planIdentify([DLTB], ORIGIN, 15, fakeView(both).view) ?? [];
@@ -616,7 +625,7 @@ describe('planIdentify', () => {
     expect(queries).toStrictEqual([
       [square, { sources: [LCTL.sourceId], withGeometry: true }],
       [{ from: { x: 42, y: 52 }, to: { x: 58, y: 68 } }, { sources: [HYDL.sourceId], withGeometry: true }],
-      [foot, { sources: [DLTB.sourceId], withGeometry: false }]
+      [foot, { sources: withBadges(DLTB), withGeometry: false }]
     ]);
     expect(tasks).toStrictEqual([
       { kind: 'server', target: HYDL, geometry: groundBox(square) },
@@ -638,7 +647,7 @@ describe('planIdentify', () => {
     expect(queries).toStrictEqual([
       [square, { sources: [LCTL.sourceId], withGeometry: true }],
       [square, { sources: [HYDL.sourceId], withGeometry: true }],
-      [{ x: 50, y: 60 }, { sources: [DLTB.sourceId], withGeometry: false }]
+      [{ x: 50, y: 60 }, { sources: withBadges(DLTB), withGeometry: false }]
     ]);
     expect(tasks).toStrictEqual([
       { kind: 'server', target: HYDL, geometry: groundBox(square) },
@@ -745,16 +754,23 @@ describe('planBox', () => {
     expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
   });
 
-  it('只用渲染要素时不算叠加项的图层：框外的图斑的徽标、描边伸进框里，不是候选、不算数', () => {
+  it('只用渲染要素时不算叠加项的图层：框外的图斑的徽标、描边、承载层伸进框里，不是候选、不算数', () => {
     const features = [
       rendered(SZY.sourceId, { guid: guid('a') }, 0),
-      { ...rendered(SZY.sourceId, { guid: guid('b') }, 0), layerId: 'resources-szy_kt-overlay-vacant-badge' },
-      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt-overlay-vacant-casing' }
+      {
+        ...rendered(resourceBadgeSourceId('szy_kt'), { guid: guid('b') }, 0),
+        layerId: 'resources-szy_kt-overlay-vacant-badge'
+      },
+      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt-overlay-vacant-casing' },
+      { ...rendered(SZY.sourceId, { guid: guid('d') }, 0), layerId: 'resources-szy_kt-overlay-vacant-hit' }
     ];
 
-    const [task] = planBox([SZY], BOX, 15, fakeView(features).view);
+    const { view, queries } = fakeView(features);
+    const [task] = planBox([SZY], BOX, 15, view);
 
     expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
+    // 徽标数据源不查
+    expect(queries.every(([, options]) => !options.sources.includes(resourceBadgeSourceId('szy_kt')))).toBe(true);
   });
 
   it('点（ADR 0159）：换算几何，只留位置在框里的点；symbol 图层查到的是图标图片碰到框的点', () => {
@@ -869,9 +885,9 @@ describe('weightedEstimate', () => {
     expect(weightedEstimate('bgdc_dltb', features)).toBe(2 + 25 + 2);
   });
 
-  it('叠加项的图层不算：命中的图斑画了描边和徽标，估数不变', () => {
+  it('叠加项的图层不算：命中的图斑有承载层、画了描边，估数不变', () => {
     const body = [onLayer(DLTB, null, { guid: guid('a') }), onLayer(DLTB, null, { bsm: '2' })];
-    const overlays: RenderedFeature[] = ['casing', 'badge'].map(piece => ({
+    const overlays: RenderedFeature[] = ['casing', 'hit'].map(piece => ({
       sourceId: DLTB.sourceId,
       layerId: `resources-bgdc_dltb-overlay-vacant-${piece}`,
       properties: { bsm: '9' }
@@ -1284,7 +1300,7 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     ]);
     const [task] = planIdentify([DLTB], { x: 50, y: 50 }, 15, view, SCOPE) ?? [];
     expect(task?.kind === 'rendered' && task.candidates.map(({ guid: id }) => id)).toStrictEqual([guid('a')]);
-    expect(queries[0]?.[1]).toStrictEqual({ sources: [DLTB.sourceId], withGeometry: true });
+    expect(queries[0]?.[1]).toStrictEqual({ sources: withBadges(DLTB), withGeometry: true });
   });
 
   it('线的容差框和区划求交：同一个 guid 有一段在里面就保留，距离只按里面的算；都在外面的去掉', () => {

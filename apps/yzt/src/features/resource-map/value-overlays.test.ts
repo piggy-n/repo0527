@@ -2,6 +2,7 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import { required } from '@/shared/testing/required';
 import { buildCatalog } from './catalog';
 import { filterFieldsOf } from './filter-fields';
 import { overlayFieldOf } from './legend';
@@ -12,6 +13,7 @@ import type { ResourceLayerPart, ResourceSymbol } from './symbols';
 import {
   BADGE_RADIUS,
   DEFAULT_OVERLAY_OUTLINE,
+  drawsBadge,
   OVERLAY_COLOR,
   overlayBadge,
   overlayBaseSymbol,
@@ -118,17 +120,34 @@ describe('默认的描边和徽标', () => {
 const vacant = () => overlayLayers('fill', VACANT, symbolOf(VACANT, 'outline'), symbolOf(VACANT, 'badge'));
 
 describe('叠加项的图层', () => {
-  it('从下到上是白色衬底、描边、徽标，过滤都是命中的条件；图片是徽标的形状，和点资源用同一个对象', () => {
-    const { parts, images } = vacant();
+  it('从下到上是承载层、白色衬底、描边，过滤都是命中的条件；徽标单独给出样式，图片是它的形状，和点资源用同一个对象', () => {
+    const { parts, images, badge } = vacant();
 
     expect(parts.map(part => [part.suffix, part.type])).toStrictEqual([
+      ['overlay-vacant-hit', 'fill'],
       ['overlay-vacant-casing', 'line'],
-      ['overlay-vacant', 'line'],
-      ['overlay-vacant-badge', 'symbol']
+      ['overlay-vacant', 'line']
     ]);
     expect(parts.every(part => JSON.stringify(part.filter) === JSON.stringify(overlayCondition(VACANT)))).toBe(true);
+    expect(badge).not.toBeNull();
     expect(images).toStrictEqual(shapeImages(['circle']));
     expect(images[shapeImageId('circle')]).toBe(shapeImages(['circle'])[shapeImageId('circle')]);
+  });
+
+  it('承载层是透明的面，只供查询（不画、不乘资源的透明度）；不画徽标时没有承载层', () => {
+    expect(partOf(vacant().parts, 'overlay-vacant-hit')).toStrictEqual({
+      suffix: 'overlay-vacant-hit',
+      type: 'fill',
+      paint: { 'fill-color': 'rgba(0, 0, 0, 0)' },
+      filter: overlayCondition(VACANT),
+      queryOnly: true
+    });
+    const noBadge = overlayLayers('fill', VACANT, symbolOf(VACANT, 'outline'), null);
+    expect(noBadge.parts.map(part => part.suffix)).toStrictEqual(['overlay-vacant-casing', 'overlay-vacant']);
+    expect(noBadge.badge).toBeNull();
+    expect(drawsBadge('fill', VACANT)).toBe(true);
+    expect(drawsBadge('fill', { ...VACANT, badge: null })).toBe(false);
+    expect(drawsBadge('circle', VACANT)).toBe(false);
   });
 
   it('衬底比描边宽 2 像素，两层同一条中线、都往图斑里收；虚线是常量，实线不设线型（ADR 0046）', () => {
@@ -156,19 +175,17 @@ describe('叠加项的图层', () => {
     expect(solid.images).toStrictEqual({});
   });
 
-  it('无描边（宽度 0）时没有衬底和描边，只有徽标', () => {
+  it('无描边（宽度 0）时没有衬底和描边，只有承载层和徽标', () => {
     const zero = { ...VACANT, outline: { ...DEFAULT_OVERLAY_OUTLINE, width: 0 } };
     const outline = overlayBaseSymbol('fill', zero, 'outline');
-    const { parts } = overlayLayers('fill', VACANT, outline, symbolOf(VACANT, 'badge'));
+    const { parts, badge } = overlayLayers('fill', VACANT, outline, symbolOf(VACANT, 'badge'));
 
-    expect(parts.map(part => part.suffix)).toStrictEqual(['overlay-vacant-badge']);
+    expect(parts.map(part => part.suffix)).toStrictEqual(['overlay-vacant-hit']);
+    expect(badge).not.toBeNull();
   });
 
   it('徽标不随级别缩放、不参与碰撞（不挤掉标注），写了 icon-offset；字用普惠体中粗，不写字形地址', () => {
-    const badge = partOf(vacant().parts, 'overlay-vacant-badge');
-    if (badge.type !== 'symbol') {
-      throw new Error('徽标不是 symbol 图层');
-    }
+    const badge = required(vacant().badge, '徽标的样式');
 
     expect(badge.layout).toStrictEqual({
       'icon-image': shapeImageId('circle'),
@@ -193,17 +210,16 @@ describe('叠加项的图层', () => {
   });
 
   it('没有字的徽标没有文字的属性；点、线不叠加', () => {
-    const { parts } = overlayLayers('fill', EMERGING, null, symbolOf(EMERGING, 'badge'));
-    const [badge] = parts;
+    const badge = required(overlayLayers('fill', EMERGING, null, symbolOf(EMERGING, 'badge')).badge, '徽标的样式');
 
-    expect(badge?.type === 'symbol' && Object.keys(badge.layout).some(key => key.startsWith('text-'))).toBe(false);
-    expect(badge?.type === 'symbol' && Object.keys(badge.paint).some(key => key.startsWith('text-'))).toBe(false);
-    expect(overlayLayers('circle', VACANT, null, null)).toStrictEqual({ parts: [], images: {} });
-    expect(overlayLayers('line', VACANT, null, null)).toStrictEqual({ parts: [], images: {} });
+    expect(Object.keys(badge.layout).some(key => key.startsWith('text-'))).toBe(false);
+    expect(Object.keys(badge.paint).some(key => key.startsWith('text-'))).toBe(false);
+    expect(overlayLayers('circle', VACANT, null, null)).toStrictEqual({ parts: [], images: {}, badge: null });
+    expect(overlayLayers('line', VACANT, null, null)).toStrictEqual({ parts: [], images: {}, badge: null });
   });
 
   it('图层后缀能反查叠加项；资源自己的图层后缀不是叠加项', () => {
-    for (const piece of ['outline', 'casing', 'badge'] as const) {
+    for (const piece of ['outline', 'casing', 'badge', 'hit'] as const) {
       expect(overlayIdOfSuffix(overlaySuffix('vacant', piece))).toBe('vacant');
     }
     for (const suffix of ['outline', 'pattern', 'dashed', 'outline-dash-dot', 'overlay-', 'overlay-vacant-x']) {

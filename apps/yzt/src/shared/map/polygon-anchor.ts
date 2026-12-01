@@ -155,9 +155,14 @@ export function pieceSignature(piece: PolygonShape): string {
   return `${snapped.length}:${boundsOf(snapped).join(',')}`;
 }
 
-/** 几片的签名：各片的签名排好序拼起来，片的先后不影响 */
+/** 各片的签名合成几片的签名：排好序拼起来，片的先后不影响 */
+export function combineSignatures(signatures: Iterable<string>): string {
+  return [...signatures].toSorted().join('|');
+}
+
+/** 几片的签名 */
 export function piecesSignature(pieces: PolygonPieces): string {
-  return pieces.map(pieceSignature).toSorted().join('|');
+  return combineSignatures(pieces.map(pieceSignature));
 }
 
 // 环的面积（格的平方）：相对第一个点算，整数格的坐标很大，直接相乘会丢精度

@@ -1,4 +1,4 @@
-import type { GeoJSONSourceSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { LayerSpecification, SourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { type CameraState, MapLibreView, MapSession, type StyleGroup } from '@mx/map-core';
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
@@ -12,6 +12,9 @@ import {
   type ResourceLayersState,
   resourcesGroup
 } from '@/features/resource-map/resource-layers';
+import type { SymbolOverrideOf } from '@/features/resource-map/resource-symbols';
+import { testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
+import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
 import { boundaryPrintBlock } from '@/shared/map/boundary/boundary-print';
 import { composePrintImage } from '@/shared/map/print/print-image';
 import type { PrintLegendBlock } from '@/shared/map/print/print-legend';
@@ -26,7 +29,7 @@ const CAMERA: CameraState = { center: CENTER, zoom: 14, bearing: 0, pitch: 0 };
 
 const guidOf = (index: number) => index.toString(16).padStart(32, '0');
 
-function parcel(index: number, dlbm: string, west: number, south: number, size: number): Feature {
+function parcel(index: number, dlbm: string, west: number, south: number, size: number, status = '在用'): Feature {
   const ring = [
     [west, south],
     [west + size, south],
@@ -36,16 +39,16 @@ function parcel(index: number, dlbm: string, west: number, south: number, size: 
   ];
   return {
     type: 'Feature',
-    properties: { guid: guidOf(index), dlbm },
+    properties: { guid: guidOf(index), dlbm, status },
     geometry: { type: 'Polygon', coordinates: [ring] }
   };
 }
 
-// 画面里是左右两块：水田、河流水面；乔木林地在画面外很远的地方
+// 画面里是左右两块：水田（空置）、河流水面；乔木林地在画面外很远的地方
 const PARCELS: FeatureCollection = {
   type: 'FeatureCollection',
   features: [
-    parcel(1, '0101', CENTER[0] - 0.02, CENTER[1] - 0.02, 0.02),
+    parcel(1, '0101', CENTER[0] - 0.02, CENTER[1] - 0.02, 0.02, '空置'),
     parcel(2, '1101', CENTER[0], CENTER[1] - 0.02, 0.02),
     parcel(3, '0301', CENTER[0] + 1, CENTER[1] + 1, 0.02)
   ]
@@ -65,12 +68,12 @@ function displayed(): ResourceLayersState {
 
 const STATE = displayed();
 
-// GeoJSON 数据源的图层不能有瓦片图层名
+// 矢量数据源换成内联的地块（叠加项徽标的数据源本来就是 GeoJSON，原样）；GeoJSON 数据源的图层不能有瓦片图层名
 function inline(group: StyleGroup): StyleGroup {
   const sources = Object.fromEntries(
-    Object.keys(group.sources).map((id): [string, GeoJSONSourceSpecification] => [
+    Object.entries(group.sources).map(([id, source]): [string, SourceSpecification] => [
       id,
-      { type: 'geojson', data: PARCELS }
+      source.type === 'geojson' ? source : { type: 'geojson', data: PARCELS }
     ])
   );
   const layers = group.layers.map(
@@ -92,15 +95,23 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-function setup() {
+// 叠加项的登记、符号的覆盖不给时都按登记表、默认符号
+function setup({
+  overlaysOf,
+  overrideOf
+}: { readonly overlaysOf?: ValueOverlaysOf; readonly overrideOf?: SymbolOverrideOf } = {}) {
   const container = document.body.appendChild(document.createElement('div'));
   container.style.width = '800px';
   container.style.height = '600px';
   const session = new MapSession({ groups: ['basemap', 'resources'], camera: CAMERA });
-  session.style.setGroups({
-    basemap: BACKGROUND,
-    resources: inline(resourcesGroup({ state: STATE, invalid: new Map(), tileBase: 'http://localhost/' }))
+  const resources = resourcesGroup({
+    state: STATE,
+    invalid: new Map(),
+    tileBase: 'http://localhost/',
+    ...(overlaysOf ? { overlaysOf } : {}),
+    ...(overrideOf ? { overrideOf } : {})
   });
+  session.style.setGroups({ basemap: BACKGROUND, resources: inline(resources) });
   const view = new MapLibreView({ session, container, createMap: options => new MapLibreMap(options) });
   return {
     view,
@@ -223,5 +234,23 @@ describe('地图打印（真实的 MapLibre，ADR 0174）', () => {
     const context = canvas.getContext('2d');
     const corner = context?.getImageData(canvas.width - 40 * ratio, canvas.height - 30 * ratio, 1, 1).data;
     expect([...(corner ?? [])].slice(0, 3).every(value => value > 240)).toBe(true);
+  });
+
+  it('叠加项的描边关掉时，打印图例照样列出画出来的叠加项：承载层（不画的面）认得出', async () => {
+    const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
+    const overrideOf: SymbolOverrideOf = code =>
+      code === DLTB ? { overlays: { vacant: { outline: { outlineWidth: 0 } } } } : undefined;
+    using ctx = setup({ overlaysOf, overrideOf });
+    await withTimeout(ctx.view.whenReady(), '视图就绪');
+    await withTimeout(ctx.view.whenComplete(), '画面完整');
+
+    const snapshot = ctx.view.snapshot();
+    const input = { state: STATE, invalid: new Map(), overrideOf, zoom: CAMERA.zoom, overlaysOf };
+    const rendered = renderedLegend({ ...input, view: ctx.view, size: snapshot, scope: null });
+    expect(rendered.overlays).toStrictEqual(new Map([[DLTB, new Set(['vacant'])]]));
+    const labels = printEntries(input, rendered.classes, rendered.overlays).flatMap(entry =>
+      entry.kind === 'classes' ? entry.items.map(({ label }) => label) : []
+    );
+    expect(labels).toContain('空置');
   });
 });

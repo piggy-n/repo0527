@@ -75,7 +75,13 @@ import {
   symbolLayers,
   withAlpha
 } from './symbols';
-import { overlayBaseSymbol, overlayLayers, overlayPartOverride, type ValueOverlay } from './value-overlays';
+import {
+  overlayBaseSymbol,
+  overlayLayers,
+  overlayPartOverride,
+  type OverlayStyleLayers,
+  type ValueOverlay
+} from './value-overlays';
 
 // 样式登记表（ADR 0041 第 2 节）：接口只给 code、名称、几何类型和年份，渲染细节按 code 登记在这里；
 // 只登记和默认值不同的部分。地图样式里的颜色是数据，不走 CSS 令牌
@@ -442,13 +448,16 @@ export function overlaySymbol(
   return defaults && resolveSymbol(defaults, overlayPartOverride(part, override?.overlays?.[overlay.id]?.[part]));
 }
 
-/** 叠加项的图层和样式图片（value-overlays.ts），接在资源自己的图层后面；图例用同样的 overlaySymbol 得出预览 */
+/**
+ * 叠加项在矢量数据源上的图层、样式图片和徽标的样式（value-overlays.ts），接在资源自己的图层后面；
+ * 图例用同样的 overlaySymbol 得出预览
+ */
 export function overlayStyleLayers(
   resource: Resource,
   overlay: ValueOverlay,
   override?: ResourceSymbolOverride,
   style: ResourceStyle = resourceStyle(resource.code)
-): ResourceStyleLayers {
+): OverlayStyleLayers {
   const outline = overlaySymbol(resource, overlay, 'outline', override, style);
   const badge = overlaySymbol(resource, overlay, 'badge', override, style);
   return overlayLayers(resource.geometry, overlay, outline, badge);

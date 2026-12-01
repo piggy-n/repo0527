@@ -8,6 +8,7 @@ import { featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import {
   addedCodes,
+  badgeKeyOf,
   batchYearOptions,
   EMPTY_RESOURCE_LAYERS,
   isDrawn,
@@ -15,7 +16,9 @@ import {
   isResourceBodyLayer,
   labelTargetOf,
   lowestLayerOf,
+  overlayBadgeTargets,
   overlayIdOfLayer,
+  resourceBadgeSourceId,
   type ResourceDisplay,
   type ResourceLayersState,
   resourceLabelsGroup,
@@ -29,6 +32,7 @@ import {
   withYearForAll
 } from './resource-layers';
 import { BLANK_PATTERN_IMAGE_ID, patternImageId, patternImages } from './fill-patterns';
+import { type BadgeAnchors, NO_POINTS } from './overlay-badges';
 import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
@@ -759,6 +763,19 @@ function drawing(group: StyleGroup, type: 'Polygon' | 'LineString', properties: 
     .map(({ id }) => id);
 }
 
+// 徽标数据源上画得出这个点的图层
+function pointsDrawn(group: StyleGroup, properties: Record<string, unknown>): string[] {
+  return group.layers
+    .filter(
+      item =>
+        'source' in item &&
+        item.source.endsWith('-badges') &&
+        'filter' in item &&
+        featureFilter(item.filter, item.id).filter({ zoom: 12 }, { type: 'Point', properties })
+    )
+    .map(({ id }) => id);
+}
+
 describe('要素过滤（ADR 0173）', () => {
   const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG));
 
@@ -838,68 +855,166 @@ describe('叠加项', () => {
   });
   const TAGGED = catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026), HYDL, GYSSP);
   const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TAGGED));
-  const overlaid = (state: ResourceLayersState, overrideOf: SymbolOverrideOf = () => undefined) =>
-    resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
+  const overlaid = (
+    state: ResourceLayersState,
+    overrideOf: SymbolOverrideOf = () => undefined,
+    badges?: BadgeAnchors
+  ) =>
+    resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      overrideOf,
+      overlaysOf,
+      ...(badges ? { badges } : {})
+    });
   const dltb = resourceSourceId('bgdc_dltb');
-  const ids = [`${dltb}-overlay-vacant-casing`, `${dltb}-overlay-vacant`, `${dltb}-overlay-vacant-badge`];
+  const hit = `${dltb}-overlay-vacant-hit`;
+  const casing = `${dltb}-overlay-vacant-casing`;
+  const outline = `${dltb}-overlay-vacant`;
+  const badge = `${dltb}-overlay-vacant-badge`;
+  // 画在资源矢量数据源上的叠加图层
+  const vectorIds = [hit, casing, outline];
+  const ids = [...vectorIds, badge];
+  // 徽标数据源
+  const badgeSource = (badges?: BadgeAnchors) =>
+    overlaid(initial, undefined, badges).sources[resourceBadgeSourceId('bgdc_dltb')];
 
-  it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点、线不叠加', () => {
+  it('矢量数据源上接在资源自己的图层后面：承载层、衬底、描边；徽标在这个资源的最上面，画在徽标数据源上；点、线不叠加', () => {
     const group = overlaid(initial);
     const own = idsOf(group).filter(id => id === dltb || id.startsWith(`${dltb}-`));
 
     expect(own).toStrictEqual([dltb, ...ids]);
-    for (const id of ids) {
+    for (const id of vectorIds) {
       const found = group.layers.find(item => item.id === id);
       expect(found && 'source' in found && found.source).toBe(dltb);
       expect(found && 'source-layer' in found && found['source-layer']).toBe('bgdc_dltb_2022');
     }
+    const badgeLayer = group.layers.find(item => item.id === badge);
+    expect(badgeLayer && 'source' in badgeLayer && badgeLayer.source).toBe(resourceBadgeSourceId('bgdc_dltb'));
+    expect(badgeLayer).not.toHaveProperty('source-layer');
+    expect(group.sources[resourceBadgeSourceId('bgdc_dltb')]).toStrictEqual({ type: 'geojson', data: NO_POINTS });
+    // 点、线资源没有叠加图层，也没有徽标数据源
     expect(idsOf(group).filter(id => id.includes('overlay') && !id.startsWith(dltb))).toStrictEqual([
+      `${resourceSourceId(TAGS.code)}-overlay-vacant-hit`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant-casing`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant-badge`
+    ]);
+    expect(Object.keys(group.sources).filter(id => id.endsWith('-badges'))).toStrictEqual([
+      resourceBadgeSourceId(TAGS.code),
+      resourceBadgeSourceId('bgdc_dltb')
     ]);
     expect(group.images?.[shapeImageId('circle')]).toBeDefined();
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
   });
 
-  it('只画命中的面，同时按要素过滤（ADR 0173）：过滤掉空置时叠加项也不画', () => {
+  it('只画命中的面，同时按要素过滤（ADR 0173）：过滤掉空置时叠加项也不画；徽标的点按同样的条件过滤', () => {
     const group = overlaid(initial);
-    expect(drawing(group, 'Polygon', { status: '空置' })).toEqual(expect.arrayContaining(ids));
+    expect(drawing(group, 'Polygon', { status: '空置' })).toEqual(expect.arrayContaining(vectorIds));
     expect(drawing(group, 'Polygon', { status: '在用' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
-    expect(drawing(group, 'LineString', { status: '空置' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
+    expect(drawing(group, 'LineString', { status: '空置' }).filter(id => vectorIds.includes(id))).toStrictEqual([]);
+    expect(pointsDrawn(group, { status: '空置' })).toContain(badge);
+    expect(pointsDrawn(group, { status: '在用' })).not.toContain(badge);
 
     const tags = resourceSourceId(TAGS.code);
     const filtered = overlaid(withDisplay(initial, TAGS.code, { filter: { status: ['在用'] } }));
     expect(drawing(filtered, 'Polygon', { status: '空置' }).filter(id => id.startsWith(`${tags}-overlay`))).toStrictEqual(
       []
     );
+    expect(pointsDrawn(filtered, { status: '空置' }).filter(id => id.startsWith(`${tags}-overlay`))).toStrictEqual([]);
     expect(validateStyleMin({ version: 8, sources: filtered.sources, layers: [...filtered.layers] })).toStrictEqual([]);
   });
 
-  it('透明度乘在线和徽标上，徽标的图标和字不低于 10%（SDF，ADR 0159）；点资源的图层没有字的透明度', () => {
+  it('透明度乘在线和徽标上，徽标的图标和字不低于 10%（SDF，ADR 0159）；承载层总是 0，不画；点资源的图层没有字的透明度', () => {
     const half = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.5 }));
-    expect(paintOf(half, ids[0] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
-    expect(paintOf(half, ids[1] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
-    expect(paintOf(half, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.5, 'text-opacity': 0.5 });
+    expect(paintOf(half, hit)).toMatchObject({ 'fill-opacity': 0 });
+    expect(paintOf(overlaid(initial), hit)).toMatchObject({ 'fill-opacity': 0 });
+    expect(paintOf(half, casing)).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, outline)).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, badge)).toMatchObject({ 'icon-opacity': 0.5, 'text-opacity': 0.5 });
     const faint = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.05 }));
-    expect(paintOf(faint, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.1, 'text-opacity': 0.1 });
+    expect(paintOf(faint, badge)).toMatchObject({ 'icon-opacity': 0.1, 'text-opacity': 0.1 });
+    expect(paintOf(overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0 })), badge)).toMatchObject({
+      'icon-opacity': 0,
+      'text-opacity': 0
+    });
     expect(Object.keys(paintOf(half, resourceSourceId('csxhjctb_gyssp')) ?? {})).not.toContain('text-opacity');
   });
 
-  it('统一配色、按类别配色都有叠加项；用户覆盖改描边：实线不设线型，无描边时只剩徽标', () => {
+  it('徽标图层的级别跟着资源', () => {
+    const minzoomed = catalogOf(YJJBNTTB);
+    const state = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, minzoomed));
+    const group = resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      overlaysOf: testOverlaysOf({ bgdc_yjjbnttb: [VACANT] })
+    });
+    const found = group.layers.find(item => item.id === `${resourceSourceId('bgdc_yjjbnttb')}-overlay-vacant-badge`);
+    expect(found?.minzoom).toBe(8);
+  });
+
+  it('徽标数据源：锚点的键和这一年对得上时用存下的数据，否则是 NO_POINTS（同一个对象）', () => {
+    const data = { type: 'FeatureCollection' as const, features: [] };
+    const stored = (key: string): BadgeAnchors =>
+      new Map([['bgdc_dltb', { key, anchors: new Map(), data }]]);
+
+    const matched = badgeSource(stored(badgeKeyOf('bgdc_dltb', 2022)));
+    expect(matched?.type === 'geojson' && matched.data).toBe(data);
+    const stale = badgeSource(stored(badgeKeyOf('bgdc_dltb', 2021)));
+    expect(stale?.type === 'geojson' && stale.data).toBe(NO_POINTS);
+    const none = badgeSource();
+    expect(none?.type === 'geojson' && none.data).toBe(NO_POINTS);
+  });
+
+  it('锚点的键随年份变，不随专题、透明度、过滤变（只取瓦片集和瓦片图层名）', () => {
+    expect(badgeKeyOf('csxhjctb_cya', 2026)).not.toBe(badgeKeyOf('csxhjctb_cya', 2025));
+    expect(badgeKeyOf('csxhjctb_cya', 2026)).toBe(badgeKeyOf('csxhjctb_cya', 2026));
+  });
+
+  it('要放徽标的资源：画在地图上、校验通过、有画徽标的叠加项的面，从上到下；隐藏、校验没过、点线、徽标为 null 的不算', () => {
+    expect(overlayBadgeTargets(initial, new Map(), overlaysOf)).toStrictEqual([
+      {
+        code: 'bgdc_dltb',
+        sourceId: dltb,
+        hitLayerIds: [hit],
+        key: badgeKeyOf('bgdc_dltb', 2022),
+        minzoom: undefined
+      },
+      {
+        code: TAGS.code,
+        sourceId: resourceSourceId(TAGS.code),
+        hitLayerIds: [`${resourceSourceId(TAGS.code)}-overlay-vacant-hit`],
+        key: badgeKeyOf(TAGS.code, 2026),
+        minzoom: undefined
+      }
+    ]);
+    const codes = (state: ResourceLayersState, invalid: ReadonlyMap<string, unknown>, of = overlaysOf) =>
+      overlayBadgeTargets(state, invalid, of).map(({ code }) => code);
+    expect(codes(withDisplay(initial, 'bgdc_dltb', { checked: false }), new Map())).toStrictEqual([TAGS.code]);
+    expect(codes(initial, new Map([[TAGS.code, ['坏了']]]))).toStrictEqual(['bgdc_dltb']);
+    const noBadge = testOverlaysOf({ bgdc_dltb: [{ ...VACANT, badge: null }], [TAGS.code]: [VACANT] });
+    expect(codes(initial, new Map(), noBadge)).toStrictEqual([TAGS.code]);
+    // 透明度、过滤不影响
+    const faded = withDisplay(initial, 'bgdc_dltb', { opacity: 0, filter: { status: ['在用'] } });
+    expect(codes(faded, new Map())).toStrictEqual(['bgdc_dltb', TAGS.code]);
+  });
+
+  it('统一配色、按类别配色都有叠加项；用户覆盖改描边：实线不设线型，无描边时只剩承载层和徽标', () => {
     const uniform = overlaid(initial, () => ({ mode: 'uniform' }));
     expect(idsOf(uniform)).toEqual(expect.arrayContaining(ids));
 
     const solid = overlaid(initial, code =>
       code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineDash: 'solid' } } } } : undefined
     );
-    const line = solid.layers.find(item => item.id === ids[1]);
+    const line = solid.layers.find(item => item.id === outline);
     expect(line && 'paint' in line && line.paint && 'line-dasharray' in line.paint).toBe(false);
 
     const none = overlaid(initial, code =>
       code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineWidth: 0 } } } } : undefined
     );
-    expect(idsOf(none).filter(id => id.startsWith(`${dltb}-overlay`))).toStrictEqual([ids[2]]);
+    expect(idsOf(none).filter(id => id.startsWith(`${dltb}-overlay`))).toStrictEqual([hit, badge]);
   });
 
   it('叠加项的图层不算画出要素本身的图层（框选的估数不数它），能反查是哪个叠加项；三维插槽仍是资源的主图层', () => {
@@ -907,13 +1022,16 @@ describe('叠加项', () => {
       expect(isResourceBodyLayer('bgdc_dltb', id)).toBe(false);
       expect(overlayIdOfLayer('bgdc_dltb', id)).toBe('vacant');
     }
+    // 徽标数据源的 ID 既不是主图层也不是叠加项
+    expect(isResourceBodyLayer('bgdc_dltb', resourceBadgeSourceId('bgdc_dltb'))).toBe(false);
+    expect(overlayIdOfLayer('bgdc_dltb', resourceBadgeSourceId('bgdc_dltb'))).toBeNull();
     expect(overlayIdOfLayer('bgdc_dltb', dltb)).toBeNull();
     expect(overlayIdOfLayer('bgdc_dltb', `${dltb}-outline-dotted`)).toBeNull();
-    expect(overlayIdOfLayer('bgdc_cjdcq', ids[0] ?? '')).toBeNull();
+    expect(overlayIdOfLayer('bgdc_cjdcq', hit)).toBeNull();
     expect(lowestLayerOf(initial, new Map(), ['bgdc_dltb'])).toBe(dltb);
   });
 
-  it('校验时叠加项的图层和资源的一起校验', () => {
+  it('校验时叠加项的图层（包括徽标）和资源的一起校验', () => {
     expect(validateCatalog(TAGGED, TILE_BASE, resourceStyle, overlaysOf)).toStrictEqual(new Map());
     const broken = testOverlaysOf({ bgdc_dltb: [{ ...VACANT, badge: { shape: 'circle', color: '不是颜色' } }] });
     expect([...validateCatalog(TAGGED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['bgdc_dltb']);

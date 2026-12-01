@@ -1,0 +1,120 @@
+import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
+import type { Polygon } from 'geojson';
+import { describe, expect, it } from 'vitest';
+import type { LngLat, PickResult, RenderedFeature, RenderedQueryOptions, ScreenBox, ScreenPoint } from '@mx/map-core';
+import { required } from '@/shared/testing/required';
+import { type BadgeTarget, NO_ANCHORS } from './overlay-badges';
+import { BADGE_INSET, badgeFrame, renderedBadgeAnchors } from './rendered-badges';
+
+// 导入了 @mx/map-tools（screenBoxPolygon），不能用 node 环境
+
+const ZOOM = 15;
+const DEGREES_PER_PIXEL = 360 / (512 * 2 ** ZOOM);
+const COS = Math.cos((33.93 * Math.PI) / 180);
+
+function rectangle(west: number, south: number, east: number, north: number): Polygon {
+  return {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [west, south],
+        [east, south],
+        [east, north],
+        [west, north],
+        [west, south]
+      ]
+    ]
+  };
+}
+
+const SOURCE = 'resources-test_parcel';
+const HIT = `${SOURCE}-overlay-vacant-hit`;
+const OTHER_HIT = `${SOURCE}-overlay-idle-hit`;
+
+const TARGET: BadgeTarget = {
+  code: 'test_parcel',
+  sourceId: SOURCE,
+  hitLayerIds: [HIT, OTHER_HIT],
+  key: 'test_parcel_2026/test_parcel',
+  minzoom: undefined
+};
+
+// 承载层上的一块地，在画面中间偏左
+const PARCEL: RenderedFeature = {
+  sourceId: SOURCE,
+  layerId: HIT,
+  properties: { guid: 'a'.repeat(32) },
+  geometry: rectangle(118.3, 33.93, 118.31, 33.93 + 0.01 * COS)
+};
+
+// 屏幕上的一点换成经纬度
+const at = (x: number, y: number): LngLat => [118.29 + x * DEGREES_PER_PIXEL, 33.94 - y * COS * DEGREES_PER_PIXEL];
+
+// 平面的视图：左上角 (118.29, 33.94)，15 级每像素的经度跨度；miss 时拾取不到（三维有一角是天空）
+function flatView(features: readonly RenderedFeature[] = [], miss = false) {
+  const queries: [ScreenPoint | ScreenBox, RenderedQueryOptions][] = [];
+  return {
+    queries,
+    view: {
+      project: ([lng, lat]: LngLat): ScreenPoint => ({
+        x: (lng - 118.29) / DEGREES_PER_PIXEL,
+        y: (33.94 - lat) / COS / DEGREES_PER_PIXEL
+      }),
+      pick: ({ x, y }: ScreenPoint): PickResult =>
+        miss ? { kind: 'miss' } : { kind: 'hit', surface: 'map', lngLat: at(x, y) },
+      queryRendered: (area: ScreenPoint | ScreenBox, options: RenderedQueryOptions) => {
+        queries.push([area, options]);
+        return features;
+      }
+    }
+  };
+}
+
+const SIZE = { width: 1000, height: 600 };
+
+describe('badgeFrame', () => {
+  it('离画布边不到 BADGE_INSET 的点看不见；有区划时还要在区划里', () => {
+    const { view } = flatView();
+    const frame = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope: null });
+    expect(frame.visible(at(500, 300))).toBe(true);
+    expect(frame.visible(at(BADGE_INSET - 1, 300))).toBe(false);
+    expect(frame.visible(at(500, SIZE.height - BADGE_INSET + 1))).toBe(false);
+
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const scoped = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope });
+    expect(scoped.visible(at(200, 300))).toBe(true);
+    expect(scoped.visible(at(600, 300))).toBe(false);
+    // 看得见的范围是内缩框和区划的交集
+    const area = required(scoped.visibleArea(), '看得见的范围');
+    expect(booleanPointInPolygon([...at(200, 300)], area)).toBe(true);
+    expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
+  });
+
+  it('画布小于两倍内缩时什么都看不见；拾取不到地面时算不出看得见的范围', () => {
+    const narrow = { width: 2 * BADGE_INSET, height: 600 };
+    const tiny = badgeFrame(flatView().view, { size: narrow, zoom: ZOOM, scope: null });
+    expect(tiny.visible(at(BADGE_INSET, 300))).toBe(false);
+    expect(tiny.visibleArea()).toBeNull();
+    expect(badgeFrame(flatView([], true).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea()).toBeUndefined();
+  });
+});
+
+describe('renderedBadgeAnchors', () => {
+  it('整屏查一次，只查承载层、数据源去重，带几何；没有目标时不查', () => {
+    const { view, queries } = flatView([PARCEL]);
+    const input = { previous: NO_ANCHORS, size: SIZE, zoom: ZOOM, scope: null };
+    const twin: BadgeTarget = { ...TARGET, code: 'test_twin', hitLayerIds: ['twin-hit'] };
+
+    const anchors = renderedBadgeAnchors(view, { ...input, targets: [TARGET, twin] });
+    expect(queries).toStrictEqual([
+      [
+        { from: { x: 0, y: 0 }, to: { x: 1000, y: 600 } },
+        { sources: [SOURCE], layers: [HIT, OTHER_HIT, 'twin-hit'], withGeometry: true }
+      ]
+    ]);
+    expect(required(anchors.get(TARGET.code), '资源的锚点').data.features).toHaveLength(1);
+
+    expect(renderedBadgeAnchors(view, { ...input, targets: [] })).toBe(NO_ANCHORS);
+    expect(queries).toHaveLength(1);
+  });
+});

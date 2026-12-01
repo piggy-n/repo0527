@@ -7,6 +7,7 @@ import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureD
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
+import { useOverlayBadges } from '@/features/resource-map/composables/useOverlayBadges';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
@@ -201,6 +202,10 @@ export const CurrentMapPage = defineComponent({
     // 漫游中（地下空间只在漫游地下的模型时出现，ADR 0097）：只留漫游面板和小地图，工具栏、功能面板、底图、区划条、
     // 视图控件和状态栏都隐藏，不能加入模型、不能切回二维（ADR 0084、0095）；只隐藏不改状态，退出后原样显示
     const roaming = computed(() => models.roam.value !== null);
+    // 叠加项的徽标每块地一个：画面稳定后按画出来的图斑求锚点，只放在区划里看得见的部分；漫游时区划不适用（同遮罩）
+    const badges = useOverlayBadges(map, resources, {
+      scope: () => (roaming.value ? null : (readyBoundary(region.state.value)?.geometry ?? null))
+    });
     // 小地图、完整地图的叫法按漫游的模型：站点叫站内地图，高斯泼溅叫平面图（ADR 0156）
     const roamPlace = computed(() => {
       const modelId = models.roam.value?.modelId;
@@ -266,7 +271,7 @@ export const CurrentMapPage = defineComponent({
     map.bindStyle({
       basemap: basemap.deriveGroup,
       'basemap-labels': basemap.deriveLabelsGroup,
-      resources: resources.deriveGroup,
+      resources: () => resources.deriveGroup(badges.state.value),
       selection: pick.deriveGroup,
       // 加强标注的要素原来的标注滤掉，两组读同一份状态、同一轮提交（ADR 0160）；打印浮层开着时撤掉加强，
       // 这个要素显示普通标注，同没有选中时的地图（ADR 0174）
@@ -392,7 +397,13 @@ export const CurrentMapPage = defineComponent({
         boundaryPrintBlock(boundaryState)
       ].filter((block): block is PrintLegendBlock => block !== null);
     };
-    const print = useMapPrint(map, { name: '现状底图', omitGroups: PRINT_OMITTED_GROUPS, legend: printLegend });
+    // 截图前按当前画面刷新徽标：截下的徽标、图例里的叠加项都是这一刻的
+    const print = useMapPrint(map, {
+      name: '现状底图',
+      omitGroups: PRINT_OMITTED_GROUPS,
+      legend: printLegend,
+      beforeCapture: badges.refresh
+    });
     // 设置在这次打开页面期间记住，不进偏好；标题默认是系统名（用户 2026-11-25）
     const printSettings = shallowRef<PrintSettings>({ ...DEFAULT_PRINT_SETTINGS, title: appConfig.title });
     const changePrintOpen = (open: boolean) => {

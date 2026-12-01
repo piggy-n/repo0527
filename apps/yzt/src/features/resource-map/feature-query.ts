@@ -24,6 +24,7 @@ import {
   isDrawn,
   isResourceBodyLayer,
   overlayIdOfLayer,
+  resourceBadgeSourceId,
   type ResourceLayersState,
   resourceSourceId
 } from './resource-layers';
@@ -123,17 +124,21 @@ function candidate(
   return { key: JSON.stringify([target.sourceId, guid]), target, guid, properties, origin, distance };
 }
 
-/** 这个资源的渲染要素：按 guid 去重、留下最近的，按距离从近到远（同样近的保持从上到下）；没有 guid 的不算 */
+/**
+ * 这个资源的渲染要素：按 guid 去重、留下最近的，按距离从近到远（同样近的保持从上到下）；没有 guid 的不算。
+ * 叠加项徽标数据源上的点带着图斑的属性，也算这个资源的要素
+ */
 export function renderedCandidates(
   target: PickResource,
   features: readonly RenderedFeature[],
   distanceOf: (feature: RenderedFeature) => number
 ): PickCandidate[] {
   const nearest = new Map<string, PickCandidate>();
+  const badgeSource = resourceBadgeSourceId(target.resource.code);
   for (const feature of features) {
     const { sourceId, properties } = feature;
     const { guid } = properties;
-    if (sourceId !== target.sourceId || !isFeatureGuid(guid)) {
+    if ((sourceId !== target.sourceId && sourceId !== badgeSource) || !isFeatureGuid(guid)) {
       continue;
     }
     const distance = distanceOf(feature);
@@ -348,13 +353,11 @@ export function planIdentify(
     if (scope && !area) {
       continue;
     }
-    // 面的距离都是 0，没有范围时不用换算几何；标注图层已经在点击位置查过。叠加项的图层照样算：点在徽标、描边上
-    // （徽标伸出了小图斑也算）也选中这个图斑，和填充按 guid 去重
+    // 面的距离都是 0，没有范围时不用换算几何；标注图层已经在点击位置查过。叠加项的图层照样算：点在描边、承载层上，
+    // 或者点在徽标上（面资源连徽标数据源一起查，点带着图斑的属性；徽标伸出了小图斑也算）也选中这个图斑，和填充按 guid 去重
+    const sources = type === 'fill' ? [target.sourceId, resourceBadgeSourceId(code)] : [target.sourceId];
     const features = view
-      .queryRendered(renderedArea(anchor, tolerance), {
-        sources: [target.sourceId],
-        withGeometry: tolerance > 0 || area !== null
-      })
+      .queryRendered(renderedArea(anchor, tolerance), { sources, withGeometry: tolerance > 0 || area !== null })
       .filter(({ layerId }) => !isLabelLayer(layerId));
     const project = (lngLat: LngLat) => view.project(lngLat);
     // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片
@@ -540,7 +543,8 @@ export function planBox(
     }
     // 只用渲染要素（后端识别拾取不到范围时也退回这里）：能列出的候选按有效 guid 计数，列不出的不占额度
     const points = target.resource.geometry === 'circle';
-    // 标注图层（ADR 0160）、叠加项的图层不算：查到的是文字、徽标碰到框，不是要素在框里
+    // 标注图层（ADR 0160）、叠加项的图层（描边、承载层）不算：查到的是文字、描边碰到框，不是要素在框里；
+    // 徽标在资源的徽标数据源上，框选只查资源的矢量数据源
     const rendered = view
       .queryRendered(box, { sources, withGeometry: area !== null || points })
       .filter(({ layerId }) => !isLabelLayer(layerId) && overlayIdOfLayer(code, layerId) === null);

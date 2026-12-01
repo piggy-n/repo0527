@@ -3,18 +3,30 @@ import {
   type LayerSpecification,
   validateStyleMin
 } from '@maplibre/maplibre-gl-style-spec';
-import { type CameraState, type MapLibreMapOptions, MapLibreView, MapSession, type StyleGroup } from '@mx/map-core';
-import type { Feature, FeatureCollection } from 'geojson';
+import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
+import {
+  type CameraState,
+  type LngLat,
+  type MapLibreMapOptions,
+  MapLibreView,
+  MapSession,
+  type StyleGroup
+} from '@mx/map-core';
+import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '@/features/resource-map/catalog';
 import type { FeatureFilter } from '@/features/resource-map/feature-filter';
-import { pointsInBox } from '@/features/resource-map/feature-query';
+import { pickResources, planIdentify, pointsInBox } from '@/features/resource-map/feature-query';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
+import { type BadgeAnchors, NO_ANCHORS } from '@/features/resource-map/overlay-badges';
 import { POINT_SHAPE_NAMES, shapeImageId } from '@/features/resource-map/point-shapes';
+import { renderedBadgeAnchors } from '@/features/resource-map/rendered-badges';
 import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
+  overlayBadgeTargets,
+  resourceBadgeSourceId,
   type ResourceLayersState,
   resourcesGroup
 } from '@/features/resource-map/resource-layers';
@@ -23,6 +35,8 @@ import { selectionGroup } from '@/features/resource-map/selection-style';
 import { resourceHighlightStyle } from '@/features/resource-map/style-registry';
 import { testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
 import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
+import { regionClipGroup } from '@/shared/map/region/region-clip';
+import type { RegionScope } from '@/shared/map/region/region-scope';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素、读画面，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -58,12 +72,16 @@ const LINES: FeatureCollection = {
   }))
 };
 
-// 每 4 块有一块空置（叠加项的用例用）
+// 每 4 块有一块空置（叠加项的用例用）；guid 不和点的重复
 const AREAS: FeatureCollection = {
   type: 'FeatureCollection',
   features: grid<Feature>((x, y, index) => ({
     type: 'Feature',
-    properties: { dlbm: ['0101', '0102', '0103'][index % 3], status: index % 4 === 0 ? '空置' : '在用' },
+    properties: {
+      dlbm: ['0101', '0102', '0103'][index % 3],
+      status: index % 4 === 0 ? '空置' : '在用',
+      guid: (0x10000 + index).toString(16).padStart(32, '0')
+    },
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -160,20 +178,25 @@ function withFilter(code: string, filter: FeatureFilter): ResourceLayersState {
   return { ...STATE, displays: new Map([...STATE.displays, [code, { ...display, filter }]]) };
 }
 
-// 推导出的分组，数据源换成内联 GeoJSON（不请求瓦片），图层去掉瓦片图层名；叠加项默认用登记表的
+// 推导出的分组，矢量数据源换成内联 GeoJSON（不请求瓦片，数据默认是 DATA 的），图层去掉瓦片图层名；叠加项默认用登记表的。
+// 徽标数据源本来就是 GeoJSON，原样
 function groupOf(
   overrides: Readonly<Record<string, ResourceSymbolOverride>>,
   state = STATE,
-  overlaysOf?: ValueOverlaysOf
+  overlaysOf?: ValueOverlaysOf,
+  { badges, data = dataOf }: { readonly badges?: BadgeAnchors; readonly data?: typeof dataOf } = {}
 ): StyleGroup {
   const derived = resourcesGroup({
     state,
     invalid: new Map(),
     tileBase: 'http://localhost/',
     overrideOf: code => overrides[code],
-    ...(overlaysOf ? { overlaysOf } : {})
+    ...(overlaysOf ? { overlaysOf } : {}),
+    ...(badges ? { badges } : {})
   });
-  const sources = Object.fromEntries(Object.keys(derived.sources).map(id => [id, dataOf(id)]));
+  const sources = Object.fromEntries(
+    Object.entries(derived.sources).map(([id, source]) => [id, source.type === 'geojson' ? source : data(id)])
+  );
   // GeoJSON 数据源的图层不能有瓦片图层名
   const layers = derived.layers.map(
     layer => Object.fromEntries(Object.entries(layer).filter(([key]) => key !== 'source-layer')) as LayerSpecification
@@ -207,12 +230,13 @@ function nextRender(map: MapLibreMap, label: string): Promise<void> {
 
 function setup(
   camera: CameraState = { center: [118.8, 32.08], zoom: 9, bearing: 0, pitch: 0 },
-  mapOptions?: Omit<MapLibreMapOptions, 'container' | 'style' | 'center' | 'zoom' | 'bearing' | 'pitch'>
+  mapOptions?: Omit<MapLibreMapOptions, 'container' | 'style' | 'center' | 'zoom' | 'bearing' | 'pitch'>,
+  groups: readonly string[] = ['resources', 'selection']
 ) {
   const container = document.body.appendChild(document.createElement('div'));
   container.style.width = '800px';
   container.style.height = '600px';
-  const session = new MapSession({ groups: ['resources', 'selection'], camera });
+  const session = new MapSession({ groups, camera });
   session.style.setGroup('resources', groupOf({}));
   // 渲染中途抛出的错误没有经过视图，只能在窗口上收集
   const uncaught: string[] = [];
@@ -343,7 +367,12 @@ function uniform(fillStyle: 'diagonal' | 'backDiagonal'): Readonly<Record<string
 describe('叠加项', () => {
   // 测试的登记：地类图斑登记"空置"（默认的 XL 档虚线和写着"空"的徽标）
   const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
-  const prefix = `resources-${DLTB}-overlay-vacant`;
+  const main = `resources-${DLTB}`;
+  const prefix = `${main}-overlay-vacant`;
+  const hit = `${prefix}-hit`;
+  const badgeLayer = `${prefix}-badge`;
+  const badgeSource = resourceBadgeSourceId(DLTB);
+  const SIZE = { width: 800, height: 600 } as const;
   const overlaid = (overlays?: ResourceSymbolOverride['overlays']): Readonly<Record<string, ResourceSymbolOverride>> =>
     overlays ? { [DLTB]: { overlays } } : {};
 
@@ -361,7 +390,94 @@ describe('叠加项', () => {
     );
   }
 
-  it('画出命中的面的衬底、描边和徽标，样式合法、不请求字形；描边线型来回切换没有未捕获的错误', async () => {
+  type Context = ReturnType<typeof setup>;
+
+  // 整屏求一次锚点（同 useOverlayBadges 在画面稳定后做的），交给分组、等画完
+  async function placeBadges(
+    ctx: Context,
+    state: ResourceLayersState,
+    {
+      data = dataOf,
+      scope = null,
+      previous = NO_ANCHORS
+    }: { readonly data?: typeof dataOf; readonly scope?: RegionScope | null; readonly previous?: BadgeAnchors } = {}
+  ): Promise<BadgeAnchors> {
+    const badges = renderedBadgeAnchors(ctx.view, {
+      previous,
+      targets: overlayBadgeTargets(state, new Map(), overlaysOf),
+      size: SIZE,
+      zoom: ctx.map.getZoom(),
+      scope
+    });
+    const drawn = nextRender(ctx.map, '徽标渲染完成');
+    ctx.session.style.setGroup('resources', groupOf({}, state, overlaysOf, { badges, data }));
+    ctx.map.triggerRepaint();
+    await drawn;
+    return badges;
+  }
+
+  // 徽标图层画出的点：guid 和屏幕位置
+  function drawnBadges(ctx: Context): { readonly guid: unknown; readonly at: LngLat }[] {
+    return ctx.map.queryRenderedFeatures({ layers: [badgeLayer] }).flatMap(feature => {
+      const { geometry } = feature;
+      const [lng, lat] = geometry.type === 'Point' ? geometry.coordinates : [];
+      const guid: unknown = feature.properties.guid;
+      return lng === undefined || lat === undefined ? [] : [{ guid, at: [lng, lat] as const }];
+    });
+  }
+
+  // 横跨 15 级瓦片边（经度 118.30078125、纬度约 31.8025）的一大块空置，约 420 × 270 像素
+  const BIG_GUID = 'b'.repeat(32);
+  const [WEST, SOUTH, EAST, NORTH] = [118.297, 31.8, 118.306, 31.805];
+  const BIG: Polygon = {
+    type: 'Polygon',
+    coordinates: [
+      [
+        [WEST, SOUTH],
+        [EAST, SOUTH],
+        [EAST, NORTH],
+        [WEST, NORTH],
+        [WEST, SOUTH]
+      ]
+    ]
+  };
+  const BIG_CENTER: LngLat = [(WEST + EAST) / 2, (SOUTH + NORTH) / 2];
+  // 地类图斑只有这一块；maxzoom 是 GeoJSON 切瓦片的最高级别，低时一块瓦片包住整块地，不被切开
+  const bigDataOf =
+    (maxzoom?: number) =>
+    (sourceId: string): GeoJSONSourceSpecification =>
+      sourceId === main
+        ? {
+            type: 'geojson',
+            data: {
+              type: 'FeatureCollection',
+              features: [
+                { type: 'Feature', properties: { guid: BIG_GUID, dlbm: '0101', status: '空置' }, geometry: BIG }
+              ]
+            },
+            ...(maxzoom === undefined ? {} : { maxzoom })
+          }
+        : dataOf(sourceId);
+  const bigData = bigDataOf();
+
+  // 停在大块地上：先只画矢量数据源上的图层（徽标数据源是空的）
+  async function onBigParcel(
+    camera: Partial<CameraState> = {},
+    { data = bigData, groups }: { readonly data?: typeof dataOf; readonly groups?: readonly string[] } = {}
+  ) {
+    const ctx = setup({ center: BIG_CENTER, zoom: 15, bearing: 0, pitch: 0, ...camera }, undefined, groups);
+    const drawn = nextRender(ctx.map, '大块地渲染完成');
+    ctx.session.style.setGroup('resources', groupOf({}, STATE, overlaysOf, { data }));
+    await drawn;
+    return ctx;
+  }
+
+  const pixelsBetween = (ctx: Context, a: LngLat, b: LngLat) => {
+    const [from, to] = [ctx.map.project([...a]), ctx.map.project([...b])];
+    return Math.hypot(to.x - from.x, to.y - from.y);
+  };
+
+  it('画出命中的面的衬底、描边，承载层查得到、不画；样式合法、不请求字形；描边线型来回切换没有未捕获的错误', async () => {
     const glyphRequests: string[] = [];
     using ctx = setup(undefined, {
       transformRequest: (url, resourceType) => {
@@ -405,38 +521,171 @@ describe('叠加项', () => {
     expect(ctx.errors).toStrictEqual([]);
     expect(ctx.view.state).toBe('ready');
     expect(glyphRequests).toStrictEqual([]);
-    const all = { [`${prefix}-casing`]: ['空置'], [prefix]: ['空置'], [`${prefix}-badge`]: ['空置'] };
+    // 还没给锚点：徽标数据源是空的
+    const all = { [hit]: ['空置'], [`${prefix}-casing`]: ['空置'], [prefix]: ['空置'], [badgeLayer]: [] };
     expect(layers).toStrictEqual({
       默认的虚线: all,
       实线: all,
       点线: all,
-      无描边: { [`${prefix}-badge`]: ['空置'] },
+      无描边: { [hit]: ['空置'], [badgeLayer]: [] },
       点划线: all,
       回到默认: all
     });
+    // 承载层的不透明度是常量 0：MapLibre 不画它
+    expect(map.getPaintProperty(hit, 'fill-opacity')).toBe(0);
   });
 
   it('徽标画在图斑中间，点在徽标上查得到这个图斑；描边内收，不压到旁边的图斑', async () => {
-    // 15 级时一块约 140 × 80 像素；西南角那块是空置的
+    // 15 级时一块约 280 × 170 像素；西南角那块是空置的
     using ctx = setup({ center: [118.303, 31.8015], zoom: 15, bearing: 0, pitch: 0 });
     const { map, session } = ctx;
     const drawn = nextRender(map, '叠加项渲染完成');
     session.style.setGroup('resources', groupOf({}, STATE, overlaysOf));
     await drawn;
+    await placeBadges(ctx, STATE);
 
     const center = map.project([118.303, 31.8015]);
-    const hits = ctx.view.queryRendered({ x: center.x, y: center.y }, { sources: [`resources-${DLTB}`] });
-    expect(hits.map(({ layerId }) => layerId)).toEqual(
-      expect.arrayContaining([`${prefix}-badge`, `resources-${DLTB}`])
-    );
+    const badge = drawnBadges(ctx).find(({ at }) => pixelsBetween(ctx, at, [118.303, 31.8015]) < 40);
+    expect(badge).toBeDefined();
+    const at = map.project([...(badge?.at ?? [0, 0])]);
+    expect(Math.hypot(at.x - center.x, at.y - center.y)).toBeLessThan(10);
+    const hits = ctx.view.queryRendered({ x: at.x, y: at.y }, { sources: [main, badgeSource] });
+    expect(hits.map(({ layerId }) => layerId)).toEqual(expect.arrayContaining([badgeLayer, hit, main]));
     expect(new Set(hits.map(({ properties }) => properties.status))).toStrictEqual(new Set(['空置']));
 
     // 西边的邻块（在用）里贴着共用的边：查不到叠加项的线
     const edge = map.project([118.303 - 0.003, 31.8015]);
-    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [main] });
     expect(outside.filter(({ layerId }) => layerId.startsWith(prefix))).toStrictEqual([]);
-    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [main] });
     expect(inside.map(({ layerId }) => layerId)).toEqual(expect.arrayContaining([`${prefix}-casing`]));
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('跨瓦片的地块只有一个徽标，在整块的中间；点在徽标上选中这个图斑', async () => {
+    using ctx = await onBigParcel();
+    // 复现的前提：承载层上这块地被瓦片切成了几片
+    const pieces = ctx.view
+      .queryRendered(
+        { from: { x: 0, y: 0 }, to: { x: SIZE.width, y: SIZE.height } },
+        { sources: [main], layers: [hit] }
+      )
+      .filter(({ properties }) => properties.guid === BIG_GUID);
+    expect(pieces.length).toBeGreaterThanOrEqual(2);
+
+    await placeBadges(ctx, STATE, { data: bigData });
+    const badges = drawnBadges(ctx).filter(({ guid }) => guid === BIG_GUID);
+    expect(badges).toHaveLength(1);
+    const [badge] = badges;
+    const at = badge?.at ?? [0, 0];
+    expect(booleanPointInPolygon([...at], BIG)).toBe(true);
+    // 精度是长边的 1/32（约 13 像素）
+    expect(pixelsBetween(ctx, at, BIG_CENTER)).toBeLessThan(20);
+
+    // 点在徽标上：徽标数据源上的点带着图斑的属性，点选按资源从上到下选中这个图斑
+    const point = ctx.map.project([...at]);
+    const onBadge = ctx.view.queryRendered({ x: point.x, y: point.y }, { sources: [badgeSource] });
+    expect(onBadge.map(({ properties }) => properties.guid)).toStrictEqual([BIG_GUID]);
+    const [task] = planIdentify(pickResources(STATE, new Map(), 15), { x: point.x, y: point.y }, 15, ctx.view);
+    expect(task?.kind === 'rendered' && task.candidates.map(({ guid }) => guid)).toStrictEqual([BIG_GUID]);
+    expect(ctx.errors).toStrictEqual([]);
+    expect(ctx.uncaught).toStrictEqual([]);
+  });
+
+  it('中间在画面外的地块，徽标放在画面里看得见的部分；平移后还看得见就不动', async () => {
+    // 17 级时这块地约 1680 像素宽，画面只露出西边的一部分，中间在画面外；GeoJSON 只切到 10 级，整块地在一块瓦片里，
+    // 合并出的就是整块，极点在画面外
+    const data = bigDataOf(10);
+    using ctx = await onBigParcel({ center: [118.2985, 31.8025], zoom: 17 }, { data });
+    expect(ctx.map.project([...BIG_CENTER]).x).toBeGreaterThan(SIZE.width);
+
+    const first = await placeBadges(ctx, STATE, { data });
+    const badge = drawnBadges(ctx).find(({ guid }) => guid === BIG_GUID);
+    const at = badge?.at ?? [0, 0];
+    const point = ctx.map.project([...at]);
+    expect(point.x).toBeGreaterThan(9);
+    expect(point.x).toBeLessThan(SIZE.width - 9);
+    expect(point.y).toBeGreaterThan(9);
+    expect(point.y).toBeLessThan(SIZE.height - 9);
+    expect(booleanPointInPolygon([...at], BIG)).toBe(true);
+
+    // 往东平移 60 像素：徽标还看得见，留在原地（不重新居中）
+    const moved = nextRender(ctx.map, '平移后渲染完成');
+    ctx.map.panBy([60, 0], { animate: false });
+    await moved;
+    const second = await placeBadges(ctx, STATE, { data, previous: first });
+    expect(second).toBe(first);
+    const after = drawnBadges(ctx).find(({ guid }) => guid === BIG_GUID);
+    expect(pixelsBetween(ctx, after?.at ?? [0, 0], at)).toBeLessThan(1);
+  });
+
+  it('过滤收窄后不留下错的徽标：点上带着图斑的属性，徽标图层按同样的条件过滤', async () => {
+    using ctx = await onBigParcel();
+    const badges = await placeBadges(ctx, STATE, { data: bigData });
+    expect(drawnBadges(ctx).filter(({ guid }) => guid === BIG_GUID)).toHaveLength(1);
+
+    // 只看 0102：这块地（0101）连同它的徽标都不画，锚点还是原来的
+    const drawn = nextRender(ctx.map, '过滤后渲染完成');
+    const filtered = withFilter(DLTB, { [CLASS_FIELD]: ['0102'] });
+    ctx.session.style.setGroup('resources', groupOf({}, filtered, overlaysOf, { badges, data: bigData }));
+    ctx.map.triggerRepaint();
+    await drawn;
+    expect(drawnBadges(ctx)).toStrictEqual([]);
+    expect(ctx.map.queryRenderedFeatures({ layers: [hit] })).toStrictEqual([]);
+  });
+
+  it('透明度跟着资源：徽标的图标和字乘上透明度，承载层一直是 0；资源透明度为 0 时承载层照样查得到', async () => {
+    using ctx = await onBigParcel();
+    const display = STATE.displays.get(DLTB);
+    if (!display) {
+      throw new Error('没有地类图斑的显示状态');
+    }
+    const faded = (opacity: number): ResourceLayersState => ({
+      ...STATE,
+      displays: new Map([...STATE.displays, [DLTB, { ...display, opacity }]])
+    });
+
+    await placeBadges(ctx, faded(0.3), { data: bigData });
+    expect(ctx.map.getPaintProperty(badgeLayer, 'icon-opacity')).toBe(0.3);
+    expect(ctx.map.getPaintProperty(badgeLayer, 'text-opacity')).toBe(0.3);
+    expect(ctx.map.getPaintProperty(hit, 'fill-opacity')).toBe(0);
+
+    const hidden = await placeBadges(ctx, faded(0), { data: bigData });
+    expect(ctx.map.getPaintProperty(badgeLayer, 'icon-opacity')).toBe(0);
+    expect(hidden.get(DLTB)?.anchors.has(BIG_GUID)).toBe(true);
+  });
+
+  it('区划裁剪：徽标只放在区划里看得见的部分，叠放在区划遮罩下面', async () => {
+    using ctx = await onBigParcel({}, { groups: ['resources', 'region-clip', 'selection'] });
+    // 区划只盖住这块地东边的一条，整块的中间在区划外
+    const scope: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [118.303, 31.79],
+          [118.31, 31.79],
+          [118.31, 31.81],
+          [118.303, 31.81],
+          [118.303, 31.79]
+        ]
+      ]
+    };
+    const clipped = nextRender(ctx.map, '遮罩渲染完成');
+    const boundary = { code: '320000', geometry: scope, bounds: [118.303, 31.79, 118.31, 31.81] } as const;
+    ctx.session.style.setGroup('region-clip', regionClipGroup(boundary));
+    await clipped;
+
+    await placeBadges(ctx, STATE, { data: bigData, scope });
+    const badge = drawnBadges(ctx).find(({ guid }) => guid === BIG_GUID);
+    const at = badge?.at ?? [0, 0];
+    expect(booleanPointInPolygon([...at], scope)).toBe(true);
+    expect(booleanPointInPolygon([...at], BIG)).toBe(true);
+
+    // 徽标在资源分组里，遮罩的图层在它上面
+    const order = ctx.map.getStyle().layers.map(({ id }) => id);
+    const masks = order.filter(id => id.startsWith('region-clip'));
+    expect(masks.length).toBeGreaterThan(0);
+    expect(order.indexOf(badgeLayer)).toBeLessThan(Math.min(...masks.map(id => order.indexOf(id))));
     expect(ctx.errors).toStrictEqual([]);
   });
 });

@@ -93,7 +93,8 @@ function scopeInView(
   return whole ? scope : clipToScope(screen, scope);
 }
 
-// 画出来的叠加项：要素在叠加项的图层上、在范围里；已经有了的叠加项不再求交
+// 画出来的叠加项：要素在叠加项的图层上、在范围里；已经有了的叠加项不再求交。画徽标的叠加项有承载层（不画的 fill），
+// 命中的地块和画面相交就算画出了这个叠加项，徽标总放在看得见的部分里，两者一致；只关掉描边时照样认得出
 function overlaysIn(code: string, features: readonly RenderedFeature[], inside: (feature: RenderedFeature) => boolean) {
   const ids = new Set<string>();
   for (const feature of features) {

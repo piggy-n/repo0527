@@ -1,14 +1,15 @@
 import {
   type ExpressionSpecification,
   type LayerSpecification,
-  validateStyleMin,
-  type VectorSourceSpecification
+  type SourceSpecification,
+  validateStyleMin
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
 import type { Resource, ResourceCatalog, ResourceGeometry } from './catalog';
 import { type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
 import { filterFieldsOf } from './filter-fields';
 import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resourceLabelLayer } from './labels';
+import { type BadgeAnchors, type BadgeTarget, NO_POINTS } from './overlay-badges';
 import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
 import {
   DEFAULT_OPACITY,
@@ -24,7 +25,16 @@ import {
   tilesetOf
 } from './style-registry';
 import { isBodyLayerSuffix, type ResourceLayerPart, sdfOpacity } from './symbols';
-import { overlayIdOfSuffix, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
+import {
+  type BadgeStyle,
+  drawsBadge,
+  overlayCondition,
+  overlayIdOfSuffix,
+  overlaySuffix,
+  type ValueOverlay,
+  valueOverlaysOf,
+  type ValueOverlaysOf
+} from './value-overlays';
 
 // 资源图层的显示状态与分组推导（ADR 0041 第 3、4 节），都是纯函数；拥有者 useResourceLayers 持有状态并调用它们
 
@@ -36,6 +46,16 @@ const ID_PREFIX = `${RESOURCES_GROUP}-`;
 /** 资源的数据源 ID，也是它的图层 ID（MapLibre 里数据源和图层的 ID 互不冲突） */
 export function resourceSourceId(code: string): string {
   return `${ID_PREFIX}${code}`;
+}
+
+/** 资源的叠加项徽标的数据源（GeoJSON，每块地一个点）；后缀不落进主图层、叠加项图层的判断 */
+export function resourceBadgeSourceId(code: string): string {
+  return `${resourceSourceId(code)}-badges`;
+}
+
+/** 徽标锚点的键：瓦片集和瓦片图层名，换年份时作废；不随专题、透明度、过滤变 */
+export function badgeKeyOf(code: string, year: number): string {
+  return `${tilesetOf(code, year)}/${sourceLayerOf(code, year)}`;
 }
 
 // 资源的图层 ID 去掉资源的部分剩下的后缀；主图层、别的资源的图层为 null
@@ -53,7 +73,7 @@ export function isResourceBodyLayer(code: string, layerId: string): boolean {
   return layerId === resourceSourceId(code) || (suffix !== null && isBodyLayerSuffix(suffix));
 }
 
-/** 这个资源的图层是哪个叠加项的（描边、衬底、徽标）；不是叠加项的图层为 null。打印的图例、框选按它区分 */
+/** 这个资源的图层是哪个叠加项的（描边、衬底、徽标、承载层）；不是叠加项的图层为 null。打印的图例、框选按它区分 */
 export function overlayIdOfLayer(code: string, layerId: string): string | null {
   const suffix = suffixOf(code, layerId);
   return suffix === null ? null : overlayIdOfSuffix(suffix);
@@ -281,9 +301,11 @@ const GEOMETRY_FILTERS: Readonly<Record<ResourceGeometry, ExpressionSpecificatio
 };
 
 interface ResourceEntry {
-  readonly id: string;
-  readonly source: VectorSourceSpecification;
-  /** 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），叠加项的图层接在后面，从下到上 */
+  /** 矢量数据源，有徽标要画时还有徽标数据源 */
+  readonly sources: Readonly<Record<string, SourceSpecification>>;
+  /**
+   * 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），叠加项的图层接在后面，徽标在这个资源的最上面，从下到上
+   */
   readonly layers: readonly LayerSpecification[];
   readonly images: StyleImages;
 }
@@ -313,7 +335,8 @@ function layerOf(
   const filter: ExpressionSpecification = part.filter ? ['all', featureFilter, part.filter] : featureFilter;
   const shared = { ...common, id: layerId, filter };
   if (part.type === 'fill') {
-    return { ...shared, type: 'fill', paint: { ...part.paint, 'fill-opacity': opacity } };
+    // 只供查询的承载层不画：常量 0 时 MapLibre 不画这一层，查询照常（不看透明度）
+    return { ...shared, type: 'fill', paint: { ...part.paint, 'fill-opacity': part.queryOnly ? 0 : opacity } };
   }
   if (part.type === 'line') {
     const paint = { ...part.paint, 'line-opacity': opacity };
@@ -325,38 +348,78 @@ function layerOf(
   return { ...shared, type: 'symbol', layout: part.layout, paint };
 }
 
+// 叠加项的徽标图层：画在资源的徽标数据源上，一块地一个点，点上带着图斑的属性。几何的过滤由承载层负责（查到的都是面），
+// 要素过滤（ADR 0173）的条件在点上照样求值，过滤收窄时立即生效；级别、透明度跟着资源
+function badgeLayer(
+  code: string,
+  overlay: ValueOverlay,
+  { layout, paint }: BadgeStyle,
+  { opacity, filter }: ResourceDisplay,
+  zoomRange: { readonly minzoom?: number }
+): LayerSpecification {
+  const condition = filterExpression(code, filter);
+  const hit = overlayCondition(overlay);
+  const text = 'text-field' in layout ? { 'text-opacity': sdfOpacity(opacity) } : {};
+  return {
+    id: `${resourceSourceId(code)}-${overlaySuffix(overlay.id, 'badge')}`,
+    type: 'symbol',
+    source: resourceBadgeSourceId(code),
+    ...zoomRange,
+    filter: condition ? ['all', hit, condition] : hit,
+    layout,
+    paint: { ...paint, 'icon-opacity': sdfOpacity(opacity), ...text }
+  };
+}
+
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
-// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源
+// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；有徽标要画时另有徽标数据源，徽标图层在这个资源的最上面。
+// 徽标数据源一直留着（没有锚点、锚点的键对不上时是 NO_POINTS），不随锚点反复增删
 function resourceEntry(
   resource: Resource,
-  { opacity, year, filter }: ResourceDisplay,
+  display: ResourceDisplay,
   tileBase: string,
   style: ResourceStyle,
   override: ResourceSymbolOverride | undefined,
-  overlaysOf: ValueOverlaysOf
+  overlaysOf: ValueOverlaysOf,
+  badges: BadgeAnchors | undefined
 ): ResourceEntry {
-  const id = resourceSourceId(resource.code);
-  const { minzoom } = resource;
+  const { code, minzoom } = resource;
+  const { opacity, year, filter } = display;
+  const id = resourceSourceId(code);
   const { promoteId } = style;
   const zoomRange = minzoom === undefined ? {} : { minzoom };
-  const source: VectorSourceSpecification = {
-    type: 'vector',
-    tiles: [`${tileBase}${tilesetOf(resource.code, year)}/{z}/{x}/{y}.pbf`],
-    maxzoom: SOURCE_MAXZOOM,
-    ...zoomRange,
-    ...(promoteId === undefined ? {} : { promoteId })
+  const sources: Record<string, SourceSpecification> = {
+    [id]: {
+      type: 'vector',
+      tiles: [`${tileBase}${tilesetOf(code, year)}/{z}/{x}/{y}.pbf`],
+      maxzoom: SOURCE_MAXZOOM,
+      ...zoomRange,
+      ...(promoteId === undefined ? {} : { promoteId })
+    }
   };
-  const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(resource.code, year), ...zoomRange };
+  const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(code, year), ...zoomRange };
   const features = featureFilterOf(resource, filter);
   const own = resourceStyleLayers(resource, style, override);
-  const overlays = overlaysOf(resource.code).map(overlay => overlayStyleLayers(resource, overlay, override, style));
-  const parts = [own, ...overlays].flatMap(layers => layers.parts);
+  const overlays = overlaysOf(code).map(overlay => ({
+    overlay,
+    styled: overlayStyleLayers(resource, overlay, override, style)
+  }));
+  const styled = [own, ...overlays.map(item => item.styled)];
+  const layers = styled.flatMap(item => item.parts).map(part => layerOf(part, id, common, features, opacity));
+  const badgeLayers = overlays.flatMap(({ overlay, styled: { badge } }) =>
+    badge ? [badgeLayer(code, overlay, badge, display, zoomRange)] : []
+  );
+  if (badgeLayers.length > 0) {
+    const stored = badges?.get(code);
+    sources[resourceBadgeSourceId(code)] = {
+      type: 'geojson',
+      data: stored?.key === badgeKeyOf(code, year) ? stored.data : NO_POINTS
+    };
+  }
   // 点的形状图片同一个形状是同一个对象，合并时重复的键不会换掉图片；没有叠加项时就是资源自己的图片
   const images: StyleImages =
-    overlays.length === 0
-      ? own.images
-      : Object.fromEntries([own, ...overlays].flatMap(layers => Object.entries(layers.images)));
-  return { id, source, layers: parts.map(part => layerOf(part, id, common, features, opacity)), images };
+    overlays.length === 0 ? own.images : Object.fromEntries(styled.flatMap(item => Object.entries(item.images)));
+  return { sources, layers: [...layers, ...badgeLayers], images };
 }
 
 /**
@@ -417,12 +480,11 @@ export function validateCatalog(
         )
       ];
       const errors = variants.flatMap(({ prefix, override }) => {
-        const { id, source, layers } = resourceEntry(resource, display, tileBase, style, override, overlaysOf);
+        // 不给锚点：徽标数据源是空的，徽标图层照样校验
+        const { sources, layers } = resourceEntry(resource, display, tileBase, style, override, overlaysOf, undefined);
         const label = labelTargetOf(resource, display, override, style);
         const all = label ? [...layers, resourceLabelLayer(label)] : [...layers];
-        return validateStyleMin({ version: 8, sources: { [id]: source }, layers: all }).map(
-          ({ message }) => `${prefix}${message}`
-        );
+        return validateStyleMin({ version: 8, sources, layers: all }).map(({ message }) => `${prefix}${message}`);
       });
       if (errors.length > 0) {
         invalid.set(resource.code, errors);
@@ -444,17 +506,23 @@ export interface ResourcesGroupInput {
   readonly overrideOf?: SymbolOverrideOf;
   /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
   readonly overlaysOf?: ValueOverlaysOf;
+  /** 叠加项徽标的锚点（useOverlayBadges）；不传时徽标数据源都是空的，不画徽标 */
+  readonly badges?: BadgeAnchors;
 }
 
-/** resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个资源一个数据源、一个图层；面板上排在前面的画在上面 */
+/**
+ * resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个资源一个数据源（有徽标要画时另有徽标数据源）、
+ * 一组图层；面板上排在前面的画在上面
+ */
 export function resourcesGroup({
   state,
   invalid,
   tileBase,
   overrideOf = noSymbolOverride,
-  overlaysOf = valueOverlaysOf
+  overlaysOf = valueOverlaysOf,
+  badges
 }: ResourcesGroupInput): StyleGroup {
-  const sources: Record<string, VectorSourceSpecification> = {};
+  const sources: Record<string, SourceSpecification> = {};
   const layers: LayerSpecification[] = [];
   const images: Record<string, StyleImage> = {};
   // order 从上到下，样式里的图层从下到上
@@ -462,14 +530,41 @@ export function resourcesGroup({
     const resource = state.catalog?.resources.get(code);
     const display = state.displays.get(code);
     if (resource && display && isDrawn(display) && !invalid.has(code)) {
-      const entry = resourceEntry(resource, display, tileBase, resourceStyle(code), overrideOf(code), overlaysOf);
-      sources[entry.id] = entry.source;
+      const style = resourceStyle(code);
+      const entry = resourceEntry(resource, display, tileBase, style, overrideOf(code), overlaysOf, badges);
+      Object.assign(sources, entry.sources);
       layers.push(...entry.layers);
       // 几个资源用到同一种花纹时是同一张图片
       Object.assign(images, entry.images);
     }
   }
   return Object.keys(images).length > 0 ? { sources, layers, images } : { sources, layers };
+}
+
+/**
+ * 要放叠加项徽标的资源，从上到下：画在地图上、校验通过、有画徽标的叠加项（只叠在面上）；承载层的 ID 同 resourcesGroup。
+ * 徽标画不画和覆盖无关（drawsBadge），不用传覆盖
+ */
+export function overlayBadgeTargets(
+  state: ResourceLayersState,
+  invalid: ReadonlyMap<string, unknown>,
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
+): BadgeTarget[] {
+  return state.order.flatMap(code => {
+    const resource = state.catalog?.resources.get(code);
+    const display = state.displays.get(code);
+    if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
+      return [];
+    }
+    const sourceId = resourceSourceId(code);
+    const hitLayerIds = overlaysOf(code)
+      .filter(overlay => drawsBadge(resource.geometry, overlay))
+      .map(overlay => `${sourceId}-${overlaySuffix(overlay.id, 'hit')}`);
+    if (hitLayerIds.length === 0) {
+      return [];
+    }
+    return [{ code, sourceId, hitLayerIds, key: badgeKeyOf(code, display.year), minzoom: resource.minzoom }];
+  });
 }
 
 /**

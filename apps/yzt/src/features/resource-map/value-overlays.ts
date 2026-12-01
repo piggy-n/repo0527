@@ -1,4 +1,4 @@
-import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { ExpressionSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import type { ResourceGeometry } from './catalog';
 import { containsCondition, matchExpression } from './match-expression';
@@ -25,6 +25,7 @@ import {
 
 // 叠加项：按另一个字段的取值，在资源本来的符号上再叠一条描边和一个徽标（如产业面的"空置"）。填充照旧按当前的配色，
 // 命中的要素另外画；按 code 登记，一个资源一行。只叠在面上：点的徽标（放在点旁边的小标）还没做，点资源登记了也不画。
+// 徽标每块地一个：画面稳定后按 guid 合并各片，放在看得见部分的不可达极点（overlay-badges.ts、useOverlayBadges.ts）。
 // 这里不导入样式登记表、过滤字段，它们都能导入这里，不形成导入环；条件和过滤共用 match-expression.ts 的写法
 
 /** 叠加的描边：画在图斑里面，下面衬一条白色实线，压在同色的填充上也看得见 */
@@ -34,7 +35,7 @@ export interface OverlayOutline {
   readonly dash: LineDash;
 }
 
-/** 叠加的徽标：放在面里（每块瓦片里的不可达极点），大小不随级别变 */
+/** 叠加的徽标：每块地一个，画面稳定后按 guid 合并各片，放在看得见部分的不可达极点；大小不随级别变 */
 export interface OverlayBadge {
   readonly shape: PointShape;
   readonly color: string;
@@ -189,38 +190,69 @@ export function overlayBaseSymbol(
   );
 }
 
-/** 叠加项图层的后缀：描边、它下面的衬底、徽标；接在资源的图层 ID 后面 */
-export function overlaySuffix(id: string, piece: 'outline' | 'casing' | 'badge'): `overlay-${string}` {
+/**
+ * 叠加项图层的后缀：描边、它下面的衬底、徽标、徽标的承载层；接在资源的图层 ID 后面。徽标画在资源的徽标数据源上，
+ * 其余在资源自己的矢量数据源上
+ */
+export function overlaySuffix(id: string, piece: 'outline' | 'casing' | 'badge' | 'hit'): `overlay-${string}` {
   return piece === 'outline' ? `overlay-${id}` : `overlay-${id}-${piece}`;
 }
 
-const OVERLAY_SUFFIX = /^overlay-([a-z][a-z0-9]*)(?:-casing|-badge)?$/;
+const OVERLAY_SUFFIX = /^overlay-([a-z][a-z0-9]*)(?:-casing|-badge|-hit)?$/;
 
 /** 图层后缀是哪个叠加项的；不是叠加项的图层为 null */
 export function overlayIdOfSuffix(suffix: string): string | null {
   return OVERLAY_SUFFIX.exec(suffix)?.[1] ?? null;
 }
 
-const NO_LAYERS: ResourceStyleLayers = { parts: [], images: {} };
+/**
+ * 这个叠加项在这种几何上画不画徽标：只叠在面上，徽标没登记成 null。覆盖改不出 null（徽标只有填充色能调），
+ * 所以和用哪个覆盖无关；画徽标的叠加项有承载层，资源有徽标数据源
+ */
+export function drawsBadge(geometry: ResourceGeometry, overlay: ValueOverlay): boolean {
+  return geometry === 'fill' && overlayBadge(overlay) !== null;
+}
+
+/** 徽标图层的 layout 和 paint，不含透明度：徽标画在资源的徽标数据源上，图层由 resource-layers.ts 组装 */
+export interface BadgeStyle {
+  readonly layout: NonNullable<SymbolLayerSpecification['layout']>;
+  readonly paint: NonNullable<SymbolLayerSpecification['paint']>;
+}
+
+/** 叠加项在矢量数据源上的图层和样式图片，加上徽标的样式；不画徽标时为 null */
+export interface OverlayStyleLayers extends ResourceStyleLayers {
+  readonly badge: BadgeStyle | null;
+}
+
+const NO_LAYERS: OverlayStyleLayers = { parts: [], images: {}, badge: null };
 
 /**
- * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：
- * 描边宽度大于 0 时是白色实线的衬底和描边两层，都内收（MVT 的外环顺时针，正偏移朝内），不压到相邻的图斑，
- * 线型是常量、实线不设（ADR 0046）；徽标是一个 symbol 图层，SDF 形状（ADR 0159）和字都不参与碰撞，不挤掉标注，
- * 和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
+ * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：画徽标时最下面是承载层，透明的 fill、不画只供查询，
+ * 画面稳定后查它求徽标的锚点；描边宽度大于 0 时是白色实线的衬底和描边两层，都内收（MVT 的外环顺时针，正偏移朝内），
+ * 不压到相邻的图斑，线型是常量、实线不设（ADR 0046）。徽标的样式单独给出：SDF 形状（ADR 0159）和字都不参与碰撞，
+ * 不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
  */
 export function overlayLayers(
   geometry: ResourceGeometry,
   overlay: ValueOverlay,
   outline: ResourceSymbol | null,
   badge: ResourceSymbol | null
-): ResourceStyleLayers {
+): OverlayStyleLayers {
   // 点的徽标（企业的小标）放在点的右上角，按画出的点的大小（labels.ts 的 pointReach）偏移、没有描边，以后在这里加
   if (geometry !== 'fill') {
     return NO_LAYERS;
   }
   const filter = overlayCondition(overlay);
   const parts: ResourceLayerPart[] = [];
+  if (badge?.geometry === 'circle') {
+    parts.push({
+      suffix: overlaySuffix(overlay.id, 'hit'),
+      type: 'fill',
+      paint: { 'fill-color': TRANSPARENT },
+      filter,
+      queryOnly: true
+    });
+  }
   const width = outline?.geometry === 'fill' ? outlinePixels(outline) : 0;
   if (outline?.geometry === 'fill' && width > 0) {
     const casing = width + CASING_EXTRA;
@@ -250,13 +282,11 @@ export function overlayLayers(
     );
   }
   if (badge?.geometry !== 'circle') {
-    return { parts, images: {} };
+    return { parts, images: {}, badge: null };
   }
   const text = overlayBadge(overlay)?.text;
   const iconSize = BADGE_RADIUS / SHAPE_BASE_RADIUS;
-  parts.push({
-    suffix: overlaySuffix(overlay.id, 'badge'),
-    type: 'symbol',
+  const style: BadgeStyle = {
     layout: {
       'icon-image': shapeImageId(badge.shape),
       'icon-size': iconSize,
@@ -279,8 +309,7 @@ export function overlayLayers(
       'icon-halo-color': badge.strokeWidth === 0 ? TRANSPARENT : badge.strokeColor,
       'icon-halo-width': Number(Math.min(badge.strokeWidth, maxHaloWidth(iconSize)).toFixed(2)),
       ...(text === undefined ? {} : { 'text-color': OVERLAY_TEXT_COLOR })
-    },
-    filter
-  });
-  return { parts, images: shapeImages([badge.shape]) };
+    }
+  };
+  return { parts, images: shapeImages([badge.shape]), badge: style };
 }
