@@ -64,6 +64,21 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
       problems.push(`${code} 警示条的取值重复`);
     }
   }
+  const hidden = new Set(spec.hidden ?? []);
+  for (const { field, format, note } of spec.fields) {
+    if (!note) {
+      continue;
+    }
+    if (note.field !== note.field.toLowerCase()) {
+      problems.push(`${code}.${field} 的附注 ${note.field} 不是小写`);
+    }
+    if (!hidden.has(note.field)) {
+      problems.push(`${code}.${field} 的附注 ${note.field} 不在隐藏的字段里`);
+    }
+    if (format) {
+      problems.push(`${code}.${field} 有格式又有附注`);
+    }
+  }
   return problems;
 }
 
@@ -81,7 +96,7 @@ describe('detailSpecOf', () => {
     expect(detailSpecOf('bgdc_dltb')).toBeNull();
   });
 
-  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复', () => {
+  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复，附注字段小写、在隐藏的字段里', () => {
     const problems = detailCodes().flatMap(code => {
       const spec = detailSpecOf(code);
       return spec ? problemsOf(code, spec) : [`${code} 没有登记`];
@@ -121,6 +136,24 @@ describe('detailSpecOf', () => {
       'test_wrong 警示条的取值重复'
     ]);
     expect(problemsOf('test_wrong', empty)).toStrictEqual(['test_wrong 警示条没有取值']);
+  });
+
+  it('自洽的检查能查出写错的附注', () => {
+    const wrong: DetailSpec = {
+      title: [],
+      category: [],
+      fields: [
+        { field: 'clrq', format: { kind: 'area' }, note: { field: 'Clnx' } },
+        { field: 'opened', note: { field: 'age' } }
+      ],
+      hidden: ['clnx', 'age']
+    };
+
+    expect(problemsOf('test_wrong', wrong)).toStrictEqual([
+      'test_wrong.clrq 的附注 Clnx 不是小写',
+      'test_wrong.clrq 的附注 Clnx 不在隐藏的字段里',
+      'test_wrong.clrq 有格式又有附注'
+    ]);
   });
 
   // 警示条、过滤、置灰用同一组取值：属性能过滤时，警示条的取值都要是过滤字段的取值（属性到过滤字段的查法同叠加项）

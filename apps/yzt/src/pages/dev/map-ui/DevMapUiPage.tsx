@@ -278,7 +278,7 @@ const MapUiSamples = defineComponent({
           </section>
           <section class={styles.sample} data-sample-detail>
             <MxTitle level="panel">资源详情</MxTitle>
-            <p class={styles.note}>固定的点选结果，不查接口；示例场所登记了警示条。</p>
+            <p class={styles.note}>固定的点选结果，不查接口；示例场所登记了警示条和附注。</p>
             <div class={styles.controls}>
               <ElRadioGroup
                 modelValue={detailSample.value}

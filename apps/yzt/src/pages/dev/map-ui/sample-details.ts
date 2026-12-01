@@ -8,7 +8,7 @@ import type { PickCandidate, PickResource } from '@/features/resource-map/featur
 import { resourceSourceId } from '@/features/resource-map/resource-layers';
 import { tilesetOf } from '@/features/resource-map/style-registry';
 
-/** 资源详情的样例资源：只在本页，登记了警示条，不用真实资源的登记 */
+/** 资源详情的样例资源：只在本页，登记了警示条和附注，不用真实资源的登记 */
 export const SAMPLE_SITE_CODE = 'sample_site';
 
 const SITE_CATALOG = buildCatalog([
@@ -26,8 +26,10 @@ const SITE_SPEC: DetailSpec = {
     { field: 'name', label: '名称', always: true },
     { field: 'kind', label: '类别', always: true },
     { field: 'state', label: '运行状态', always: true },
-    { field: 'area', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
+    { field: 'area', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+    { field: 'opened', label: '启用日期', always: true, note: { field: 'age', prefix: '启用 ', suffix: ' 年' } }
   ],
+  hidden: ['age'],
   alert: { field: 'state', values: ['停用', '暂停使用：设备检修，恢复时间另行通知'] }
 };
 
@@ -81,23 +83,34 @@ function sample(
 
 const SITE = targetOf(SITE_CATALOG, SAMPLE_SITE_CODE);
 
-/** 第一种：命中警示条的详情 */
+/** 第一种：命中警示条的详情，启用日期下面有附注 */
 export const DEFAULT_DETAIL_SAMPLE = sample('alert', '警示条', SITE, 1, {
   name: '东区泵站',
   kind: '泵站',
   state: '停用',
-  area: 1520
+  area: 1520,
+  opened: '2019-03-15',
+  age: 7
 });
 
-/** 切换的几种详情 */
+/** 切换的几种详情；长警示的附注是 0 年，没有警示的没有启用日期（有年数也不写附注） */
 export const DETAIL_SAMPLES: readonly DetailSample[] = [
   DEFAULT_DETAIL_SAMPLE,
   sample('long', '长警示', SITE, 2, {
     name: '西区泵站',
     kind: '泵站',
     state: '暂停使用：设备检修，恢复时间另行通知',
-    area: 860
+    area: 860,
+    opened: '2026-05-20',
+    age: 0
   }),
-  sample('plain', '没有警示', SITE, 3, { name: '南区泵站', kind: '泵站', state: '在用', area: 2400 }),
-  sample('loading', '加载中', SITE, 4, { name: '北区泵站', kind: '泵站', state: '停用', area: 1180 }, true)
+  sample('plain', '没有警示', SITE, 3, { name: '南区泵站', kind: '泵站', state: '在用', area: 2400, age: 3 }),
+  sample(
+    'loading',
+    '加载中',
+    SITE,
+    4,
+    { name: '北区泵站', kind: '泵站', state: '停用', area: 1180, opened: '2020-01-01' },
+    true
+  )
 ];
