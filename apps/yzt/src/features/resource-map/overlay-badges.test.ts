@@ -5,7 +5,14 @@ import { describe, expect, it } from 'vitest';
 import type { RenderedFeature } from '@mx/map-core';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
 import { required } from '@/shared/testing/required';
-import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS } from './overlay-badges';
+import {
+  type BadgeAnchors,
+  type BadgeTarget,
+  nextBadgeAnchors,
+  NO_ANCHORS,
+  ROUND_BUDGET_MS,
+  unionBudget
+} from './overlay-badges';
 
 const ZOOM = 15;
 const DEGREES_PER_PIXEL = 360 / (512 * 2 ** ZOOM);
@@ -152,7 +159,7 @@ describe('nextBadgeAnchors', () => {
     expect(round(first, [], [{ ...nextYear, minzoom: 16 }]).size).toBe(0);
   });
 
-  it('并集的预算用完时先取最大的一片，下一轮接着算', () => {
+  it('并集的预算按时间：一轮至少求一次，超出的先取最大的一片、记下留到下一轮，下一轮接着算', () => {
     const [a1, a2] = pieces(118.3);
     const [b1, b2] = pieces(118.32);
     const features = [
@@ -164,12 +171,41 @@ describe('nextBadgeAnchors', () => {
     const partialOf = (anchors: BadgeAnchors) =>
       [...(anchors.get(TARGET.code)?.anchors.values() ?? [])].map(({ merged }) => merged.partial);
 
-    const first = nextBadgeAnchors({ previous: NO_ANCHORS, targets: [TARGET], features, frame: frameOf(), unions: 1 });
+    // 每看一次钟过去一整个预算
+    const clock = { now: 0 };
+    const tick = () => (clock.now += ROUND_BUDGET_MS);
+    const budget = unionBudget(ROUND_BUDGET_MS, tick);
+    const first = nextBadgeAnchors({ previous: NO_ANCHORS, targets: [TARGET], features, frame: frameOf(), budget });
     expect(partialOf(first)).toStrictEqual([null, 'budget']);
-    const second = nextBadgeAnchors({ previous: first, targets: [TARGET], features, frame: frameOf(), unions: 1 });
+    expect(budget.deferred()).toBe(true);
+
+    const again = unionBudget(ROUND_BUDGET_MS, tick);
+    const second = nextBadgeAnchors({ previous: first, targets: [TARGET], features, frame: frameOf(), budget: again });
     expect(partialOf(second)).toStrictEqual([null, null]);
+    expect(again.deferred()).toBe(false);
     // 合并了的那一块沿用，不再算
     expect(second.get(TARGET.code)?.anchors.get(guid('a'))).toBe(first.get(TARGET.code)?.anchors.get(guid('a')));
+  });
+
+  it('单片的地块不看预算；不限预算时一轮算完', () => {
+    const [a1, a2] = pieces(118.3);
+    const [b1, b2] = pieces(118.32);
+    const features = [
+      on(HIT, plot(118.34), { guid: guid('c') }),
+      on(HIT, a1, { guid: guid('a') }),
+      on(HIT, a2, { guid: guid('a') }),
+      on(HIT, b1, { guid: guid('b') }),
+      on(HIT, b2, { guid: guid('b') })
+    ];
+    const clock = { now: 0 };
+    const budget = unionBudget(Infinity, () => (clock.now += 1000));
+    const anchors = nextBadgeAnchors({ previous: NO_ANCHORS, targets: [TARGET], features, frame: frameOf(), budget });
+    expect([...(anchors.get(TARGET.code)?.anchors.values() ?? [])].map(({ merged }) => merged.partial)).toStrictEqual([
+      null,
+      null,
+      null
+    ]);
+    expect(budget.deferred()).toBe(false);
   });
 
   it('上一轮在同一个画面里放过、合并结果没变：沿用锚点，不再放置（放不下的也不再求交）；换了画面才重新放', () => {

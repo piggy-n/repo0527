@@ -14,7 +14,7 @@ import { computed, effectScope, nextTick, shallowRef } from 'vue';
 import { useMapPrint } from '@/shared/map/print/useMapPrint';
 import { required } from '@/shared/testing/required';
 import { buildCatalog } from '../catalog';
-import { NO_ANCHORS } from '../overlay-badges';
+import { NO_ANCHORS, ROUND_BUDGET_MS } from '../overlay-badges';
 import { EMPTY_RESOURCE_LAYERS, mergeDisplayState, resourceSourceId, withAdded } from '../resource-layers';
 import { testOverlaysOf, VACANT } from '../test-overlays';
 import { useOverlayBadges } from './useOverlayBadges';
@@ -95,8 +95,14 @@ interface Wait {
 function setup({
   hidden = false,
   onError = vi.fn<(error: unknown) => void>(),
-  region = null
-}: { hidden?: boolean; onError?: (error: unknown) => void; region?: Polygon | null } = {}) {
+  region = null,
+  now = () => 0
+}: {
+  hidden?: boolean;
+  onError?: (error: unknown) => void;
+  region?: Polygon | null;
+  now?: () => number;
+} = {}) {
   const features = { value: [ON_HIT] as readonly RenderedFeature[] };
   const { viewport, queries } = fakeViewport(features);
   const view = shallowRef<MapViewport | null>(viewport);
@@ -128,7 +134,7 @@ function setup({
   };
   const scope = effectScope();
   const badges = required(
-    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError, scope: () => region })),
+    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError, scope: () => region, now })),
     '徽标的拥有者'
   );
   const switchDimension = (kind: ViewKind) => {
@@ -170,6 +176,23 @@ function setup({
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
 const pointsOf = (badges: ReturnType<typeof setup>['badges']) => badges.state.value.get(CODE)?.data.features ?? [];
+
+// 各块地合并的情况，按 guid 排
+const partialsOf = (badges: ReturnType<typeof setup>['badges']) =>
+  [...(badges.state.value.get(CODE)?.anchors ?? [])]
+    .toSorted(([a], [b]) => a.localeCompare(b))
+    .map(([, { merged }]) => merged.partial);
+
+// 被瓦片边切成两片的一块地：从 west 起，经度跨 0.005°，边在中间，两片各伸过去 20 像素
+function split(west: number, digit: string): RenderedFeature[] {
+  const [east, north] = [west + 0.005, 33.935 + 0.005 * COS];
+  const [edge, buffer] = [west + 0.0025, 20 * DEGREES_PER_PIXEL];
+  const properties = { guid: guid(digit) };
+  return [
+    { sourceId: SOURCE, layerId: HIT, properties, geometry: rectangle(west, 33.935, edge + buffer, north) },
+    { sourceId: SOURCE, layerId: HIT, properties, geometry: rectangle(edge - buffer, 33.935, east, north) }
+  ];
+}
 
 describe('useOverlayBadges', () => {
   it('稳定之前不查；稳定后整屏只查承载层，每块地一个点', async () => {
@@ -318,6 +341,53 @@ describe('useOverlayBadges', () => {
     projectionRevision.value += 1;
     await settle();
     expect(picks.mock.calls.length).toBeGreaterThan(placed);
+  });
+
+  it('一轮求并集超出预算：剩下的先取最大的一片，让出主线程后接着算，不等下一次稳定', async () => {
+    // 每看一次钟过去一整个预算：一轮只求一次并集
+    const clock = { now: 0 };
+    const { badges, settle, features, queries } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+
+    await settle();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+    expect(queries).toHaveLength(1);
+
+    await flush();
+    expect(partialsOf(badges)).toStrictEqual([null, null]);
+    expect(queries).toHaveLength(2);
+    // 算完了，不再接着查
+    await flush();
+    expect(queries).toHaveLength(2);
+  });
+
+  it('接着算之前投影变了（相机在动）：停下，等下一次稳定再算', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, queries, projectionRevision } = setup({
+      now: () => (clock.now += ROUND_BUDGET_MS)
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    projectionRevision.value += 1;
+    await flush();
+    expect(queries).toHaveLength(1);
+
+    await settle();
+    expect(partialsOf(badges)).toStrictEqual([null, null]);
+  });
+
+  it('打印截图前的刷新不限预算，一次算完', async () => {
+    const clock = { now: 0 };
+    const { badges, features } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+
+    expect(badges.refresh()).toBe(true);
+    expect(partialsOf(badges)).toStrictEqual([null, null]);
   });
 
   it('算的时候出错：交给 onError，保留上一次的锚点，下一次稳定照常', async () => {

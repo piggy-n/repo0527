@@ -2,7 +2,7 @@ import type { BBox, Polygon } from 'geojson';
 import type { LngLat, PickResult, ScreenBox, ScreenPoint, ToolView } from '@mx/map-core';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
 import { clipToScope, type RegionScope, scopeContains, scopeEdgesNear } from '@/shared/map/region/region-scope';
-import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS } from './overlay-badges';
+import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS, type UnionBudget } from './overlay-badges';
 import { BADGE_RADIUS } from './value-overlays';
 
 // 叠加项徽标的整屏查询和这一刻的画面（纯函数）：拥有者 useOverlayBadges 在画面稳定后调用，锚点的推导见 overlay-badges.ts
@@ -35,6 +35,8 @@ export interface RenderedBadgesInput {
   readonly size: CanvasSize;
   /** 这一刻的画面（badgeFrame）：投影、画布尺寸、区划都没变时拥有者给同一个对象 */
   readonly frame: AnchorFrame;
+  /** 这一轮求并集的预算；不给时从现在起 ROUND_BUDGET_MS */
+  readonly budget?: UnionBudget;
 }
 
 // 只算一次的值
@@ -180,7 +182,7 @@ export function renderedBadgeAnchors(
   view: Pick<ToolView, 'queryRendered'>,
   input: RenderedBadgesInput
 ): BadgeAnchors {
-  const { previous, placedIn, targets, size, frame } = input;
+  const { previous, placedIn, targets, size, frame, budget } = input;
   if (targets.length === 0) {
     return NO_ANCHORS;
   }
@@ -192,5 +194,5 @@ export function renderedBadgeAnchors(
       withGeometry: true
     }
   );
-  return nextBadgeAnchors({ previous, placedIn, targets, features, frame });
+  return nextBadgeAnchors({ previous, placedIn, targets, features, frame, ...(budget ? { budget } : {}) });
 }

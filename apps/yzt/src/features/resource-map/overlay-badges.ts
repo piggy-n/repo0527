@@ -54,8 +54,40 @@ export const NO_ANCHORS: BadgeAnchors = new Map();
 /** 没有锚点时徽标数据源的数据：同一个对象，数据源一直留着，不反复增删 */
 export const NO_POINTS: FeatureCollection<Point> = { type: 'FeatureCollection', features: [] };
 
-/** 一轮最多求这么多次并集，超出的先取最大的一片，下一轮再算 */
-export const MAX_UNIONS = 200;
+/**
+ * 画面稳定后一轮求并集最多用这么久（毫秒，从这一轮开始算，查询、求单片地块的极点的时间也算在里面）：一次并集约 2 毫秒
+ * （180 的真实瓦片），超出的先取最大的一片，下一轮再算
+ */
+export const ROUND_BUDGET_MS = 12;
+
+/** 一轮求并集的预算：从建的时候开始计时 */
+export interface UnionBudget {
+  /** 还能不能求并集：这一轮至少求一次，之后看用了多久 */
+  readonly allows: () => boolean;
+  /** 求了一次并集 */
+  readonly spend: () => void;
+  /** 有一块地超出预算，留到下一轮 */
+  readonly defer: () => void;
+  /** 这一轮有没有留到下一轮的地块 */
+  readonly deferred: () => boolean;
+}
+
+/** 按时间的预算（毫秒）；Infinity 是不限，打印截图前用。now 是计时，参数留给测试 */
+export function unionBudget(ms: number, now: () => number = () => performance.now()): UnionBudget {
+  const start = now();
+  let spent = 0;
+  let deferred = false;
+  return {
+    allows: () => spent === 0 || now() - start < ms,
+    spend: () => {
+      spent += 1;
+    },
+    defer: () => {
+      deferred = true;
+    },
+    deferred: () => deferred
+  };
+}
 
 export interface BadgeAnchorsInput {
   /** 上一轮的结果：没变的部分沿用同一个对象 */
@@ -67,8 +99,8 @@ export interface BadgeAnchorsInput {
   /** 整屏查到的承载层要素，带几何 */
   readonly features: readonly RenderedFeature[];
   readonly frame: AnchorFrame;
-  /** 这一轮求并集的预算；参数留给测试 */
-  readonly unions?: number;
+  /** 这一轮求并集的预算；不给时从现在起 ROUND_BUDGET_MS */
+  readonly budget?: UnionBudget;
 }
 
 // 一块地：属性取第一片的，片按签名去重（同一片在几个承载层上各出现一次）
@@ -133,7 +165,7 @@ function resourceBadges(
   frame: AnchorFrame,
   samePlace: boolean,
   own: ResourceBadges | undefined,
-  budget: { left: number }
+  budget: UnionBudget
 ): ResourceBadges | null {
   const anchors = new Map<string, BadgeAnchor>();
   for (const [key, { properties, pieces }] of plotsOf(target, features)) {
@@ -143,11 +175,16 @@ function resourceBadges(
     if (cached && stillValid(cached.merged, signature, frame.zoom)) {
       ({ merged } = cached);
     } else {
-      const union = budget.left > 0;
+      // 只有一片时用不到并集，不看预算
+      const union = pieces.size === 1 || budget.allows();
       merged = mergePieces([...pieces.values()], { zoom: frame.zoom, union });
       // 真的求了并集才算进预算：一片、太小的不算
-      if (union && pieces.size > 1 && merged.partial !== 'small') {
-        budget.left -= 1;
+      if (pieces.size > 1 && merged.partial !== 'small') {
+        if (union) {
+          budget.spend();
+        } else {
+          budget.defer();
+        }
       }
     }
     // 同一个画面、同样的合并结果放出来的位置相同（placeAnchor 对自己的结果不再移动），放不下的也不再求交
@@ -184,9 +221,8 @@ export function nextBadgeAnchors({
   targets,
   features,
   frame,
-  unions = MAX_UNIONS
+  budget = unionBudget(ROUND_BUDGET_MS)
 }: BadgeAnchorsInput): BadgeAnchors {
-  const budget = { left: unions };
   const samePlace = placedIn === frame;
   const next = new Map<string, ResourceBadges>();
   for (const target of targets) {
