@@ -1205,6 +1205,66 @@ describe('featureRows', () => {
     ]);
     expect(empty).toStrictEqual([]);
   });
+
+  // 测试用的登记：成立日期带附注（前后有字、必显），启用日期的附注不加字、不必显
+  const COMPANY: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'clrq', label: '成立日期', always: true, note: { field: 'clnx', prefix: '成立 ', suffix: ' 年' } },
+      { field: 'opened', label: '启用日期', note: { field: 'age' } }
+    ],
+    hidden: ['clnx', 'age']
+  };
+  const company = (record: Readonly<Record<string, unknown>>) => featureRows('test_company', record, COMPANY);
+  const clrqRow = (record: Readonly<Record<string, unknown>>) =>
+    company(record).filled.find(({ key }) => key.toLowerCase() === 'clrq');
+
+  it('附注：本字段有值时附注字段的值写进第二行，前后加上登记的字；附注字段不列；字段名不分大小写', () => {
+    const founded = { name: '甲', clrq: '2019-03-15', CLNX: 7 };
+
+    expect(clrqRow(founded)).toStrictEqual({
+      key: 'clrq',
+      label: '成立日期',
+      value: '2019-03-15',
+      secondary: '成立 7 年'
+    });
+    expect(clrqRow({ CLRQ: '2019-03-15', clnx: '7' })).toStrictEqual({
+      key: 'CLRQ',
+      label: '成立日期',
+      value: '2019-03-15',
+      secondary: '成立 7 年'
+    });
+    const { filled, empty } = company(founded);
+    expect([...filled, ...empty].map(({ key }) => key)).toStrictEqual(['name', 'clrq']);
+  });
+
+  it('附注字段是 0 时照写；没有值（缺、null、空串、-9999）时只写本字段', () => {
+    expect(clrqRow({ clrq: '2026-05-20', clnx: 0 })?.secondary).toBe('成立 0 年');
+
+    const missing = [{}, { clnx: null }, { clnx: '' }, { clnx: -9999 }].map(note =>
+      clrqRow({ clrq: '2019-03-15', ...note })
+    );
+    const dateOnly = { key: 'clrq', label: '成立日期', value: '2019-03-15' };
+    expect(missing).toStrictEqual([dateOnly, dateOnly, dateOnly, dateOnly]);
+  });
+
+  it('本字段没有值时整行"-"、不写附注（不推算、不借附注字段的值）；不必显的进没有值的一组，同样没有附注', () => {
+    const undated = { key: 'clrq', label: '成立日期', value: null };
+    expect(clrqRow({ clrq: '', clnx: 7 })).toStrictEqual(undated);
+    // 属性里没有这个字段，必显的照样列出
+    expect(clrqRow({ clnx: 7 })).toStrictEqual(undated);
+
+    const { empty } = company({ opened: '', age: 3 });
+    expect(empty).toStrictEqual([{ key: 'opened', label: '启用日期', value: null }]);
+  });
+
+  it('附注没写前后的字时只写值', () => {
+    const opened = company({ opened: '2020-01-01', age: 6 }).filled.find(({ key }) => key === 'opened');
+
+    expect(opened?.secondary).toBe('6');
+  });
 });
 
 describe('产业面、产业点的详情字段', () => {

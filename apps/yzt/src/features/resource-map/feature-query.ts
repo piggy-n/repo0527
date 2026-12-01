@@ -14,7 +14,7 @@ import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import { type FeatureRecord, isFeatureGuid } from './api';
 import type { Resource, ResourceGeometry } from './catalog';
-import { type DetailField, type DetailSpec, detailSpecOf } from './detail-fields';
+import { type DetailField, type DetailNote, type DetailSpec, detailSpecOf } from './detail-fields';
 import { type FeatureFilter, featurePasses } from './feature-filter';
 import { formatFieldValue, plainText } from './field-format';
 import { isLabelLayer } from './labels';
@@ -720,7 +720,7 @@ export interface FeatureRow {
   readonly label: string | null;
   /** 没有值时为 null */
   readonly value: string | null;
-  /** 值下面灰色的第二行（面积的换算） */
+  /** 值下面灰色的第二行（面积的换算、登记的附注） */
   readonly secondary?: string;
 }
 
@@ -739,12 +739,19 @@ function plainRow(key: string, value: unknown): FeatureRow {
   return { key, label, value: isEmptyValue(value) ? null : plainText(value) };
 }
 
-// 登记的字段：叫法先用登记的，格式按登记的
-function registeredRow(field: DetailField, key: string, value: unknown): FeatureRow {
+// 附注的文字：附注字段没有值（isEmptyValue，0 有值）时为 undefined；照字段的值写，前端不推算
+function noteText(note: DetailNote, entries: FieldEntries): string | undefined {
+  const value = entries.get(note.field)?.value;
+  return isEmptyValue(value) ? undefined : `${note.prefix ?? ''}${plainText(value)}${note.suffix ?? ''}`;
+}
+
+// 登记的字段：叫法先用登记的，格式按登记的；本字段有值时附注放进第二行
+function registeredRow(field: DetailField, key: string, value: unknown, entries: FieldEntries): FeatureRow {
   const plain = plainRow(key, value);
   const label = field.label ?? plain.label;
   if (!field.format) {
-    return { ...plain, label };
+    const note = plain.value === null || !field.note ? undefined : noteText(field.note, entries);
+    return note === undefined ? { ...plain, label } : { ...plain, label, secondary: note };
   }
   const formatted = formatFieldValue(field.format, value);
   if (!formatted) {
@@ -800,9 +807,9 @@ export function featureRows(
       listed.add(field.field);
       const entry = entries.get(field.field);
       if (entry) {
-        add(registeredRow(field, entry.key, entry.value), field.always);
+        add(registeredRow(field, entry.key, entry.value, entries), field.always);
       } else if (field.always) {
-        add(registeredRow(field, field.field, null), true);
+        add(registeredRow(field, field.field, null, entries), true);
       }
     }
   }

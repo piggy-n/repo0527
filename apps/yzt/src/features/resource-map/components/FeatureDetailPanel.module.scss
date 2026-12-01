@@ -139,13 +139,13 @@
     color: var(--color-text-placeholder);
   }
 
-  // 有换算的值（面积）按词折行，数字不从中间断开
+  // 有换算（面积）、附注的值按词折行，数字不从中间断开
   .measured {
     word-break: normal;
   }
 }
 
-// 值下面灰色的换算
+// 值下面灰色的换算或附注
 .secondary {
   display: block;
   font-size: var(--font-size-xs);

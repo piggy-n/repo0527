@@ -114,7 +114,7 @@ function renderTitle(title: string, meta: string, actions: VNode[] = [], hint?: 
   );
 }
 
-// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算的（面积）下面再一行灰色的，数字不从中间断开
+// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算（面积）或附注的下面再一行灰色的，数字不从中间断开
 const renderRow = ({ key, label, value, secondary }: FeatureRow) => (
   <div key={key} class={styles.row}>
     <dt title={label ?? key}>{label ?? <span class={styles.code}>{key}</span>}</dt>
