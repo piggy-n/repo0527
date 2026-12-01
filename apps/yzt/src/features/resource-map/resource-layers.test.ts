@@ -1,10 +1,10 @@
 // @vitest-environment node
 import { featureFilter, type LayerSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
-import { NO_FILTER } from './feature-filter';
+import { featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import {
   addedCodes,
@@ -32,6 +32,23 @@ import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride } from './resource-symbols';
 import { resourceStyle } from './style-registry';
+
+// 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），别的资源照登记表
+const TAGS = vi.hoisted(() => ({
+  code: 'test_tags',
+  fields: [
+    { property: 'status', label: '状态', values: ['在用', '空置'] },
+    { property: 'tags', label: '标签', values: ['制造业', '汽车制造业', '通用设备制造业'], separator: '/' }
+  ]
+}));
+vi.mock('./filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('./filter-fields')>();
+  return {
+    ...actual,
+    registeredFieldOf: (code: string, id: string) =>
+      code === TAGS.code ? TAGS.fields.find(field => field.property === id) : actual.registeredFieldOf(code, id)
+  };
+});
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
 
@@ -742,6 +759,33 @@ describe('要素过滤（ADR 0173）', () => {
 
     expect(drawing(group, 'LineString', { ccn: '河流' })).toContain(labels);
     expect(drawing(group, 'LineString', { ccn: '水渠' })).not.toContain(labels);
+  });
+
+  it('多值字段按包含过滤：样式合法，组合取值里有一项勾着就画，一项是另一项的一部分时不误中；和单值字段同时满足；点选按同一个表达式', () => {
+    const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
+    const id = resourceSourceId(TAGS.code);
+    const filter = { status: ['在用'], tags: ['制造业', '汽车制造业'] };
+    const group = derive(withDisplay(tagged, TAGS.code, { filter }));
+
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+    const features = [
+      { status: '在用', tags: '汽车制造业/通用设备制造业' },
+      { status: '在用', tags: '通用设备制造业/制造业' },
+      { status: '在用', tags: '通用设备制造业' },
+      { status: '在用', tags: '新的行业/汽车' },
+      { status: '空置', tags: '汽车制造业' },
+      { status: '在用' }
+    ];
+    const drawn = features.map(properties => drawing(group, 'Polygon', properties).includes(id));
+    expect(drawn).toStrictEqual([true, true, false, false, false, false]);
+    expect(features.map(properties => featurePasses(TAGS.code, filter, properties))).toStrictEqual(drawn);
+    // 别的资源照常
+    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb');
+
+    // 一项都没勾时这一层不画，样式同样合法
+    const none = derive(withDisplay(tagged, TAGS.code, { filter: { tags: [] } }));
+    expect(validateStyleMin({ version: 8, sources: none.sources, layers: [...none.layers] })).toStrictEqual([]);
+    expect(drawing(none, 'Polygon', { tags: '汽车制造业' })).not.toContain(id);
   });
 
   it('目录到了以后按能过滤的字段整理存下的条件：去掉不认识的取值和字段，没有可过滤字段的资源不过滤', () => {

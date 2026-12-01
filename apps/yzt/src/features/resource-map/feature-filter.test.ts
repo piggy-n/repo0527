@@ -16,7 +16,7 @@ import {
   sameFilter,
   withFieldKept
 } from './feature-filter';
-import { CLASS_FIELD, type FilterField, filterFieldsOf } from './filter-fields';
+import { CLASS_FIELD, type FilterField, filterFieldsOf, pickValues } from './filter-fields';
 
 const SCHOOL = 'csxhjctb_xxa';
 
@@ -68,6 +68,12 @@ describe('能过滤的字段（ADR 0173）', () => {
     ]);
     expect(filterFieldsOf('bgdc_cjdcq')).toStrictEqual([]);
     expect(filterFieldsOf('没有这个资源')).toStrictEqual([]);
+  });
+
+  it('部分取值先后同全表，不按列出的先后；全表里没有的取值抛错', () => {
+    const all = ['在用', '在建', '空置'];
+    expect(pickValues(all, '空置', '在用')).toStrictEqual(['在用', '空置']);
+    expect(() => pickValues(all, '在用', '闲置')).toThrow('取值表里没有 闲置');
   });
 
   it('地类写编码、按一级类分组，历史地类一组，未匹配的地类单独一项；写了 only 的只列资源有的', () => {

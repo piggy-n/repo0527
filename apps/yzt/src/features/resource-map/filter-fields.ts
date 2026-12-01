@@ -36,7 +36,10 @@ export interface FilterField {
 interface RegisteredField {
   readonly property: string;
   readonly label: string;
+  /** 单值字段是整个取值，多值字段是拆开后的单项 */
   readonly values: readonly string[];
+  /** 多值字段：一个要素的几项用它连起来，按"包含"过滤，含一项勾着的取值就显示 */
+  readonly separator?: string;
 }
 
 // 学校的办学类型（type）：2026-11-02 探查的全部取值（学校面层 2025 年），按学段从低到高排；名称就是取值
@@ -68,13 +71,13 @@ const SCHOOL_KINDS: readonly string[] = [
   '其他'
 ];
 
-// 部分取值：只列资源实际有的，先后同全表
-function pickKinds(...values: readonly string[]): readonly string[] {
-  const missing = values.find(value => !SCHOOL_KINDS.includes(value));
+/** 部分取值：只列资源实际有的，先后同全表；全表里没有的取值抛错 */
+export function pickValues(all: readonly string[], ...values: readonly string[]): readonly string[] {
+  const missing = values.find(value => !all.includes(value));
   if (missing !== undefined) {
-    throw new Error(`学校的类型里没有 ${missing}`);
+    throw new Error(`取值表里没有 ${missing}`);
   }
-  return SCHOOL_KINDS.filter(value => values.includes(value));
+  return all.filter(value => values.includes(value));
 }
 
 // 用户 2026-11-24 确认先登记学校的 type（"只展示小学、大学"），叫"办学类型"：叫"类型"时和分类字段的"分类"分不清（同日用户选定）；
@@ -87,7 +90,8 @@ const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
       {
         property: 'type',
         label: '办学类型',
-        values: pickKinds(
+        values: pickValues(
+          SCHOOL_KINDS,
           '托儿所',
           '幼儿园',
           '幼儿园（含幼托）',
@@ -105,7 +109,7 @@ const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
   ]
 ]);
 
-/** 登记的字段的属性名和取值（不含兜底）：过滤表达式按它匹配 */
+/** 登记的字段的属性名、取值（不含兜底）和多值的分隔符：过滤表达式按它匹配 */
 export function registeredFieldOf(code: string, id: string): RegisteredField | undefined {
   return REGISTERED_FIELDS.get(code)?.find(field => field.property === id);
 }
