@@ -1,4 +1,5 @@
 import {
+  Color,
   type GeoJSONSourceSpecification,
   type LayerSpecification,
   validateStyleMin
@@ -8,6 +9,7 @@ import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '@/features/resource-map/catalog';
+import { classItems } from '@/features/resource-map/classification';
 import type { FeatureFilter } from '@/features/resource-map/feature-filter';
 import { pointsInBox } from '@/features/resource-map/feature-query';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
@@ -20,9 +22,10 @@ import {
 } from '@/features/resource-map/resource-layers';
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
 import { selectionGroup } from '@/features/resource-map/selection-style';
-import { resourceHighlightStyle } from '@/features/resource-map/style-registry';
-import { testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
+import { resourceHighlightStyle, resourceStyle } from '@/features/resource-map/style-registry';
+import { GREYED, testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
 import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
+import { required } from '@/shared/testing/required';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素、读画面，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -79,7 +82,7 @@ const AREAS: FeatureCollection = {
   }))
 };
 
-// 学校点：5 × 5 个，12 级时相距约 58 像素，按 cc 分四类
+// 学校点：5 × 5 个，12 级时相距约 58 像素，按 cc 分四类；每 6 个有一个停用（正中间的 12 号停用，点的叠加项的用例用）
 const POINT_CENTER: [number, number] = [119.5, 33];
 const POINT_SPACING = 0.02;
 const SCHOOL_CLASSES = ['08H212', '08H213', '08H214', '08H215'];
@@ -90,7 +93,11 @@ const POINTS: FeatureCollection = {
   type: 'FeatureCollection',
   features: Array.from({ length: 25 }, (_, index): Feature => ({
     type: 'Feature',
-    properties: { cc: SCHOOL_CLASSES[index % SCHOOL_CLASSES.length], guid: pointGuid(index) },
+    properties: {
+      cc: SCHOOL_CLASSES[index % SCHOOL_CLASSES.length],
+      guid: pointGuid(index),
+      status: index % 6 === 0 ? '停用' : '在用'
+    },
     geometry: {
       type: 'Point',
       coordinates: [
@@ -661,6 +668,86 @@ describe('点的形状（ADR 0159）', () => {
       expect(ctx.errors).toStrictEqual([]);
     }
   );
+});
+
+// 颜色换成读出的像素（不透明的颜色，0～255）
+function rgbaOf(value: string): number[] {
+  const parsed = Color.parse(value);
+  if (!parsed) {
+    throw new Error(`颜色 ${value} 解析不了`);
+  }
+  return [parsed.r, parsed.g, parsed.b, parsed.a].map(channel => Math.round(channel * 255));
+}
+
+// 学校点一类的默认颜色
+function schoolColor(key: string): string {
+  const rule = resourceStyle(XXP).color;
+  return required(rule && classItems(rule).find(item => item.key === key), `学校点的 ${key} 类`).color;
+}
+
+// 第 index 个学校点在屏幕上的位置
+function projectedPoint(map: MapLibreMap, index: number) {
+  const geometry = required(POINTS.features[index], `第 ${index} 个点`).geometry;
+  const [lng = 0, lat = 0] = geometry.type === 'Point' ? geometry.coordinates : [];
+  return map.project([lng, lat]);
+}
+
+// 点中心的一个像素
+async function centerPixel(map: MapLibreMap, index: number): Promise<number[]> {
+  const at = projectedPoint(map, index);
+  return [...(await pixelsAt(map, at.x, at.y, 0.5))];
+}
+
+describe('点的叠加项', () => {
+  // 学校点登记"停用"：按 status 把点的填充换成灰色
+  const overlaysOf = testOverlaysOf({ [XXP]: [GREYED] });
+  const GREY = rgbaOf('#9AA0A6');
+
+  it('改色：命中的点画成灰色，别的点照旧按类别上色；只有主图层，查到的点不变，没有报错', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+    const rendered = nextRender(map, '改色后渲染完成');
+    session.style.setGroup('resources', groupOf({}, STATE, overlaysOf));
+    // 样式没变时也要画一帧：等的是 idle，否则改坏的代码会超时而不是断言失败
+    map.triggerRepaint();
+    await rendered;
+
+    // 正中间的 12 号停用（08H212 类），右边的 13 号在用（08H213 类）
+    expect(difference(await centerPixel(map, CENTER_POINT), GREY)).toBeLessThanOrEqual(12);
+    const beside = await centerPixel(map, CENTER_POINT + 1);
+    expect(difference(beside, rgbaOf(schoolColor('08H213')))).toBeLessThanOrEqual(12);
+    expect(difference(beside, GREY)).toBeGreaterThan(40);
+    const ids = map.getStyle().layers.map(({ id }) => id);
+    expect(ids.filter(id => id.startsWith(`resources-${XXP}`))).toStrictEqual([`resources-${XXP}`]);
+    expect(renderedGuids(map.queryRenderedFeatures({ layers: [`resources-${XXP}`] }))).toHaveLength(25);
+    expect(ctx.uncaught).toStrictEqual([]);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('选中高亮：停用的点选中时仍是灰色，描边是红色', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, session } = ctx;
+    const resource = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+    const feature = required(POINTS.features[CENTER_POINT], '正中间的点');
+    await nextRender(map, '首次渲染完成');
+    const rendered = nextRender(map, '选中停用的点');
+    session.style.setGroups({
+      resources: groupOf({}, STATE, overlaysOf),
+      selection: selectionGroup(
+        { feature, point: color => resourceHighlightStyle(resource, color, undefined, undefined, overlaysOf) },
+        false
+      )
+    });
+    await rendered;
+
+    expect(map.queryRenderedFeatures({ layers: ['selection-point'] })).toHaveLength(1);
+    expect(difference(await centerPixel(map, CENTER_POINT), GREY)).toBeLessThanOrEqual(12);
+    const at = projectedPoint(map, CENTER_POINT);
+    expect(reddish(await pixelsAt(map, at.x, at.y - 9, 5))).toBeGreaterThan(0);
+    expect(reddish(await pixelsAt(map, at.x, at.y + 9, 5))).toBeGreaterThan(0);
+    expect(ctx.errors).toStrictEqual([]);
+  });
 });
 
 describe('要素过滤（ADR 0173）', () => {

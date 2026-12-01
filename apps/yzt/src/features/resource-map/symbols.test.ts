@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { featureFilter, type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import {
+  type ExpressionSpecification,
+  featureFilter,
+  type StyleSpecification,
+  validateStyleMin
+} from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { type ClassItem, type ColorRule, legacyItem, symbolClasses } from './classification';
 import { BLANK_PATTERN_IMAGE_ID, patternImageId } from './fill-patterns';
@@ -14,6 +19,7 @@ import {
   normalizeSize,
   parseSize,
   pointIconSize,
+  type PointTint,
   type ResourceSymbol,
   resolveSymbol,
   sizeCurve,
@@ -21,7 +27,8 @@ import {
   type ResourceLayerPart,
   type ResourceStyleLayers,
   sizeStops,
-  symbolLayers
+  symbolLayers,
+  tintedColor
 } from './symbols';
 import { paintValueOf } from './test-expression';
 
@@ -443,6 +450,80 @@ describe('classifiedLayers', () => {
       'resources-shape-star'
     ]);
     expect(validate(layers)).toStrictEqual([]);
+  });
+});
+
+// 两项改色：停用的灰，标记的黑
+const STOPPED: PointTint = { condition: ['==', ['get', 'status'], '停用'], color: '#9AA0A6' };
+const MARKED: PointTint = { condition: ['==', ['get', 'mark'], '是'], color: '#000000' };
+
+// 点的主图层
+function symbolPart(layers: ResourceStyleLayers) {
+  const part = main(layers);
+  if (part?.type !== 'symbol') {
+    throw new Error('主图层不是 symbol');
+  }
+  return part;
+}
+
+// 点的填充色按 MapLibre 的语义对一个要素求值
+const fillOf = (layers: ResourceStyleLayers, properties: Record<string, string>) =>
+  paintValueOf('symbol', 'icon-color', symbolPart(layers).paint['icon-color'], properties);
+
+describe('点的改色', () => {
+  it('tintedColor：没有改色时原样返回；按给出的先后平铺成一个 case，都不命中的是原来的颜色', () => {
+    const match: ExpressionSpecification = ['match', ['get', 'ccn'], '河流', '#1E88E5', '#2F80ED'];
+
+    expect(tintedColor('#D9433F', [])).toBe('#D9433F');
+    expect(tintedColor(match, [])).toBe(match);
+    expect(tintedColor('#D9433F', [STOPPED])).toStrictEqual(['case', STOPPED.condition, '#9AA0A6', '#D9433F']);
+    expect(tintedColor(match, [STOPPED, MARKED])).toStrictEqual([
+      'case',
+      STOPPED.condition,
+      '#9AA0A6',
+      MARKED.condition,
+      '#000000',
+      match
+    ]);
+  });
+
+  it('统一样式、分类样式的点：命中的点是改过的颜色，不命中的照旧按取值；几项都命中时取在前的一项', () => {
+    const uniform = symbolLayers(POINT, undefined, [STOPPED, MARKED]);
+
+    expect(fillOf(uniform, { status: '停用' })).toStrictEqual(color('#9AA0A6'));
+    expect(fillOf(uniform, { mark: '是' })).toStrictEqual(color('#000000'));
+    expect(fillOf(uniform, { status: '停用', mark: '是' })).toStrictEqual(color('#9AA0A6'));
+    expect(fillOf(uniform, { status: '在用' })).toStrictEqual(color(POINT.fillColor));
+    expect(fillOf(uniform, {})).toStrictEqual(color(POINT.fillColor));
+
+    const symbols = bySymbol({ 河流: { ...POINT, fillColor: '#1E88E5' } }, POINT);
+    const classified = classifiedLayers(CLASSES, symbols, undefined, [STOPPED]);
+    expect(fillOf(classified, { ccn: '河流', status: '停用' })).toStrictEqual(color('#9AA0A6'));
+    expect(fillOf(classified, { ccn: '河流' })).toStrictEqual(color('#1E88E5'));
+    expect(fillOf(classified, { ccn: '水渠', status: '在用' })).toStrictEqual(color(POINT.fillColor));
+    expect(validate(classified)).toStrictEqual([]);
+  });
+
+  it('只换填充：形状、大小、偏移、描边、图片和不改色时一样；选中高亮时描边是高亮色、填充仍按改色；面、线不受影响', () => {
+    const symbols = bySymbol({ 河流: { ...POINT, shape: 'pin', size: 'L', strokeWidth: 3 } }, POINT);
+    const plain = classifiedLayers(CLASSES, symbols);
+    const tinted = classifiedLayers(CLASSES, symbols, undefined, [STOPPED]);
+
+    expect(symbolPart(tinted).layout).toStrictEqual(symbolPart(plain).layout);
+    expect({ ...symbolPart(tinted).paint, 'icon-color': null }).toStrictEqual({
+      ...symbolPart(plain).paint,
+      'icon-color': null
+    });
+    expect(tinted.images).toStrictEqual(plain.images);
+
+    const highlight = symbolLayers(POINT, '#f5222d', [STOPPED]);
+    expect(symbolPart(highlight).paint['icon-halo-color']).toBe('#f5222d');
+    expect(fillOf(highlight, { status: '停用' })).toStrictEqual(color('#9AA0A6'));
+    expect(fillOf(highlight, { status: '在用' })).toStrictEqual(color(POINT.fillColor));
+    expect(validate(highlight)).toStrictEqual([]);
+
+    expect(symbolLayers(FILL, undefined, [STOPPED])).toStrictEqual(symbolLayers(FILL));
+    expect(symbolLayers(LINE, '#f5222d', [STOPPED])).toStrictEqual(symbolLayers(LINE));
   });
 });
 

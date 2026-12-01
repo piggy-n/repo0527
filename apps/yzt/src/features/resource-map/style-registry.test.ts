@@ -14,6 +14,7 @@ import {
   overlayStyleLayers,
   pointLooks,
   pointMarkOf,
+  pointTints,
   resourceHighlightStyle,
   type ResourceStyle,
   resourceStyle,
@@ -26,7 +27,8 @@ import {
   themeStyle
 } from './style-registry';
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
-import { VACANT } from './test-overlays';
+import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import { overlayCondition, type ValueOverlay } from './value-overlays';
 import { NAMED_STYLE, THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
   colorOf,
@@ -831,5 +833,59 @@ describe('叠加项的发布默认', () => {
     const user = overlayStyleLayers(fill, VACANT, changed, published);
     expect(paintOf(user, 'overlay-vacant')).toHaveProperty('line-dasharray');
     expect(paintOf(user, 'overlay-vacant-badge')).toMatchObject({ 'icon-color': '#0000FF' });
+  });
+});
+
+// 选中高亮的填充色按要素求值
+const iconColor = (style: ReturnType<typeof resourceHighlightStyle>, properties: Record<string, string>) =>
+  String(paintValueOf('symbol', 'icon-color', style?.paint['icon-color'], properties));
+
+// 改色的颜色，按登记的先后
+const tintColors = (...args: Parameters<typeof pointTints>) => pointTints(...args).map(tint => tint.color);
+
+describe('点的改色', () => {
+  const school = resource('csxhjctb_xxp', 'circle', 3);
+  const MARKED: ValueOverlay = {
+    id: 'marked',
+    label: '标记',
+    property: 'mark',
+    values: ['是'],
+    outline: null,
+    badge: null,
+    tint: { color: '#000000' }
+  };
+  const overlaysOf = testOverlaysOf({ csxhjctb_xxp: [GREYED, MARKED], bgdc_dltb: [GREYED] });
+
+  it('按登记的先后给出命中条件和颜色；发布默认叠在登记上，用户覆盖再叠上去，和样式方式无关；面、没登记改色的点为空', () => {
+    expect(pointTints(school, undefined, undefined, overlaysOf)).toStrictEqual([
+      { condition: overlayCondition(GREYED), color: '#9AA0A6' },
+      { condition: overlayCondition(MARKED), color: '#000000' }
+    ]);
+    const published: ResourceStyle = {
+      ...resourceStyle(school.code),
+      symbols: { overlays: { greyed: { tint: { fillColor: '#808080' } } } }
+    };
+    expect(tintColors(school, undefined, published, overlaysOf)).toStrictEqual(['#808080', '#000000']);
+    const override = { mode: 'uniform', overlays: { greyed: { tint: { fillColor: '#FF0000' } } } } as const;
+    expect(tintColors(school, override, published, overlaysOf)).toStrictEqual(['#FF0000', '#000000']);
+    // 别的部分记下的颜色不用在改色上
+    const badgeOnly = { overlays: { greyed: { badge: { fillColor: '#FF0000' } } } };
+    expect(tintColors(school, badgeOnly, undefined, overlaysOf)).toStrictEqual(['#9AA0A6', '#000000']);
+
+    expect(pointTints(resource('bgdc_dltb', 'fill'), undefined, undefined, overlaysOf)).toStrictEqual([]);
+    expect(pointTints(school, undefined, undefined, testOverlaysOf({ csxhjctb_xxp: [VACANT] }))).toStrictEqual([]);
+  });
+
+  it('选中高亮：命中改色的点仍是改过的颜色，描边换成高亮色；不传登记时用登记表', () => {
+    const plain = resourceHighlightStyle(school, '#f5222d', undefined, undefined, testOverlaysOf({}));
+    const highlight = resourceHighlightStyle(school, '#f5222d', undefined, undefined, overlaysOf);
+
+    expect(iconColor(highlight, { cc: '08H213', status: '停用' })).toBe(color('#9AA0A6'));
+    expect(iconColor(highlight, { cc: '08H213', mark: '是' })).toBe(color('#000000'));
+    expect(iconColor(highlight, { cc: '08H213' })).toBe(iconColor(plain, { cc: '08H213' }));
+    expect(highlight?.paint['icon-halo-color']).toBe('#f5222d');
+    expect(highlight?.layout).toStrictEqual(plain?.layout);
+    // 登记表里学校点没有叠加项，和不改色时一样
+    expect(resourceHighlightStyle(school, '#f5222d')).toStrictEqual(plain);
   });
 });

@@ -2,23 +2,29 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import { required } from '@/shared/testing/required';
+import type { ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
-import { filterFieldsOf } from './filter-fields';
+import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { overlayFieldOf } from './legend';
 import { maxHaloWidth, shapeImageId, shapeImages } from './point-shapes';
 import { validateCatalog } from './resource-layers';
-import { BUILDING, EMERGING, VACANT } from './test-overlays';
+import { BUILDING, EMERGING, GREYED, VACANT } from './test-overlays';
+import { OVERLAY_PARTS, type OverlayPart } from './resource-symbols';
 import type { ResourceLayerPart, ResourceSymbol } from './symbols';
 import {
   BADGE_RADIUS,
   DEFAULT_OVERLAY_OUTLINE,
+  drawsTint,
   OVERLAY_COLOR,
+  OVERLAY_FIELDS,
   overlayBadge,
   overlayBaseSymbol,
   overlayCodes,
   overlayCondition,
   overlayIdOfSuffix,
   overlayLayers,
+  overlayMatcher,
   overlayOutline,
   overlayPartOverride,
   overlaySuffix,
@@ -31,7 +37,7 @@ function passes(condition: ExpressionSpecification, properties: Record<string, u
   return featureFilter(condition, 'filter').filter({ zoom: 0 }, { type: 3, properties });
 }
 
-function symbolOf(overlay: ValueOverlay, part: 'outline' | 'badge'): ResourceSymbol | null {
+function symbolOf(overlay: ValueOverlay, part: OverlayPart): ResourceSymbol | null {
   return overlayBaseSymbol('fill', overlay, part);
 }
 
@@ -69,6 +75,24 @@ describe('命中的条件', () => {
 
     expect(condition).toStrictEqual(['boolean', false]);
     expect(passes(condition, { status: '空置' })).toBe(false);
+  });
+
+  it('overlayMatcher 和图层同一个条件：单值、多值按"包含"，不命中名称里带着它的取值，没有属性、数字不命中', () => {
+    const vacant = overlayMatcher(VACANT);
+    const tagged = overlayMatcher({ ...VACANT, property: 'tags', values: ['优质'], separator: '/' });
+
+    expect([{ status: '空置' }, { status: '在用' }, {}, { status: 0 }].map(vacant)).toStrictEqual([
+      true,
+      false,
+      false,
+      false
+    ]);
+    expect([{ tags: '优质' }, { tags: '高新/优质' }, { tags: '非优质' }, {}].map(tagged)).toStrictEqual([
+      true,
+      true,
+      false,
+      false
+    ]);
   });
 });
 
@@ -108,11 +132,35 @@ describe('默认的描边和徽标', () => {
   });
 
   it('覆盖里只用这个部分能调的字段，存下的别的字段不使用', () => {
-    const stored = { outlineColor: '#000', fillStyle: 'solid', fillColor: '#FFF' } as const;
+    const stored = { outlineColor: '#000', fillStyle: 'solid', fillColor: '#FFF', size: 'L' } as const;
 
     expect(overlayPartOverride('outline', stored)).toStrictEqual({ outlineColor: '#000' });
     expect(overlayPartOverride('badge', stored)).toStrictEqual({ fillColor: '#FFF' });
+    expect(overlayPartOverride('tint', stored)).toStrictEqual({ fillColor: '#FFF' });
     expect(overlayPartOverride('badge', undefined)).toBeUndefined();
+  });
+
+  it('改色只对点：M 档的圆、白色 1 像素描边，只有填充色能调；面、线、没写改色的为 null，没有默认的改色', () => {
+    expect(overlayBaseSymbol('circle', GREYED, 'tint')).toStrictEqual({
+      geometry: 'circle',
+      shape: 'circle',
+      size: 'M',
+      fillColor: '#9AA0A6',
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(OVERLAY_FIELDS.tint).toStrictEqual(['fillColor']);
+    expect(symbolOf(GREYED, 'tint')).toBeNull();
+    expect(overlayBaseSymbol('line', GREYED, 'tint')).toBeNull();
+    expect(overlayBaseSymbol('circle', VACANT, 'tint')).toBeNull();
+    // 点上不画描边
+    expect(overlayBaseSymbol('circle', GREYED, 'outline')).toBeNull();
+    expect(overlayBaseSymbol('circle', VACANT, 'outline')).toBeNull();
+
+    expect(drawsTint('circle', GREYED)).toBe(true);
+    expect(drawsTint('fill', GREYED)).toBe(false);
+    expect(drawsTint('line', GREYED)).toBe(false);
+    expect(drawsTint('circle', VACANT)).toBe(false);
   });
 });
 
@@ -228,8 +276,45 @@ describe('叠加项的图层', () => {
   });
 });
 
+// 登记了叠加项的资源在目录里的几何：登记时加在这里，按它校验图层、检查每一项画不画得出东西
+const OVERLAY_GEO_TYPES: Readonly<Record<string, ResourceTreeLayer['geoType']>> = { csxhjctb_cya: 'Polygon' };
+
+const GEO_CATALOG = buildCatalog([
+  {
+    code: null,
+    name: '登记了叠加项的资源',
+    children: Object.entries(OVERLAY_GEO_TYPES).map(([code, geoType]) => ({
+      code,
+      name: code,
+      geoType,
+      yearList: [2026]
+    }))
+  }
+]);
+
+const geometryOf = (code: string) => required(GEO_CATALOG.resources.get(code), `${code} 的几何`).geometry;
+
 describe('登记的叠加项', () => {
   const registered = overlayCodes().map(code => [code, valueOverlaysOf(code)] as const);
+
+  it('登记了叠加项的资源都写了几何，表里没有多余的', () => {
+    expect(Object.keys(OVERLAY_GEO_TYPES).toSorted()).toStrictEqual(overlayCodes().toSorted());
+  });
+
+  it('每一项在资源的几何上画得出东西，不写用不上的部分：改色只对点，点上不画描边', () => {
+    const problems = registered.flatMap(([code, overlays]) => {
+      const geometry = geometryOf(code);
+      return overlays.flatMap(overlay => [
+        ...(OVERLAY_PARTS.every(part => overlayBaseSymbol(geometry, overlay, part) === null)
+          ? [`${code} ${overlay.id}：什么也不画`]
+          : []),
+        ...(overlay.tint !== undefined && geometry !== 'circle' ? [`${code} ${overlay.id}：改色只对点`] : []),
+        ...(geometry === 'circle' && overlay.outline ? [`${code} ${overlay.id}：点上不画描边`] : [])
+      ]);
+    });
+
+    expect(problems).toStrictEqual([]);
+  });
 
   it('id 是小写字母开头的小写字母和数字（覆盖的键、图层 ID 的一段），同一资源里不重复；名称不重复', () => {
     const problems = registered.flatMap(([code, overlays]) => {
@@ -264,16 +349,8 @@ describe('登记的叠加项', () => {
     expect(problems).toStrictEqual([]);
   });
 
-  it('叠加项的图层和资源的图层一起通过 MapLibre 的校验，登记了专题的资源每个专题都是', () => {
-    const catalog = buildCatalog([
-      {
-        code: null,
-        name: '登记了叠加项的资源',
-        children: overlayCodes().map(code => ({ code, name: code, geoType: 'Polygon', yearList: [2026] }))
-      }
-    ]);
-
-    expect(validateCatalog(catalog, 'http://localhost/tiles/')).toStrictEqual(new Map());
+  it('叠加项的图层和资源的图层一起通过 MapLibre 的校验（按资源的几何），登记了专题的资源每个专题都是', () => {
+    expect(validateCatalog(GEO_CATALOG, 'http://localhost/tiles/')).toStrictEqual(new Map());
   });
 
   it('属性登记了过滤字段时，取值都在过滤字段的取值里（图例按它淡显叠加项，叫法和取值一致）', () => {
@@ -325,5 +402,20 @@ describe('登记的叠加项', () => {
       }
     ]);
     expect(valueOverlaysOf('csxhjctb_cyp')).toStrictEqual([]);
+  });
+
+  it('属性登记了过滤字段时，分隔符和过滤字段一样（同一个属性按同样的"包含"匹配；分类字段是整值）', () => {
+    const problems = registered.flatMap(([code, overlays]) =>
+      overlays.flatMap(({ id, property, separator }) => {
+        const fieldId = overlayFieldOf(code, property);
+        if (fieldId === null) {
+          return [];
+        }
+        const expected = fieldId === CLASS_FIELD ? undefined : registeredFieldOf(code, fieldId)?.separator;
+        return separator === expected ? [] : [`${code} ${id}：分隔符 ${separator} 和过滤字段的 ${expected} 不同`];
+      })
+    );
+
+    expect(problems).toStrictEqual([]);
   });
 });

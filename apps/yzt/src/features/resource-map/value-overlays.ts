@@ -1,4 +1,4 @@
-import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
+import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import type { ResourceGeometry } from './catalog';
 import { containsCondition, matchExpression } from './match-expression';
@@ -23,8 +23,8 @@ import {
   type SymbolSize
 } from './symbols';
 
-// 叠加项：按另一个字段的取值，在资源本来的符号上再叠一条描边（如产业面的利用状态），可选地加一个徽标。填充照旧按当前的配色，
-// 命中的要素另外画；按 code 登记，一个资源一行。只叠在面上，面默认不画徽标；点的小标还没做，点资源登记了也不画。
+// 叠加项：按另一个字段的取值，在资源本来的符号上叠加：面上叠一条描边（如产业面的利用状态），可选地加一个徽标，填充照旧按当前的配色，
+// 命中的要素另外画；点上改色，命中的点只换填充；线不画。按 code 登记，一个资源一行。面默认不画徽标；点的小标还没做。
 // 这里不导入样式登记表、过滤字段，它们都能导入这里，不形成导入环；条件和过滤共用 match-expression.ts 的写法
 
 /** 叠加的描边：画在图斑里面，下面衬一条白色实线，压在同色的填充上也看得见 */
@@ -40,6 +40,11 @@ export interface OverlayBadge {
   readonly color: string;
   /** 徽标中间的一个字，白色普惠体中粗；没有时只有形状 */
   readonly text?: string;
+}
+
+/** 点的改色：命中的点只把填充换成这个颜色 */
+export interface OverlayTint {
+  readonly color: string;
 }
 
 /** 一个叠加项 */
@@ -60,6 +65,8 @@ export interface ValueOverlay {
   readonly casing?: boolean;
   /** 徽标；不写、null 都不画（面上不画徽标，用户 2026-12-06） */
   readonly badge?: OverlayBadge | null;
+  /** 改色（只对点）：命中的点的填充换成这个颜色；不写不改色（和描边、徽标不同，没有默认的改色） */
+  readonly tint?: OverlayTint;
 }
 
 /** 按资源给出叠加项；推导函数用它作默认参数，测试注入自己的登记 */
@@ -133,10 +140,11 @@ export function overlayCasing(overlay: ValueOverlay): boolean {
   return overlay.casing ?? true;
 }
 
-/** 两个部分能调的字段：描边是面的描边方式、颜色、宽度，徽标只有颜色（带字时形状固定，免得字放歪） */
+/** 三个部分能调的字段：描边是面的描边方式、颜色、宽度，徽标（带字时形状固定，免得字放歪）、改色只有颜色 */
 export const OVERLAY_FIELDS: Readonly<Record<OverlayPart, readonly SymbolField[]>> = {
   outline: ['outlineDash', 'outlineColor', 'outlineWidth'],
-  badge: ['fillColor']
+  badge: ['fillColor'],
+  tint: ['fillColor']
 };
 
 /** 覆盖里这个部分能调的字段：存下的别的字段原样留着，推导时不使用 */
@@ -178,15 +186,40 @@ export function overlayCondition({ property, values, separator }: ValueOverlay):
   return typeof condition === 'boolean' ? ['boolean', condition] : condition;
 }
 
+/** 这个叠加项在这种几何上改不改色：只对点、登记了改色时（覆盖改不出"不改色"，只能换颜色） */
+export function drawsTint(geometry: ResourceGeometry, overlay: ValueOverlay): boolean {
+  return geometry === 'circle' && overlay.tint !== undefined;
+}
+
+/** 要素命不命中这个叠加项：和图层同一个条件，按 style-spec 求值（地图以外一律这样，map.md）；打印的图例认改色的点用 */
+export function overlayMatcher(overlay: ValueOverlay): (properties: Readonly<Record<string, unknown>>) => boolean {
+  const compiled = featureFilter(overlayCondition(overlay), 'filter');
+  return properties => compiled.filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+}
+
 /**
  * 一个部分的代码默认符号，编辑、覆盖和预览都按现有的符号走：描边是无填充的面，只有描边的三个字段有用；
- * 徽标是点，只有填充色有用，白色 1 像素描边。只叠在面上，别的几何、不画的部分为 null
+ * 徽标是点，只有填充色有用，白色 1 像素描边；改色是点（M 档的圆、白色 1 像素描边，同点的默认样子），只有填充色有用。
+ * 描边、徽标只叠在面上，改色只在点上；别的几何、不画的部分为 null
  */
 export function overlayBaseSymbol(
   geometry: ResourceGeometry,
   overlay: ValueOverlay,
   part: OverlayPart
 ): ResourceSymbol | null {
+  if (part === 'tint') {
+    const tint = drawsTint(geometry, overlay) ? overlay.tint : undefined;
+    return tint
+      ? {
+          geometry: 'circle',
+          shape: 'circle',
+          size: 'M',
+          fillColor: tint.color,
+          strokeColor: '#FFFFFF',
+          strokeWidth: 1
+        }
+      : null;
+  }
   if (geometry !== 'fill') {
     return null;
   }
@@ -235,7 +268,8 @@ const NO_LAYERS: ResourceStyleLayers = { parts: [], images: {} };
  * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：
  * 描边宽度大于 0 时是白色实线的衬底（登记了 casing: false 时没有）和描边，都内收（MVT 的外环顺时针，正偏移朝内），
  * 不压到相邻的图斑，线型是常量、实线不设（ADR 0046）；登记了徽标时是一个 symbol 图层，SDF 形状（ADR 0159）和字都
- * 不参与碰撞，不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
+ * 不参与碰撞，不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空，
+ * 点的改色在点图层的 icon-color 里（symbols.ts 的 tintedColor），不加图层
  */
 export function overlayLayers(
   geometry: ResourceGeometry,

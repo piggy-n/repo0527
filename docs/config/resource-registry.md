@@ -15,7 +15,7 @@
 | 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查，多值字段加分隔符 `separator`；可以另加取值的分组 `groups`、新出现时的默认勾选 `initial`、兜底一项的叫法 `otherLabel`；不会小于 0 的数值字段（人数、金额）可以登记成分档 `ranges`；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173、0177 |
 | 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、附注、隐藏的字段、警示条；见"详情字段怎么选" | 0047、0177 |
 | 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | 0177 |
-| 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边（徽标要登记才画）；见"叠加项怎么登记" | 0178 |
+| 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边（徽标要登记才画），给点改色；见"叠加项怎么登记" | 0178 |
 | 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
 | 默认符号 | `src/features/resource-map/resource-symbol-defaults.json` | 只由 `symbols:import` 写入（[storage.md](../modules/storage.md)"发布的默认符号"） | 0154 |
 | 规则清单 | `style-registry.test.ts` 的 `RULE_CODES`，`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`，`tools/probe-resource-classes/tile-check.test.ts` 里 `rules` 的个数 | 加、删分类规则时三处一起改，测试保证和登记表一致 | 0123 |
@@ -170,7 +170,7 @@ ADR 0173 的规则：
 
 ### 叠加项怎么登记
 
-按另一个属性的取值，在资源本来的符号上再叠一条描边，登记了徽标时再叠一个徽标（产业面的利用状态：在用、在建、空置三种轮廓，ADR 0178）。填充照旧按当前的配色和专题，图例里在类别后面多一行，样式设置里多一块。在 `value-overlays.ts` 的 `VALUE_OVERLAYS` 登记，一个资源一行，几项按图例上的先后：
+按另一个属性的取值，在资源本来的符号上再叠一条描边，登记了徽标时再叠一个徽标（产业面的利用状态：在用、在建、空置三种轮廓，ADR 0178），填充照旧按当前的配色和专题；点上改色，命中的点只换填充。图例里在类别后面多一行，样式设置里多一块。在 `value-overlays.ts` 的 `VALUE_OVERLAYS` 登记，一个资源一行，几项按图例上的先后：
 
 | 项 | 写法 | 不写时 |
 |---|---|---|
@@ -182,15 +182,18 @@ ADR 0173 的规则：
 | `outline` | 描边 `{ color, width, dash }`，宽度写档位或像素；`null` 不画 | `OVERLAY_COLOR`（`#D6004A`）的 XL 档（2.4 像素）虚线 |
 | `badge` | 徽标 `{ shape, color, text? }`；`null` 不画 | 不画 |
 | `casing` | `false` 时描边下面不衬白线 | 衬白线 |
+| `tint` | 改色 `{ color }`，只对点：命中的点只把填充换成这个颜色，形状、大小、描边不变 | 不改色（没有默认） |
 
 - 地图上：描边下面衬一条比它宽 2 像素的白色实线（`casing: false` 时不衬），两层同一条中线、往图斑里收，不压到相邻的图斑；徽标直径 16，不随级别变，放在每块瓦片里的不可达极点，字是白色普惠体中粗 10 号，不参与碰撞
 - 图层：`resources-<code>-overlay-<id>-casing`（衬白线时）、`resources-<code>-overlay-<id>`、`resources-<code>-overlay-<id>-badge`（有徽标时），接在资源自己的图层后面，过滤、级别、透明度跟着资源；不是资源本身的图层（`isResourceBodyLayer` 为 false），点在描边、徽标上也选中这个图斑，框选的估数不算
-- 只叠在面上：点、线登记了也不画
+- 几何：面是描边、徽标；点是改色；线都不画。点上描边、徽标不画，写 `null` 或不写
+- 点上：改色包在资源主图层和选中高亮的 `icon-color` 里（`['case', 命中, 颜色, …, 原来的]`，几项都命中时取登记在前的一项），不另加图层，本体图层、框选估数、标注、点选、三维插槽都不变；透明度、过滤照旧。图例一行是改过颜色的 M 档圆点（不跟各类的形状）
 - 同一属性上几项的取值不重叠，一个要素最多命中一项，免得几个徽标叠在同一处；写了 `separator` 的多值属性上，取值不同的几项也会命中同一个要素，同一个多值属性只登记一项
-- 能改的（`OVERLAY_FIELDS`）：描边是线型、颜色、宽度，徽标只有颜色；改动记在符号覆盖的 `overlays`，和样式方式、专题无关
+- 能改的（`OVERLAY_FIELDS`）：描边是线型、颜色、宽度，徽标、改色只有颜色；改动记在符号覆盖的 `overlays`（部分是 `outline`、`badge`、`tint`），和样式方式、专题无关
 - 过滤：属性能过滤时（登记的字段按属性名，分类字段按基本专题规则的属性），过滤把命中的取值都滤掉了，图例里这一行淡显，打印的图例不列
+- 打印：打印的图例对资源本体图层上的点按命中条件认出改色（`overlayMatcher`，同图层的条件），改色的点不算它的类别；画面里只有改色的点时只列叠加项那几行
 - 叫法：名称用命中的取值（"空置"）；不在 `label-fields.test.ts` 的叫法检查里
-- 登记检查（`value-overlays.test.ts` 的"登记的叠加项"）：id 合要求、不重复，名称不重复；取值不为空、不重复，同一属性上的几项取值不重复，只比较整个取值，查不出多值属性上命中同一个要素的几项；叠加项的图层和资源的图层一起通过 MapLibre 的校验，登记了专题的每个专题都是（登记的资源都按面校验）；属性能过滤时，取值都在过滤字段的取值里
+- 登记检查（`value-overlays.test.ts` 的"登记的叠加项"）：登记了叠加项的资源把几何写进 `OVERLAY_GEO_TYPES`，按它校验；id 合要求、不重复，名称不重复；取值不为空、不重复，同一属性上的几项取值不重复，只比较整个取值，查不出多值属性上命中同一个要素的几项；每一项在资源的几何上画得出东西，改色只在点上，点上不写描边；叠加项的图层和资源的图层一起通过 MapLibre 的校验，登记了专题的每个专题都是；属性能过滤时，取值都在过滤字段的取值里，多值属性的分隔符和过滤字段一样（分类字段不写）
 - 目录到达时的校验（`validateCatalog`）连同叠加项的图层一起校验
 - `symbols:import` 不导入叠加项的样式（报告里写跳过），现在的发布默认里有的原样写回
 
@@ -334,6 +337,7 @@ it('覆盖检查', () => {
 - 改了分档的边界：存下的这一档的勾选不再认（键按上下限写），不用升偏好的版本
 - 改了编码的资源：旧 `code` 的登记（规则、标注、过滤、详情、专题、叠加项、例外、最小级别）改成新的，不留两份
 - 专题、叠加项的 `id` 是存下的覆盖的键：登记后不改名、不复用；去掉的专题、叠加项，存下的覆盖保留、不生效，不用升偏好的版本
+- 登记了叠加项的资源：几何写进 `value-overlays.test.ts` 的 `OVERLAY_GEO_TYPES`
 - 登记了过滤字段、详情字段、专题、叠加项的，对应的登记检查（`filter-fields.test.ts`、`detail-fields.test.ts`、`style-registry.test.ts`、`value-overlays.test.ts`）和叫法检查（`label-fields.test.ts`）通过
 - 第 1 级检查通过（`pnpm typecheck`、`pnpm lint`、`pnpm test:changed`），故意删掉一条新规则时测试因断言失败
 - backlog 记下：后端的问题（报错、列着却是空的年份、名称的笔误），没做的枚举和最小显示级别，没在页面上看过的

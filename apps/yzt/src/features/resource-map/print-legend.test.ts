@@ -22,7 +22,8 @@ import {
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
-import { testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import type { ValueOverlay } from './value-overlays';
 
 // 每次求交时区划有几个顶点、裁了几次区划：区划边界上万个坐标，每个要素都对着整个边界求交要几秒，
 // 精确裁剪整个区划也要近 200 毫秒（ADR 0174 审查）
@@ -339,6 +340,17 @@ const onLayer = (layerId: string, geometry?: RenderedFeature['geometry']) => ({
   layerId
 });
 
+// 学校点数据源上画出来的要素，默认在主图层上
+const school = (
+  properties: Record<string, unknown>,
+  layerId = 'resources-csxhjctb_xxp',
+  geometry?: RenderedFeature['geometry']
+) => ({ ...feature('resources-csxhjctb_xxp', properties, geometry), layerId });
+
+// 打印图例一组里各行的名称
+const labelsOf = (entry: PrintEntry | undefined) =>
+  entry?.kind === 'classes' ? entry.items.map(item => item.label) : [];
+
 describe('renderedLegend 的叠加项', () => {
   const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, size: SIZE };
 
@@ -376,6 +388,49 @@ describe('renderedLegend 的叠加项', () => {
     const { overlays } = renderedLegend({ ...INPUT, view, zoom: 12, scope: SQUARE });
 
     expect(overlays.size).toBe(0);
+  });
+
+  // 学校点登记"停用"（status）、"标记"（mark）两项改色
+  const MARKED: ValueOverlay = { ...GREYED, id: 'marked', label: '标记', property: 'mark', values: ['是'] };
+  const TINTED = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [GREYED, MARKED] }) };
+  const tintedIn = (features: readonly RenderedFeature[], scope: Polygon | null = null) =>
+    renderedLegend({ ...TINTED, view: fakeView({ 'resources-csxhjctb_xxp': features }).view, zoom: 12, scope });
+
+  it('点的改色按命中条件认：本体图层上命中的点记下这一项，不算它的类别；只画出改色的点时资源不在取值里', () => {
+    const mixed = tintedIn([school({ cc: '08H213', status: '停用' }), school({ cc: '08H214', status: '在用' })]);
+    expect(mixed.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H214']));
+    expect(mixed.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+
+    const inUse = tintedIn([school({ cc: '08H214', status: '在用' })]);
+    expect(inUse.overlays.has('csxhjctb_xxp')).toBe(false);
+
+    const only = tintedIn([school({ cc: '08H213', status: '停用' })]);
+    expect(only.classes.has('csxhjctb_xxp')).toBe(false);
+    expect(only.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+  });
+
+  it('几项改色都命中同一个点时只记登记在前的一项（同地图的 case）', () => {
+    const both = tintedIn([school({ cc: '08H213', status: '停用', mark: '是' })]);
+    expect(both.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+
+    const marked = tintedIn([school({ cc: '08H213', mark: '是' })]);
+    expect(marked.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['marked']));
+  });
+
+  it('标注图层上的要素命中改色时不记这一项，也不算类别；有区划范围时范围外的不算', () => {
+    const labelled = tintedIn([school({ cc: '08H213', status: '停用' }, 'resource-labels-csxhjctb_xxp')]);
+    expect(labelled.overlays.size).toBe(0);
+    expect(labelled.classes.has('csxhjctb_xxp')).toBe(false);
+
+    const scoped = tintedIn(
+      [
+        school({ cc: '08H213', status: '停用' }, undefined, point(120, 33)),
+        school({ cc: '08H214' }, undefined, point(118.5, 31.5))
+      ],
+      SQUARE
+    );
+    expect(scoped.overlays.size).toBe(0);
+    expect(scoped.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H214']));
   });
 });
 
@@ -457,6 +512,35 @@ describe('printEntries', () => {
     // 没画出来：同原来
     const [, , plain] = printEntries({ ...INPUT, overlaysOf }, RENDERED);
     expect(plain).toMatchObject({ kind: 'symbol', code: 'test_farmland' });
+  });
+
+  // 学校点的两项改色："停用"按 status（没有过滤字段），"幼托"按分类字段
+  const NURSERY: ValueOverlay = { ...GREYED, id: 'nursery', label: '幼托', property: 'cc', values: ['08H214'] };
+  const tinted = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [GREYED, NURSERY] }) };
+  const greyedDrawn = new Map([['csxhjctb_xxp', new Set(['greyed'])]]);
+
+  it('画出了改色的点时那一组末尾多一行，符号是改过颜色的点', () => {
+    const [, schools] = printEntries(tinted, RENDERED, greyedDrawn);
+
+    expect(labelsOf(schools)).toStrictEqual([schoolLabel('08H213'), '停用']);
+    expect(schools?.kind === 'classes' && schools.items.at(-1)?.swatch).toMatchObject({
+      geometry: 'circle',
+      fill: '#9AA0A6'
+    });
+  });
+
+  it('画面里只有改色的点：按类别配色的只列叠加项；统一配色时不列资源名那一行；叠加项被过滤掉时这个资源不列', () => {
+    expect(printEntries(tinted, new Map(), greyedDrawn)).toMatchObject([
+      { kind: 'classes', code: 'csxhjctb_xxp', items: [{ key: 'greyed', label: '停用' }] }
+    ]);
+
+    const uniform = { ...tinted, overrideOf: (code: string) => (code === 'csxhjctb_xxp' ? UNIFORM : undefined) };
+    const [only] = printEntries(uniform, new Map(), greyedDrawn);
+    expect(labelsOf(only)).toStrictEqual(['停用']);
+
+    const nursery = new Map([['csxhjctb_xxp', new Set(['nursery'])]]);
+    const state = withFilters({ csxhjctb_xxp: { [CLASS_FIELD]: ['08H213'] } });
+    expect(printEntries({ ...tinted, state }, new Map(), nursery)).toStrictEqual([]);
   });
 });
 

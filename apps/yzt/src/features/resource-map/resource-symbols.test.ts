@@ -12,6 +12,7 @@ import {
   effectiveOverride,
   fromStoredSymbols,
   layerMode,
+  OVERLAY_PARTS,
   pruneOverride,
   RESOURCE_SYMBOLS_VERSION,
   type ResourceSymbolOverride,
@@ -350,9 +351,25 @@ describe('存储格式', () => {
     const invalid = [
       { overlays: { vacant: { outline: { outlineDash: 'wavy' } } } },
       { overlays: { vacant: { badge: { fillColor: '不是颜色' } } } },
+      { overlays: { greyed: { tint: { fillColor: '不是颜色' } } } },
       { overlays: { vacant: 'x' } }
     ];
     expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
+  });
+
+  it('叠加项的改色是后加的部分：版本号不变，部分只在末尾增加；存下的改色原样读出、原样还原，三个部分的先后固定', () => {
+    expect(RESOURCE_SYMBOLS_VERSION).toBe(1);
+    expect(OVERLAY_PARTS).toStrictEqual(['outline', 'badge', 'tint']);
+
+    const stored = { a: { overlays: { greyed: { tint: { fillColor: '#9AA0A6' } } } } };
+    expect(storedSymbolsSchema.parse(stored)).toStrictEqual(stored);
+    expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(stored)))).toStrictEqual(stored);
+
+    expect(pruneOverride({ overlays: { greyed: { tint: {} } } })).toBeUndefined();
+    const all = pruneOverride({
+      overlays: { both: { tint: { fillColor: BLUE }, badge: { fillColor: BLACK }, outline: { outlineWidth: 3 } } }
+    });
+    expect(Object.keys(all?.overlays?.both ?? {})).toStrictEqual(['outline', 'badge', 'tint']);
   });
 
   it('标注和样式方式无关：空的标注去掉，只有标注的资源也是覆盖', () => {

@@ -449,16 +449,40 @@ function dashLayer(
 /** 选中高亮的描边比符号自己的描边宽 2 像素（ADR 0159） */
 export const HIGHLIGHT_HALO_EXTRA = 2;
 
+/** 点的改色（叠加项）：命中条件的点只把填充换成这个颜色，形状、大小、描边不变 */
+export interface PointTint {
+  readonly condition: ExpressionSpecification;
+  readonly color: string;
+}
+
+/**
+ * 点的填充套上改色：按给出的先后，命中前面一项的用它的颜色，都不命中的是原来的颜色；没有改色时原样返回。
+ * 点的 icon-color 只按取值组合、不随级别插值，case 才能包在最外层；以后改成随级别变时 MapLibre 的校验会报出来
+ */
+export function tintedColor(
+  color: string | ExpressionSpecification,
+  tints: readonly PointTint[]
+): string | ExpressionSpecification {
+  const [first, ...rest] = tints;
+  if (!first) {
+    return color;
+  }
+  const others = rest.flatMap(({ condition, color: tint }) => [condition, tint]);
+  return ['case', first.condition, first.color, ...others, color];
+}
+
 /**
  * 资源的图层（ADR 0044 第 4 节、ADR 0045 第 2 节、ADR 0046 第 2 节）：每个取值一个符号，按属性组合成 match，
  * 所有取值相同的属性直接用这个值；随缩放的大小、描边颜色保留外层的缩放插值，在各断点的输出里做 match；
  * 线型不同的取值按线型拆成多个图层。面按需拆成主图层、纹理图层（有取值用了花纹）、描边图层（有取值是复杂描边）。
- * 点是一个 symbol 图层（ADR 0159）；给了 highlight 时是点的选中高亮：同样的形状和大小，描边换成这个颜色、加宽
+ * 点是一个 symbol 图层（ADR 0159）；给了 highlight 时是点的选中高亮：同样的形状和大小，描边换成这个颜色、加宽。
+ * 给了 tints 时点的填充按条件换色（叠加项的改色），面、线不用
  */
 export function classifiedLayers(
   classes: SymbolClasses,
   symbolOf: (item: ClassItem) => ResourceSymbol,
-  highlight?: string
+  highlight?: string,
+  tints: readonly PointTint[] = []
 ): ResourceStyleLayers {
   const { items, combine } = classes;
   // 按键找符号：combine 交回来的取值不一定是同一个对象
@@ -507,7 +531,7 @@ export function classifiedLayers(
     };
     return { parts: dashParts(item => line(item).dash, undefined, LINE_LAYOUT, paint), images: NO_IMAGES };
   }
-  return pointLayers(items, symbolAt('circle'), value, highlight);
+  return pointLayers(items, symbolAt('circle'), value, highlight, tints);
 }
 
 type ValueOf = <T extends MatchOutput>(output: (item: ClassItem) => T) => T | ExpressionSpecification;
@@ -540,13 +564,14 @@ const perFeature = (output: number | ExpressionSpecification): number | Expressi
 /**
  * 点的 symbol 图层（ADR 0159）：SDF 形状图片按取值 match，填充是 icon-color，描边是 icon-halo；
  * 描边宽度在每个断点按 icon-size 限制，超出距离场的范围会露出图片的方框（实测）；描边为 0 时描边色透明，免得边缘有一圈抗锯齿的描边色。
- * 点不参与碰撞，全部画出、都能查到
+ * 点不参与碰撞，全部画出、都能查到。命中改色的点只换填充（高亮时也是，描边换成高亮色）
  */
 function pointLayers(
   items: readonly ClassItem[],
   point: (item: ClassItem) => PointSymbol,
   value: ValueOf,
-  highlight: string | undefined
+  highlight: string | undefined,
+  tints: readonly PointTint[]
 ): ResourceStyleLayers {
   const shapeOf = (item: ClassItem) => point(item).shape;
   // 各断点的值相同时直接用这个值，否则外层按缩放插值
@@ -590,7 +615,7 @@ function pointLayers(
     'icon-ignore-placement': true
   };
   const paint = {
-    'icon-color': value(item => point(item).fillColor),
+    'icon-color': tintedColor(value(item => point(item).fillColor), tints),
     'icon-halo-color': value(haloColor),
     'icon-halo-width': haloCurve(haloWidth)
   };
@@ -691,7 +716,11 @@ const UNIFORM: SymbolClasses = {
   }
 };
 
-/** 统一样式的图层：同分类样式的规则，只有一个取值；highlight 同 classifiedLayers */
-export function symbolLayers(symbol: ResourceSymbol, highlight?: string): ResourceStyleLayers {
-  return classifiedLayers(UNIFORM, () => symbol, highlight);
+/** 统一样式的图层：同分类样式的规则，只有一个取值；highlight、tints 同 classifiedLayers */
+export function symbolLayers(
+  symbol: ResourceSymbol,
+  highlight?: string,
+  tints: readonly PointTint[] = []
+): ResourceStyleLayers {
+  return classifiedLayers(UNIFORM, () => symbol, highlight, tints);
 }

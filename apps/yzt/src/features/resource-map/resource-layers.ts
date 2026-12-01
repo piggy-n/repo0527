@@ -14,6 +14,7 @@ import {
   DEFAULT_OPACITY,
   overlayStyleLayers,
   pointLooks,
+  pointTints,
   type ResourceStyle,
   resourceLabel,
   resourceStyleLayers,
@@ -333,7 +334,7 @@ function layerOf(
 }
 
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
-// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源
+// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；点的改色在主图层的 icon-color 里，不加图层
 function resourceEntry(
   resource: Resource,
   { opacity, year, filter }: ResourceDisplay,
@@ -355,7 +356,8 @@ function resourceEntry(
   };
   const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(resource.code, year), ...zoomRange };
   const features = featureFilterOf(resource, filter);
-  const own = resourceStyleLayers(resource, style, override);
+  // 点的改色包在主图层的 icon-color 里，不另加图层：本体图层、框选估数、标注、点选、三维插槽都不变
+  const own = resourceStyleLayers(resource, style, override, pointTints(resource, override, style, overlaysOf));
   const overlays = overlaysOf(resource.code).map(overlay => overlayStyleLayers(resource, overlay, override, style));
   const parts = [own, ...overlays].flatMap(layers => layers.parts);
   // 点的形状图片同一个形状是同一个对象，合并时重复的键不会换掉图片；没有叠加项时就是资源自己的图片
