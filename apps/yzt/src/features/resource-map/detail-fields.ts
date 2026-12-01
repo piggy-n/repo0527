@@ -56,6 +56,26 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
     'csxhjctb_cyp',
     { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
+  ],
+  // 企业点（演示的 Mock，字段照第二批设计的 3.3）：业务字段都必显，人数、资本、成立日期照原文显示；
+  // 只给过滤用的数值字段和成立年数不列
+  [
+    'csxhjctb_qyjy',
+    {
+      title: ['qymc'],
+      category: ['hylb'],
+      fields: [
+        { field: 'qymc', label: '企业名称', always: true },
+        { field: 'uscc', label: '统一社会信用代码', always: true },
+        { field: 'hylb', label: '行业类别', always: true },
+        { field: 'djzt', label: '登记状态', always: true },
+        { field: 'yzqybq', label: '优质企业标签', always: true },
+        { field: 'cbrs', label: '参保人数', always: true },
+        { field: 'zczb', label: '注册资本', always: true },
+        { field: 'clrq', label: '成立日期', always: true }
+      ],
+      hidden: ['cbrs_num', 'zczb_num', 'clnx']
+    }
   ]
 ];
 

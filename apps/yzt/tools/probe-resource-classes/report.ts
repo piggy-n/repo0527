@@ -52,6 +52,7 @@ export const CURRENT_RULE_FIELDS: Readonly<Record<string, string>> = {
   csxhjctb_czzza: 'cc',
   csxhjctb_cya: 'cc',
   csxhjctb_cyp: 'cc',
+  csxhjctb_qyjy: 'hylb',
   csxhjctb_jtysydp: 'type',
   csxhjctb_xzcsgxgzyda: 'type',
   csxhjctb_yjbna: 'type',

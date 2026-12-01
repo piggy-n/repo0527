@@ -187,6 +187,21 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 - 和设计的不同：设计说在 `app/map-runtime.ts` 注册协议，但测量工具（`tools/measure-3d`）也导入它，它不能读 `appConfig`（`app/map-terrain.ts` 的注释），所以放在地图页的运行时 `map-runtime-provider.ts`；开关在 `install.ts` 里判断（`demoHttpHooks`、`installDemoTiles` 的 `enabled` 默认取 `appConfig.demoMock`），测试可以直接传
 - 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现
 
+### 企业点的登记
+
+企业点（`csxhjctb_qyjy`）在 `features/resource-map` 的几张登记表里各一行，写法同真实资源（[resource-registry](../config/resource-registry.md)）：
+
+- 配色：`class-dictionaries.ts` 的 `INDUSTRY_CATEGORIES`，33 个行业各一种颜色，按大类代码排。色相按门类分，制造业 26 类再按几组分：食品黄、纺织服装橙、木材家具造纸印刷棕（文教用品深橙）、化工医药橡塑紫、非金属和金属青绿、设备蓝、电子仪器天蓝、废弃资源绿；交通运输仓储橄榄绿、软件蓝紫、科研技术服务粉、修理浅绿。避开灰色和两种红（饱和度至少 0.3，色相离 `#D6004A`、`#F5222D` 至少 20 度，`app/demo/enterprise-registry.test.ts` 检查）；最接近的两种颜色（橡胶和塑料制品业的浅紫、专业技术服务业的浅粉）色差约 14
+- `style-registry.ts`：`valueRule('hylb', INDUSTRY_CATEGORIES)`，基本专题叫"行业类别"、没有别的专题（图例不出专题标签）；图例摘要取企业多、色相不同的三个行业（计算机电子、通用设备、橡胶塑料），不写时前三个都是黄色。规则清单三处一起改（54 个规则）
+- 过滤：分类字段"行业类别"；登记状态（`djzt`）5 种原文，正常经营一组、异常四项一组，第一次加入时只勾正常经营，登记状态为空的（"未列出的取值"）也不显示
+- 详情：标题是企业名称（`qymc`），分类是行业类别；企业名称、统一社会信用代码、行业类别、登记状态、优质企业标签、参保人数、注册资本、成立日期都必显（没有值时显示"-"）；`cbrs_num`、`zczb_num`、`clnx` 不列
+- 标注：企业名称（默认）、行业类别
+- `/dev/map-ui` 的样例目录加了企业点，看 33 个行业的图例和过滤浮层
+- `app/demo/enterprise-registry.test.ts` 检查登记和 Mock 的数据对得上：字典的取值就是数据的 33 个行业，登记状态的取值是数据里的原文，默认过滤下显示的正好是正常经营的企业，详情、标注、过滤用到的字段都是 Mock 给出的属性
+- 优质企业标签的过滤、人数和资本的分档、异常置灰、标签的小标、警示条、成立年数、搜索在后面的步骤里登记
+- 截图在 worktree 的 `local/demo-shots/`：`batch2-legend.png`（`/dev/map-ui` 的图例）、`batch2-filter-industry.png`、`batch2-filter-status.png`（过滤浮层）、`batch2-industry-colors.png`（协议瓦片画的无锡方向，默认过滤下 2035 家）、`batch2-industry-colors-z15.png`
+- 待用户看（检查点 2）：配色、默认过滤、详情和标注。地图上蓝和天蓝占多数：企业最多的四个行业（计算机电子、通用设备、专用设备、电气机械，约一半企业）都在设备、电子两组；要分得开可以把其中一两个换到别的色相，不再严格按门类
+
 ## 要提给后端的
 
 - 瓦片里没有地块的标注点：徽标现在由前端在画面停下后合并各片求位置；有标注点字段或单独的点瓦片可以省掉这一步，资源标注也能每块地一个

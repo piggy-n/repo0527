@@ -100,6 +100,8 @@ const ROWS: readonly (readonly [code: string, fields: readonly FieldRow[]])[] = 
   ['csxhjctb_lrdl', [['names', '路线简称'], ['name', '路线名称'], 'rn', ['type', '行政等级']]],
   ['csxhjctb_lrrl', [['name', '铁路名称'], 'type']],
   ['csxhjctb_lvll', ['type']],
+  // 企业点是演示的 Mock，字段照第二批设计的 3.3
+  ['csxhjctb_qyjy', ['qymc', ['hylb', '行业类别']]],
   ['csxhjctb_sdza', ['name', 'dlmc']],
   ['csxhjctb_swhxcbctqtba', ['hxcmc', 'xmc']],
   ['csxhjctb_swhxcwydctba', ['hxcmc', 'xmc']],

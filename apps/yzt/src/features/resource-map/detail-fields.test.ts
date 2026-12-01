@@ -18,9 +18,25 @@ const INDUSTRY_PROPERTIES = [
   'ccn',
   'status'
 ];
+// 企业点是演示的 Mock，没有探查：列 Mock 给出的属性（app/demo/enterprise-data.ts）
+const ENTERPRISE_PROPERTIES = [
+  'guid',
+  'qymc',
+  'uscc',
+  'hylb',
+  'djzt',
+  'yzqybq',
+  'cbrs',
+  'zczb',
+  'clrq',
+  'cbrs_num',
+  'zczb_num',
+  'clnx'
+];
 const PROBED: Readonly<Record<string, readonly string[]>> = {
   csxhjctb_cya: INDUSTRY_PROPERTIES,
-  csxhjctb_cyp: INDUSTRY_PROPERTIES
+  csxhjctb_cyp: INDUSTRY_PROPERTIES,
+  csxhjctb_qyjy: ENTERPRISE_PROPERTIES
 };
 
 // 一个登记里写错的地方
@@ -83,7 +99,7 @@ describe('detailSpecOf', () => {
     ]);
   });
 
-  it('产业面、产业点登记的字段和隐藏的字段都是探查到的属性', () => {
+  it('产业面、产业点、企业点登记的字段和隐藏的字段都是探查到的属性（企业点是 Mock 给出的）', () => {
     const unknown = Object.entries(PROBED).flatMap(([code, probed]) => {
       const spec = required(detailSpecOf(code), `${code} 的登记`);
       const fields = [...spec.fields.map(({ field }) => field), ...(spec.hidden ?? [])];

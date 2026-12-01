@@ -153,6 +153,11 @@ const INDUSTRY_KINDS: readonly string[] = [
   '战略性新兴产业'
 ];
 
+// 企业点（演示的 Mock，docs/demo/industry-space.md）的登记状态（djzt）：QY_JY 的原文，正常经营一项、异常四项各一组；
+// 第一次加入时只显示正常经营的，登记状态为空的（兜底一项）也不显示（用户 2026-12-01 按推荐定）
+const ENTERPRISE_NORMAL = '正常经营（开业/存续）';
+const ENTERPRISE_ABNORMAL: readonly string[] = ['异常：已吊销', '异常：已注销', '异常：经营异常', '异常：迁出'];
+
 // 用户 2026-11-24 确认先登记学校的 type（"只展示小学、大学"），叫"办学类型"：叫"类型"时和分类字段的"分类"分不清（同日用户选定）；
 // 别的字段确认叫法后再加（docs/backlog.md）
 const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
@@ -287,6 +292,21 @@ const REGISTERED_FIELDS = new Map<string, readonly RegisteredField[]>([
           '专业技术服务业',
           '科技推广和应用服务业'
         )
+      }
+    ]
+  ],
+  [
+    'csxhjctb_qyjy',
+    [
+      {
+        property: 'djzt',
+        label: '登记状态',
+        values: [ENTERPRISE_NORMAL, ...ENTERPRISE_ABNORMAL],
+        groups: [
+          { name: '正常', keys: [ENTERPRISE_NORMAL] },
+          { name: '异常', keys: ENTERPRISE_ABNORMAL }
+        ],
+        initial: [ENTERPRISE_NORMAL]
       }
     ]
   ]

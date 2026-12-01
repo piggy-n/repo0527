@@ -15,6 +15,7 @@ import {
   HIGHWAY_EXIT_TYPES,
   HIGHWAY_TYPES,
   HOUSING_TYPES,
+  INDUSTRY_CATEGORIES,
   INDUSTRY_SPACE_TYPES,
   INDUSTRY_STAGES,
   MEDICAL_TYPES,
@@ -180,6 +181,15 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
   ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
   ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
+  // 企业点（演示的 Mock）：按行业类别配色，只给基本专题起名；摘要取企业多、色相不同的三个行业（不写时前三个都是黄色）
+  [
+    'csxhjctb_qyjy',
+    {
+      color: valueRule('hylb', INDUSTRY_CATEGORIES),
+      themes: { label: '行业类别', others: [] },
+      summary: ['计算机、通信和其他电子设备制造业', '通用设备制造业', '橡胶和塑料制品业']
+    }
+  ],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],
