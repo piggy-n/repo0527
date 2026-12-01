@@ -96,7 +96,8 @@ function setup(topicId: TopicId = 'space-monitoring') {
       ...toolView(),
       eyeHeight: () => null,
       heading: () => null,
-      snapshot: noSnapshot
+      snapshot: noSnapshot,
+      size: () => ({ width: 1000, height: 600 })
     }),
     pointer: shallowRef(null),
     activeTool,

@@ -32,7 +32,8 @@ function fakeViewport(camera: { readonly value: CameraState }) {
     heading: () => null,
     snapshot: () => {
       throw new Error('读数不截图');
-    }
+    },
+    size: () => ({ width: 1000, height: 600 })
   };
   // 三维视图：同样的拾取，另外有视点高度（ADR 0080 第 6 节）和朝向
   const eye = { height: 420_000, heading: 359.6 };

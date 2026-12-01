@@ -33,7 +33,8 @@ function setup() {
     ...toolView(),
     eyeHeight: () => null,
     heading: () => null,
-    snapshot: noSnapshot
+    snapshot: noSnapshot,
+    size: () => ({ width: 1000, height: 600 })
   });
   const mapPointer = shallowRef<ScreenPoint | null>(null);
   const activeTool = ref('browse');

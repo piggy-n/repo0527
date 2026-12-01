@@ -193,6 +193,14 @@ function box(left: number, top: number, width: number, height: number): Box {
 }
 
 const CANVAS = fakeElement(box(0, 0, 1440, 620));
+
+// 量得出 CSS 尺寸的容器：画布尺寸用到的两个属性
+function sized(width: number, height: number): HTMLElement {
+  const rect = box(0, 0, width, height);
+  const element = { isConnected: true, getBoundingClientRect: () => rect, clientWidth: width, clientHeight: height };
+  return element as unknown as HTMLElement;
+}
+
 const BOUNDS: ViewBounds = [116.3, 30.7, 121.9, 35.2];
 
 function setup() {
@@ -527,6 +535,24 @@ describe('MapContextState 的相机操作', () => {
 
     expect(env.state.context.view.value?.queryRendered({ x: 1, y: 2 }, options)).toBe(view.rendered);
     expect(view.queries).toStrictEqual([[{ x: 1, y: 2 }, options]]);
+  });
+
+  it('view 的画布尺寸取挂上时给的容器此刻的 CSS 尺寸；换了视图取新容器的', () => {
+    using env = setup();
+    const first = new FakeView();
+    first.state = 'ready';
+    const container = sized(800, 600);
+    env.state.attachView(first, container);
+    expect(env.state.context.view.value?.size()).toStrictEqual({ width: 800, height: 600 });
+    // 容器改了尺寸，读到的跟着变
+    Object.assign(container, { clientWidth: 640 });
+    expect(env.state.context.view.value?.size()).toStrictEqual({ width: 640, height: 600 });
+
+    env.state.detachView(first);
+    const second = new FakeView();
+    second.state = 'ready';
+    env.state.attachView(second, sized(320, 240));
+    expect(env.state.context.view.value?.size()).toStrictEqual({ width: 320, height: 240 });
   });
 
   it('runCameraOperation：视图就绪时同步执行，并作废之前没完成的操作', () => {

@@ -51,7 +51,7 @@ import {
 import { MAPLIBRE_ENGINE, type SceneCapabilities } from './runtime';
 
 /**
- * 就绪视图的受限入口：只有拾取、投影、渲染要素查询和视点高度；移动相机通过相机操作
+ * 就绪视图的受限入口：只有拾取、投影、渲染要素查询、视点高度、截图和画布尺寸；移动相机通过相机操作
  * （ADR 0028 第 5 条、ADR 0039 第 4 条、ADR 0047、ADR 0080 第 6 节）
  */
 export interface MapViewport {
@@ -69,6 +69,8 @@ export interface MapViewport {
    * 要完整的画面先等上下文的 whenComplete；视图没有这项能力时抛错
    */
   snapshot(options?: SnapshotOptions): MapSnapshot;
+  /** 画布的 CSS 尺寸（像素）：整屏查询渲染要素、判断一点在不在画面里时用 */
+  size(): { readonly width: number; readonly height: number };
 }
 
 /** 移动相机的能力，只在 run 的回调期间有效，之后调用抛错（ADR 0039 第 3 条） */
@@ -203,7 +205,8 @@ interface OverlayEntry {
 // 视图支持的种类
 const kindsOf = (view: MapView): readonly ViewKind[] => view.kinds ?? [view.kind];
 
-function createViewport(view: MapView): MapViewport {
+// container 是交给引擎的容器，画布和它一样大
+function createViewport(view: MapView, container: HTMLElement): MapViewport {
   return Object.freeze({
     // 同时担任二三维的视图，种类随维度变化（ADR 0147 第 2 节）
     get kind(): ViewKind {
@@ -219,7 +222,8 @@ function createViewport(view: MapView): MapViewport {
         throw new Error('当前视图不能截图');
       }
       return view.snapshot(options);
-    }
+    },
+    size: () => ({ width: container.clientWidth, height: container.clientHeight })
   });
 }
 
@@ -382,7 +386,7 @@ export class MapContextState implements Disposable {
     if (kinds.includes(dimension) && view.kind !== dimension) {
       view.setKind?.(dimension);
     }
-    const viewport = createViewport(view);
+    const viewport = createViewport(view, canvas);
     // 不是当前种类的视图的事件不反映到上下文
     const unsubscribeState = view.on('statechange', state => {
       if (this.#current !== attached) {
