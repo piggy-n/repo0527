@@ -222,7 +222,7 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 | 行首图标 | 跟 Element 的当前节点走（`is-current` 时主色），不另外按选中加类 |
 | 行尾数量 | `TreeRow` 的 `count`：灰底胶囊（`neutral-bg`、`text-secondary`、12 号、高 18、最窄 22），同现状底图资源树分类行尾的项数；右对齐、至少一个按钮宽，和别的行最后一个按钮在同一条竖线上；当前节点上是 `primary-alpha-12` 底、主色；操作出现时换成操作，触屏不显示（字典项管理的字典行，用户 2026-11-30） |
 
-树要复选框时（如资源目录的批量调整）用 ElTree 的 `showCheckbox`，加 class `tree-checkbox-quiet`：外观同现状底图的 `checkbox-quiet`，没勾时透明底、浅灰边框，悬停这一行时边框变主色。复选框要锁住时不用节点的 `disabled`（整行会失去 `is-focusable`，键盘到不了），改用下面"组件变体"表里的 `tree-checkbox-locked` / `is-check-locked`，点了由使用方还原。
+树要复选框时（如资源管理的调入资源弹窗）用 ElTree 的 `showCheckbox`，外观用 Element 默认的复选框。复选框要锁住或不显示时不用节点的 `disabled`（整行会失去 `is-focusable`，键盘到不了），改用下面"组件变体"表里的 `tree-checkbox-locked`、`is-check-hidden`，点了、按了空格由使用方还原。2026-11-29 资源目录树的批量调整用过调淡的 `tree-checkbox-quiet`，2026-11-30 后端只支持调整资源的归属目录，目录树去掉复选框，这个变体随之删掉。
 
 不采用：
 
@@ -252,8 +252,8 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 | `tag-mini` | `<ElTag class="tag-mini">` | 18px 高、左右 4、12px 字；颜色沿用 `type` | 消息卡片标题后的类型（2026-10-28 用户要求缩小，ADR 0102） |
 | `badge-mini` | `<ElBadge class="badge-mini">` | 16px 高、左右 4、10px 字（改的是 Element 的 `--el-badge-*` 变量） | 顶栏消息按钮的未读数，少挡住铃铛（2026-10-28 用户要求，ADR 0102） |
 | `checkbox-quiet` | `<ElCheckbox class="checkbox-quiet">`；外层悬停、聚焦时设 `--checkbox-quiet-border: var(--color-primary)` | 没勾时透明底、边框 `--color-border`（比默认的 `primary-border` 淡），外层设了 `--checkbox-quiet-border` 时用它；边框、勾没有过渡，和外层的底色同时变（用户 2026-11-24）；勾着的照常（主色底、白勾） | 资源图层面板上段"资源"的行尾，只显示加入了没有，不接指针、单击由行处理（用户 2026-11-24 选的"没加入的调淡"） |
-| `tree-checkbox-quiet` | `<ElTree class="tree-checkbox-quiet" showCheckbox>`（树的复选框不能单独加 class） | 同 `checkbox-quiet`：没勾时透明底、边框 `--color-border`，悬停这一行时边框变主色；边框、勾没有过渡；勾着的照常 | 资源管理的资源目录树，批量调整所属目录的勾选（2026-11-29） |
-| `tree-checkbox-locked` / `is-check-locked` | 整棵树锁住：ElTree 加 `tree-checkbox-locked`；单个节点：节点的 class（ElTree `props.class`）是 `is-check-locked` | 复选框外观同 Element 的禁用复选框，节点本身不禁用、照常能用键盘到达；点了由使用方还原勾选 | 资源目录树：编辑详情等期间整棵锁住，勾了上级时随它勾上的下级锁住（2026-11-29） |
+| `tree-checkbox-locked` | `<ElTree class="tree-checkbox-locked" showCheckbox>` | 整棵树的复选框外观同 Element 的禁用复选框，节点本身不禁用、照常能用键盘到达；点了由使用方还原勾选 | 资源管理调入资源弹窗：提交期间（2026-11-30） |
+| `is-check-hidden` | 节点的 class（ElTree `props.class`）是 `is-check-hidden` | 这个节点不显示复选框，节点本身不禁用、照常能用键盘展开收起；按空格、回车仍会勾它，由使用方还原 | 资源管理调入资源弹窗：目录不能勾，只有资源能勾（2026-11-30） |
 | `select-no-arrow` | `<ElSelect class="select-no-arrow">` | 不显示右侧的下拉箭头，点击照常弹出选项 | 地图页图层列表行尾的年份、白膜的效果（2026-10-16 用户要求） |
 | `select-compact` | 和 `select-no-arrow` 一起用：`<ElSelect class="select-no-arrow select-compact" size="small">` | 左右内边距 4，选中的文字居中，适合 56 宽的小框 | 地图页图层列表行尾的年份、白膜的效果，和只有一年时的文字框、"漫游"按钮同宽同高（ADR 0157，2026-11-14 用户要求三个统一） |
 | `radio-group-block` | `<ElRadioGroup class="radio-group-block">` | 占满宽度，各项等宽；左右内边距 6，只决定最长一项的最小宽度 | 地图页坐标定位的写法切换、数据查询的查询方式（ADR 0112） |
