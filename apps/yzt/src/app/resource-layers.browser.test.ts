@@ -341,7 +341,7 @@ function uniform(fillStyle: 'diagonal' | 'backDiagonal'): Readonly<Record<string
 }
 
 describe('叠加项', () => {
-  // 测试的登记：地类图斑登记"空置"（默认的 2 像素虚线和写着"空"的徽标）
+  // 测试的登记：地类图斑登记"空置"（默认的 XL 档虚线和写着"空"的徽标）
   const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
   const prefix = `resources-${DLTB}-overlay-vacant`;
   const overlaid = (overlays?: ResourceSymbolOverride['overlays']): Readonly<Record<string, ResourceSymbolOverride>> =>
