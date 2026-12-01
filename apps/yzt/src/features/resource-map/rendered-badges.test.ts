@@ -233,6 +233,21 @@ describe('renderedBadgeAnchors', () => {
     expect(x).toBeLessThanOrEqual(400 - BADGE_INSET);
   });
 
+  it('区划的凸角上露出 15 × 15 像素：两条边都太近，挪开一条再挪另一条，放在离两条边都不近于 BADGE_INSET 的地方', () => {
+    // 区划是屏幕上 x ≤ 400、y ≥ 200，地块是 x 385～600、y 50～215
+    const scope = rectangle(...at(0, 600), ...at(400, 200));
+    const corner: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(385, 215), ...at(600, 50)) };
+    const { view } = flatView([corner]);
+
+    const [point] = required(firstRound(view, [TARGET], scope).get(TARGET.code), '资源的锚点').data.features;
+    const [lng = 0, lat = 0] = required(point, '徽标').geometry.coordinates;
+    const { x, y } = view.project([lng, lat]);
+    expect(x).toBeGreaterThanOrEqual(385);
+    expect(x).toBeLessThanOrEqual(400 - BADGE_INSET);
+    expect(y).toBeGreaterThanOrEqual(200 + BADGE_INSET);
+    expect(y).toBeLessThanOrEqual(215);
+  });
+
   it('区划里露出的不到徽标半径：挪开后出了这块地，不放', () => {
     const scope = rectangle(...at(0, 600), ...at(400, 0));
     const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(395, 450), ...at(600, 250)) };

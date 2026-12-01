@@ -242,18 +242,15 @@ describe('placeAnchor', () => {
     expect(placeAnchor(merged, frameOf(view, 'box'), null, failing)).toBeNull();
   });
 
-  it('外包框和看得见的范围不相交时不求交；同一个范围的对象只换算一次', () => {
+  it('外包框和看得见的范围不相交时不求交', () => {
     const intersect = vi.fn<AnchorGeometry['intersect']>(DEFAULT_ANCHOR_GEOMETRY.intersect);
     const counting = { ...DEFAULT_ANCHOR_GEOMETRY, intersect };
     const view = [117, 33, WEST + (EAST - WEST) / 5, 35];
     expect(placeAnchor(merged, frameOf(view, rectangle(117, 33, 117.1, 33.1)), null, counting)).toBeNull();
     expect(intersect).not.toHaveBeenCalled();
 
-    const frame = frameOf(view, rectangle(117, 33, WEST + (EAST - WEST) / 5, 35));
-    placeAnchor(merged, frame, null, counting);
-    placeAnchor(merged, frame, null, counting);
-    const [first, second] = intersect.mock.calls;
-    expect(first?.[1]).toBe(second?.[1]);
+    placeAnchor(merged, frameOf(view, rectangle(117, 33, WEST + (EAST - WEST) / 5, 35)), null, counting);
+    expect(intersect).toHaveBeenCalledTimes(1);
   });
 
   it('交集里的极点看不见时不放', () => {

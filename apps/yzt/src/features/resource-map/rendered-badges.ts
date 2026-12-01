@@ -187,6 +187,9 @@ function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionSco
   return clearance === null || clearance.distance >= BADGE_INSET;
 }
 
+// 离区划的边太近时最多挪几次：角上要挪开两条边，锐角处可能要来回几次
+const CLEAR_STEPS = 4;
+
 // 看得见的地面裁到一块地附近；什么都不剩时为 null
 function groundNear(ground: Polygon, near: BBox): Polygon | null {
   const { geometry } = bboxClip(ground, near);
@@ -257,20 +260,21 @@ export function badgeFrame(
       if (point === null) {
         return null;
       }
-      const clearance = edgeClearance(view, scope, point);
-      if (clearance === null || clearance.distance >= BADGE_INSET) {
-        return lngLat;
+      // 每次离开最近的那条边，挪到离它 BADGE_INSET 再多半个像素；区划的角上两条边都近，挪开一条再挪另一条
+      let current = point;
+      for (let step = 0; step < CLEAR_STEPS; step++) {
+        const clearance = edgeClearance(view, scope, current);
+        if (clearance === null || clearance.distance >= BADGE_INSET) {
+          return step === 0 ? lngLat : groundAt(at => view.pick(at, { ground: true }), current);
+        }
+        const { distance, from } = clearance;
+        if (distance === 0) {
+          return null;
+        }
+        const scale = (BADGE_INSET + 0.5) / distance;
+        current = { x: from.x + (current.x - from.x) * scale, y: from.y + (current.y - from.y) * scale };
       }
-      const { distance, from } = clearance;
-      if (distance === 0) {
-        return null;
-      }
-      // 挪到离边 BADGE_INSET 再多半个像素
-      const scale = (BADGE_INSET + 0.5) / distance;
-      return groundAt(at => view.pick(at, { ground: true }), {
-        x: from.x + (point.x - from.x) * scale,
-        y: from.y + (point.y - from.y) * scale
-      });
+      return null;
     }
   };
 }

@@ -276,21 +276,13 @@ export function mergePieces(
   return merged && areaOf(merged) > 0 ? result(merged, null) : result(largest, 'failed');
 }
 
-// 看得见的范围换成格（不取整）和它的外包框：按范围的对象记下，同一个画面里的地块共用
-const gridAreas = new WeakMap<PolygonShape, { readonly shape: MultiPolygon; readonly bounds: GridBounds }>();
-
+// 看得见的范围换成格（不取整）和它的外包框：范围已经裁到这块地附近，每块地各换算一次
 function gridAreaOf(area: PolygonShape): { readonly shape: MultiPolygon; readonly bounds: GridBounds } {
-  const known = gridAreas.get(area);
-  if (known) {
-    return known;
-  }
   const shape: MultiPolygon = {
     type: 'MultiPolygon',
     coordinates: polygonsOf(area).map(rings => rings.map(ring => ring.map(position => toGrid(position))))
   };
-  const converted = { shape, bounds: boundsOf(positionsOf(shape)) };
-  gridAreas.set(area, converted);
-  return converted;
+  return { shape, bounds: boundsOf(positionsOf(shape)) };
 }
 
 // 两个外包框相交，相接也算
