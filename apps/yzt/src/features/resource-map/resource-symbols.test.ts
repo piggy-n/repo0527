@@ -173,7 +173,67 @@ describe('专题的覆盖', () => {
   });
 });
 
+describe('叠加项的覆盖', () => {
+  const outline = { overlay: 'vacant', part: 'outline' } as const;
+  const badge = { overlay: 'vacant', part: 'badge' } as const;
+  const override: ResourceSymbolOverride = {
+    items: { 工业: { fillColor: BLACK } },
+    overlays: { vacant: { outline: { outlineDash: 'solid' } } }
+  };
+
+  it('按叠加项和部分读写，和取值、专题、统一样式互不影响', () => {
+    expect(targetOverride(override, outline)).toStrictEqual({ outlineDash: 'solid' });
+    expect(targetOverride(override, badge)).toBeUndefined();
+    expect(targetOverride(override, { item: '工业' })).toStrictEqual({ fillColor: BLACK });
+    expect(targetOverride(override, {})).toBeUndefined();
+
+    expect(withTargetOverride(override, badge, { fillColor: BLUE })).toStrictEqual({
+      ...override,
+      overlays: { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+    });
+    expect(withTargetOverride(override, outline, {})).toStrictEqual({ items: { 工业: { fillColor: BLACK } } });
+  });
+
+  it('预览按叠加项的部分叠加，别的部分和取值不受影响', () => {
+    const overrides = new Map([['res', override]]);
+    const preview = { code: 'res', overlay: 'vacant', part: 'badge', field: 'fillColor', color: BLUE } as const;
+
+    expect(effectiveOverride(overrides, preview, 'res')).toStrictEqual({
+      ...override,
+      overlays: { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+    });
+  });
+
+  it('整理：保留叠加项，去掉空的部分和什么都不剩的叠加项；只改了叠加项也是覆盖；叠加项不参与推断样式方式', () => {
+    const overlays = { vacant: { badge: { fillColor: BLUE } } };
+
+    expect(pruneOverride({ overlays })).toStrictEqual({ overlays });
+    expect(pruneOverride({ overlays: { vacant: { outline: {} }, gone: {} } })).toBeUndefined();
+    expect(pruneOverride({ overlays: { vacant: { outline: {}, badge: { fillColor: BLUE } } } })).toStrictEqual({
+      overlays
+    });
+    expect(pruneOverride({ mode: 'classified', overlays }, 'uniform')).toStrictEqual({ mode: 'classified', overlays });
+    expect(layerMode({ overlays }, 'uniform')).toBe('uniform');
+    // 部分的先后固定：同样的内容不管怎么拼出来，整理后写法一样
+    const a = pruneOverride({ overlays: { vacant: { badge: { fillColor: BLUE }, outline: { outlineWidth: 3 } } } });
+    const b = pruneOverride({ overlays: { vacant: { outline: { outlineWidth: 3 }, badge: { fillColor: BLUE } } } });
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+});
+
 describe('目标', () => {
+  it('叠加项的部分：叠加项、部分有一项不同就不是同一个符号，也不是统一样式；作键时各不相同', () => {
+    const outline = { code: 'a', overlay: 'vacant', part: 'outline' } as const;
+
+    expect(sameTarget(outline, { code: 'a', overlay: 'vacant', part: 'outline' })).toBe(true);
+    expect(sameTarget(outline, { code: 'a', overlay: 'vacant', part: 'badge' })).toBe(false);
+    expect(sameTarget(outline, { code: 'a', overlay: 'idle', part: 'outline' })).toBe(false);
+    expect(sameTarget(outline, { code: 'a' })).toBe(false);
+    const keys = [outline, { ...outline, part: 'badge' } as const, { code: 'a' }].map(symbolTargetKey);
+    expect(new Set(keys).size).toBe(3);
+    expect(compactTarget(outline)).toStrictEqual(outline);
+  });
+
   it('逐个字段比较：资源、取值、专题有一项不同就不是同一个符号', () => {
     expect(sameTarget({ code: 'a', item: '$other' }, { code: 'a', item: '$other' })).toBe(true);
     expect(sameTarget({ code: 'a', item: '$other' }, { code: 'a', item: '$other', theme: 'stage' })).toBe(false);
@@ -273,6 +333,25 @@ describe('存储格式', () => {
     expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(themed)))).toStrictEqual(themed);
 
     const invalid = [{ theme: 1 }, { themes: { stage: { items: { 传统: { size: 'XXL' } } } } }, { themes: { x: 'x' } }];
+    expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
+  });
+
+  it('叠加项：后加的可选字段，版本号不变；没有叠加项的旧数据原样读出、原样还原，部分按同样的规则校验', () => {
+    expect(RESOURCE_SYMBOLS_VERSION).toBe(1);
+    const old = { a: { uniform: { size: 'L' }, mode: 'classified', theme: 'stage', label: { size: 16 } } };
+    expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(old), () => 'uniform'))).toStrictEqual(old);
+
+    const overlays = { vacant: { outline: { outlineDash: 'dotted', outlineWidth: 3 }, badge: { fillColor: BLUE } } };
+    const stored = { a: { items: { 河流: { width: 'L' } }, overlays } };
+    expect(storedSymbolsSchema.parse(stored)).toStrictEqual(stored);
+    // 登记里已经没有的叠加项照样读出（不生效），存下的不丢
+    expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(stored)))).toStrictEqual(stored);
+
+    const invalid = [
+      { overlays: { vacant: { outline: { outlineDash: 'wavy' } } } },
+      { overlays: { vacant: { badge: { fillColor: '不是颜色' } } } },
+      { overlays: { vacant: 'x' } }
+    ];
     expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
   });
 

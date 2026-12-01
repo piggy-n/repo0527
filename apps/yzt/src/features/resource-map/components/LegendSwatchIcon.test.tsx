@@ -85,6 +85,40 @@ describe('LegendSwatchIcon：一个符号（ADR 0159）', () => {
     expect(draw({ ...swatch, outlineWidth: 4 }, 'small').findAll('rect')[1]?.attributes('stroke-width')).toBe('2.8');
   });
 
+  it('叠加项的面：描边下面衬一条宽 2 像素的白线，两条同一条中线；中间是带描边的徽标，预览里不写字', () => {
+    const swatch: LegendSwatch = {
+      geometry: 'fill',
+      fill: 'rgba(0, 0, 0, 0)',
+      outline: '#D6004A',
+      outlineWidth: 2,
+      outlineDash: [3, 2],
+      casing: '#FFFFFF',
+      badge: { shape: 'circle', fill: '#D6004A', stroke: '#FFFFFF', strokeWidth: 1 }
+    };
+    const wrapper = draw(swatch, 'item');
+    const [, casing, outline] = wrapper.findAll('rect');
+
+    expect(casing?.attributes()).toMatchObject({
+      x: '2',
+      y: '2',
+      width: '18',
+      height: '12',
+      stroke: '#FFFFFF',
+      'stroke-width': '4'
+    });
+    expect(outline?.attributes()).toMatchObject({ x: '2', y: '2', stroke: '#D6004A', 'stroke-width': '2' });
+    const badge = wrapper.get('[data-badge="circle"]');
+    // 22 × 16 里徽标的半径 4，四周露出虚线框：白色描边一圈，再画红底
+    expect(badge.findAll('path').map(path => path.attributes('fill'))).toStrictEqual(['#FFFFFF', '#D6004A']);
+    expect(badge.findAll('path')[1]?.attributes('d')).toBe(shapeSvgPath('circle', 11, 8, 4));
+    expect(badge.find('text').exists()).toBe(false);
+
+    // 没有衬底、徽标时同普通的面
+    const plain = draw({ ...swatch, casing: undefined, badge: undefined }, 'item');
+    expect(plain.findAll('rect')).toHaveLength(2);
+    expect(plain.find('[data-badge]').exists()).toBe(false);
+  });
+
   it('有花纹的面：花纹铺在填充上面', () => {
     const wrapper = draw({
       geometry: 'fill',

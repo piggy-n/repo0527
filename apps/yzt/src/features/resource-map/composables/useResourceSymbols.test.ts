@@ -18,6 +18,16 @@ vi.mock('../style-registry', async importOriginal => {
     resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
   };
 });
+// 叠加项用测试的登记（test-overlays.ts）：两个面（一个登记了专题、一个有标注字段）和一个点
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { testOverlaysOf, VACANT } = await import('../test-overlays');
+  const { THEMED_CODE: themed } = await import('../test-themes');
+  return {
+    ...actual,
+    valueOverlaysOf: testOverlaysOf({ [themed]: [VACANT], bgdc_gddb: [VACANT], csxhjctb_gyssp: [VACANT] })
+  };
+});
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name: code, geoType, yearList: [2022] as [number] };
@@ -541,5 +551,116 @@ describe('useResourceSymbols 的专题', () => {
     symbols.setMode(THEMED_CODE, 'classified');
     expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ theme: 'stage', themes });
     expect(symbols.themeOf(THEMED_CODE)).toBe('stage');
+  });
+});
+
+describe('useResourceSymbols 的叠加项', () => {
+  const BLUE = 'rgba(0, 0, 255, 1)';
+  const OVERLAID = buildCatalog([
+    {
+      code: null,
+      name: '测试',
+      children: [layer(THEMED_CODE, 'Polygon'), layer('bgdc_gddb', 'Polygon'), layer('csxhjctb_gyssp', 'Point')]
+    }
+  ]);
+  const outline = { code: THEMED_CODE, overlay: 'vacant', part: 'outline' } as const;
+  const badge = { code: THEMED_CODE, overlay: 'vacant', part: 'badge' } as const;
+
+  it('两个部分的默认符号来自登记；改动记在叠加项的部分下，只记和默认不同的字段，颜色规范化', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    expect(symbols.symbolOf(outline)).toMatchObject({
+      geometry: 'fill',
+      fillStyle: 'none',
+      outlineDash: 'dashed',
+      outlineWidth: 2
+    });
+    expect(symbols.symbolOf(badge)).toMatchObject({ geometry: 'circle', shape: 'circle' });
+
+    symbols.setSymbol(outline, { outlineDash: 'solid', outlineWidth: 2 });
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      overlays: { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(outline)).toMatchObject({ outlineDash: 'solid' });
+    expect(symbols.hasOverride(outline)).toBe(true);
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+    // 叠加项和统一样式、取值、样式方式互不影响
+    expect(symbols.hasOverride({ code: THEMED_CODE })).toBe(false);
+    expect(symbols.modeOf(THEMED_CODE)).toBe('classified');
+  });
+
+  it('只能改这个部分的字段：描边不能改填充方式，徽标只能改颜色；登记里没有的叠加项、点资源的叠加项为 null、改动抛错', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+
+    expect(() => symbols.setSymbol(outline, { fillStyle: 'solid' })).toThrow('没有 fillStyle');
+    expect(() => symbols.setSymbol(badge, { shape: 'square' })).toThrow('没有 shape');
+    expect(() => symbols.setSymbol(badge, { outlineColor: '#000' })).toThrow('没有 outlineColor');
+    expect(() => symbols.previewColor(outline, 'fillColor', '#000')).toThrow('没有 fillColor');
+    expect(() => symbols.setSymbol(outline, { outlineDash: 'wavy' as LineDash })).toThrow('没有线型');
+    const gone = { code: THEMED_CODE, overlay: 'gone', part: 'outline' } as const;
+    const point = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'badge' } as const;
+    expect(symbols.symbolOf(gone)).toBeNull();
+    expect(symbols.symbolOf(point)).toBeNull();
+    expect(() => symbols.setSymbol(gone, { outlineDash: 'solid' })).toThrow('没有叠加项 gone');
+    expect(() => symbols.setSymbol(point, { fillColor: '#000' })).toThrow('没有叠加项 vacant');
+    expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('预览只叠加在这个部分上：丢弃别的部分、统一样式不动它，确认时写入并清掉', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+
+    symbols.previewColor(badge, 'fillColor', '#00F');
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({ overlays: { vacant: { badge: { fillColor: BLUE } } } });
+    expect(symbols.overrides.value.size).toBe(0);
+    symbols.clearPreview(outline);
+    symbols.clearPreview({ code: THEMED_CODE });
+    expect(symbols.preview.value).not.toBeNull();
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.preview.value).toBeNull();
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({ overlays: { vacant: { badge: { fillColor: BLUE } } } });
+  });
+
+  it('恢复一个部分；恢复这个叠加项时两个部分和它们的预览一起去掉，取值不动；恢复整个资源也去掉叠加项', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    symbols.setSymbol({ code: THEMED_CODE, item: '$other' }, { fillColor: '#00F' });
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+
+    symbols.resetSymbol(badge);
+    expect(symbols.overrides.value.get(THEMED_CODE)?.overlays).toStrictEqual({
+      vacant: { outline: { outlineDash: 'solid' } }
+    });
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    symbols.previewColor(outline, 'outlineColor', '#000');
+    symbols.resetOverlay(THEMED_CODE, 'vacant');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ items: { $other: { fillColor: BLUE } } });
+    expect(symbols.preview.value).toBeNull();
+
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.resetResource(THEMED_CODE);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+  });
+
+  it('切换专题、样式方式，改标注、恢复标注时叠加项留着', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const overlays = { vacant: { outline: { outlineDash: 'solid' } } };
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setMode(THEMED_CODE, 'uniform');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ mode: 'uniform', theme: 'stage', overlays });
+
+    const gddb = { code: 'bgdc_gddb', overlay: 'vacant', part: 'outline' } as const;
+    symbols.setSymbol(gddb, { outlineDash: 'solid' });
+    symbols.setLabel('bgdc_gddb', { size: 16 });
+    expect(symbols.overrides.value.get('bgdc_gddb')).toStrictEqual({ label: { size: 16 }, overlays });
+    symbols.resetLabel('bgdc_gddb');
+    expect(symbols.overrides.value.get('bgdc_gddb')).toStrictEqual({ overlays });
   });
 });

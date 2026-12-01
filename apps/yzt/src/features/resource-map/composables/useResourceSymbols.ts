@@ -41,6 +41,7 @@ import {
   defaultLabel,
   defaultSymbol,
   defaultSymbolMode,
+  overlayDefaultSymbol,
   resourceLabel,
   resourceStyle,
   symbolModeOf,
@@ -61,9 +62,11 @@ import {
   SIZE_REFERENCES,
   type SizeKind,
   SYMBOL_FIELDS,
+  type SymbolField,
   type SymbolOverride,
   type SymbolSize
 } from '../symbols';
+import { OVERLAY_FIELDS, valueOverlaysOf } from '../value-overlays';
 
 /** 资源图层的符号（ADR 0044 第 5 节）：页面把它交给 useResourceLayers 一起推导，图例通过 props 拿到它编辑 */
 export interface ResourceSymbols {
@@ -97,12 +100,15 @@ export interface ResourceSymbols {
   readonly setTheme: (code: string, theme: string | undefined) => void;
   /** 恢复一个目标的默认符号 */
   readonly resetSymbol: (target: SymbolTarget) => void;
-  /** 恢复一个资源的全部默认：样式方式、专题、统一样式和各专题的取值 */
+  /** 恢复一个叠加项的默认：描边和徽标一起 */
+  readonly resetOverlay: (code: string, overlay: string) => void;
+  /** 恢复一个资源的全部默认：样式方式、专题、统一样式、各专题的取值和叠加项 */
   readonly resetResource: (code: string) => void;
   /** 恢复全部资源的默认 */
   readonly resetAll: () => void;
   /**
-   * 资源的符号有没有覆盖（选了统一样式、别的专题也算），图例的"改过符号"按它；只改了标注不算，标注在标注编辑器里恢复（ADR 0160）
+   * 资源的符号有没有覆盖（选了统一样式、别的专题、改了叠加项也算），图例的"改过符号"按它；只改了标注不算，
+   * 标注在标注编辑器里恢复（ADR 0160）
    */
   readonly isCustomized: (code: string) => boolean;
   /** 目标有没有覆盖 */
@@ -186,12 +192,13 @@ function requireSize(kind: SizeKind, size: SymbolSize): SymbolSize {
   return normalized;
 }
 
-// 改动按几何校验、自定义大小取整；不合法时抛错（界面先校验，这里是最后一道）。颜色由 nextOverride 规范化
-function checkedPatch(resource: Resource, patch: SymbolOverride): SymbolOverride {
-  const allowed: readonly string[] = SYMBOL_FIELDS[resource.geometry];
+// 改动按目标能调的字段（几何的，或者叠加项这个部分的）校验、自定义大小取整；不合法时抛错（界面先校验，这里是最后一道）。
+// 颜色由 nextOverride 规范化
+function checkedPatch({ resource, fields }: ResolvedTarget, patch: SymbolOverride): SymbolOverride {
+  const allowed: readonly string[] = fields;
   const unknown = Object.keys(patch).find(field => !allowed.includes(field));
   if (unknown) {
-    throw new Error(`资源 ${resource.code} 的符号没有 ${unknown}`);
+    throw new Error(`资源 ${resource.code} 的这个符号没有 ${unknown}`);
   }
   for (const field of COLOR_FIELDS) {
     const value = patch[field];
@@ -227,10 +234,11 @@ const sameOverride = (a: ResourceSymbolOverride | undefined, b: ResourceSymbolOv
 // 用户没调过时的样式方式，整理覆盖时用它判断要不要记下选的方式（ADR 0154）
 const defaultModeOf = (code: string) => defaultSymbolMode(resourceStyle(code));
 
-// 目标对应的资源和默认符号
+// 目标对应的资源、默认符号和能调的字段
 interface ResolvedTarget {
   readonly resource: Resource;
   readonly defaults: ResourceSymbol;
+  readonly fields: readonly SymbolField[];
 }
 
 /** 创建资源图层的符号拥有者，在 provideMap 所在组件的 setup 中调用；存下的覆盖读到后替换一次 */
@@ -254,25 +262,36 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     });
   }
 
-  // 统一样式对任何资源都有；取值只属于按属性配色的资源，键要在这个专题规则的取值里
-  const resolveTarget = ({ code, item, theme }: SymbolTarget): ResolvedTarget | null => {
+  // 统一样式对任何资源都有；取值只属于按属性配色的资源，键要在这个专题规则的取值里；
+  // 叠加项要在登记里，资源的几何画得出这个部分
+  const resolveTarget = (target: SymbolTarget): ResolvedTarget | null => {
+    const { code } = target;
     const resource = resources.value?.get(code);
     if (!resource) {
       return null;
     }
+    if (target.overlay !== undefined) {
+      const { overlay: id, part } = target;
+      const overlay = valueOverlaysOf(code).find(entry => entry.id === id);
+      const defaults = overlay && overlayDefaultSymbol(resource, overlay, part);
+      return defaults ? { resource, defaults, fields: OVERLAY_FIELDS[part] } : null;
+    }
+    const { item, theme } = target;
+    const fields = SYMBOL_FIELDS[resource.geometry];
     if (item === undefined) {
-      return { resource, defaults: defaultSymbol(resource) };
+      return { resource, defaults: defaultSymbol(resource), fields };
     }
     const style = themeStyle(resourceStyle(code), theme);
     const rule = style?.color;
     const classItem = rule && classItems(rule).find(entry => entry.key === item);
-    return style && classItem ? { resource, defaults: classDefaultSymbol(resource, classItem, style) } : null;
+    return style && classItem ? { resource, defaults: classDefaultSymbol(resource, classItem, style), fields } : null;
   };
 
   const requireTarget = (target: SymbolTarget): ResolvedTarget => {
     const resolved = resolveTarget(target);
     if (!resolved) {
-      throw new Error(`资源 ${target.code} 不在目录里，或者没有取值 ${target.item}`);
+      const what = target.overlay === undefined ? `取值 ${target.item}` : `叠加项 ${target.overlay} 的 ${target.part}`;
+      throw new Error(`资源 ${target.code} 不在目录里，或者没有${what}`);
     }
     return resolved;
   };
@@ -301,17 +320,17 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   };
 
   const setSymbol = (target: SymbolTarget, patch: SymbolOverride) => {
-    const { resource, defaults } = requireTarget(target);
+    const resolved = requireTarget(target);
     const current = overrides.value.get(target.code);
-    const next = nextOverride(defaults, targetOverride(current, target), checkedPatch(resource, patch));
+    const next = nextOverride(resolved.defaults, targetOverride(current, target), checkedPatch(resolved, patch));
     clearPreviewIf(previewing => sameTarget(previewing, target));
     replace(target.code, withTargetOverride(current, target, next, defaultModeOf(target.code)));
   };
 
   const previewColor = (target: SymbolTarget, field: ColorField, color: string) => {
     const resolved = requireTarget(target);
-    if (!SYMBOL_FIELDS[resolved.resource.geometry].includes(field)) {
-      throw new Error(`资源 ${target.code} 的符号没有 ${field}`);
+    if (!resolved.fields.includes(field)) {
+      throw new Error(`资源 ${target.code} 的这个符号没有 ${field}`);
     }
     const normalized = normalizeColor(color);
     if (normalized === null) {
@@ -427,6 +446,14 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       const { code } = target;
       replace(code, withTargetOverride(overrides.value.get(code), target, {}, defaultModeOf(code)));
     },
+    resetOverlay: (code, overlay) => {
+      clearPreviewIf(previewing => previewing.code === code && previewing.overlay === overlay);
+      const override = overrides.value.get(code);
+      if (override?.overlays?.[overlay]) {
+        const overlays = Object.fromEntries(Object.entries(override.overlays).filter(([id]) => id !== overlay));
+        replace(code, pruneOverride({ ...override, overlays }, defaultModeOf(code)));
+      }
+    },
     resetResource: code => {
       clearPreviewIf(previewing => previewing.code === code);
       clearLabelPreviewOf(code);
@@ -441,7 +468,8 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     },
     isCustomized: code => {
       const override = overrides.value.get(code);
-      return Boolean(override?.uniform ?? override?.mode ?? override?.items ?? override?.theme ?? override?.themes);
+      const { uniform, mode, items, theme, themes, overlays } = override ?? {};
+      return Boolean(uniform ?? mode ?? items ?? theme ?? themes ?? overlays);
     },
     hasOverride: target => targetOverride(overrides.value.get(target.code), target) !== undefined,
     labelOf: committedLabel,

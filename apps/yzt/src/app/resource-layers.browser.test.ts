@@ -1,4 +1,8 @@
-import type { GeoJSONSourceSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import {
+  type GeoJSONSourceSpecification,
+  type LayerSpecification,
+  validateStyleMin
+} from '@maplibre/maplibre-gl-style-spec';
 import { type CameraState, type MapLibreMapOptions, MapLibreView, MapSession, type StyleGroup } from '@mx/map-core';
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
@@ -17,6 +21,8 @@ import {
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
 import { selectionGroup } from '@/features/resource-map/selection-style';
 import { resourceHighlightStyle } from '@/features/resource-map/style-registry';
+import { testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
+import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素、读画面，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -52,11 +58,12 @@ const LINES: FeatureCollection = {
   }))
 };
 
+// 每 4 块有一块空置（叠加项的用例用）
 const AREAS: FeatureCollection = {
   type: 'FeatureCollection',
   features: grid<Feature>((x, y, index) => ({
     type: 'Feature',
-    properties: { dlbm: ['0101', '0102', '0103'][index % 3] },
+    properties: { dlbm: ['0101', '0102', '0103'][index % 3], status: index % 4 === 0 ? '空置' : '在用' },
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -153,13 +160,18 @@ function withFilter(code: string, filter: FeatureFilter): ResourceLayersState {
   return { ...STATE, displays: new Map([...STATE.displays, [code, { ...display, filter }]]) };
 }
 
-// 推导出的分组，数据源换成内联 GeoJSON（不请求瓦片），图层去掉瓦片图层名
-function groupOf(overrides: Readonly<Record<string, ResourceSymbolOverride>>, state = STATE): StyleGroup {
+// 推导出的分组，数据源换成内联 GeoJSON（不请求瓦片），图层去掉瓦片图层名；叠加项默认用登记表的
+function groupOf(
+  overrides: Readonly<Record<string, ResourceSymbolOverride>>,
+  state = STATE,
+  overlaysOf?: ValueOverlaysOf
+): StyleGroup {
   const derived = resourcesGroup({
     state,
     invalid: new Map(),
     tileBase: 'http://localhost/',
-    overrideOf: code => overrides[code]
+    overrideOf: code => overrides[code],
+    ...(overlaysOf ? { overlaysOf } : {})
   });
   const sources = Object.fromEntries(Object.keys(derived.sources).map(id => [id, dataOf(id)]));
   // GeoJSON 数据源的图层不能有瓦片图层名
@@ -327,6 +339,107 @@ function centerBlock(map: MapLibreMap): string {
 function uniform(fillStyle: 'diagonal' | 'backDiagonal'): Readonly<Record<string, ResourceSymbolOverride>> {
   return { [DLTB]: { mode: 'uniform', uniform: { fillStyle, fillColor: '#FFFF00', patternColor: '#0000FF' } } };
 }
+
+describe('叠加项', () => {
+  // 测试的登记：地类图斑登记"空置"（默认的 2 像素虚线和写着"空"的徽标）
+  const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
+  const prefix = `resources-${DLTB}-overlay-vacant`;
+  const overlaid = (overlays?: ResourceSymbolOverride['overlays']): Readonly<Record<string, ResourceSymbolOverride>> =>
+    overlays ? { [DLTB]: { overlays } } : {};
+
+  // 叠加项的各图层画出来的要素的利用状态
+  function renderedStatuses(map: MapLibreMap): Record<string, string[]> {
+    const ids = map
+      .getStyle()
+      .layers.map(({ id }) => id)
+      .filter(id => id.startsWith(prefix));
+    return Object.fromEntries(
+      ids.map(id => {
+        const features = map.queryRenderedFeatures({ layers: [id] });
+        return [id, [...new Set(features.map(feature => String(feature.properties.status)))]];
+      })
+    );
+  }
+
+  it('画出命中的面的衬底、描边和徽标，样式合法、不请求字形；描边线型来回切换没有未捕获的错误', async () => {
+    const glyphRequests: string[] = [];
+    using ctx = setup(undefined, {
+      transformRequest: (url, resourceType) => {
+        if (String(resourceType) === 'Glyphs') {
+          glyphRequests.push(url);
+        }
+        return { url };
+      }
+    });
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+    expect(ctx.uncaught).toStrictEqual([]);
+
+    const steps: readonly (readonly [string, ResourceSymbolOverride['overlays']])[] = [
+      ['默认的虚线', undefined],
+      ['实线', { vacant: { outline: { outlineDash: 'solid' } } }],
+      ['点线', { vacant: { outline: { outlineDash: 'dotted' } } }],
+      ['无描边', { vacant: { outline: { outlineWidth: 0 } } }],
+      ['点划线', { vacant: { outline: { outlineDash: 'dashDot', outlineWidth: 3 } } }],
+      ['回到默认', undefined]
+    ];
+    const layers: Record<string, Record<string, string[]>> = {};
+    for (const [label, overlays] of steps) {
+      const derived = resourcesGroup({
+        state: STATE,
+        invalid: new Map(),
+        tileBase: 'http://localhost/',
+        overrideOf: code => overlaid(overlays)[code],
+        overlaysOf
+      });
+      const problems = validateStyleMin({ version: 8, sources: derived.sources, layers: [...derived.layers] });
+      expect(problems, `${label}的样式`).toStrictEqual([]);
+      const rendered = nextRender(map, `${label}渲染完成`);
+      session.style.setGroup('resources', groupOf(overlaid(overlays), STATE, overlaysOf));
+      // oxlint-disable-next-line no-await-in-loop -- 每一步要等上一步画完，才是"旧瓦片画新样式"的切换
+      await rendered;
+      expect(ctx.uncaught, `切换到${label}时`).toStrictEqual([]);
+      layers[label] = renderedStatuses(map);
+    }
+
+    expect(ctx.errors).toStrictEqual([]);
+    expect(ctx.view.state).toBe('ready');
+    expect(glyphRequests).toStrictEqual([]);
+    const all = { [`${prefix}-casing`]: ['空置'], [prefix]: ['空置'], [`${prefix}-badge`]: ['空置'] };
+    expect(layers).toStrictEqual({
+      默认的虚线: all,
+      实线: all,
+      点线: all,
+      无描边: { [`${prefix}-badge`]: ['空置'] },
+      点划线: all,
+      回到默认: all
+    });
+  });
+
+  it('徽标画在图斑中间，点在徽标上查得到这个图斑；描边内收，不压到旁边的图斑', async () => {
+    // 15 级时一块约 140 × 80 像素；西南角那块是空置的
+    using ctx = setup({ center: [118.303, 31.8015], zoom: 15, bearing: 0, pitch: 0 });
+    const { map, session } = ctx;
+    const drawn = nextRender(map, '叠加项渲染完成');
+    session.style.setGroup('resources', groupOf({}, STATE, overlaysOf));
+    await drawn;
+
+    const center = map.project([118.303, 31.8015]);
+    const hits = ctx.view.queryRendered({ x: center.x, y: center.y }, { sources: [`resources-${DLTB}`] });
+    expect(hits.map(({ layerId }) => layerId)).toEqual(
+      expect.arrayContaining([`${prefix}-badge`, `resources-${DLTB}`])
+    );
+    expect(new Set(hits.map(({ properties }) => properties.status))).toStrictEqual(new Set(['空置']));
+
+    // 西边的邻块（在用）里贴着共用的边：查不到叠加项的线
+    const edge = map.project([118.303 - 0.003, 31.8015]);
+    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    expect(outside.filter(({ layerId }) => layerId.startsWith(prefix))).toStrictEqual([]);
+    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    expect(inside.map(({ layerId }) => layerId)).toEqual(expect.arrayContaining([`${prefix}-casing`]));
+    expect(ctx.errors).toStrictEqual([]);
+  });
+});
 
 describe('面的花纹（ADR 0045）', () => {
   // 统一样式的花纹只随级别变化，MapLibre 会给它做过渡；过渡期间按旧图片取图集位置，而重新加载的瓦片里只有新图片，

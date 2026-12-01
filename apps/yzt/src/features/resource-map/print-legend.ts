@@ -8,9 +8,10 @@ import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/reg
 import { type PickResource, pickResources } from './feature-query';
 import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch } from './legend';
 import { drawLegendSwatch } from './legend-canvas';
-import type { ResourceLayersState } from './resource-layers';
+import { overlayIdOfLayer, type ResourceLayersState } from './resource-layers';
 import type { SymbolOverrideOf } from './resource-symbols';
 import { classKeyOf } from './style-registry';
+import { valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
 
 // 导出图片的资源图例（ADR 0174）：只列画面里画出来的资源，按属性配色的只列画面里出现的取值（用户 2026-11-24，
 // ADR 0043 第 3 节留下的按需统计）；整屏查一次渲染要素，按图层同一个 match 求出取值
@@ -29,11 +30,22 @@ export function printedResources(
 /** 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，没画出要素的资源不在里面 */
 export type RenderedClasses = ReadonlyMap<string, ReadonlySet<string>>;
 
+/** 画面里画出来的叠加项：键是资源的 code，值是画出了图层的叠加项 id；没画出叠加项的资源不在里面 */
+export type RenderedOverlays = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** 整屏查一次得到的：画出来的取值和叠加项 */
+export interface RenderedLegend {
+  readonly classes: RenderedClasses;
+  readonly overlays: RenderedOverlays;
+}
+
 export interface PrintLegendInput {
   readonly state: ResourceLayersState;
   readonly invalid: ReadonlyMap<string, unknown>;
   readonly overrideOf: SymbolOverrideOf;
   readonly zoom: number;
+  /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
+  readonly overlaysOf?: ValueOverlaysOf;
 }
 
 export interface RenderedClassesInput extends PrintLegendInput {
@@ -81,11 +93,23 @@ function scopeInView(
   return whole ? scope : clipToScope(screen, scope);
 }
 
+// 画出来的叠加项：要素在叠加项的图层上、在范围里；已经有了的叠加项不再求交
+function overlaysIn(code: string, features: readonly RenderedFeature[], inside: (feature: RenderedFeature) => boolean) {
+  const ids = new Set<string>();
+  for (const feature of features) {
+    const id = overlayIdOfLayer(code, feature.layerId);
+    if (id !== null && !ids.has(id) && inside(feature)) {
+      ids.add(id);
+    }
+  }
+  return ids;
+}
+
 /**
- * 整屏查一次各资源画出来的要素，求出取值。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
+ * 整屏查一次各资源画出来的要素，求出取值和画出来的叠加项。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
  * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停
  */
-export function renderedClasses({
+export function renderedLegend({
   view,
   state,
   invalid,
@@ -93,25 +117,30 @@ export function renderedClasses({
   zoom,
   size,
   scope
-}: RenderedClassesInput): RenderedClasses {
+}: RenderedClassesInput): RenderedLegend {
   const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
   const queried = printedResources(state, invalid, zoom).map(target => ({
     target,
     features: view.queryRendered(box, { sources: [target.sourceId], withGeometry: scope !== null })
   }));
-  const rendered = new Map<string, ReadonlySet<string>>();
+  const classes = new Map<string, ReadonlySet<string>>();
+  const overlays = new Map<string, ReadonlySet<string>>();
   const area = scope && scopeInView(scope, box, view, queried.flatMap(({ features }) => features));
   if (scope && !area) {
-    return rendered;
+    return { classes, overlays };
   }
   const inside = ({ geometry }: RenderedFeature) =>
     area === null || (geometry !== undefined && intersectsScope(geometry, area));
   for (const { target, features } of queried) {
     const { resource } = target;
+    const overlayIds = overlaysIn(resource.code, features, inside);
+    if (overlayIds.size > 0) {
+      overlays.set(resource.code, overlayIds);
+    }
     const keyOf = classKeyOf(resource, zoom, overrideOf(resource.code));
     if (!keyOf) {
       if (features.some(inside)) {
-        rendered.set(resource.code, new Set());
+        classes.set(resource.code, new Set());
       }
       continue;
     }
@@ -123,10 +152,10 @@ export function renderedClasses({
       }
     }
     if (keys.size > 0) {
-      rendered.set(resource.code, keys);
+      classes.set(resource.code, keys);
     }
   }
-  return rendered;
+  return { classes, overlays };
 }
 
 /** 打印图例里的一个取值 */
@@ -138,7 +167,8 @@ export interface PrintItem {
 
 /**
  * 打印图例里的一个资源：统一符号是一行；按属性配色的是一组，只有画面里出现的取值，次序同右侧图例。不写过滤条件
- * （用户 2026-11-24）：画出来的要素已经按条件过滤，类别只列画面里出现的
+ * （用户 2026-11-24）：画出来的要素已经按条件过滤，类别只列画面里出现的。画面里有叠加项时接在类别后面；
+ * 统一符号的资源这时也是一组，第一行是资源名
  */
 export type PrintEntry =
   | {
@@ -158,10 +188,19 @@ export type PrintEntry =
       readonly items: readonly PrintItem[];
     };
 
-/** 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份 */
+const NO_RENDERED_OVERLAYS: RenderedOverlays = new Map();
+
+// 统一符号的资源有叠加项时那一组的第一行（资源本身）的键
+const UNIFORM_ITEM = '$uniform';
+
+/**
+ * 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份。
+ * 叠加项只列画面里画出来的
+ */
 export function printEntries(
-  { state, invalid, overrideOf, zoom }: PrintLegendInput,
-  rendered: RenderedClasses
+  { state, invalid, overrideOf, zoom, overlaysOf = valueOverlaysOf }: PrintLegendInput,
+  rendered: RenderedClasses,
+  renderedOverlays: RenderedOverlays = NO_RENDERED_OVERLAYS
 ): PrintEntry[] {
   return printedResources(state, invalid, zoom).flatMap(({ resource, year, filter }): PrintEntry[] => {
     const present = rendered.get(resource.code);
@@ -171,9 +210,18 @@ export function printEntries(
     const { code, name } = resource;
     const opacity = state.displays.get(code)?.opacity ?? 1;
     const title = `${name}（${year}）`;
-    const entry = legendEntry(resource, year, overrideOf(code), filter);
+    const continued = `${name}（${year}，续）`;
+    const entry = legendEntry(resource, year, overrideOf(code), filter, overlaysOf);
+    const drawnOverlays = renderedOverlays.get(code);
+    const overlays: PrintItem[] = (entry.overlays ?? [])
+      .filter(({ id, excluded }) => !excluded && drawnOverlays?.has(id) === true)
+      .map(({ id, label, swatch }) => ({ key: id, label, swatch }));
     if (entry.kind === 'symbol' || entry.mode === 'uniform') {
-      return [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }];
+      if (overlays.length === 0) {
+        return [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }];
+      }
+      const items = [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch }, ...overlays];
+      return [{ kind: 'classes', code, title, continued, opacity, items }];
     }
     let items: PrintItem[];
     if (entry.kind === 'values') {
@@ -190,7 +238,7 @@ export function printEntries(
     if (items.length === 0) {
       return [];
     }
-    return [{ kind: 'classes', code, title, continued: `${name}（${year}，续）`, opacity, items }];
+    return [{ kind: 'classes', code, title, continued, opacity, items: [...items, ...overlays] }];
   });
 }
 

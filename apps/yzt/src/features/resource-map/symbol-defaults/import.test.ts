@@ -156,6 +156,29 @@ describe('importSymbolDefaults', () => {
     );
   });
 
+  it('叠加项先不导入：跳过并说明，不写进发布的默认；现在的发布默认里有的原样留着，部分和字段按固定的先后', () => {
+    const overlays = { vacant: { badge: { fillColor: BLUE }, outline: { outlineWidth: 3, outlineDash: 'solid' } } };
+    const result = run(exportFile({ zhangsan: { bgdc_ccwjq: { uniform: { fillColor: BLUE }, overlays } } }));
+
+    expect(JSON.parse(result.next)).toStrictEqual({ bgdc_ccwjq: { uniform: { fillColor: BLUE } } });
+    expect(result.report).toEqual(expect.arrayContaining(['跳过：', '  bgdc_ccwjq：叠加项的样式不导入']));
+
+    const current = { bgdc_ccwjq: { overlays } };
+    const kept = run(exportFile({ zhangsan: { bgdc_ccwjq: { uniform: { fillColor: BLUE } } } }), current);
+    expect(kept.next).toBe(
+      `${JSON.stringify(
+        {
+          bgdc_ccwjq: {
+            uniform: { fillColor: BLUE },
+            overlays: { vacant: { outline: { outlineWidth: 3, outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+          }
+        },
+        null,
+        2
+      )}\n`
+    );
+  });
+
   it('点的形状（ADR 0159）：和其他字段一样合并，报告写"形状"，文件里排在点的字段最前面', () => {
     const exported = exportFile({
       zhangsan: { csxhjctb_xxp: { items: { '08H213': { size: 'L', shape: 'star' } } } }

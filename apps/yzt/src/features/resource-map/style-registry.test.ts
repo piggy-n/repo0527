@@ -661,8 +661,8 @@ describe('专题', () => {
     expect(projected?.themes).toBeUndefined();
   });
 
-  it('覆盖和发布默认里不认识的字段原样保留（以后加的字段不会在投影时丢掉）', () => {
-    const later = { vacant: { outlineColor: BLUE } };
+  it('覆盖和发布默认里专题以外的字段（标注、统一样式、叠加项）原样保留，以后加的字段也不会在投影时丢掉', () => {
+    const later = { vacant: { outline: { outlineColor: BLUE } } };
     const override = { theme: 'stage', label: { size: 16 }, uniform: { fillColor: BLUE }, overlays: later } as const;
     const symbols = { uniform: { outlineWidth: 'L' }, overlays: later } as const;
     const { style, override: projected } = themed({ ...THEMED_STYLE, symbols }, override);

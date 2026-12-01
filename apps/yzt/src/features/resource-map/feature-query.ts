@@ -20,7 +20,13 @@ import { formatFieldValue, plainText } from './field-format';
 import { isLabelLayer } from './labels';
 import { LANDUSE_FIELD_LABELS } from './landuse';
 import { markDistance } from './point-shapes';
-import { isDrawn, isResourceBodyLayer, type ResourceLayersState, resourceSourceId } from './resource-layers';
+import {
+  isDrawn,
+  isResourceBodyLayer,
+  overlayIdOfLayer,
+  type ResourceLayersState,
+  resourceSourceId
+} from './resource-layers';
 import { type PointMarkOf, resourceStyle, tilesetOf } from './style-registry';
 
 // 点选与详情的纯函数（ADR 0047 第 1～3 节、ADR 0048）：识别的顺序、方式和候选，详情的标题和字段行
@@ -342,7 +348,8 @@ export function planIdentify(
     if (scope && !area) {
       continue;
     }
-    // 面的距离都是 0，没有范围时不用换算几何；标注图层已经在点击位置查过
+    // 面的距离都是 0，没有范围时不用换算几何；标注图层已经在点击位置查过。叠加项的图层照样算：点在徽标、描边上
+    // （徽标伸出了小图斑也算）也选中这个图斑，和填充按 guid 去重
     const features = view
       .queryRendered(renderedArea(anchor, tolerance), {
         sources: [target.sourceId],
@@ -533,10 +540,10 @@ export function planBox(
     }
     // 只用渲染要素（后端识别拾取不到范围时也退回这里）：能列出的候选按有效 guid 计数，列不出的不占额度
     const points = target.resource.geometry === 'circle';
-    // 标注图层不算（ADR 0160）：查到的是文字碰到框，不是要素在框里
+    // 标注图层（ADR 0160）、叠加项的图层不算：查到的是文字、徽标碰到框，不是要素在框里
     const rendered = view
       .queryRendered(box, { sources, withGeometry: area !== null || points })
-      .filter(({ layerId }) => !isLabelLayer(layerId));
+      .filter(({ layerId }) => !isLabelLayer(layerId) && overlayIdOfLayer(code, layerId) === null);
     const features = withinScope(points ? pointsInBox(rendered, box, lngLat => view.project(lngLat)) : rendered, area);
     const count = new Set(features.flatMap(({ properties: { guid } }) => (isFeatureGuid(guid) ? [guid] : []))).size;
     if (count > BOX_ESTIMATE_LIMIT) {

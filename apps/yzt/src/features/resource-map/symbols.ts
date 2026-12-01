@@ -362,10 +362,10 @@ export function isBodyLayerSuffix(suffix: string): boolean {
 
 /**
  * 资源的一个图层：主图层没有后缀，纹理图层、描边图层（ADR 0045 第 2 节）和其他线型的图层（ADR 0046 第 2 节）的 ID 加上后缀；
- * 按线型拆开时带上按要素线型的过滤，和几何类型的过滤一起用
+ * 按线型拆开时带上按要素线型的过滤，和几何类型的过滤一起用。叠加项（value-overlays.ts）的图层后缀以 overlay- 开头，过滤是命中的条件
  */
 export type ResourceLayerPart = ResourceLayerStyle & {
-  readonly suffix?: 'pattern' | 'outline' | DashSuffix | `outline-${DashSuffix}`;
+  readonly suffix?: 'pattern' | 'outline' | DashSuffix | `outline-${DashSuffix}` | `overlay-${string}`;
   readonly filter?: ExpressionSpecification;
 };
 

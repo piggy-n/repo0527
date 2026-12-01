@@ -16,6 +16,7 @@ import {
   legendEntries,
   legendEntry,
   type LegendSwatch,
+  overlayFieldOf,
   SUMMARY_LIMITS,
   summaryItems,
   swatchOf,
@@ -32,7 +33,9 @@ import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
+import { testOverlaysOf, VACANT } from './test-overlays';
 import { THEMED_CODE } from './test-themes';
+import { OVERLAY_COLOR } from './value-overlays';
 
 // 专题用测试的登记（test-themes.ts）：样式和过滤字段，不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
@@ -686,5 +689,95 @@ describe('专题的图例', () => {
     expect(themeFieldOf(THEMED_CODE, 'gone')).toBeNull();
     const tagged = legendEntry(themed, 2022, { theme: 'tag' }, { tags: ['甲'] });
     expect(marks(tagged).every(([, excluded]) => !excluded)).toBe(true);
+  });
+});
+
+describe('叠加项的图例', () => {
+  const OVERLAID = buildCatalog([
+    {
+      code: null,
+      name: '测试',
+      children: [
+        layer('bgdc_dltb', '地类图斑', 'Polygon'),
+        layer('bgdc_ccwjq', '坑塘', 'Polygon'),
+        layer(THEMED_CODE, '专题', 'Polygon'),
+        layer('csxhjctb_xxa', '学校面', 'Polygon'),
+        layer('csxhjctb_hydl', '水域线层', 'Line'),
+        layer('csxhjctb_tyhdp', '公用设施点层', 'Point')
+      ]
+    }
+  ]);
+  const resourceOf = (code: string) => required(OVERLAID.resources.get(code), code);
+  // 都登记"空置"；专题资源再登记一项按基本专题的属性（kind），学校面登记一项按过滤字段 type
+  const overlaysOf = testOverlaysOf({
+    bgdc_dltb: [VACANT],
+    bgdc_ccwjq: [VACANT],
+    [THEMED_CODE]: [VACANT, { id: 'akind', label: '甲类', property: 'kind', values: ['a'] }],
+    csxhjctb_xxa: [{ id: 'primary', label: '小学', property: 'type', values: ['小学'] }],
+    csxhjctb_hydl: [VACANT],
+    csxhjctb_tyhdp: [VACANT]
+  });
+  const overlaidEntry = (code: string, override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
+    legendEntry(resourceOf(code), 2022, override, filter, overlaysOf);
+  // 默认的"空置"：透明的面、白色衬底上的 2 像素虚线，中间是带白边的圆（预览里不写字）
+  const VACANT_SWATCH: LegendSwatch = {
+    geometry: 'fill',
+    fill: 'rgba(0, 0, 0, 0)',
+    outline: OVERLAY_COLOR,
+    outlineWidth: 2,
+    outlineDash: [3, 2],
+    casing: '#FFFFFF',
+    badge: { shape: 'circle', fill: OVERLAY_COLOR, stroke: '#FFFFFF', strokeWidth: 1 }
+  };
+
+  it('三种条目（统一符号、按取值、地类）都带上叠加项；没登记的资源、线和点没有这个字段', () => {
+    const vacant = { id: 'vacant', label: '空置', swatch: VACANT_SWATCH, excluded: false };
+
+    expect(overlaidEntry('bgdc_ccwjq')).toMatchObject({ kind: 'symbol', overlays: [vacant] });
+    expect(overlaidEntry('bgdc_dltb')).toMatchObject({ kind: 'landuse', overlays: [vacant] });
+    expect(overlaidEntry(THEMED_CODE)).toMatchObject({ kind: 'values', overlays: [vacant, { id: 'akind' }] });
+    expect('overlays' in overlaidEntry('csxhjctb_hydl')).toBe(false);
+    expect('overlays' in overlaidEntry('csxhjctb_tyhdp')).toBe(false);
+    expect('overlays' in legendEntry(resourceOf('bgdc_ccwjq'), 2022, undefined)).toBe(false);
+  });
+
+  it('预览跟着用户覆盖：实线没有线型，无描边时没有衬底；徽标换颜色。统一配色、换专题时叠加项照旧', () => {
+    const overlays = { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: '#0000FF' } } } as const;
+    const [solid] = overlaidEntry('bgdc_ccwjq', { overlays }).overlays ?? [];
+    expect(solid?.swatch).toMatchObject({ outlineDash: null, badge: { fill: '#0000FF' } });
+
+    const noOutline = { overlays: { vacant: { outline: { outlineWidth: 0 } } } };
+    const [none] = overlaidEntry('bgdc_ccwjq', noOutline).overlays ?? [];
+    expect(none?.swatch).toMatchObject({ outlineWidth: 0 });
+    expect(none?.swatch && 'casing' in none.swatch).toBe(false);
+
+    const themed = overlaidEntry(THEMED_CODE, { theme: 'stage', mode: 'uniform', overlays });
+    expect(themed.overlays?.[0]?.swatch).toStrictEqual(solid?.swatch);
+  });
+
+  // 各叠加项淡不淡显
+  const excludedOf = (code: string, filter: FeatureFilter) =>
+    (overlaidEntry(code, undefined, filter).overlays ?? []).map(({ id, excluded }) => [id, excluded]);
+
+  it('过滤把命中的取值都滤掉时淡显：按属性找过滤字段，分类字段和登记的字段都行；按别的字段过滤时不淡显', () => {
+    expect(overlayFieldOf(THEMED_CODE, 'kind')).toBe(CLASS_FIELD);
+    expect(overlayFieldOf('csxhjctb_xxa', 'type')).toBe('type');
+    expect(overlayFieldOf('bgdc_ccwjq', 'status')).toBeNull();
+    expect(excludedOf(THEMED_CODE, { [CLASS_FIELD]: ['b'] })).toStrictEqual([
+      ['vacant', false],
+      ['akind', true]
+    ]);
+    expect(excludedOf(THEMED_CODE, { [CLASS_FIELD]: ['a', 'b'] })).toStrictEqual([
+      ['vacant', false],
+      ['akind', false]
+    ]);
+    expect(excludedOf('csxhjctb_xxa', { type: ['幼儿园'] })).toStrictEqual([['primary', true]]);
+    expect(excludedOf('csxhjctb_xxa', { type: ['小学', '幼儿园'] })).toStrictEqual([['primary', false]]);
+    expect(excludedOf('csxhjctb_xxa', { [CLASS_FIELD]: ['08H213'] })).toStrictEqual([['primary', false]]);
+  });
+
+  it('盖住模型只看资源的填充，叠加项不算', () => {
+    const resource = resourceOf('bgdc_ccwjq');
+    expect(fillOpacityOf(overlaidEntry('bgdc_ccwjq'))).toBe(fillOpacityOf(legendEntry(resource, 2022, undefined)));
   });
 });

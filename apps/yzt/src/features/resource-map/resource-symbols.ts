@@ -25,19 +25,44 @@ import {
 /** 样式方式：按属性配色的资源默认是分类样式，可以换成统一样式 */
 export type SymbolMode = 'uniform' | 'classified';
 
-/** 要编辑的符号：资源的统一样式，或者分类样式里的一个取值（取值的键见 classification.ts） */
-export interface SymbolTarget {
+/** 叠加项（value-overlays.ts）的两个部分：面的描边、徽标；存在覆盖里的键，以后只能增加，不能改名或删除 */
+export const OVERLAY_PARTS = ['outline', 'badge'] as const;
+export type OverlayPart = (typeof OVERLAY_PARTS)[number];
+
+/** 资源的统一样式，或者分类样式里的一个取值（取值的键见 classification.ts） */
+interface ClassTarget {
   readonly code: string;
   readonly item?: string;
   /** 取值属于哪个专题；不写是基本专题（样式登记表的 color）。统一样式和专题无关，不写 */
   readonly theme?: string;
+  readonly overlay?: undefined;
+  readonly part?: undefined;
 }
 
+/** 叠加项的一个部分：和取值、专题无关 */
+interface OverlayTarget {
+  readonly code: string;
+  readonly item?: undefined;
+  readonly theme?: undefined;
+  /** 叠加项的 id */
+  readonly overlay: string;
+  readonly part: OverlayPart;
+}
+
+/** 要编辑的符号：统一样式、分类样式里的一个取值，或者叠加项的一个部分；字段都写成平的，能逐项比较 */
+export type SymbolTarget = ClassTarget | OverlayTarget;
+
 /** 资源里的哪一个符号：目标去掉资源 */
-export type SymbolPart = Omit<SymbolTarget, 'code'>;
+export type SymbolPart = Omit<ClassTarget, 'code'> | Omit<OverlayTarget, 'code'>;
 
 // 目标的各个字段：比较、作键时逐项看。写成映射类型，目标加了字段而这里没列上时通不过类型检查
-const TARGET_FIELDS: { readonly [K in keyof SymbolTarget]-?: K } = { code: 'code', item: 'item', theme: 'theme' };
+const TARGET_FIELDS: { readonly [K in keyof SymbolTarget]-?: K } = {
+  code: 'code',
+  item: 'item',
+  theme: 'theme',
+  overlay: 'overlay',
+  part: 'part'
+};
 const TARGET_FIELD_NAMES = Object.values(TARGET_FIELDS);
 
 /** 两个目标是同一个符号：逐个字段相同 */
@@ -51,7 +76,11 @@ export function symbolTargetKey(target: SymbolTarget): string {
 }
 
 /** 只留有值的字段：存进预览时不带值为 undefined 的键 */
-export function compactTarget({ code, item, theme }: SymbolTarget): SymbolTarget {
+export function compactTarget(target: SymbolTarget): SymbolTarget {
+  if (target.overlay !== undefined) {
+    return { code: target.code, overlay: target.overlay, part: target.part };
+  }
+  const { code, item, theme } = target;
   return { code, ...(item === undefined ? {} : { item }), ...(theme === undefined ? {} : { theme }) };
 }
 
@@ -59,6 +88,9 @@ export function compactTarget({ code, item, theme }: SymbolTarget): SymbolTarget
 export interface ThemeSymbolOverride {
   readonly items?: Readonly<Record<string, SymbolOverride>>;
 }
+
+/** 一个叠加项的覆盖：描边记面的描边字段，徽标记点的填充色 */
+export type OverlayOverride = Readonly<Partial<Record<OverlayPart, SymbolOverride>>>;
 
 /** 一个资源的覆盖 */
 export interface ResourceSymbolOverride {
@@ -76,6 +108,8 @@ export interface ResourceSymbolOverride {
   readonly theme?: string;
   /** 基本专题以外各专题的取值覆盖，按专题；基本专题的取值仍在 items */
   readonly themes?: Readonly<Record<string, ThemeSymbolOverride>>;
+  /** 叠加项的覆盖，按叠加项的 id；和样式方式、专题无关，登记里已经没有的保留、不生效 */
+  readonly overlays?: Readonly<Record<string, OverlayOverride>>;
 }
 
 export type SymbolOverrides = ReadonlyMap<string, ResourceSymbolOverride>;
@@ -86,10 +120,10 @@ export type SymbolOverrideOf = (code: string) => ResourceSymbolOverride | undefi
 export const noSymbolOverride: SymbolOverrideOf = () => undefined;
 
 /** 拖动取色时的临时预览：某个目标的一个颜色字段；参与推导，不写入覆盖、不保存（ADR 0044 第 6 节） */
-export interface SymbolPreview extends SymbolTarget {
+export type SymbolPreview = SymbolTarget & {
   readonly field: ColorField;
   readonly color: string;
-}
+};
 
 /** 偏好的名称和存储格式的版本：页面保存、symbols:import 读导出的数据都按它（ADR 0044、0154） */
 export const RESOURCE_SYMBOLS_PREFERENCE = 'resource-symbols';
@@ -131,9 +165,21 @@ function prunedThemes(themes: ResourceSymbolOverride['themes']): ResourceSymbolO
   return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 
+// 各叠加项去掉空的部分，部分的先后固定；什么都不剩的叠加项不留
+function prunedOverlays(overlays: ResourceSymbolOverride['overlays']): ResourceSymbolOverride['overlays'] {
+  const kept = Object.entries(overlays ?? {}).flatMap(([id, overlay]) => {
+    const parts = OVERLAY_PARTS.flatMap(part => {
+      const value = overlay[part];
+      return isEmpty(value) ? [] : [[part, value] as const];
+    });
+    return parts.length > 0 ? [[id, Object.fromEntries(parts)] as const] : [];
+  });
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
 /**
  * 去掉空的统一样式、取值和标注，什么都不剩时为 undefined；样式方式和下面一层的默认方式相同、
- * 由调过的内容也推得出时不记（ADR 0154）。标注、专题和各专题的取值不参与推断样式方式；基本专题不记
+ * 由调过的内容也推得出时不记（ADR 0154）。标注、专题、各专题的取值和叠加项不参与推断样式方式；基本专题不记
  */
 export function pruneOverride(
   override: ResourceSymbolOverride,
@@ -147,22 +193,28 @@ export function pruneOverride(
   const { mode, theme } = override;
   const keepsMode = mode !== undefined && (mode !== defaultMode || mode !== layerMode(content, defaultMode));
   const themes = prunedThemes(override.themes);
+  const overlays = prunedOverlays(override.overlays);
   const pruned: ResourceSymbolOverride = {
     ...(content.uniform ? { uniform: content.uniform } : {}),
     ...(keepsMode ? { mode } : {}),
     ...(content.items ? { items: content.items } : {}),
     ...(isEmpty(override.label) ? {} : { label: override.label }),
     ...(theme === undefined ? {} : { theme }),
-    ...(themes ? { themes } : {})
+    ...(themes ? { themes } : {}),
+    ...(overlays ? { overlays } : {})
   };
   return Object.keys(pruned).length > 0 ? pruned : undefined;
 }
 
-/** 目标（统一样式，或者某个专题里的一个取值）的覆盖 */
+/** 目标（统一样式、某个专题里的一个取值，或者叠加项的一个部分）的覆盖 */
 export function targetOverride(
   override: ResourceSymbolOverride | undefined,
-  { item, theme }: SymbolPart
+  target: SymbolPart
 ): SymbolOverride | undefined {
+  if (target.overlay !== undefined) {
+    return override?.overlays?.[target.overlay]?.[target.part];
+  }
+  const { item, theme } = target;
   if (item === undefined) {
     return override?.uniform;
   }
@@ -172,10 +224,16 @@ export function targetOverride(
 /** 换掉目标的覆盖，去掉空的部分；defaultMode 是资源的默认样式方式 */
 export function withTargetOverride(
   override: ResourceSymbolOverride | undefined,
-  { item, theme }: SymbolPart,
+  target: SymbolPart,
   next: SymbolOverride,
   defaultMode: SymbolMode = CODE_DEFAULT_MODE
 ): ResourceSymbolOverride | undefined {
+  if (target.overlay !== undefined) {
+    const { overlay, part } = target;
+    const overlays = { ...override?.overlays, [overlay]: { ...override?.overlays?.[overlay], [part]: next } };
+    return pruneOverride({ ...override, overlays }, defaultMode);
+  }
+  const { item, theme } = target;
   if (item === undefined) {
     return pruneOverride({ ...override, uniform: next }, defaultMode);
   }
@@ -253,6 +311,13 @@ const labelSchema = z.object({
 // 专题是后加的可选字段，版本号不变；专题的 id 不在这里校验，登记里没有了的专题保留、不生效
 const themeSchema = z.object({ items: z.record(z.string(), overrideSchema).optional() });
 
+// 叠加项是后加的可选字段，版本号不变；叠加项的 id 不在这里校验，登记里没有了的保留、不生效。
+// 部分的字段同样按自己的范围校验，不属于这个部分的字段在推导时不使用
+const overlaySchema = z.object({
+  outline: overrideSchema.optional(),
+  badge: overrideSchema.optional()
+} satisfies Record<OverlayPart, unknown>);
+
 /** 存下的符号覆盖：按资源的普通对象 */
 export const storedSymbolsSchema = z.record(
   z.string(),
@@ -262,7 +327,8 @@ export const storedSymbolsSchema = z.record(
     items: z.record(z.string(), overrideSchema).optional(),
     label: labelSchema.optional(),
     theme: z.string().optional(),
-    themes: z.record(z.string(), themeSchema).optional()
+    themes: z.record(z.string(), themeSchema).optional(),
+    overlays: z.record(z.string(), overlaySchema).optional()
   })
 );
 

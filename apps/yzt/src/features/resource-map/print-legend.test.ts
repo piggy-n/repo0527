@@ -10,7 +10,8 @@ import {
   printedResources,
   printEntries,
   type RenderedClasses,
-  renderedClasses,
+  type RenderedClassesInput,
+  renderedLegend,
   resourcePrintBlocks
 } from './print-legend';
 import {
@@ -21,6 +22,7 @@ import {
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
+import { testOverlaysOf, VACANT } from './test-overlays';
 
 // 每次求交时区划有几个顶点、裁了几次区划：区划边界上万个坐标，每个要素都对着整个边界求交要几秒，
 // 精确裁剪整个区划也要近 200 毫秒（ADR 0174 审查）
@@ -163,7 +165,10 @@ describe('printedResources', () => {
   });
 });
 
-describe('renderedClasses', () => {
+// 画出来的取值；叠加项见后面的用例
+const renderedClasses = (input: RenderedClassesInput) => renderedLegend(input).classes;
+
+describe('renderedLegend', () => {
   const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, size: SIZE };
   const FEATURES = {
     'resources-bgdc_dltb': [
@@ -328,6 +333,52 @@ describe('renderedClasses', () => {
   });
 });
 
+// 资源某个图层上画出来的要素：数据源是图层 ID 去掉叠加项的后缀
+const onLayer = (layerId: string, geometry?: RenderedFeature['geometry']) => ({
+  ...feature(layerId.replace(/-overlay-.*$/, ''), { dlbm: '0101' }, geometry),
+  layerId
+});
+
+describe('renderedLegend 的叠加项', () => {
+  const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, size: SIZE };
+
+  it('按要素所在的图层记下画出来的叠加项；资源自己的图层、别的资源不算；同一次整屏查询，不多查', () => {
+    const { view, queries } = fakeView({
+      'resources-bgdc_dltb': [
+        onLayer('resources-bgdc_dltb'),
+        onLayer('resources-bgdc_dltb-outline'),
+        onLayer('resources-bgdc_dltb-overlay-vacant-badge'),
+        onLayer('resources-bgdc_dltb-overlay-idle-casing')
+      ],
+      'resources-test_farmland': [onLayer('resources-test_farmland-overlay-vacant')]
+    });
+
+    const { classes, overlays } = renderedLegend({ ...INPUT, view, zoom: 13, scope: null });
+
+    expect(overlays).toStrictEqual(
+      new Map([
+        ['bgdc_dltb', new Set(['vacant', 'idle'])],
+        ['test_farmland', new Set(['vacant'])]
+      ])
+    );
+    expect(classes.get('bgdc_dltb')).toStrictEqual(new Set(['0101']));
+    expect(queries).toHaveLength(3);
+  });
+
+  it('有区划范围时只算范围里的', () => {
+    const { view } = fakeView({
+      'resources-bgdc_dltb': [
+        onLayer('resources-bgdc_dltb', point(118.5, 31.5)),
+        onLayer('resources-bgdc_dltb-overlay-vacant-badge', point(120, 33))
+      ]
+    });
+
+    const { overlays } = renderedLegend({ ...INPUT, view, zoom: 12, scope: SQUARE });
+
+    expect(overlays.size).toBe(0);
+  });
+});
+
 describe('printEntries', () => {
   const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, zoom: 13 };
   const RENDERED: RenderedClasses = new Map([
@@ -378,6 +429,34 @@ describe('printEntries', () => {
     const [schools] = printEntries({ ...INPUT, state }, rendered);
 
     expect(schools?.kind === 'classes' && schools.items.map(item => item.key)).toStrictEqual(['08H214']);
+  });
+
+  it('画面里画出来的叠加项接在类别后面；统一符号的资源这时是一组，第一行是资源名；没画出来的不列', () => {
+    const overlaysOf = testOverlaysOf({ bgdc_dltb: [VACANT], test_farmland: [VACANT] });
+    const drawn = new Map([
+      ['bgdc_dltb', new Set(['vacant'])],
+      ['test_farmland', new Set(['vacant'])]
+    ]);
+
+    const [landuse, , farmland] = printEntries({ ...INPUT, overlaysOf }, RENDERED, drawn);
+
+    expect(landuse?.kind === 'classes' && landuse.items.map(item => item.label)).toStrictEqual([
+      '0101 水田',
+      '1101 河流水面',
+      '未匹配的地类',
+      '空置'
+    ]);
+    expect(landuse?.kind === 'classes' && landuse.items.at(-1)?.swatch).toMatchObject({ casing: '#FFFFFF' });
+    expect(farmland).toMatchObject({
+      kind: 'classes',
+      title: '永久基本农田（2023）',
+      continued: '永久基本农田（2023，续）'
+    });
+    expect(farmland?.kind === 'classes' && farmland.items.map(item => item.label)).toStrictEqual(['永久基本农田', '空置']);
+
+    // 没画出来：同原来
+    const [, , plain] = printEntries({ ...INPUT, overlaysOf }, RENDERED);
+    expect(plain).toMatchObject({ kind: 'symbol', code: 'test_farmland' });
   });
 });
 

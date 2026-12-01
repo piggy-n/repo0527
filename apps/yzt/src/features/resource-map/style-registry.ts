@@ -59,6 +59,7 @@ import {
   CODE_DEFAULT_MODE,
   fromStoredSymbols,
   layerMode,
+  type OverlayPart,
   type ResourceSymbolOverride,
   storedSymbolsSchema,
   type SymbolMode
@@ -74,6 +75,7 @@ import {
   symbolLayers,
   withAlpha
 } from './symbols';
+import { overlayBaseSymbol, overlayLayers, overlayPartOverride, type ValueOverlay } from './value-overlays';
 
 // 样式登记表（ADR 0041 第 2 节）：接口只给 code、名称、几何类型和年份，渲染细节按 code 登记在这里；
 // 只登记和默认值不同的部分。地图样式里的颜色是数据，不走 CSS 令牌
@@ -412,6 +414,44 @@ export function resourceStyleLayers(
     return symbolLayers(uniformSymbol(resource, override, style));
   }
   return classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style));
+}
+
+/**
+ * 叠加项一个部分的默认符号：登记给出的叠加发布的默认（style.symbols 的 overlays）；资源的几何不叠加、这个部分不画时为 null。
+ * 覆盖里只用这个部分能调的字段
+ */
+export function overlayDefaultSymbol(
+  resource: Resource,
+  overlay: ValueOverlay,
+  part: OverlayPart,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceSymbol | null {
+  const base = overlayBaseSymbol(resource.geometry, overlay, part);
+  return base && resolveSymbol(base, overlayPartOverride(part, style.symbols?.overlays?.[overlay.id]?.[part]));
+}
+
+/** 叠加项一个部分叠加用户覆盖后的符号；和样式方式、专题无关 */
+export function overlaySymbol(
+  resource: Resource,
+  overlay: ValueOverlay,
+  part: OverlayPart,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceSymbol | null {
+  const defaults = overlayDefaultSymbol(resource, overlay, part, style);
+  return defaults && resolveSymbol(defaults, overlayPartOverride(part, override?.overlays?.[overlay.id]?.[part]));
+}
+
+/** 叠加项的图层和样式图片（value-overlays.ts），接在资源自己的图层后面；图例用同样的 overlaySymbol 得出预览 */
+export function overlayStyleLayers(
+  resource: Resource,
+  overlay: ValueOverlay,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceStyleLayers {
+  const outline = overlaySymbol(resource, overlay, 'outline', override, style);
+  const badge = overlaySymbol(resource, overlay, 'badge', override, style);
+  return overlayLayers(resource.geometry, overlay, outline, badge);
 }
 
 /**
