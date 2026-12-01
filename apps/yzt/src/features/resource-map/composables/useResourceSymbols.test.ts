@@ -1,18 +1,29 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
 import type { ResourceTreeLayer } from '../api';
 import { buildCatalog, type ResourceCatalog } from '../catalog';
 import { defaultSymbol } from '../style-registry';
 import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
+import { THEMED_CODE } from '../test-themes';
 import { useResourceSymbols } from './useResourceSymbols';
+
+// 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const themes = await import('../test-themes');
+  return {
+    ...actual,
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+  };
+});
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name: code, geoType, yearList: [2022] as [number] };
 }
 
-// 点、线、面各一个统一符号，水域线层按取值配色
+// 点、线、面各一个统一符号，水域线层按取值配色；最后一个登记了专题
 const CATALOG = buildCatalog([
   {
     code: null,
@@ -21,7 +32,8 @@ const CATALOG = buildCatalog([
       layer('csxhjctb_gyssp', 'Point'),
       layer('bgdc_cjdcqjx', 'Line'),
       layer('bgdc_ccwjq', 'Polygon'),
-      layer('csxhjctb_hydl', 'Line')
+      layer('csxhjctb_hydl', 'Line'),
+      layer(THEMED_CODE, 'Polygon')
     ]
   }
 ]);
@@ -425,5 +437,109 @@ describe('useResourceSymbols', () => {
     symbols.resetAll();
     expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
     expect(symbols.overrides.value.size).toBe(0);
+  });
+});
+
+describe('useResourceSymbols 的专题', () => {
+  const BLUE = 'rgba(0, 0, 255, 1)';
+  const RED = 'rgba(255, 0, 0, 1)';
+  // 基本专题和"阶段"专题都有兜底的键 $other
+  const baseOther = { code: THEMED_CODE, item: '$other' };
+  const stageOther = { code: THEMED_CODE, item: '$other', theme: 'stage' };
+
+  it('切换专题：记在覆盖里，算改过；切回基本专题时不记；登记里没有的专题、没登记专题的资源抛错', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+
+    symbols.setTheme(THEMED_CODE, 'stage');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ theme: 'stage' });
+    expect(symbols.themeOf(THEMED_CODE)).toBe('stage');
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+
+    symbols.setTheme(THEMED_CODE, undefined);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(false);
+
+    expect(() => symbols.setTheme(THEMED_CODE, 'gone')).toThrow('没有专题 gone');
+    expect(() => symbols.setTheme('csxhjctb_hydl', 'stage')).toThrow('没有专题 stage');
+    expect(() => symbols.setTheme('bgdc_ccwjq', undefined)).toThrow('不按属性配色');
+    expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('专题的取值：默认用专题的颜色，改动记在这个专题下，不碰基本专题同一个键；登记里没有的专题为 null', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'stage' })).toMatchObject({ fillColor: '#2278BE' });
+    expect(symbols.symbolOf(stageOther)).toMatchObject({ fillColor: '#777777' });
+    expect(symbols.symbolOf(baseOther)).toMatchObject({ fillColor: '#999999' });
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统' })).toBeNull();
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'gone' })).toBeNull();
+
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    symbols.setSymbol(baseOther, { fillColor: RED });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      items: { $other: { fillColor: RED } },
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+    expect(symbols.hasOverride(stageOther)).toBe(true);
+
+    symbols.resetSymbol(stageOther);
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ items: { $other: { fillColor: RED } } });
+    expect(symbols.hasOverride(stageOther)).toBe(false);
+    expect(symbols.hasOverride(baseOther)).toBe(true);
+  });
+
+  it('预览按目标的专题：别的专题同一个键的丢弃不动它，切换专题时清掉', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+
+    symbols.previewColor(stageOther, 'fillColor', '#00F');
+    expect(symbols.preview.value).toStrictEqual({ ...stageOther, field: 'fillColor', color: BLUE });
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({
+      theme: 'stage',
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+
+    symbols.clearPreview(baseOther);
+    expect(symbols.preview.value).not.toBeNull();
+    // 确认基本专题同一个键不清掉这个预览
+    symbols.setSymbol(baseOther, { fillColor: RED });
+    expect(symbols.preview.value).not.toBeNull();
+
+    symbols.setTheme(THEMED_CODE, undefined);
+    expect(symbols.preview.value).toBeNull();
+  });
+
+  it('恢复一个资源、全部恢复时回到基本专题，各专题的取值一起去掉', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+
+    symbols.resetResource(THEMED_CODE);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.resetAll();
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+  });
+
+  it('改样式方式时专题和各专题的取值都留着，换回按类别配色时还是原来的专题', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    const themes = { stage: { items: { $other: { fillColor: BLUE } } } };
+
+    symbols.setMode(THEMED_CODE, 'uniform');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ mode: 'uniform', theme: 'stage', themes });
+    expect(symbols.modeOf(THEMED_CODE)).toBe('uniform');
+    symbols.setMode(THEMED_CODE, 'classified');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ theme: 'stage', themes });
+    expect(symbols.themeOf(THEMED_CODE)).toBe('stage');
   });
 });

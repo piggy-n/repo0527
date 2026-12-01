@@ -17,12 +17,14 @@ import {
 } from '../labels';
 import { POINT_SHAPES } from '../point-shapes';
 import {
+  compactTarget,
   effectiveOverride,
   fromStoredSymbols,
   pruneOverride,
   RESOURCE_SYMBOLS_PREFERENCE,
   RESOURCE_SYMBOLS_VERSION,
   type ResourceSymbolOverride,
+  sameTarget,
   storedSymbolsSchema,
   type SymbolMode,
   type SymbolOverrideOf,
@@ -34,13 +36,15 @@ import {
   withTargetOverride
 } from '../resource-symbols';
 import {
+  activeTheme,
   classDefaultSymbol,
   defaultLabel,
   defaultSymbol,
   defaultSymbolMode,
   resourceLabel,
   resourceStyle,
-  symbolModeOf
+  symbolModeOf,
+  themeStyle
 } from '../style-registry';
 import {
   COLOR_FIELDS,
@@ -84,14 +88,21 @@ export interface ResourceSymbols {
   readonly clearPreview: (target: SymbolTarget) => void;
   /** 切换按属性配色的资源的样式方式，两种方式的覆盖都保留；不是按属性配色的资源时抛错 */
   readonly setMode: (code: string, mode: SymbolMode) => void;
+  /** 当前专题；基本专题、没登记专题的资源为 undefined */
+  readonly themeOf: (code: string) => string | undefined;
+  /**
+   * 切换专题（undefined 是基本专题），各专题的覆盖都保留，清掉这个资源的取色预览；不是按属性配色的资源、
+   * 登记里没有这个专题时抛错
+   */
+  readonly setTheme: (code: string, theme: string | undefined) => void;
   /** 恢复一个目标的默认符号 */
   readonly resetSymbol: (target: SymbolTarget) => void;
-  /** 恢复一个资源的全部默认：样式方式、统一样式和各取值 */
+  /** 恢复一个资源的全部默认：样式方式、专题、统一样式和各专题的取值 */
   readonly resetResource: (code: string) => void;
   /** 恢复全部资源的默认 */
   readonly resetAll: () => void;
   /**
-   * 资源的符号有没有覆盖（选了统一样式也算），图例的"改过符号"按它；只改了标注不算，标注在标注编辑器里恢复（ADR 0160）
+   * 资源的符号有没有覆盖（选了统一样式、别的专题也算），图例的"改过符号"按它；只改了标注不算，标注在标注编辑器里恢复（ADR 0160）
    */
   readonly isCustomized: (code: string) => boolean;
   /** 目标有没有覆盖 */
@@ -213,9 +224,6 @@ function checkedPatch(resource: Resource, patch: SymbolOverride): SymbolOverride
 const sameOverride = (a: ResourceSymbolOverride | undefined, b: ResourceSymbolOverride | undefined) =>
   JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
-const isTarget = (preview: SymbolPreview, target: SymbolTarget) =>
-  preview.code === target.code && preview.item === target.item;
-
 // 用户没调过时的样式方式，整理覆盖时用它判断要不要记下选的方式（ADR 0154）
 const defaultModeOf = (code: string) => defaultSymbolMode(resourceStyle(code));
 
@@ -246,8 +254,8 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     });
   }
 
-  // 统一样式对任何资源都有；取值只属于按属性配色的资源，键要在规则的取值里
-  const resolveTarget = ({ code, item }: SymbolTarget): ResolvedTarget | null => {
+  // 统一样式对任何资源都有；取值只属于按属性配色的资源，键要在这个专题规则的取值里
+  const resolveTarget = ({ code, item, theme }: SymbolTarget): ResolvedTarget | null => {
     const resource = resources.value?.get(code);
     if (!resource) {
       return null;
@@ -255,9 +263,10 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     if (item === undefined) {
       return { resource, defaults: defaultSymbol(resource) };
     }
-    const rule = resourceStyle(code).color;
+    const style = themeStyle(resourceStyle(code), theme);
+    const rule = style?.color;
     const classItem = rule && classItems(rule).find(entry => entry.key === item);
-    return classItem ? { resource, defaults: classDefaultSymbol(resource, classItem) } : null;
+    return style && classItem ? { resource, defaults: classDefaultSymbol(resource, classItem, style) } : null;
   };
 
   const requireTarget = (target: SymbolTarget): ResolvedTarget => {
@@ -269,7 +278,7 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   };
 
   const committedSymbol = ({ defaults }: ResolvedTarget, target: SymbolTarget) =>
-    resolveSymbol(defaults, targetOverride(overrides.value.get(target.code), target.item));
+    resolveSymbol(defaults, targetOverride(overrides.value.get(target.code), target));
 
   const replace = (code: string, next: ResourceSymbolOverride | undefined) => {
     const current = overrides.value;
@@ -294,9 +303,9 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   const setSymbol = (target: SymbolTarget, patch: SymbolOverride) => {
     const { resource, defaults } = requireTarget(target);
     const current = overrides.value.get(target.code);
-    const next = nextOverride(defaults, targetOverride(current, target.item), checkedPatch(resource, patch));
-    clearPreviewIf(previewing => isTarget(previewing, target));
-    replace(target.code, withTargetOverride(current, target.item, next, defaultModeOf(target.code)));
+    const next = nextOverride(defaults, targetOverride(current, target), checkedPatch(resource, patch));
+    clearPreviewIf(previewing => sameTarget(previewing, target));
+    replace(target.code, withTargetOverride(current, target, next, defaultModeOf(target.code)));
   };
 
   const previewColor = (target: SymbolTarget, field: ColorField, color: string) => {
@@ -311,11 +320,10 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     // 取色器取消（Esc、点外面、失焦）时把颜色重置回确认的值并再报一次，打开时也会报一次换了写法的确认值（ADR 0044 第 6 节）
     const committed = colorOf(committedSymbol(resolved, target), field);
     if (committed !== undefined && normalizeColor(committed) === normalized) {
-      clearPreviewIf(previewing => isTarget(previewing, target) && previewing.field === field);
+      clearPreviewIf(previewing => sameTarget(previewing, target) && previewing.field === field);
       return;
     }
-    const item = target.item === undefined ? {} : { item: target.item };
-    preview.value = { code: target.code, ...item, field, color: normalized };
+    preview.value = { ...compactTarget(target), field, color: normalized };
   };
 
   // 确认过的标注；目录里没有、没有登记标注字段时为 null
@@ -382,6 +390,18 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     replace(code, pruneOverride({ ...overrides.value.get(code), mode }, defaultModeOf(code)));
   };
 
+  const setTheme = (code: string, theme: string | undefined) => {
+    const style = resourceStyle(code);
+    if (!resources.value?.has(code) || !style.color) {
+      throw new Error(`资源 ${code} 不在目录里，或者不按属性配色`);
+    }
+    if (!themeStyle(style, theme)) {
+      throw new Error(`资源 ${code} 没有专题 ${theme}`);
+    }
+    clearPreviewIf(previewing => previewing.code === code);
+    replace(code, pruneOverride({ ...overrides.value.get(code), theme }, defaultModeOf(code)));
+  };
+
   return {
     overrides: shallowReadonly(overrides),
     preview: shallowReadonly(preview),
@@ -397,13 +417,15 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     setSymbol,
     previewColor,
     clearPreview: target => {
-      clearPreviewIf(previewing => isTarget(previewing, target));
+      clearPreviewIf(previewing => sameTarget(previewing, target));
     },
     setMode,
+    themeOf: code => activeTheme(resourceStyle(code), overrides.value.get(code)),
+    setTheme,
     resetSymbol: target => {
-      clearPreviewIf(previewing => isTarget(previewing, target));
-      const { code, item } = target;
-      replace(code, withTargetOverride(overrides.value.get(code), item, {}, defaultModeOf(code)));
+      clearPreviewIf(previewing => sameTarget(previewing, target));
+      const { code } = target;
+      replace(code, withTargetOverride(overrides.value.get(code), target, {}, defaultModeOf(code)));
     },
     resetResource: code => {
       clearPreviewIf(previewing => previewing.code === code);
@@ -419,9 +441,9 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     },
     isCustomized: code => {
       const override = overrides.value.get(code);
-      return Boolean(override?.uniform ?? override?.mode ?? override?.items);
+      return Boolean(override?.uniform ?? override?.mode ?? override?.items ?? override?.theme ?? override?.themes);
     },
-    hasOverride: target => targetOverride(overrides.value.get(target.code), target.item) !== undefined,
+    hasOverride: target => targetOverride(overrides.value.get(target.code), target) !== undefined,
     labelOf: committedLabel,
     setLabel,
     previewLabelColor,

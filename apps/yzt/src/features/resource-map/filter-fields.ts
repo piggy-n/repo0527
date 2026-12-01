@@ -5,7 +5,7 @@ import { resourceStyle } from './style-registry';
 // 要素过滤能用的字段（ADR 0173）：分类字段由样式登记表的配色规则推出，取值、名称和图例一样；别的字段按 code 登记在这里，
 // 一个资源一行，取值来自 probe:resource-classes 的探查，字段的叫法和代码的名称由人确认后再登记
 
-/** 分类字段的 ID：按图例的分类，属性名由配色规则决定（地类图斑先按编码再按名称） */
+/** 分类字段的 ID：按基本专题的分类，属性名由配色规则决定（地类图斑先按编码再按名称） */
 export const CLASS_FIELD = '$class';
 
 /** 过滤的一个取值：分类字段是分类样式里取值的键，登记的字段是属性的取值；兜底的键是 OTHER_ITEM */
@@ -300,18 +300,19 @@ function landuseGroups(items: readonly ClassItem[]): FilterGroup[] {
   ];
 }
 
-// 分类字段：按配色规则的取值；地类写编码、按一级类分组
+// 分类字段：按基本专题的配色规则的取值，不随当前专题变；地类写编码、按一级类分组。登记了专题的资源用基本专题的名称
 function classField(code: string): FilterField | null {
-  const rule = resourceStyle(code).color;
+  const { color: rule, themes } = resourceStyle(code);
   if (!rule) {
     return null;
   }
   const items = classItems(rule);
   if (rule.kind === 'values') {
-    return { id: CLASS_FIELD, label: '分类', values: items.map(({ key, label }) => ({ key, label })) };
+    const label = themes?.label ?? '分类';
+    return { id: CLASS_FIELD, label, values: items.map(({ key, label: name }) => ({ key, label: name })) };
   }
   const values = items.map(({ key, label }) => (LANDUSE_CODES.has(key) ? { key, label, code: key } : { key, label }));
-  return { id: CLASS_FIELD, label: '地类', values, groups: landuseGroups(items) };
+  return { id: CLASS_FIELD, label: themes?.label ?? '地类', values, groups: landuseGroups(items) };
 }
 
 const fieldCache = new Map<string, readonly FilterField[]>();

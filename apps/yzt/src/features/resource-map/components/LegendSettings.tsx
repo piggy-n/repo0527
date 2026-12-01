@@ -7,7 +7,7 @@ import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { classItems } from '../classification';
 import { type LegendEntry, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
 import type { SymbolMode, SymbolTarget } from '../resource-symbols';
-import { resourceStyle } from '../style-registry';
+import { resourceStyle, themeStyle } from '../style-registry';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './ResourceLegend.module.scss';
 import { SymbolEditor } from './SymbolEditor';
@@ -27,11 +27,14 @@ interface Choice {
   readonly label: string;
 }
 
-// 选类别的下拉：资源实际有的全部类别（地类按规则的 only），不跟着要素过滤（ADR 0173）：过滤掉的类别在图例里淡显，
+// 选类别的下拉：当前专题里资源实际有的全部类别（地类按规则的 only），不跟着要素过滤（ADR 0173）：过滤掉的类别在图例里淡显，
 // 也能从这里选来改。原来地类列全表，选到资源没有的一类时编辑器是空的（2026-11-24 审查）
 function choicesOf(entry: LegendEntry): Choice[] {
-  const rule = resourceStyle(entry.code).color;
-  if (!rule || entry.kind === 'symbol') {
+  if (entry.kind === 'symbol') {
+    return [];
+  }
+  const rule = themeStyle(resourceStyle(entry.code), entry.theme)?.color;
+  if (!rule) {
     return [];
   }
   const items = classItems(rule);
@@ -76,8 +79,14 @@ export const LegendSettings = defineComponent({
         props.symbols.setMode(props.entry.code, mode.value);
       }
     };
+    // 分类样式里一类的目标：带上当前专题
+    const itemTarget = (item: string): SymbolTarget => {
+      const { entry } = props;
+      const theme = entry.kind === 'symbol' ? undefined : entry.theme;
+      return { code: entry.code, item, ...(theme === undefined ? {} : { theme }) };
+    };
     const swatchOfItem = (item: string) => {
-      const symbol = props.symbols.symbolOf({ code: props.entry.code, item });
+      const symbol = props.symbols.symbolOf(itemTarget(item));
       return symbol && <LegendSwatchIcon swatch={swatchOf(symbol)} />;
     };
 
@@ -118,7 +127,7 @@ export const LegendSettings = defineComponent({
       const classified = entry.kind !== 'symbol' && entry.mode === 'classified';
       const choices = classified ? choicesOf(entry) : [];
       const current = choices.find(choice => choice.key === props.selected) ?? choices[0];
-      const target: SymbolTarget = current ? { code: entry.code, item: current.key } : { code: entry.code };
+      const target: SymbolTarget = current ? itemTarget(current.key) : { code: entry.code };
       return (
         <div
           class={styles.configuration}

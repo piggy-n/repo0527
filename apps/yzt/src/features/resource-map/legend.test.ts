@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
 import type { FeatureFilter } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import {
+  allClassesExcluded,
   fillOpacityOf,
   landuseItemLabel,
   landuseLegendItems,
@@ -16,7 +18,8 @@ import {
   type LegendSwatch,
   SUMMARY_LIMITS,
   summaryItems,
-  swatchOf
+  swatchOf,
+  themeFieldOf
 } from './legend';
 import { RESOURCE_PALETTE } from './palette';
 import {
@@ -29,6 +32,28 @@ import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
+import { THEMED_CODE } from './test-themes';
+
+// 专题用测试的登记（test-themes.ts）：样式和过滤字段，不依赖真实资源登记的专题
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const themes = await import('./test-themes');
+  return {
+    ...actual,
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+  };
+});
+vi.mock('./filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('./filter-fields')>();
+  const themes = await import('./test-themes');
+  return {
+    ...actual,
+    registeredFieldOf: (code: string, id: string) =>
+      code === themes.THEMED_CODE
+        ? themes.THEMED_FIELDS.find(field => field.property === id)
+        : actual.registeredFieldOf(code, id)
+  };
+});
 
 function layer(
   code: string,
@@ -576,5 +601,90 @@ describe('过滤着的图例（ADR 0173、0175）', () => {
       ['$other', true]
     ]);
     expect(colors(valuesOf(entry).summary)).toStrictEqual(['#1E88E5']);
+  });
+});
+
+// 面的预览取填充色
+const fills = (swatches: readonly LegendSwatch[]) =>
+  swatches.map(swatch => (swatch.geometry === 'fill' ? swatch.fill : swatch.geometry));
+
+describe('专题的图例', () => {
+  const THEMED = buildCatalog([{ code: null, name: '测试', children: [layer(THEMED_CODE, '专题', 'Polygon')] }]);
+  const themed = required(THEMED.resources.get(THEMED_CODE), '登记了专题的资源');
+  const STAGE = { theme: 'stage' };
+
+  it('基本专题：类别按基本规则，带上能切换的专题，没有当前专题；没登记专题的资源不带', () => {
+    const entry = valuesOf(legendEntry(themed, 2022, undefined));
+
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['a', '甲类'],
+      ['b', '乙类'],
+      ['$other', '其他']
+    ]);
+    expect(entry.themes).toStrictEqual([
+      { id: undefined, label: '类型' },
+      { id: 'stage', label: '阶段' },
+      { id: 'tag', label: '标签' }
+    ]);
+    expect('theme' in entry).toBe(false);
+    const hydl = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
+    expect('themes' in legendEntry(hydl, 2025, undefined)).toBe(false);
+  });
+
+  it('别的专题：类别、颜色和摘要按这个专题，用户对这个专题的改动叠加上去；登记里没有的专题按基本专题', () => {
+    const override = { theme: 'stage', themes: { stage: { items: { 新兴: { fillColor: '#000000' } } } } };
+    const entry = valuesOf(legendEntry(themed, 2022, override));
+
+    expect(entry.theme).toBe('stage');
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['传统', '传统'],
+      ['新兴', '新兴'],
+      ['未来', '未来'],
+      ['$other', '其他']
+    ]);
+    expect(fills(entry.values.map(value => value.swatch))).toStrictEqual(['#2278BE', '#000000', '#7A4FC0', '#777777']);
+    // 摘要按专题登记的代表取值
+    expect(fills(entry.summary)).toStrictEqual(['#7A4FC0', '#2278BE']);
+    expect(valuesOf(legendEntry(themed, 2022, { theme: 'gone' })).values[0]?.key).toBe('a');
+  });
+
+  it('淡显看和当前专题对应的过滤字段：基本专题看分类字段，别的专题看同属性的登记字段', () => {
+    const filter = { [CLASS_FIELD]: ['a'], stage: ['传统', '$other'] };
+
+    expect(marks(legendEntry(themed, 2022, undefined, filter))).toStrictEqual([
+      ['a', false],
+      ['b', true],
+      ['$other', true]
+    ]);
+    const stage = legendEntry(themed, 2022, STAGE, filter);
+    expect(marks(stage)).toStrictEqual([
+      ['传统', false],
+      ['新兴', true],
+      ['未来', true],
+      ['$other', false]
+    ]);
+    // 摘要只用画出来的
+    expect(fills(valuesOf(stage).summary)).toStrictEqual(['#2278BE']);
+    // 按分类字段过滤时，别的专题的图例看不出来
+    expect(marks(legendEntry(themed, 2022, STAGE, { [CLASS_FIELD]: ['a'] })).every(([, excluded]) => !excluded)).toBe(
+      true
+    );
+  });
+
+  it('一类都不剩时什么都不画：盖住模型按当前专题算', () => {
+    const entry = legendEntry(themed, 2022, STAGE, { stage: [] });
+
+    expect(allClassesExcluded(entry)).toBe(true);
+    expect(fillOpacityOf(entry)).toBe(0);
+    expect(allClassesExcluded(legendEntry(themed, 2022, undefined, { stage: [] }))).toBe(false);
+  });
+
+  it('专题对应的过滤字段：没有同属性的登记字段、登记的是多值字段时没有（不淡显）', () => {
+    expect(themeFieldOf(THEMED_CODE, undefined)).toBe(CLASS_FIELD);
+    expect(themeFieldOf(THEMED_CODE, 'stage')).toBe('stage');
+    expect(themeFieldOf(THEMED_CODE, 'tag')).toBeNull();
+    expect(themeFieldOf(THEMED_CODE, 'gone')).toBeNull();
+    const tagged = legendEntry(themed, 2022, { theme: 'tag' }, { tags: ['甲'] });
+    expect(marks(tagged).every(([, excluded]) => !excluded)).toBe(true);
   });
 });

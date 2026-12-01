@@ -116,6 +116,46 @@ describe('importSymbolDefaults', () => {
     );
   });
 
+  it('专题和专题的取值先不导入：跳过并说明，不写进发布的默认；现在的发布默认里有的原样留着', () => {
+    const exported = exportFile({
+      zhangsan: {
+        csxhjctb_hydl: {
+          items: { 河流: { width: 'L' } },
+          theme: 'stage',
+          themes: { stage: { items: { 传统: { color: BLUE } } } }
+        },
+        bgdc_ccwjq: { theme: 'stage' }
+      }
+    });
+    const result = run(exported);
+
+    expect(JSON.parse(result.next)).toStrictEqual({ csxhjctb_hydl: { items: { 河流: { width: 'L' } } } });
+    expect(result.report).toEqual(
+      expect.arrayContaining([
+        '跳过：',
+        '  bgdc_ccwjq：选的专题和专题的取值不导入',
+        '  csxhjctb_hydl：选的专题和专题的取值不导入'
+      ])
+    );
+
+    const themes = { stage: { items: { 未来: { color: RED }, 传统: { width: 'L', color: BLUE } } } };
+    const current = { csxhjctb_hydl: { theme: 'stage', themes } };
+    const kept = run(exportFile({ zhangsan: { csxhjctb_hydl: { items: { 河流: { width: 'L' } } } } }), current);
+    expect(kept.next).toBe(
+      `${JSON.stringify(
+        {
+          csxhjctb_hydl: {
+            items: { 河流: { width: 'L' } },
+            theme: 'stage',
+            themes: { stage: { items: { 传统: { color: BLUE, width: 'L' }, 未来: { color: RED } } } }
+          }
+        },
+        null,
+        2
+      )}\n`
+    );
+  });
+
   it('点的形状（ADR 0159）：和其他字段一样合并，报告写"形状"，文件里排在点的字段最前面', () => {
     const exported = exportFile({
       zhangsan: { csxhjctb_xxp: { items: { '08H213': { size: 'L', shape: 'star' } } } }

@@ -8,26 +8,49 @@ import { buildCatalog } from './catalog';
 import { useResourceSymbols } from './composables/useResourceSymbols';
 import { POINT_SHAPE_NAMES } from './point-shapes';
 import {
+  compactTarget,
   effectiveOverride,
   fromStoredSymbols,
   layerMode,
   pruneOverride,
   RESOURCE_SYMBOLS_VERSION,
   type ResourceSymbolOverride,
+  sameTarget,
   storedSymbolsSchema,
+  symbolTargetKey,
   targetOverride,
   toStoredSymbols,
   withTargetOverride
 } from './resource-symbols';
+import { THEMED_CODE } from './test-themes';
 
 const KEY = 'zhangsan/resource-symbols';
+
+// 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const themes = await import('./test-themes');
+  return {
+    ...actual,
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+  };
+});
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name: code, geoType, yearList: [2022] as [number] };
 }
 
 const CATALOG = buildCatalog([
-  { code: null, name: '测试', children: [layer('csxhjctb_gyssp', 'Point'), layer('szy_kt', 'Polygon')] }
+  {
+    code: null,
+    name: '测试',
+    children: [
+      layer('csxhjctb_gyssp', 'Point'),
+      layer('szy_kt', 'Polygon'),
+      layer('csxhjctb_hydl', 'Line'),
+      layer(THEMED_CODE, 'Polygon')
+    ]
+  }
 ]);
 
 function setup(store = createMemoryStore()) {
@@ -80,14 +103,90 @@ describe('覆盖的整理', () => {
   it('换掉目标的覆盖，其他部分保留；换成空的就是去掉', () => {
     const override: ResourceSymbolOverride = { uniform: { color: BLACK }, items: { 河流: { width: 'L' } } };
 
-    expect(targetOverride(override, '河流')).toStrictEqual({ width: 'L' });
-    expect(targetOverride(override, undefined)).toStrictEqual({ color: BLACK });
-    expect(withTargetOverride(override, '水渠', { color: BLUE })).toStrictEqual({
+    expect(targetOverride(override, { item: '河流' })).toStrictEqual({ width: 'L' });
+    expect(targetOverride(override, {})).toStrictEqual({ color: BLACK });
+    expect(withTargetOverride(override, { item: '水渠' }, { color: BLUE })).toStrictEqual({
       uniform: { color: BLACK },
       items: { 河流: { width: 'L' }, 水渠: { color: BLUE } }
     });
-    expect(withTargetOverride(override, '河流', {})).toStrictEqual({ uniform: { color: BLACK } });
-    expect(withTargetOverride(withTargetOverride(override, '河流', {}), undefined, {})).toBeUndefined();
+    expect(withTargetOverride(override, { item: '河流' }, {})).toStrictEqual({ uniform: { color: BLACK } });
+    expect(withTargetOverride(withTargetOverride(override, { item: '河流' }, {}), {}, {})).toBeUndefined();
+  });
+});
+
+describe('专题的覆盖', () => {
+  // 基本专题和"阶段"专题都有兜底的键 $other
+  const override: ResourceSymbolOverride = {
+    items: { $other: { color: BLACK } },
+    theme: 'stage',
+    themes: { stage: { items: { $other: { width: 'L' } } } }
+  };
+
+  it('专题的取值按专题读写，两个专题同一个键互不影响；统一样式和专题无关', () => {
+    expect(targetOverride(override, { item: '$other' })).toStrictEqual({ color: BLACK });
+    expect(targetOverride(override, { item: '$other', theme: 'stage' })).toStrictEqual({ width: 'L' });
+    expect(targetOverride(override, { item: '$other', theme: 'gone' })).toBeUndefined();
+    expect(targetOverride({ uniform: { color: BLUE } }, { theme: 'stage' })).toStrictEqual({ color: BLUE });
+
+    expect(withTargetOverride(override, { item: '传统', theme: 'stage' }, { color: BLUE })).toStrictEqual({
+      ...override,
+      themes: { stage: { items: { $other: { width: 'L' }, 传统: { color: BLUE } } } }
+    });
+    expect(withTargetOverride(override, { item: '$other', theme: 'stage' }, {})).toStrictEqual({
+      items: { $other: { color: BLACK } },
+      theme: 'stage'
+    });
+    expect(withTargetOverride(override, { item: '$other' }, {})).toStrictEqual({
+      theme: 'stage',
+      themes: { stage: { items: { $other: { width: 'L' } } } }
+    });
+  });
+
+  it('预览按目标的专题叠加：同一个键在别的专题上不受影响', () => {
+    const overrides = new Map([['res', override]]);
+    const preview = { code: 'res', item: '$other', theme: 'stage', field: 'color', color: BLUE } as const;
+
+    expect(effectiveOverride(overrides, preview, 'res')).toStrictEqual({
+      ...override,
+      themes: { stage: { items: { $other: { width: 'L', color: BLUE } } } }
+    });
+  });
+
+  it('整理：保留选的专题和各专题的取值，去掉空的取值和专题；只选了专题也是覆盖；专题不参与推断样式方式', () => {
+    const themes = { stage: { items: { 未来: { color: BLUE } } } };
+
+    expect(pruneOverride({ theme: 'stage' })).toStrictEqual({ theme: 'stage' });
+    expect(pruneOverride({ theme: undefined, themes: { stage: { items: { 传统: {} } }, gone: {} } })).toBeUndefined();
+    expect(pruneOverride({ themes: { stage: { items: { 传统: {}, 未来: { color: BLUE } } } } })).toStrictEqual({ themes });
+    // 默认是统一样式时，只调过专题的取值推不出分类样式：选的分类样式要留着
+    expect(pruneOverride({ mode: 'classified', themes }, 'uniform')).toStrictEqual({ mode: 'classified', themes });
+    expect(layerMode({ theme: 'stage', themes }, 'uniform')).toBe('uniform');
+  });
+
+  it('键的顺序固定：同样的内容不管怎么拼出来，整理后写法一样', () => {
+    const themes = { stage: { items: { 未来: { color: BLUE } } } };
+    const items = { 河流: { color: BLACK } };
+    const a = pruneOverride({ themes, theme: 'stage', label: { size: 16 }, items });
+    const b = pruneOverride({ items, label: { size: 16 }, theme: 'stage', themes });
+
+    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  });
+});
+
+describe('目标', () => {
+  it('逐个字段比较：资源、取值、专题有一项不同就不是同一个符号', () => {
+    expect(sameTarget({ code: 'a', item: '$other' }, { code: 'a', item: '$other' })).toBe(true);
+    expect(sameTarget({ code: 'a', item: '$other' }, { code: 'a', item: '$other', theme: 'stage' })).toBe(false);
+    expect(sameTarget({ code: 'a', item: 'x' }, { code: 'a', item: 'y' })).toBe(false);
+    expect(sameTarget({ code: 'a' }, { code: 'b' })).toBe(false);
+  });
+
+  it('作键的写法：专题不同的同一个取值是不同的键；只带有值的字段', () => {
+    expect(symbolTargetKey({ code: 'a', item: '$other' })).not.toBe(
+      symbolTargetKey({ code: 'a', item: '$other', theme: 'stage' })
+    );
+    expect(symbolTargetKey({ code: 'a', item: undefined })).toBe(symbolTargetKey({ code: 'a' }));
+    expect(compactTarget({ code: 'a', item: undefined, theme: 'stage' })).toStrictEqual({ code: 'a', theme: 'stage' });
   });
 });
 
@@ -158,6 +257,23 @@ describe('存储格式', () => {
       { color: '红' }
     ];
     expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: { label: bad } }).success)).toStrictEqual([]);
+  });
+
+  it('专题：后加的可选字段，版本号不变；没有专题的旧数据原样读出、原样还原，专题的取值按同样的规则校验', () => {
+    expect(RESOURCE_SYMBOLS_VERSION).toBe(1);
+    const items = { 河流: { width: 'L' } };
+    const old = { a: { uniform: { size: 'L' }, mode: 'classified', items, label: { size: 16 } } };
+    const parsed = storedSymbolsSchema.parse(old);
+    expect(parsed).toStrictEqual(old);
+    expect(toStoredSymbols(fromStoredSymbols(parsed, () => 'uniform'))).toStrictEqual(old);
+
+    const themed = { a: { items, theme: 'stage', themes: { stage: { items: { 传统: { color: BLUE } } } } } };
+    expect(storedSymbolsSchema.parse(themed)).toStrictEqual(themed);
+    // 登记里已经没有的专题照样读出（不生效），存下的不丢
+    expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(themed)))).toStrictEqual(themed);
+
+    const invalid = [{ theme: 1 }, { themes: { stage: { items: { 传统: { size: 'XXL' } } } } }, { themes: { x: 'x' } }];
+    expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
   });
 
   it('标注和样式方式无关：空的标注去掉，只有标注的资源也是覆盖', () => {
@@ -261,6 +377,46 @@ describe('符号的偏好', () => {
     ctx.symbols.setSymbol({ code: 'csxhjctb_gyssp' }, { size: 'L' });
     await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     expect(ctx.store.entries.get(KEY)).toStrictEqual({ version: 1, value: { csxhjctb_gyssp: { uniform: { size: 'L' } } } });
+  });
+
+  it('选的专题和专题的取值按用户保存，再打开时还在', async () => {
+    const store = createMemoryStore();
+    const stageOther = { code: THEMED_CODE, item: '$other', theme: 'stage' };
+    const themes = { stage: { items: { $other: { fillColor: BLUE } } } };
+    {
+      using ctx = setup(store);
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.symbols.setTheme(THEMED_CODE, 'stage');
+      ctx.symbols.setSymbol(stageOther, { fillColor: '#00F' });
+      await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+    }
+    expect(store.entries.get(KEY)).toStrictEqual({ version: 1, value: { [THEMED_CODE]: { theme: 'stage', themes } } });
+
+    using reopened = setup(store);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reopened.symbols.themeOf(THEMED_CODE)).toBe('stage');
+    expect(reopened.symbols.symbolOf(stageOther)).toMatchObject({ fillColor: BLUE });
+  });
+
+  it('改样式方式、标注、恢复标注时专题和各专题的取值都留着；登记里没有了的专题也留着、不生效', async () => {
+    const themes = { gone: { items: { 传统: { color: BLUE } } } };
+    const value = { csxhjctb_hydl: { theme: 'gone', themes } };
+    using ctx = setup(createMemoryStore({ [KEY]: { version: 1, value } }));
+    const { symbols } = ctx;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(symbols.themeOf('csxhjctb_hydl')).toBeUndefined();
+
+    symbols.setMode('csxhjctb_hydl', 'uniform');
+    symbols.setLabel('csxhjctb_hydl', { size: 16 });
+    expect(symbols.overrides.value.get('csxhjctb_hydl')).toStrictEqual({
+      mode: 'uniform',
+      label: { size: 16 },
+      theme: 'gone',
+      themes
+    });
+    symbols.resetLabel('csxhjctb_hydl');
+    symbols.setMode('csxhjctb_hydl', 'classified');
+    expect(symbols.overrides.value.get('csxhjctb_hydl')).toStrictEqual({ theme: 'gone', themes });
   });
 
   it('有一项不合法时整条作废，用默认符号', async () => {

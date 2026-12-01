@@ -2,7 +2,7 @@ import { Color } from '@maplibre/maplibre-gl-style-spec';
 import type { Resource, ResourceGeometry } from './catalog';
 import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
 import { type FeatureFilter, NO_FILTER } from './feature-filter';
-import { CLASS_FIELD } from './filter-fields';
+import { CLASS_FIELD, registeredFieldOf } from './filter-fields';
 import { LANDUSE_GROUPS, LANDUSE_LEGACY_NAME_COLORS, LANDUSE_MEANINGS, type LanduseClass } from './landuse';
 import { isDrawn, type ResourceLayersState } from './resource-layers';
 import {
@@ -11,7 +11,18 @@ import {
   type SymbolMode,
   type SymbolOverrideOf
 } from './resource-symbols';
-import { classSymbol, type ResourceStyle, resourceStyle, symbolModeOf, uniformSymbol } from './style-registry';
+import {
+  activeTheme,
+  classSymbol,
+  type ResourceStyle,
+  resourceStyle,
+  symbolModeOf,
+  type ThemeChoice,
+  themeChoices,
+  themed,
+  themeStyle,
+  uniformSymbol
+} from './style-registry';
 import type { FillPattern } from './fill-patterns';
 import type { PointShape } from './point-shapes';
 import { isFillPattern, LINE_DASHES, type LineDash, type ResourceSymbol, sizePixels } from './symbols';
@@ -85,9 +96,25 @@ export interface LegendValue {
   readonly excluded: boolean;
 }
 
+/** 按属性配色的条目都有的：专题只在资源登记了时才有 */
+interface ClassifiedEntry {
+  readonly code: string;
+  readonly name: string;
+  readonly year: number;
+  readonly mode: SymbolMode;
+  readonly swatch: LegendSwatch;
+  /** 摘要：代表取值的预览，按几何画（ADR 0159） */
+  readonly summary: readonly LegendSwatch[];
+  /** 能切换的专题，基本专题在前；没登记专题的资源没有 */
+  readonly themes?: readonly ThemeChoice[];
+  /** 当前专题，类别按它列出；基本专题时没有 */
+  readonly theme?: string;
+}
+
 /**
  * 图例的一条：统一符号；按取值配色；地类（按编码或按名称配色，内容是完整的地类图例）。
- * 按属性配色的条目带样式方式，swatch 是统一样式的预览；按分类过滤时列出全部类别、标出过滤掉的，摘要只用画的（ADR 0173）
+ * 按属性配色的条目带样式方式，swatch 是统一样式的预览，类别按当前专题；按分类过滤时列出全部类别、标出过滤掉的，
+ * 摘要只用画的（ADR 0173）
  */
 export type LegendEntry =
   | {
@@ -97,32 +124,18 @@ export type LegendEntry =
       readonly year: number;
       readonly swatch: LegendSwatch;
     }
-  | {
+  | (ClassifiedEntry & {
       readonly kind: 'values';
-      readonly code: string;
-      readonly name: string;
-      readonly year: number;
-      readonly mode: SymbolMode;
-      readonly swatch: LegendSwatch;
-      /** 摘要：代表取值的预览，按几何画（ADR 0159） */
-      readonly summary: readonly LegendSwatch[];
       readonly values: readonly LegendValue[];
-    }
-  | {
+    })
+  | (ClassifiedEntry & {
       readonly kind: 'landuse';
-      readonly code: string;
-      readonly name: string;
-      readonly year: number;
-      readonly mode: SymbolMode;
-      readonly swatch: LegendSwatch;
-      /** 摘要：代表取值的预览，按几何画（ADR 0159） */
-      readonly summary: readonly LegendSwatch[];
       readonly match: 'code' | 'name';
       /** 各取值的预览，按取值的键 */
       readonly swatches: ReadonlyMap<string, LegendSwatch>;
       /** 按分类过滤掉的取值的键：照样列出、淡显 */
       readonly excluded: ReadonlySet<string>;
-    };
+    });
 
 const dashOf = (dash: LineDash): readonly number[] | null => LINE_DASHES[dash].dasharray;
 
@@ -182,24 +195,46 @@ export function fillOpacityOf(entry: LegendEntry): number {
 }
 
 /**
+ * 和专题的类别对应的过滤字段：基本专题是分类字段；别的专题是同一属性的单值登记字段（取值的键就是属性的取值），
+ * 没有时为 null。图例按它淡显过滤掉的类别，过滤浮层按它给取值画符号；过滤的字段不随专题变
+ */
+export function themeFieldOf(code: string, theme: string | undefined): string | null {
+  if (theme === undefined) {
+    return CLASS_FIELD;
+  }
+  const rule = themeStyle(resourceStyle(code), theme)?.color;
+  if (rule?.kind !== 'values') {
+    return null;
+  }
+  // 多值字段按"包含"过滤，和配色的整值匹配对不上
+  const field = registeredFieldOf(code, rule.property);
+  return field && field.separator === undefined ? field.property : null;
+}
+
+/**
  * 一个资源的图例条目，不管是否画在地图上（当前图层的行、浮层用）；年份只用来显示（ADR 0052 第 3 节），条目的身份、名称和符号仍按 code。
- * 按分类过滤时列出全部类别、标出过滤掉的（图例里淡显），摘要只用画在地图上的（ADR 0173）
+ * 类别按当前专题；按分类过滤时列出全部类别、标出过滤掉的（图例里淡显），摘要只用画在地图上的（ADR 0173）
  */
 export function legendEntry(
   resource: Resource,
   year: number,
-  override: ResourceSymbolOverride | undefined,
+  baseOverride: ResourceSymbolOverride | undefined,
   filter: FeatureFilter = NO_FILTER
 ): LegendEntry {
   const { code, name } = resource;
-  const style = resourceStyle(code);
+  const baseStyle = resourceStyle(code);
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   const swatch = swatchOf(uniformSymbol(resource, override, style));
   if (!rule) {
     return { kind: 'symbol', code, name, year, swatch };
   }
   const mode = symbolModeOf(style, override);
-  const kept = filter[CLASS_FIELD];
+  const theme = activeTheme(baseStyle, baseOverride);
+  const choices = themeChoices(baseStyle);
+  const themes = choices.length > 0 ? { themes: choices, ...(theme === undefined ? {} : { theme }) } : {};
+  const field = themeFieldOf(code, theme);
+  const kept = field === null ? undefined : filter[field];
   const items = classItems(rule);
   const isKept = (item: ClassItem) => kept === undefined || kept.includes(item.key);
   const values = items.map(item => ({
@@ -215,9 +250,9 @@ export function legendEntry(
   if (rule.kind === 'landuse-code' || rule.kind === 'landuse-name') {
     const match = rule.kind === 'landuse-code' ? 'code' : 'name';
     const excluded = new Set(values.filter(value => value.excluded).map(value => value.key));
-    return { kind: 'landuse', code, name, year, mode, swatch, summary, match, swatches, excluded };
+    return { kind: 'landuse', code, name, year, mode, swatch, summary, ...themes, match, swatches, excluded };
   }
-  return { kind: 'values', code, name, year, mode, swatch, summary, values };
+  return { kind: 'values', code, name, year, mode, swatch, summary, ...themes, values };
 }
 
 /** 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节） */

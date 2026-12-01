@@ -19,6 +19,7 @@ import {
   resourceStyle,
   SOURCE_MAXZOOM,
   sourceLayerOf,
+  themeChoices,
   tilesetOf
 } from './style-registry';
 import { isBodyLayerSuffix, type ResourceLayerPart, sdfOpacity } from './symbols';
@@ -362,10 +363,17 @@ export function labelTargetOf(
   };
 }
 
+// 校验的一种样子：专题按类别配色画出的图层，原因前面写专题名
+interface ThemeVariant {
+  readonly prefix: string;
+  readonly override: ResourceSymbolOverride;
+}
+
 /**
  * 逐个资源校验它的数据源和图层（ADR 0041 第 4 节），返回不合法的资源和原因；只在目录变化时调用。
  * 样式默认取登记表，参数留给测试；按默认符号校验，覆盖的取值已由拥有者和存储格式限定在合法范围（ADR 0044）。
- * 登记了标注字段的资源连同默认标注的图层一起校验（ADR 0160）
+ * 登记了标注字段的资源连同默认标注的图层一起校验（ADR 0160）；登记了专题的资源再逐个专题按类别配色校验，
+ * 不合法的专题会让整个视图失败（ADR 0026），不能等用户切过去才暴露，原因前面写专题名
  */
 export function validateCatalog(
   catalog: ResourceCatalog | null,
@@ -377,12 +385,22 @@ export function validateCatalog(
     const display = { added: true, checked: true, opacity: DEFAULT_OPACITY, year: latestYear(resource), labeled: true, filter: NO_FILTER };
     try {
       const style = styleOf(resource.code);
-      const { id, source, layers } = resourceEntry(resource, display, tileBase, style, undefined);
-      const label = labelTargetOf(resource, display, undefined, style);
-      const all = label ? [...layers, resourceLabelLayer(label)] : [...layers];
-      const errors = validateStyleMin({ version: 8, sources: { [id]: source }, layers: all });
+      const variants = [
+        { prefix: '', override: undefined },
+        ...themeChoices(style).flatMap(({ id, label }): ThemeVariant[] =>
+          id === undefined ? [] : [{ prefix: `${label}：`, override: { theme: id, mode: 'classified' } }]
+        )
+      ];
+      const errors = variants.flatMap(({ prefix, override }) => {
+        const { id, source, layers } = resourceEntry(resource, display, tileBase, style, override);
+        const label = labelTargetOf(resource, display, override, style);
+        const all = label ? [...layers, resourceLabelLayer(label)] : [...layers];
+        return validateStyleMin({ version: 8, sources: { [id]: source }, layers: all }).map(
+          ({ message }) => `${prefix}${message}`
+        );
+      });
       if (errors.length > 0) {
-        invalid.set(resource.code, errors.map(({ message }) => message));
+        invalid.set(resource.code, errors);
       }
     } catch (error) {
       // 结果在 computed 里使用，不能抛错（ADR 0028）

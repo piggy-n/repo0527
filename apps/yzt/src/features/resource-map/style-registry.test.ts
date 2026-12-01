@@ -6,16 +6,23 @@ import { classItems, OTHER_ITEM } from './classification';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';
 import {
+  activeTheme,
   classDefaultSymbol,
+  classKeyOf,
   defaultSymbol,
+  pointLooks,
   pointMarkOf,
   resourceHighlightStyle,
   resourceStyle,
   resourceStyleLayers,
   sourceLayerOf,
-  symbolModeOf
+  symbolModeOf,
+  themeChoices,
+  themed,
+  themeStyle
 } from './style-registry';
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
+import { THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
   colorOf,
   defaultColorExpression as colorExpression,
@@ -540,6 +547,135 @@ describe('默认样式', () => {
       layers: resources.map(item =>
         Object.assign({ id: item.code, source: 'tiles', 'source-layer': item.code }, mainLayer(item))
       )
+    };
+
+    expect(validateStyleMin(style)).toStrictEqual([]);
+  });
+});
+
+// 主图层的填充色在一个要素上求出的颜色
+const fillColorOf = (layer: ReturnType<typeof mainLayer>, properties: Record<string, string>) =>
+  layer?.type === 'fill' ? colorOf(layer.paint['fill-color'], properties) : undefined;
+
+describe('专题', () => {
+  const BLUE = 'rgba(0, 0, 255, 1)';
+  const fill = resource(THEMED_CODE, 'fill', 1);
+  const point = resource(THEMED_CODE, 'circle', 1);
+
+  it('能选的专题：基本专题在前，名称是登记的；没登记专题、不按属性配色的资源没有', () => {
+    expect(themeChoices(THEMED_STYLE)).toStrictEqual([
+      { id: undefined, label: '类型' },
+      { id: 'stage', label: '阶段' },
+      { id: 'tag', label: '标签' }
+    ]);
+    expect(themeChoices(resourceStyle('csxhjctb_hydl'))).toStrictEqual([]);
+    expect(themeChoices({ themes: THEMED_STYLE.themes })).toStrictEqual([]);
+  });
+
+  it('当前专题：选的、登记里也有的；没选、登记里没有的是基本专题', () => {
+    expect(activeTheme(THEMED_STYLE, { theme: 'stage' })).toBe('stage');
+    expect(activeTheme(THEMED_STYLE, { theme: 'gone' })).toBeUndefined();
+    expect(activeTheme(THEMED_STYLE)).toBeUndefined();
+    expect(themeStyle(THEMED_STYLE, undefined)).toBe(THEMED_STYLE);
+    expect(themeStyle(THEMED_STYLE, 'gone')).toBeNull();
+    expect(themeStyle(THEMED_STYLE, 'stage')?.color).toBe(THEMED_STYLE.themes?.others[0]?.color);
+  });
+
+  it('基本专题时原样返回；投影的结果再投影不变', () => {
+    const override = { items: { a: { fillColor: BLUE } } };
+    expect(themed(THEMED_STYLE, override)).toStrictEqual({ style: THEMED_STYLE, override });
+    expect(themed(THEMED_STYLE, { theme: 'gone' }).style).toBe(THEMED_STYLE);
+
+    const once = themed(THEMED_STYLE, { theme: 'stage', themes: { stage: { items: { 传统: { fillColor: BLUE } } } } });
+    expect(themed(once.style, once.override)).toStrictEqual(once);
+  });
+
+  it('换到专题：规则、摘要、发布默认和覆盖的取值换成这个专题的，基本专题的取值不参与', () => {
+    const symbols = {
+      items: { a: { fillColor: BLUE } },
+      themes: { stage: { items: { 新兴: { outlineWidth: 'L' as const } } } }
+    };
+    const override = {
+      items: { a: { fillColor: 'rgba(0, 0, 0, 1)' } },
+      theme: 'stage',
+      themes: { stage: { items: { 传统: { fillColor: BLUE } } } }
+    };
+    const { style, override: projected } = themed({ ...THEMED_STYLE, symbols }, override);
+
+    expect(style.color).toBe(THEMED_STYLE.themes?.others[0]?.color);
+    expect(style.summary).toStrictEqual(['未来', '传统']);
+    expect(style.themes).toBeUndefined();
+    expect(style.symbols?.items).toStrictEqual({ 新兴: { outlineWidth: 'L' } });
+    expect(projected).toMatchObject({ mode: 'classified', items: { 传统: { fillColor: BLUE } } });
+    expect(projected?.theme).toBeUndefined();
+    expect(projected?.themes).toBeUndefined();
+  });
+
+  it('覆盖和发布默认里不认识的字段原样保留（以后加的字段不会在投影时丢掉）', () => {
+    const later = { vacant: { outlineColor: BLUE } };
+    const override = { theme: 'stage', label: { size: 16 }, uniform: { fillColor: BLUE }, overlays: later } as const;
+    const symbols = { uniform: { outlineWidth: 'L' }, overlays: later } as const;
+    const { style, override: projected } = themed({ ...THEMED_STYLE, symbols }, override);
+
+    expect(projected).toMatchObject({ label: { size: 16 }, uniform: { fillColor: BLUE }, overlays: later });
+    expect(style.symbols).toMatchObject({ uniform: { outlineWidth: 'L' }, overlays: later });
+  });
+
+  it('样式方式是整层的：基本专题只因调过取值才是按类别配色时，换到别的专题仍按类别配色', () => {
+    // 发布的默认是统一配色，用户只调过基本专题的一类
+    const style = { ...THEMED_STYLE, symbols: { mode: 'uniform' as const } };
+    const override = { items: { a: { fillColor: BLUE } }, theme: 'stage' };
+
+    expect(symbolModeOf(style, override)).toBe('classified');
+    expect(fillColorOf(mainLayer(fill, style, override), { stage: '新兴' })).toBe(color('#E07B39'));
+    // 什么都没调过时是发布默认的统一配色，换了专题也一样
+    expect(fillColorOf(mainLayer(fill, style, { theme: 'stage' }), { stage: '新兴' })).toBe(
+      color('rgba(22,179,179,0.35)')
+    );
+  });
+
+  it('图层按专题的属性上色，发布默认和用户覆盖里这个专题的取值叠加在上面；兜底是专题的兜底色', () => {
+    const style = { ...THEMED_STYLE, symbols: { themes: { stage: { items: { 未来: { fillColor: BLUE } } } } } };
+    const override = { theme: 'stage', themes: { stage: { items: { 新兴: { fillColor: '#000' } } } } };
+    const layer = mainLayer(fill, style, override);
+
+    expect(fillColorOf(layer, { stage: '传统', kind: 'b' })).toBe(color('#2278BE'));
+    expect(fillColorOf(layer, { stage: '新兴' })).toBe(color('#000'));
+    expect(fillColorOf(layer, { stage: '未来' })).toBe(color(BLUE));
+    expect(fillColorOf(layer, { kind: 'a' })).toBe(color('#777777'));
+    // 基本专题照旧按 kind
+    expect(fillColorOf(mainLayer(fill, style), { kind: 'a', stage: '传统' })).toBe(color('#D9433F'));
+  });
+
+  it('点：取值的键、画出的样子、标注让开的点、高亮都按当前专题', () => {
+    const override = { theme: 'stage', themes: { stage: { items: { 未来: { shape: 'star' as const } } } } };
+
+    expect(classKeyOf(point, 12, override, THEMED_STYLE)?.({ stage: '未来', kind: 'a' })).toBe('未来');
+    expect(classKeyOf(point, 12, { theme: 'stage' }, THEMED_STYLE)?.({ kind: 'a' })).toBe(OTHER_ITEM);
+    expect(classKeyOf(point, 12, undefined, THEMED_STYLE)?.({ stage: '未来', kind: 'a' })).toBe('a');
+    expect(pointMarkOf(point, 12, override, THEMED_STYLE)?.({ stage: '未来' })).toMatchObject({ shape: 'star' });
+    expect(pointMarkOf(point, 12, undefined, THEMED_STYLE)?.({ stage: '未来' })).toMatchObject({ shape: 'circle' });
+    // 三个阶段加兜底
+    expect(pointLooks(point, override, THEMED_STYLE).map(look => look.shape)).toStrictEqual([
+      'circle',
+      'circle',
+      'star',
+      'circle'
+    ]);
+    const layout = resourceHighlightStyle(point, '#f5222d', override, THEMED_STYLE)?.layout;
+    const image = (stage: string) => String(paintValueOf('symbol', 'icon-image', layout?.['icon-image'], { stage }));
+    expect([image('未来'), image('传统')]).toStrictEqual(['resources-shape-star', 'resources-shape-circle']);
+  });
+
+  it('专题的图层能通过 MapLibre 的校验', () => {
+    const layers = [fill, point].map(item => {
+      const layer = mainLayer(item, THEMED_STYLE, { theme: 'stage' });
+      return Object.assign({ id: item.geometry, source: 'tiles', 'source-layer': item.code }, layer);
+    });
+    const style: StyleSpecification = {
+      version: 8,
+      sources: { tiles: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}.pbf'] } },
+      layers
     };
 
     expect(validateStyleMin(style)).toStrictEqual([]);
