@@ -1,23 +1,33 @@
-import type {
-  CameraState,
-  LngLat,
-  PickResult,
-  RenderedFeature,
-  RenderedQueryOptions,
-  ScreenBox,
-  ViewKind
+import {
+  type CameraState,
+  type LngLat,
+  NO_SOURCE_ACTIVITY,
+  type PickResult,
+  type RenderedFeature,
+  type RenderedQueryOptions,
+  type ScreenBox,
+  type SourceActivities,
+  type ViewKind
 } from '@mx/map-core';
 import type { MapContext, MapViewport } from '@mx/map-vue';
 import type { Polygon } from 'geojson';
+import { intersect } from '@turf/intersect';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, effectScope, nextTick, shallowRef } from 'vue';
 import { useMapPrint } from '@/shared/map/print/useMapPrint';
 import { required } from '@/shared/testing/required';
 import { buildCatalog } from '../catalog';
 import { NO_ANCHORS, ROUND_BUDGET_MS } from '../overlay-badges';
+import { BADGE_INSET } from '../rendered-badges';
 import { EMPTY_RESOURCE_LAYERS, mergeDisplayState, resourceSourceId, withAdded } from '../resource-layers';
 import { testOverlaysOf, VACANT } from '../test-overlays';
 import { useOverlayBadges } from './useOverlayBadges';
+
+// 求交的次数：看得见的范围和区划、地块和看得见的范围（polygon-anchor、region-scope 都用它）
+vi.mock('@turf/intersect', async importOriginal => {
+  const actual = await importOriginal<typeof import('@turf/intersect')>();
+  return { ...actual, intersect: vi.fn<typeof actual.intersect>(actual.intersect) };
+});
 
 const CODE = 'test_parcel';
 const SOURCE = resourceSourceId(CODE);
@@ -91,9 +101,10 @@ interface Wait {
   readonly signal: AbortSignal | undefined;
 }
 
-// 地图上下文：whenSettled、whenComplete 由用例放行；切换二三维像上下文一样先作废绑定在旧租约上的等待，视图入口不变
+// 地图上下文：whenSettled、whenComplete 由用例放行；切换二三维像上下文一样先作废绑定在旧租约上的等待，视图入口不变，
+// 投影的修订号加 1
 function setup({
-  hidden = false,
+  hidden: hiddenAtStart = false,
   onError = vi.fn<(error: unknown) => void>(),
   region = null,
   now = () => 0
@@ -109,6 +120,9 @@ function setup({
   const dimension = shallowRef<ViewKind>('2d');
   const camera = shallowRef<CameraState>({ center: [118.3, 33.94], zoom: 15, bearing: 0, pitch: 0 });
   const projectionRevision = shallowRef(0);
+  const sourceActivity = shallowRef<SourceActivities>(NO_SOURCE_ACTIVITY);
+  const hidden = shallowRef(hiddenAtStart);
+  const regionRef = shallowRef(region);
   let lease = new AbortController();
   const waits: Wait[] = [];
   const completions: Wait[] = [];
@@ -125,22 +139,29 @@ function setup({
     whenSettled: waitIn(waits),
     whenComplete: waitIn(completions),
     useCamera: () => camera,
-    projectionRevision
+    projectionRevision,
+    sourceActivity
   };
   const resources = {
     state: shallowRef(STATE),
     configErrors: computed(() => new Map<string, readonly string[]>()),
-    hiddenInScene: computed(() => hidden)
+    hiddenInScene: computed(() => hidden.value)
   };
   const scope = effectScope();
   const badges = required(
-    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError, scope: () => region, now })),
+    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError, scope: () => regionRef.value, now })),
     '徽标的拥有者'
   );
   const switchDimension = (kind: ViewKind) => {
     lease.abort();
     lease = new AbortController();
     dimension.value = kind;
+    projectionRevision.value += 1;
+  };
+  // 承载层的数据源又到了一张瓦片
+  const tileArrived = () => {
+    const loaded = (sourceActivity.value.get(SOURCE)?.loaded ?? 0) + 1;
+    sourceActivity.value = new Map([[SOURCE, { requested: loaded, loaded, failed: 0, startedAt: 0, finishedAt: loaded }]]);
   };
   // 放行最近一次等待：画面稳定了一次
   const settle = async () => {
@@ -166,6 +187,10 @@ function setup({
     completions,
     switchDimension,
     projectionRevision,
+    resources,
+    hidden,
+    regionRef,
+    tileArrived,
     settle,
     idle,
     scope,
@@ -174,6 +199,14 @@ function setup({
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// 推进几轮宏任务：让出主线程的链有几轮走几轮
+async function flushTimes(times: number) {
+  for (let index = 0; index < times; index++) {
+    // oxlint-disable-next-line no-await-in-loop -- 一轮一轮地推进
+    await flush();
+  }
+}
 
 const pointsOf = (badges: ReturnType<typeof setup>['badges']) => badges.state.value.get(CODE)?.data.features ?? [];
 
@@ -194,6 +227,19 @@ function split(west: number, digit: string): RenderedFeature[] {
   ];
 }
 
+// 区划是画面左边一条：地块（118.3～118.305）只有 0.0002° 在区划里，约 3 像素宽，挪开后出了这块地，放不下
+const SLIVER = rectangle(LEFT, 33.9, 118.30006, TOP);
+// 区划盖住整块地
+const COVERING = rectangle(LEFT, 33.9, 118.32, TOP);
+
+// 让出主线程的空隙：只跑微任务，不跑宏任务
+const microtasks = async () => {
+  for (let index = 0; index < 20; index++) {
+    // oxlint-disable-next-line no-await-in-loop -- 一个一个微任务地推进
+    await Promise.resolve();
+  }
+};
+
 describe('useOverlayBadges', () => {
   it('稳定之前不查；稳定后整屏只查承载层，每块地一个点', async () => {
     const { badges, queries, settle } = setup();
@@ -209,20 +255,40 @@ describe('useOverlayBadges', () => {
     expect(pointsOf(badges)).toHaveLength(1);
   });
 
-  it('再稳定一次、结果相同时状态不换对象，refresh 返回 false；变了时返回 true', async () => {
+  it('什么都没变时再稳定（三维里模型加载时每帧一次）：不再查，状态不换对象，refresh 返回 false；变了时返回 true', async () => {
     const { badges, settle, features, queries } = setup();
     await flush();
     await settle();
     const first = badges.state.value;
 
     await settle();
-    expect(queries).toHaveLength(2);
+    await settle();
+    expect(queries).toHaveLength(1);
     expect(badges.state.value).toBe(first);
     expect(badges.refresh()).toBe(false);
 
     features.value = [];
     expect(badges.refresh()).toBe(true);
     expect(badges.state.value.size).toBe(0);
+  });
+
+  it('承载层的数据源到了新瓦片、资源的显示状态换了、区划换了：再稳定时重新查', async () => {
+    const { settle, queries, tileArrived, resources, regionRef } = setup();
+    await flush();
+    await settle();
+    expect(queries).toHaveLength(1);
+
+    tileArrived();
+    await settle();
+    expect(queries).toHaveLength(2);
+
+    resources.state.value = { ...resources.state.value };
+    await settle();
+    expect(queries).toHaveLength(3);
+
+    regionRef.value = COVERING;
+    await settle();
+    expect(queries).toHaveLength(4);
   });
 
   it('视图暂停（view 为 null）时不查，等待作废；恢复后接着查', async () => {
@@ -274,7 +340,7 @@ describe('useOverlayBadges', () => {
   });
 
   it('和打印一起用：同一次空闲里循环先换了徽标，打印的刷新照样返回 true，等它画出来才截图', async () => {
-    const { badges, features, map, viewport, completions, idle, scope } = setup();
+    const { badges, features, map, viewport, completions, idle, scope, tileArrived } = setup();
     const snapshot = vi.spyOn(viewport, 'snapshot').mockReturnValue({
       image: document.createElement('canvas'),
       width: 1000,
@@ -298,6 +364,7 @@ describe('useOverlayBadges', () => {
     // 平移到新的地块：瓦片到齐的那次空闲里，循环先算出两个点
     const capturing = print.capture(false, new AbortController().signal);
     features.value = [ON_HIT, { ...ON_HIT, properties: { guid: guid('b') }, geometry: OTHER_PARCEL }];
+    tileArrived();
     await idle();
     expect(pointsOf(badges)).toHaveLength(2);
     // 新的点还没提交、画出来：再等一次画面完整
@@ -324,26 +391,39 @@ describe('useOverlayBadges', () => {
     expect(badges.refresh()).toBe(false);
   });
 
-  it('投影、画布尺寸、区划都没变时再稳定：沿用画面和放好的锚点，放不下的地块也不再求交；投影变了才重新放', async () => {
-    // 区划是画面左边一条，地块在它右边，放不下
-    const region = rectangle(LEFT, 33.9, LEFT + 0.005, TOP);
-    const { badges, settle, viewport, projectionRevision } = setup({ region });
-    const picks = vi.spyOn(viewport, 'pick');
+  it('没有目标了：状态清空，画面上还是之前的徽标，refresh 返回 true', async () => {
+    const { badges, settle, hidden } = setup();
+    await flush();
+    await settle();
+    // 稳定时画出来的是开始等之前的状态（还没有徽标）；徽标的提交要等下一次稳定才算画出来
+    await settle();
+    expect(pointsOf(badges)).toHaveLength(1);
+    expect(badges.refresh()).toBe(false);
+
+    hidden.value = true;
+    expect(badges.refresh()).toBe(true);
+    expect(badges.state.value.size).toBe(0);
+  });
+
+  it('放好的锚点在同一个画面里沿用：瓦片到了重新查，合并结果没变的地块不再放置，放不下的也不再求交；区划换了才重新放', async () => {
+    const { badges, settle, tileArrived, regionRef } = setup({ region: SLIVER });
     await flush();
     await settle();
     expect(badges.state.value.get(CODE)?.anchors.get(guid('a'))?.at).toBeNull();
-    const placed = picks.mock.calls.length;
+    const counted = vi.mocked(intersect);
+    const placed = counted.mock.calls.length;
     expect(placed).toBeGreaterThan(0);
 
+    tileArrived();
     await settle();
-    expect(picks.mock.calls.length).toBe(placed);
+    expect(counted.mock.calls.length).toBe(placed);
 
-    projectionRevision.value += 1;
+    regionRef.value = COVERING;
     await settle();
-    expect(picks.mock.calls.length).toBeGreaterThan(placed);
+    expect(badges.state.value.get(CODE)?.anchors.get(guid('a'))?.at).not.toBeNull();
   });
 
-  it('一轮求并集超出预算：剩下的先取最大的一片，让出主线程后接着算，不等下一次稳定', async () => {
+  it('一轮求并集超出预算：剩下的先取最大的一片，让出主线程后用同一次查到的要素接着算，不等下一次稳定', async () => {
     // 每看一次钟过去一整个预算：一轮只求一次并集
     const clock = { now: 0 };
     const { badges, settle, features, queries } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
@@ -351,15 +431,29 @@ describe('useOverlayBadges', () => {
     await flush();
 
     await settle();
-    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
-    expect(queries).toHaveLength(1);
-
-    await flush();
+    await flushTimes(3);
     expect(partialsOf(badges)).toStrictEqual([null, null]);
-    expect(queries).toHaveLength(2);
-    // 算完了，不再接着查
+    expect(queries).toHaveLength(1);
+  });
+
+  it('让出主线程的空隙里又稳定了一次（画布缩小，同步发出空闲）：接得住，按新的画面重算', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, queries, projectionRevision } = setup({
+      now: () => (clock.now += ROUND_BUDGET_MS)
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
     await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    // 空隙里画布缩小：投影变了，地图同步空闲一次
+    projectionRevision.value += 1;
+    features.value = [...features.value, { ...ON_HIT, properties: { guid: guid('c') }, geometry: OTHER_PARCEL }];
+    await settle();
+    await flushTimes(5);
     expect(queries).toHaveLength(2);
+    expect(pointsOf(badges)).toHaveLength(3);
   });
 
   it('接着算之前投影变了（相机在动）：停下，等下一次稳定再算', async () => {
@@ -370,13 +464,16 @@ describe('useOverlayBadges', () => {
     features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
     await flush();
     await settle();
+    await microtasks();
     expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
 
     projectionRevision.value += 1;
-    await flush();
+    await flushTimes(3);
     expect(queries).toHaveLength(1);
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
 
     await settle();
+    await flushTimes(3);
     expect(partialsOf(badges)).toStrictEqual([null, null]);
   });
 
@@ -390,8 +487,8 @@ describe('useOverlayBadges', () => {
     expect(partialsOf(badges)).toStrictEqual([null, null]);
   });
 
-  it('算的时候出错：交给 onError，保留上一次的锚点，下一次稳定照常', async () => {
-    const { badges, settle, viewport, onError, queries } = setup();
+  it('算的时候出错：交给 onError，保留上一次的锚点；同样的输入再稳定不重试，输入变了再算', async () => {
+    const { badges, settle, viewport, onError, queries, tileArrived } = setup();
     await flush();
     await settle();
     const kept = badges.state.value;
@@ -399,13 +496,50 @@ describe('useOverlayBadges', () => {
       throw new Error('查询失败');
     });
 
+    tileArrived();
     await settle();
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: '查询失败' }));
     expect(badges.state.value).toBe(kept);
+    await settle();
+    expect(onError).toHaveBeenCalledTimes(1);
 
     broken.mockRestore();
+    tileArrived();
     await settle();
     expect(queries).toHaveLength(2);
     expect(badges.state.value).toBe(kept);
+  });
+
+  it('一轮里有地块留到下一轮之后又出错：这次稳定就此结束，不在让出的空隙里一轮一轮重来', async () => {
+    const clock = { now: 0 };
+    const { settle, features, queries, viewport, onError } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
+    // b 留到下一轮（取最大的一片），放它的时候投影出错
+    vi.spyOn(viewport, 'project').mockImplementation(lngLat => {
+      if (lngLat[0] > 118.31) {
+        throw new Error('投影失败');
+      }
+      return project(lngLat);
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+
+    await settle();
+    await flushTimes(10);
+    expect(queries).toHaveLength(1);
+    expect(onError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useOverlayBadges 的区划', () => {
+  it('区划的边离锚点不到 BADGE_INSET 时往区划里挪开', async () => {
+    // 区划的右边落在地块中间偏左，离地块左边 BADGE_INSET + 4 像素
+    const edge = 118.3 + (BADGE_INSET + 4) * DEGREES_PER_PIXEL;
+    const { badges, settle } = setup({ region: rectangle(LEFT, 33.9, edge, TOP) });
+    await flush();
+    await settle();
+    const [point] = pointsOf(badges);
+    const [lng = 0] = required(point, '徽标').geometry.coordinates;
+    expect(lng).toBeGreaterThanOrEqual(118.3);
+    expect((edge - lng) / DEGREES_PER_PIXEL).toBeGreaterThanOrEqual(BADGE_INSET);
   });
 });

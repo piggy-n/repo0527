@@ -1,12 +1,20 @@
-import type { LngLat } from '@mx/map-core';
+import type { LngLat, RenderedFeature } from '@mx/map-core';
 import type { MapContext, MapViewport } from '@mx/map-vue';
 import { LatestController, safeReporter } from '@mx/utils';
 import { computed, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
 import { type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
-import { type BadgeAnchors, NO_ANCHORS, ROUND_BUDGET_MS, type UnionBudget, unionBudget } from '../overlay-badges';
-import { badgeFrame, type CanvasSize, renderedBadgeAnchors } from '../rendered-badges';
-import { overlayBadgeTargets } from '../resource-layers';
+import {
+  type BadgeAnchors,
+  type BadgeTarget,
+  nextBadgeAnchors,
+  NO_ANCHORS,
+  ROUND_BUDGET_MS,
+  type UnionBudget,
+  unionBudget
+} from '../overlay-badges';
+import { badgeFrame, type CanvasSize, queryHitFeatures } from '../rendered-badges';
+import { overlayBadgeTargets, type ResourceLayersState } from '../resource-layers';
 import { valueOverlaysOf, type ValueOverlaysOf } from '../value-overlays';
 import type { ResourceLayers } from './useResourceLayers';
 
@@ -15,7 +23,7 @@ export interface OverlayBadges {
   /** 各资源的徽标锚点：画面稳定后按画出来的命中图斑求出，每块地一个；不持久化 */
   readonly state: Readonly<ShallowRef<BadgeAnchors>>;
   /**
-   * 按当前画面同步重算（打印截图前用），不限求并集的预算，不抛错；画面上的还不是重算后的状态时返回 true：这次换了对象，
+   * 按当前画面同步重算（打印截图前用），不限求并集的预算，不抛错；画面上的还不是重算后的状态时返回 true：这次换了，
    * 或者之前换了、还没经过一次稳定（同一次空闲里稳定的循环可能先换了），要等它提交、画出来
    */
   readonly refresh: () => boolean;
@@ -38,6 +46,9 @@ function reportToConsole(error: unknown): void {
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
+// 预先订阅的稳定在用到之前就可能作废：拒绝由之后的 await 处理，这里只免掉没人处理的拒绝
+function ignore(): void {}
+
 // 让出主线程：排在已经到了的输入、渲染之后
 const nextTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
@@ -56,14 +67,24 @@ const sameFrameKey = (a: FrameKey, b: FrameKey) =>
   a.size.height === b.size.height &&
   a.scope === b.scope;
 
+// 一次稳定时算锚点的输入：画面、要放徽标的资源、资源的显示状态（过滤会改承载层画出的要素）、承载层所在数据源的瓦片请求
+interface SettleInput {
+  readonly frame: AnchorFrame;
+  readonly size: CanvasSize;
+  readonly targets: readonly BadgeTarget[];
+  readonly resourcesState: ResourceLayersState;
+  readonly activity: string;
+}
+
 /**
  * 叠加项的徽标每块地一个（value-overlays.ts）：每次画面稳定（上下文的 whenSettled）后整屏查一次承载层画出的命中图斑，
- * 按 guid 合并各片、求出锚点（overlay-badges.ts），状态没变时不换对象，所以提交、重画、再稳定后就停下。
- * 一轮求并集超出 ROUND_BUDGET_MS 时剩下的先取最大的一片，让出主线程后接着算，相机动了就等下一次稳定。
- * 视图挂上或换掉、暂停后恢复、切换二三维时重新开始等稳定；作用域销毁时停止。在 provideMap 所在组件的 setup 里调用
+ * 按 guid 合并各片、求出锚点（overlay-badges.ts），状态没变时不换对象，所以提交、重画、再稳定后就停下；画面、目标、显示状态、
+ * 承载层的瓦片都没变时再稳定不再查（三维里模型加载时 MapLibre 每帧都空闲一次）。一轮求并集超出 ROUND_BUDGET_MS 时剩下的
+ * 先取最大的一片，让出主线程后用同一次查到的要素接着算，画面变了就等下一次稳定。视图挂上或换掉、暂停后恢复、切换二三维时
+ * 重新开始等稳定；作用域销毁时停止。在 provideMap 所在组件的 setup 里调用
  */
 export function useOverlayBadges(
-  map: Pick<MapContext, 'view' | 'dimension' | 'whenSettled' | 'useCamera' | 'projectionRevision'>,
+  map: Pick<MapContext, 'view' | 'dimension' | 'whenSettled' | 'useCamera' | 'projectionRevision' | 'sourceActivity'>,
   resources: Pick<ResourceLayers, 'state' | 'configErrors' | 'hiddenInScene'>,
   options: OverlayBadgesOptions = {}
 ): OverlayBadges {
@@ -72,6 +93,10 @@ export function useOverlayBadges(
   const scopeOf = options.scope ?? (() => null);
   const now = options.now ?? (() => performance.now());
   const state = shallowRef<BadgeAnchors>(NO_ANCHORS);
+  // 状态每换一次加 1：状态可能换回以前的对象（没有目标时的 NO_ANCHORS），按对象比较分不清画面上是哪一次的
+  let revision = 0;
+  // 最近一次稳定时画面上画着的是哪一次的状态
+  let renderedRevision = 0;
   const camera = map.useCamera();
   const targets = computed(() =>
     resources.hiddenInScene.value
@@ -104,27 +129,61 @@ export function useOverlayBadges(
     lastFrame = { key, frame };
     return frame;
   };
+  // 承载层所在数据源这一轮的瓦片请求：有新的瓦片到了，画出来的要素可能变了
+  const activityOf = (list: readonly BadgeTarget[]) =>
+    list
+      .map(({ sourceId }) => {
+        const activity = map.sourceActivity.value.get(sourceId);
+        return activity
+          ? [sourceId, activity.requested, activity.loaded, activity.failed, activity.startedAt].join(':')
+          : sourceId;
+      })
+      .join('|');
+  const inputOf = (view: MapViewport): SettleInput => {
+    const size = view.size();
+    const list = targets.value;
+    return {
+      frame: frameOf(view, size),
+      size,
+      targets: list,
+      resourcesState: resources.state.value,
+      activity: activityOf(list)
+    };
+  };
   // state 是在哪个画面里放的
   let placedIn: AnchorFrame | null = null;
+  // 最近一次算完（或者出错）时的输入和那时的状态；没算完时为 null
+  let finished: (SettleInput & { readonly revision: number }) | null = null;
+  const isFinished = (input: SettleInput) =>
+    finished !== null &&
+    finished.revision === revision &&
+    finished.frame === input.frame &&
+    finished.targets === input.targets &&
+    finished.resourcesState === input.resourcesState &&
+    finished.activity === input.activity;
 
-  // 按当前画面算一轮、换上新的状态，不抛错；出错时保留上一次的锚点，下一次稳定照常再算
-  const update = (view: MapViewport, budget: UnionBudget): void => {
-    try {
-      const size = view.size();
-      const frame = frameOf(view, size);
-      const previous = state.value;
-      const next = renderedBadgeAnchors(view, { previous, placedIn, targets: targets.value, size, frame, budget });
-      placedIn = frame;
-      if (next !== previous) {
-        state.value = next;
-      }
-    } catch (error) {
-      onError(error);
-    }
+  // 出错时交给 onError、保留上一次的锚点；同样的输入再稳定时不重试（三维里每帧都稳定一次，不刷屏），输入变了再算
+  const fail = (error: unknown, input: SettleInput | null) => {
+    finished = input && { ...input, revision };
+    onError(error);
   };
 
-  // 最近一次稳定时画面上画着的状态：之后换的要等提交、画出来
-  let rendered = state.value;
+  // 用查到的要素按预算算一轮、换上新的状态；出错时返回 false
+  const round = (input: SettleInput, features: readonly RenderedFeature[], budget: UnionBudget): boolean => {
+    try {
+      const { frame } = input;
+      const next = nextBadgeAnchors({ previous: state.value, placedIn, targets: input.targets, features, frame, budget });
+      placedIn = frame;
+      if (next !== state.value) {
+        state.value = next;
+        revision += 1;
+      }
+      return true;
+    } catch (error) {
+      fail(error, input);
+      return false;
+    }
+  };
 
   // 打印截图前用，不限预算：截下的是算完的徽标
   const refresh = (): boolean => {
@@ -132,34 +191,81 @@ export function useOverlayBadges(
     if (!view) {
       return false;
     }
-    update(view, unionBudget(Infinity, now));
-    return state.value !== rendered;
+    let input: SettleInput | null = null;
+    try {
+      input = inputOf(view);
+      if (round(input, queryHitFeatures(view, input.targets, input.size), unionBudget(Infinity, now))) {
+        finished = { ...input, revision };
+      }
+    } catch (error) {
+      fail(error, input);
+    }
+    return revision !== renderedRevision;
   };
 
-  // 一次稳定之后：按预算算一轮，有留下的就让出主线程再接着算，直到算完、作废，或者视图、投影变了（之后会再稳定）
+  // 一次稳定之后：输入都没变时不算；否则整屏查一次，按预算算一轮，有留下的就让出主线程、用同一次查到的要素接着算，
+  // 直到算完、出错（等输入变了的下一次稳定），或者视图、画面、目标、显示状态变了（之后会再稳定）。第一轮是同步算的
   const afterSettle = async (view: MapViewport, signal: AbortSignal) => {
-    const revision = map.projectionRevision.value;
+    // 预算从这一轮开始算，查询的时间也算在里面
+    let budget = unionBudget(ROUND_BUDGET_MS, now);
+    let input: SettleInput;
+    try {
+      input = inputOf(view);
+    } catch (error) {
+      fail(error, null);
+      return;
+    }
+    if (isFinished(input)) {
+      return;
+    }
+    let features: readonly RenderedFeature[];
+    try {
+      features = queryHitFeatures(view, input.targets, input.size);
+    } catch (error) {
+      fail(error, input);
+      return;
+    }
     for (;;) {
-      if (signal.aborted || map.view.value !== view || map.projectionRevision.value !== revision) {
+      if (!round(input, features, budget)) {
         return;
       }
-      const budget = unionBudget(ROUND_BUDGET_MS, now);
-      update(view, budget);
       if (!budget.deferred()) {
+        finished = { ...input, revision };
         return;
       }
       // oxlint-disable-next-line no-await-in-loop -- 一轮一轮地算，每轮之间让出主线程
       await nextTask();
+      if (signal.aborted || map.view.value !== view) {
+        return;
+      }
+      let current: SettleInput;
+      try {
+        current = inputOf(view);
+      } catch (error) {
+        fail(error, null);
+        return;
+      }
+      if (
+        current.frame !== input.frame ||
+        current.targets !== input.targets ||
+        current.resourcesState !== input.resourcesState
+      ) {
+        return;
+      }
+      budget = unionBudget(ROUND_BUDGET_MS, now);
     }
   };
 
-  // 等一次稳定、算一次，直到这一轮作废；任何拒绝都结束这一轮，不会空转
+  // 等一次稳定、算一次，直到这一轮作废；任何拒绝都结束这一轮，不会空转。下一次稳定在第一轮算完后就订阅：
+  // 这一轮的提交画出来、让出主线程的空隙里相机又动了一下，这些稳定都接得住
   const settleLoop = async (view: MapViewport, signal: AbortSignal) => {
+    // 开始等的时候的状态：订阅之前就提交了，这次稳定时已经画出来
+    let waiting = revision;
+    let next = map.whenSettled(signal);
     for (;;) {
-      const waiting = state.value;
       try {
         // oxlint-disable-next-line no-await-in-loop -- 每次稳定算一次，算完再等下一次稳定
-        await map.whenSettled(signal);
+        await next;
       } catch (error) {
         if (!isAbort(error) && !signal.aborted) {
           onError(error);
@@ -169,12 +275,13 @@ export function useOverlayBadges(
       if (signal.aborted) {
         return;
       }
-      // 等的时候没换过：开始等之前提交的已经画出来了。换过的（打印截图前的刷新）可能是这次空闲之后才换的，不算
-      if (state.value === waiting) {
-        rendered = waiting;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- 这次稳定的算完再等下一次稳定
-      await afterSettle(view, signal);
+      renderedRevision = waiting;
+      const rounds = afterSettle(view, signal);
+      waiting = revision;
+      next = map.whenSettled(signal);
+      next.catch(ignore);
+      // oxlint-disable-next-line no-await-in-loop -- 这次稳定的算完再处理下一次稳定
+      await rounds;
     }
   };
 
