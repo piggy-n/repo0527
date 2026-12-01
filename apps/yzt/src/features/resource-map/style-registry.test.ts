@@ -8,6 +8,7 @@ import { registeredFieldOf } from './filter-fields';
 import { pointReach } from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';
+import type { ResourceSymbolOverride } from './resource-symbols';
 import {
   activeTheme,
   classDefaultSymbol,
@@ -921,6 +922,41 @@ describe('点的小标', () => {
     const onTheme = badgeOffsetAt(overlayStyleLayers(point, STARRED, pinned, THEMED_STYLE), 12);
     expect(onTheme).toStrictEqual(reachOffset(pointLooks(point, pinned, THEMED_STYLE), 12));
     expect(onTheme).not.toStrictEqual(badgeOffsetAt(overlayStyleLayers(point, STARRED, undefined, THEMED_STYLE), 12));
+  });
+
+  it('点选用的小标（pointMarkOf 的 overlay）：XL 在 16 级是半径 5 的星、白边 1，锚点在 [15.4, -15.4]；点本身照旧', () => {
+    const overlaysOf = testOverlaysOf({ csxhjctb_xxp: [STARRED] });
+    const large = { mode: 'uniform', uniform: { size: 'XL' } } as const;
+    const markOf = pointMarkOf(school, 16, large, undefined, overlaysOf);
+
+    expect(markOf?.({ cc: '08H213' }, 'starred')).toStrictEqual({
+      shape: 'star',
+      iconSize: 1.25,
+      strokeWidth: 1,
+      offset: [15.4, -15.4]
+    });
+    expect(markOf?.({ cc: '08H213' })).toStrictEqual({ shape: 'circle', iconSize: 3.6, strokeWidth: 1 });
+    expect(markOf?.({ cc: '08H213' }, 'vacant')).toStrictEqual({ shape: 'circle', iconSize: 3.6, strokeWidth: 1 });
+    // 没登记叠加项时也是点本身
+    expect(pointMarkOf(school, 16, large)?.({ cc: '08H213' }, 'starred')).toStrictEqual(markOf?.({ cc: '08H213' }));
+  });
+
+  it('点选用的小标和小标图层画在同一处：锚点是取整级的 icon-offset 乘 icon-size，跟着改大、各类取最大', () => {
+    const overlaysOf = testOverlaysOf({ csxhjctb_xxp: [STARRED] });
+    const overrides: (ResourceSymbolOverride | undefined)[] = [
+      undefined,
+      { mode: 'uniform', uniform: { size: 'XL' } },
+      { mode: 'uniform', uniform: { size: 20 } },
+      // 只把一类改大：别的类的点的小标也按它让开
+      { items: { '08H212': { size: 20 } } }
+    ];
+    for (const override of overrides) {
+      for (const zoom of [9.5, 12, 13.5, 15.99, 16, 18]) {
+        const offset = badgeOffsetAt(overlayStyleLayers(school, STARRED, override), Math.floor(zoom));
+        const mark = pointMarkOf(school, zoom, override, undefined, overlaysOf)?.({ cc: '08H213' }, 'starred');
+        expect(offset).toStrictEqual(mark?.offset?.map((value): unknown => expect.closeTo(value / 1.25, 2)));
+      }
+    }
   });
 
   it('小标的颜色：登记的，发布默认、用户覆盖依次叠上（叠加项的 badge 部分）', () => {

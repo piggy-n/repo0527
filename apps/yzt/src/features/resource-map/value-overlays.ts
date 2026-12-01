@@ -10,6 +10,7 @@ import type { PointReachStop } from './labels';
 import { containsCondition, matchExpression } from './match-expression';
 import {
   maxHaloWidth,
+  type PointMark,
   type PointShape,
   SHAPE_BASE_RADIUS,
   shapeImageId,
@@ -318,6 +319,28 @@ export interface OverlayStyleLayers extends ResourceStyleLayers {
 
 const NO_LAYERS: OverlayStyleLayers = { parts: [], images: {}, badge: null };
 
+const POINT_BADGE_ICON_SIZE = POINT_BADGE_RADIUS / SHAPE_BASE_RADIUS;
+
+// 小标白边的宽度：留在距离场的范围里
+function pointBadgeHalo(strokeWidth: number): number {
+  return Number(Math.min(strokeWidth, maxHaloWidth(POINT_BADGE_ICON_SIZE)).toFixed(2));
+}
+
+/**
+ * 点的小标在这一级画出的样子，点选按它算距离：形状、icon-size 和白边同小标图层，锚点在点伸出的 [side, -up]；
+ * 这个部分不画时为 null
+ */
+export function pointBadgeMark(
+  badge: ResourceSymbol | null,
+  { side, up }: Pick<PointReachStop, 'side' | 'up'>
+): PointMark | null {
+  if (badge?.geometry !== 'circle') {
+    return null;
+  }
+  const strokeWidth = pointBadgeHalo(badge.strokeWidth);
+  return { shape: badge.shape, iconSize: POINT_BADGE_ICON_SIZE, strokeWidth, offset: [side, -up] };
+}
+
 // 点的小标：矢量数据源上一个 symbol 图层，过滤是命中的条件，中心在画出的点伸出的 [side, -up]（pointReach，同标注让开点）。
 // 用按级别插值的 icon-offset，不用 icon-translate（倾斜时压到点上），理由和实测见 resource-registry.md 的"点的小标"
 function pointBadgeLayers(
@@ -328,7 +351,7 @@ function pointBadgeLayers(
   if (badge?.geometry !== 'circle') {
     return NO_LAYERS;
   }
-  const iconSize = POINT_BADGE_RADIUS / SHAPE_BASE_RADIUS;
+  const iconSize = POINT_BADGE_ICON_SIZE;
   const [x, y] = shapeOffset(badge.shape);
   // icon-offset 的单位是图片像素，乘 icon-size 才是屏幕像素
   const at = ({ side, up }: PointReachStop): ExpressionSpecification => [
@@ -352,7 +375,7 @@ function pointBadgeLayers(
     paint: {
       'icon-color': badge.fillColor,
       'icon-halo-color': badge.strokeWidth === 0 ? TRANSPARENT : badge.strokeColor,
-      'icon-halo-width': Number(Math.min(badge.strokeWidth, maxHaloWidth(iconSize)).toFixed(2))
+      'icon-halo-width': pointBadgeHalo(badge.strokeWidth)
     },
     filter: overlayCondition(overlay)
   };

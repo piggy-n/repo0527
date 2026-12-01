@@ -46,6 +46,7 @@ import {
 import { NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { resourceBadgeSourceId, type ResourceDisplay, type ResourceLayersState } from './resource-layers';
+import type { PointMarkOf } from './style-registry';
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType'], ...yearList: [number, ...number[]]) {
   return { code, name: `${code} 的名称`, geoType, yearList };
@@ -550,6 +551,12 @@ const kindsOf = (tasks: readonly BoxTask[]) => tasks.map(task => [task.target.re
 // 半径 4 像素、没有描边的圆点
 const CIRCLE_MARK = () => ({ shape: 'circle' as const, iconSize: 1, strokeWidth: 0 });
 
+// XL 的圆点在 16 级半径 14.4、描边 1；叠加项 starred 的小标半径 5、白边 1，锚点在点的右上角 [15.4, -15.4]
+const STARRED_XL_MARK: PointMarkOf = (_, overlay) =>
+  overlay === 'starred'
+    ? { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [15.4, -15.4] }
+    : { shape: 'circle', iconSize: 3.6, strokeWidth: 1 };
+
 // 公用设施点：离点击位置 30 像素的点
 const POINTS = targetOf('csxhjctb_gyssp', 2025);
 const FAR: Point = { type: 'Point', coordinates: [30, 0] };
@@ -611,7 +618,7 @@ describe('planIdentify', () => {
     expect(candidateSummary(deduped).map(([id]) => id)).toStrictEqual(['c']);
   });
 
-  it('点在点的小标上也选中这个点：和主图层同一个 guid 只出一个候选，距离按点本身算；点离得超出容差时小标也不算', () => {
+  it('点在点的小标上也选中这个点：和主图层同一个 guid 只出一个候选；画出的东西离得超出容差时小标也不算', () => {
     // 小标图层和点在同一个数据源上，要素带着点的几何
     const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
     const near: Point = { type: 'Point', coordinates: [6, 0] };
@@ -624,6 +631,23 @@ describe('planIdentify', () => {
     const [task] = planIdentify([POINTS], ORIGIN, 15, view, null, () => CIRCLE_MARK) ?? [];
 
     expect(candidateSummary(task)).toStrictEqual([['a', 2]]);
+  });
+
+  it('小标图层上的要素按到小标的距离算：点改大以后小标离点远了，点在小标上照样选中这个点', () => {
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const at: Point = { type: 'Point', coordinates: [0, 0] };
+    const view = fakeView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]).view;
+    const pick = (x: number, y: number) =>
+      candidateSummary(planIdentify([POINTS], { x, y }, 16, view, null, () => STARRED_XL_MARK)?.[0]);
+
+    // 小标的中心、上角、右上角：到点本身是 6.4、10.5、11.5，按点算时后两处超出容差
+    expect(pick(15.4, -15.4)).toStrictEqual([['a', 0]]);
+    expect(pick(15.4, -20.8)).toStrictEqual([['a', 0]]);
+    expect(pick(20.5, -17)).toStrictEqual([['a', 0]]);
+    // 小标外面 4 像素：按到小标的距离
+    expect(pick(15.4, -25.4)).toStrictEqual([['a', expect.closeTo(4, 6)]]);
+    // 主图层上的要素照旧按点本身算
+    expect(pick(0, 0)).toStrictEqual([['a', 0]]);
   });
 
   it('点在标注的文字上（ADR 0160）：标注图层在点击位置查到的要素距离算 0，离点超出容差也是候选；资源图层上同样远的点照样滤掉', () => {
