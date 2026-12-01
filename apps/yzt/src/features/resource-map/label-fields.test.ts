@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { detailCodes, detailSpecOf } from './detail-fields';
 import { CLASS_FIELD, filterFieldsOf } from './filter-fields';
 import { labeledCodes, labelFieldsOf } from './label-fields';
 
@@ -19,6 +20,26 @@ describe('labelFieldsOf', () => {
           return option && option.name !== label ? [`${code}.${id}：标注叫${option.name}，过滤叫${label}`] : [];
         })
     );
+    expect(mismatches).toStrictEqual([]);
+  });
+
+  it('同一个属性在详情和标注、过滤里叫法一致', () => {
+    const mismatches: string[] = [];
+    for (const code of detailCodes()) {
+      for (const { field, label } of detailSpecOf(code)?.fields ?? []) {
+        if (label === undefined) {
+          continue;
+        }
+        const named = labelFieldsOf(code).find(option => option.field === field);
+        if (named && named.name !== label) {
+          mismatches.push(`${code}.${field}：详情叫${label}，标注叫${named.name}`);
+        }
+        const filtered = filterFieldsOf(code).find(({ id }) => id === field);
+        if (filtered && filtered.label !== label) {
+          mismatches.push(`${code}.${field}：详情叫${label}，过滤叫${filtered.label}`);
+        }
+      }
+    }
     expect(mismatches).toStrictEqual([]);
   });
 });

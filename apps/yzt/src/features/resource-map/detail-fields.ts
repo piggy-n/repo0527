@@ -42,7 +42,7 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
     'csxhjctb_cya',
     {
-      title: ['type'],
+      title: ['type', 'ccn'],
       category: ['ccn'],
       fields: [
         ...INDUSTRY_FIELDS,
@@ -55,7 +55,7 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   // 点没有占地面积（全是 -9999），不登记，留在没有值的一组
   [
     'csxhjctb_cyp',
-    { title: ['type'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
+    { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
   ]
 ];
 
