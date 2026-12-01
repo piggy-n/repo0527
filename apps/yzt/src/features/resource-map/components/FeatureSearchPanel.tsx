@@ -31,15 +31,19 @@ export function ariaLabelOf(labels: SearchLabels | null): string {
   return labels ? `搜索${placeholderOf(labels)}` : '搜索';
 }
 
+// 后端的结果都查过了：按查过的条数判断，不看 hasMore（显示旧结果时它是 false），数量和"没有找到"同一个依据
+const scannedAll = ({ total, scanned }: SearchResults) => scanned >= total;
+
 /**
  * 结果的数量（写法同点选的候选）：过滤着时后端的总数是筛之前的，查完了才写"共"，没查完写筛出的和还没筛的；
- * 不过滤时没查完写总数和列出的。按查过的条数判断，显示旧结果时说法不变
+ * 不过滤时没查完写总数和列出的。显示旧结果时说法不变
  */
-export function countText({ candidates, total, scanned, filtered }: SearchResults): string {
-  const rest = total - scanned;
-  if (rest <= 0) {
+export function countText(results: SearchResults): string {
+  const { candidates, total, scanned, filtered } = results;
+  if (scannedAll(results)) {
     return `共 ${candidates.length} 个`;
   }
+  const rest = total - scanned;
   return filtered ? `已筛出 ${candidates.length} 个，${rest} 个未筛` : `共 ${total} 个，已列出 ${candidates.length} 个`;
 }
 
@@ -189,10 +193,10 @@ export const FeatureSearchPanel = defineComponent({
     };
 
     const renderResults = (state: SearchResults) => {
-      const { key, candidates, hasMore, stale } = state;
+      const { key, candidates, stale } = state;
       return [
         <div key="body" class={styles.body} v-loading={updating.value} aria-busy={stale}>
-          {candidates.length === 0 && !hasMore ? (
+          {candidates.length === 0 && scannedAll(state) ? (
             <PanelState text={`没有找到"${key.text}"`} />
           ) : (
             [
