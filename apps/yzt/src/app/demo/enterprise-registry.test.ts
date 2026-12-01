@@ -1,6 +1,7 @@
 // 不写 node 环境：经 feature-query 导入 @mx/map-tools（连着 TSX），node 环境加载不了（testing.md）
 import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type FeatureRecord, searchCondition, searchFeatures } from '@/features/resource-map/api';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { detailSpecOf } from '@/features/resource-map/detail-fields';
 import {
@@ -9,7 +10,13 @@ import {
   featurePasses,
   filterExpression
 } from '@/features/resource-map/feature-filter';
-import { featureAlert, featureRows } from '@/features/resource-map/feature-query';
+import {
+  featureAlert,
+  featureRows,
+  type PickResource,
+  searchLabels,
+  serverCandidates
+} from '@/features/resource-map/feature-query';
 import {
   CLASS_FIELD,
   filterFieldsOf,
@@ -18,11 +25,20 @@ import {
   registeredFieldOf
 } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
+import { resourceSourceId } from '@/features/resource-map/resource-layers';
 import { resourceStyle, themeChoices } from '@/features/resource-map/style-registry';
 import { overlayMatcher, valueOverlaysOf } from '@/features/resource-map/value-overlays';
+import { configureHttp } from '@/shared/http/configure';
 import { required } from '@/shared/testing/required';
 import { decodeEnterprises, type DemoEnterprise, enterpriseFileSchema } from './enterprise-data';
-import { DEMO_ENTERPRISE_CODE as CODE } from './enterprise-resource';
+import {
+  DEMO_ENTERPRISE_CODE as CODE,
+  DEMO_ENTERPRISE_NAME,
+  DEMO_ENTERPRISE_TILESET,
+  DEMO_ENTERPRISE_YEAR,
+  demoTileUrl
+} from './enterprise-resource';
+import { createDemoAdapter } from './mock-backend';
 
 // 企业点在 features/resource-map 几张登记表里的登记和 Mock 的数据对得上：数据或登记的写法不一样时，
 // 地图上全画成"其他"、默认的过滤一家都不剩，单看登记表的检查查不出来
@@ -102,6 +118,33 @@ const alerted = (properties: Properties) => featureAlert(CODE, properties) !== n
 
 // 成立日期那一行
 const foundedRow = (properties: Properties) => featureRows(CODE, properties).filled.find(({ key }) => key === 'clrq');
+
+// 按登记的搜索字段拼条件，经 Mock 的接口搜，一次取全部（只看搜得到哪些，分页由 queries.test 管）
+async function searched(keyword: string): Promise<FeatureRecord[]> {
+  const spec = required(detailSpecOf(CODE)?.search, '企业点的搜索字段');
+  const { conditions } = required(searchCondition(spec, keyword), `${keyword} 的搜索条件`);
+  const page = await searchFeatures(DEMO_ENTERPRISE_TILESET, conditions, { pageNum: 1, pageSize: enterprises.length });
+  return page.list;
+}
+
+// 搜索结果里列出来的 guid：同拥有者，按这个过滤条件经 serverCandidates 筛
+function listedWith(filter: FeatureFilter): (records: readonly FeatureRecord[]) => string[] {
+  const target: PickResource = {
+    resource: {
+      code: CODE,
+      name: DEMO_ENTERPRISE_NAME,
+      geometry: 'circle',
+      years: [DEMO_ENTERPRISE_YEAR],
+      categoryId: '基础库 / 城市细化监测',
+      index: 0
+    },
+    year: DEMO_ENTERPRISE_YEAR,
+    sourceId: resourceSourceId(CODE),
+    layerCode: DEMO_ENTERPRISE_TILESET,
+    filter
+  };
+  return records => serverCandidates(target, records).map(({ guid }) => guid);
+}
 
 describe('企业点的登记和 Mock 的数据', () => {
   it('按行业类别（hylb）配色：字典的取值就是数据的 33 个行业，先后一样；图例不出专题标签，分类字段叫行业类别', () => {
@@ -243,7 +286,7 @@ describe('企业点的登记和 Mock 的数据', () => {
     expect(filled.map(({ guid }) => guid)).toStrictEqual([]);
   });
 
-  it('详情、标注、过滤登记的字段都是 Mock 给出的属性', () => {
+  it('详情、标注、过滤、搜索登记的字段都是 Mock 给出的属性', () => {
     const given = new Set(enterprises.flatMap(({ properties }) => Object.keys(properties)));
     const spec = required(detailSpecOf(CODE), '企业点的详情字段');
     const used = [
@@ -252,12 +295,63 @@ describe('企业点的登记和 Mock 的数据', () => {
       ...spec.fields.map(({ field }) => field),
       ...(spec.hidden ?? []),
       ...labelFieldsOf(CODE).map(({ field }) => field),
-      ...filterFieldsOf(CODE).flatMap(({ id }) => (id === CLASS_FIELD ? [] : [id]))
+      ...filterFieldsOf(CODE).flatMap(({ id }) => (id === CLASS_FIELD ? [] : [id])),
+      ...[spec.search?.name, spec.search?.code].flatMap(field => field ?? [])
     ];
 
     expect(spec.title).toStrictEqual(['qymc']);
     expect(spec.category).toStrictEqual(['hylb']);
     expect(labelFieldsOf(CODE).map(({ field }) => field)).toStrictEqual(['qymc', 'hylb']);
+    expect(spec.search).toStrictEqual({ name: 'qymc', code: 'uscc' });
+    expect(searchLabels(CODE)).toStrictEqual({ name: '企业名称', code: '统一社会信用代码' });
     expect(used.filter(field => !given.has(field))).toStrictEqual([]);
+  });
+});
+
+describe('企业点的搜索（经 Mock 的接口，真实的 Mock 数据）', () => {
+  beforeAll(() => {
+    const adapter = createDemoAdapter({
+      enterprises: () => Promise.resolve(enterprises),
+      fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
+    });
+    configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });
+  });
+
+  afterAll(() => {
+    configureHttp({});
+  });
+
+  it('每家企业按 18 位统一社会信用代码（小写也行）都只搜到它自己；默认过滤下列出的正是正常经营的', async () => {
+    const listed = listedWith(defaultFilterOf(filterFieldsOf(CODE)));
+    const results = await Promise.all(
+      enterprises.map(async ({ guid, properties }) => {
+        const found = await searched(String(properties.uscc).toLowerCase());
+        return { guid, found: found.map(record => record.guid), listed: listed(found) };
+      })
+    );
+
+    expect(
+      results.filter(({ guid, found }) => found.length !== 1 || found[0] !== guid).map(({ guid }) => guid)
+    ).toStrictEqual([]);
+    expect(results.filter(({ listed: shown }) => shown.length > 0).map(({ guid }) => guid)).toStrictEqual(
+      guidsWhere(({ djzt }) => djzt === NORMAL)
+    );
+  });
+
+  it('按名称片段搜到名称里带它的企业；默认过滤下异常的、登记状态为空的都列不出，勾上"异常"一组才列出异常的', async () => {
+    // 字号"众峰"的几家里正常经营、异常、登记状态为空的都有（重新生成数据以后先看下面第一条还成立）
+    const keyword = '众峰';
+    const named = (test: (properties: Properties) => boolean) =>
+      guidsWhere(properties => String(properties.qymc).includes(keyword) && test(properties));
+    const normal = named(({ djzt }) => djzt === NORMAL);
+    const abnormal = named(({ djzt }) => ABNORMAL.includes(String(djzt)));
+    const blank = named(({ djzt }) => djzt === undefined);
+
+    const found = await searched(keyword);
+
+    expect([normal.length > 0, abnormal.length > 0, blank.length > 0]).toStrictEqual([true, true, true]);
+    expect(found.map(record => record.guid)).toStrictEqual(named(() => true));
+    expect(listedWith(defaultFilterOf(filterFieldsOf(CODE)))(found)).toStrictEqual(normal);
+    expect(listedWith({ djzt: ABNORMAL })(found)).toStrictEqual(abnormal);
   });
 });

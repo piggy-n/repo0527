@@ -93,7 +93,8 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   ],
   // 企业点（演示的 Mock，字段照第二批设计的 3.3）：业务字段都必显，人数、资本、成立日期照原文显示；
   // 登记状态异常的标题下面一条警示（取值同过滤的异常一组和地图的置灰），成立日期下面一行"成立 N 年"
-  // （后端算好的 clnx，Mock 按当天算，前端不推算）；只给过滤用的数值字段和成立年数不列
+  // （后端算好的 clnx，Mock 按当天算，前端不推算）；只给过滤用的数值字段和成立年数不列；
+  // 搜索按企业名称包含查，输入 18 位统一社会信用代码时按代码精确查（用户 2026-12-01）
   [
     'csxhjctb_qyjy',
     {
@@ -110,7 +111,8 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
         { field: 'clrq', label: '成立日期', always: true, note: { field: 'clnx', prefix: '成立 ', suffix: ' 年' } }
       ],
       hidden: ['cbrs_num', 'zczb_num', 'clnx'],
-      alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL }
+      alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL },
+      search: { name: 'qymc', code: 'uscc' }
     }
   ]
 ];

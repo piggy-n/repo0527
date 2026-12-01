@@ -7,13 +7,17 @@ import {
   fetchFeatureDetail,
   fetchResourceTree,
   queryFeatureAttributes,
-  queryFeaturesAt
+  queryFeaturesAt,
+  searchCondition,
+  searchFeatures
 } from '@/features/resource-map/api';
+import { detailSpecOf } from '@/features/resource-map/detail-fields';
 import { http } from '@/shared/http/client';
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
+import { required } from '@/shared/testing/required';
 import type { DemoEnterprise } from './enterprise-data';
-import { demoTileUrl } from './enterprise-resource';
+import { DEMO_ENTERPRISE_CODE, demoTileUrl } from './enterprise-resource';
 import {
   createDemoAdapter,
   DEMO_ENTERPRISE_NODE,
@@ -202,6 +206,27 @@ describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）'
     expect(first).toStrictEqual({ total: 2, list: [{ qymc: '无锡华科机械有限公司' }] });
     expect(second).toStrictEqual({ total: 2, list: [{ qymc: '无锡华科电子有限公司' }] });
     expect(quoted.list.map(({ qymc }) => qymc)).toStrictEqual(["无锡奥'利新材料有限公司"]);
+  });
+
+  it('要素搜索按登记拼的条件 Mock 都认得：名称包含、单引号、去掉通配符、18 位信用代码（小写也行）', async () => {
+    const spec = required(detailSpecOf(DEMO_ENTERPRISE_CODE)?.search, '企业点的搜索字段');
+    // Mock 认不出的条件回失败信封：结果里写失败的信息，断言时看得到是哪一条
+    const namesOf = (keyword: string) => {
+      const { conditions } = required(searchCondition(spec, keyword), `${keyword} 的搜索条件`);
+      return searchFeatures(LAYER, conditions, { pageNum: 1, pageSize: 20 }).then(
+        page => page.list.map(({ qymc }) => qymc),
+        (error: unknown) => (error instanceof ApiError ? error.message : error)
+      );
+    };
+
+    const found = await Promise.all(['华科', "奥'利", '华_科%', '91320214ma1111111a'].map(namesOf));
+
+    expect(found).toStrictEqual([
+      ['无锡华科机械有限公司', '无锡华科电子有限公司'],
+      ["无锡奥'利新材料有限公司"],
+      ['无锡华科机械有限公司', '无锡华科电子有限公司'],
+      ['无锡华科机械有限公司']
+    ]);
   });
 
   it('认不出的条件、范围查询回失败信封：按业务错误处理', async () => {
