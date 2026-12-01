@@ -9,7 +9,11 @@ import { LayerPanelShell, type PanelTab } from './LayerPanelShell';
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 
 // 页面持有收起、目录的状态和显示的内容；插槽给出可以认出来的内容
-function mountShell(initial: 'ready' | 'loading' | 'failed' = 'ready', views: readonly PanelTab[] = []) {
+function mountShell(
+  initial: 'ready' | 'loading' | 'failed' = 'ready',
+  views: readonly PanelTab[] = [],
+  footer = false
+) {
   const status = ref(initial);
   const collapsed = ref(false);
   const retries = ref(0);
@@ -36,7 +40,8 @@ function mountShell(initial: 'ready' | 'loading' | 'failed' = 'ready', views: re
           catalog: () => [h('span', { 'data-slot': 'catalog' }, '目录')],
           currentTools: () => [h('span', { 'data-slot': 'current-tools' })],
           current: () => [h('span', { 'data-slot': 'current' }, '当前')],
-          floating: () => [h('span', { 'data-slot': 'floating' })]
+          floating: () => [h('span', { 'data-slot': 'floating' })],
+          ...(footer && { footer: () => [h('span', { 'data-slot': 'footer' }, '查询')] })
         }
       );
   });
@@ -121,5 +126,13 @@ describe('LayerPanelShell', () => {
     expect(wrapper.find('[data-panel-section]').exists()).toBe(false);
     await wrapper.get('button[aria-label="展开资源图层"]').trigger('click');
     expect(collapsed.value).toBe(false);
+  });
+  it('底栏（数据查询的空间选择方式和查询按钮）在两段下面、面板的固定底栏里；不给时没有底栏', () => {
+    const { wrapper } = mountShell('ready', [], true);
+    const footer = wrapper.get('footer');
+    expect(footer.find('[data-slot="footer"]').exists()).toBe(true);
+    expect(footer.find('[data-panel-section]').exists()).toBe(false);
+
+    expect(mountShell().wrapper.find('footer').exists()).toBe(false);
   });
 });

@@ -1,0 +1,115 @@
+// 资源目录（ADR 0176 第 3 节）：分类一行 32；资源两行，名称一行 24、下面一行年份标签 22；加入了的整块浅蓝底（原型 ①）
+
+.tree {
+  --el-tree-node-content-height: 32px;
+
+  :global(.el-tree-node__content) {
+    padding-right: 8px;
+  }
+
+  // 资源的两行：高度随标签折行变，箭头的占位对着名称那一行
+  :global(.el-tree-node__content):has(> .resource) {
+    align-items: flex-start;
+    height: auto;
+    padding-top: 4px;
+    padding-bottom: 6px;
+  }
+
+  :global(.el-tree-node__content):has(> .selected) {
+    background-color: var(--color-primary-alpha-10);
+  }
+
+  :global(.el-tree-node__content):has(> .selected):hover {
+    background-color: var(--color-primary-alpha-14);
+  }
+
+  // 悬停这一行时复选框的边框变主色（同 checkbox-quiet 的约定）
+  :global(.el-tree-node__content):hover :global(.el-checkbox.checkbox-quiet:not(.is-disabled)) {
+    --checkbox-quiet-border: var(--color-primary);
+  }
+}
+
+.category {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.resource {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 24px;
+}
+
+.check {
+  display: inline-flex;
+  flex: none;
+
+  :global(.el-checkbox) {
+    height: auto;
+    margin-right: 0;
+  }
+}
+
+.icon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-regular);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// 年份标签和名称左对齐：复选框 14 + 8，图标 16 + 8
+.years {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 46px;
+  cursor: default;
+}
+
+.year {
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-container);
+  color: var(--color-text-regular);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary-border-hover);
+    color: var(--color-primary);
+  }
+
+  &:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--color-primary-border-hover);
+  }
+}
+
+.on {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-alpha-10);
+  color: var(--color-primary);
+}

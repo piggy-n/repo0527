@@ -1,14 +1,16 @@
 import { type ConditionField, HOSPITAL_FIELDS, PARCEL_FIELDS, SCHOOL_FIELDS, TOWN_FIELDS } from './layer-fields';
+import {
+  HOSPITAL_COLUMNS,
+  PARCEL_COLUMNS,
+  type ResultColumn,
+  SCHOOL_COLUMNS,
+  TOWN_COLUMNS
+} from './resource-fields';
+
+export type { ResultColumn } from './resource-fields';
 
 /** 数据查询的四个专题，对应查询统计菜单下的四个页面 */
 export type TopicId = 'land-change' | 'space-monitoring' | 'forest-grass-wetland-desert' | 'water-resource';
-
-/** 结果表的一列；decimals 是面积这类数值保留的小数位 */
-export interface ResultColumn {
-  readonly prop: string;
-  readonly label: string;
-  readonly decimals?: number;
-}
 
 /** 可查询的一个图层 */
 export interface QueryLayer {
@@ -46,50 +48,6 @@ export interface QueryTopic {
   readonly layers: readonly QueryLayer[];
   readonly natural: NaturalLanguageConfig | null;
 }
-
-// 结果表的列沿用旧页面，字段名按接口实际返回修正（学校的 ifch → iftc，地类图斑的 Tbxhmc → tbxhmc）；
-// 接口不返回的列（学校、医院的 gxsj，医院的 quota、bz）保留，显示为空，记在 docs/archive/migration.md
-const SCHOOL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'cc', label: '变化(或细化)后类型代码' },
-  { prop: 'ccn', label: '变化(或细化)后类型名称' },
-  { prop: 'name', label: '学校名称' },
-  { prop: 'type', label: '类型' },
-  { prop: 'iftc', label: '是否为职业教育院校' },
-  { prop: 'gxsj', label: '更新时间' }
-];
-
-const HOSPITAL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'cc', label: '变化(或细化)后类型代码' },
-  { prop: 'ccn', label: '变化(或细化)后类型名称' },
-  { prop: 'name', label: '医疗机构名称' },
-  { prop: 'type', label: '类型' },
-  { prop: 'grade', label: '医院等级' },
-  { prop: 'quota', label: '规模' },
-  { prop: 'ifch', label: '是否为县(区)级及以上医院' },
-  { prop: 'gxsj', label: '更新时间' },
-  { prop: 'bz', label: '备注' }
-];
-
-const TOWN_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'bsm', label: '标识码' },
-  { prop: 'ysdm', label: '要素代码' },
-  { prop: 'czclx', label: '城镇村等用地类型' },
-  { prop: 'czcdm', label: '城镇村代码' },
-  { prop: 'czcmc', label: '城镇村名称' },
-  { prop: 'czcmj', label: '城镇村面积（亩）', decimals: 1 },
-  { prop: 'bz', label: '备注' }
-];
-
-const PARCEL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'bsm', label: '标识码' },
-  { prop: 'tbbh', label: '图斑编号' },
-  { prop: 'dlbm', label: '地类编码' },
-  { prop: 'dlmc', label: '地类名称' },
-  { prop: 'qsxz', label: '权属性质' },
-  { prop: 'tbxhmc', label: '图斑细化名称' },
-  { prop: 'tbmj', label: '图斑面积（亩）', decimals: 1 },
-  { prop: 'bz', label: '备注' }
-];
 
 const school = (label: string, table: string, geometry: QueryLayer['geometry']): QueryLayer => ({
   label,

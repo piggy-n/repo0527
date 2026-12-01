@@ -68,6 +68,8 @@ export const LayerPanelShell = defineComponent({
     currentTools: () => VNode[];
     current: () => VNode[];
     floating: (context: PanelFloatingContext) => VNode[];
+    /** 面板的底栏（如数据查询的空间选择方式和查询按钮），固定在两段下面；不给时没有 */
+    footer?: () => VNode[];
   }>,
   setup(props, { emit, slots }) {
     const element = ref<HTMLElement>();
@@ -85,11 +87,15 @@ export const LayerPanelShell = defineComponent({
     const chrome = ref(0);
     // 所在页面停用（被缓存）期间量到的 0 不采用（ADR 0063）
     const pageActive = usePageActive();
-    useResizeObserver(catalogHead, () => {
+    const footer = ref<HTMLElement>();
+    const measureChrome = () => {
       if (pageActive.value && panel.value && sections.value) {
         chrome.value = panel.value.getBoundingClientRect().height - sections.value.getBoundingClientRect().height;
       }
-    });
+    };
+    useResizeObserver(catalogHead, measureChrome);
+    // 底栏的高度和两段的分法无关，变了（如范围的说明换行）就重新量
+    useResizeObserver(footer, measureChrome);
     const available = computed(() => Math.max(0, Math.floor(columnHeight.value - chrome.value - SPLITTER_HEIGHT)));
     // 两段本来的高度：标题、搜索行、标签行和滚动区里包的一层分别量，不受分到的高度影响
     const box = { box: 'border-box' } as const;
@@ -328,7 +334,8 @@ export const LayerPanelShell = defineComponent({
                     <SvgIcon name="panel-collapse" size={16} />
                   </button>
                 ),
-                default: renderCore
+                default: renderCore,
+                footer: slots.footer && (() => [<div ref={footer}>{slots.footer?.()}</div>])
               }}
             </MxPanel>
           </div>
