@@ -95,6 +95,33 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
       problems.push(`${code}.${field} 有格式又有附注`);
     }
   }
+  return [...problems, ...searchProblems(code, spec)];
+}
+
+// 搜索的字段写进条件的双引号里，只能是小写的属性名
+const PROPERTY_NAME = /^[a-z][a-z0-9_]*$/;
+
+// 搜索的字段：小写的属性名、在字段里、写了叫法（搜索框的提示用），名称和代码不是同一个
+function searchProblems(code: string, spec: DetailSpec): string[] {
+  if (!spec.search) {
+    return [];
+  }
+  const { name, code: codeField } = spec.search;
+  const problems: string[] = [];
+  for (const field of codeField === undefined ? [name] : [name, codeField]) {
+    const registered = spec.fields.find(item => item.field === field);
+    if (!PROPERTY_NAME.test(field)) {
+      problems.push(`${code}.${field} 是搜索的字段，不是小写的属性名`);
+    }
+    if (!registered) {
+      problems.push(`${code}.${field} 是搜索的字段，不在字段里`);
+    } else if (!registered.label) {
+      problems.push(`${code}.${field} 是搜索的字段，没写叫法`);
+    }
+  }
+  if (name === codeField) {
+    problems.push(`${code} 搜索的名称和代码是同一个字段`);
+  }
   return problems;
 }
 
@@ -112,7 +139,7 @@ describe('detailSpecOf', () => {
     expect(detailSpecOf('bgdc_dltb')).toBeNull();
   });
 
-  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复，附注字段小写、在隐藏的字段里', () => {
+  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复，附注字段小写、在隐藏的字段里，搜索的字段是写了叫法的字段', () => {
     const problems = detailCodes().flatMap(code => {
       const spec = detailSpecOf(code);
       return spec ? problemsOf(code, spec) : [`${code} 没有登记`];
@@ -169,6 +196,28 @@ describe('detailSpecOf', () => {
       'test_wrong.clrq 的附注 Clnx 不是小写',
       'test_wrong.clrq 的附注 Clnx 不在隐藏的字段里',
       'test_wrong.clrq 有格式又有附注'
+    ]);
+  });
+
+  // 真实登记里还没有搜索时，上面的用例跑不到这几条
+  it('自洽的检查能查出写错的搜索', () => {
+    const wrong: DetailSpec = {
+      title: [],
+      category: [],
+      fields: [{ field: 'name' }, { field: 'code', label: '代码' }],
+      search: { name: 'name', code: 'Code' }
+    };
+    const same: DetailSpec = { ...wrong, search: { name: 'code', code: 'code' } };
+
+    expect(problemsOf('test_wrong', wrong)).toStrictEqual([
+      'test_wrong.name 是搜索的字段，没写叫法',
+      'test_wrong.Code 是搜索的字段，不是小写的属性名',
+      'test_wrong.Code 是搜索的字段，不在字段里'
+    ]);
+    expect(problemsOf('test_wrong', same)).toStrictEqual(['test_wrong 搜索的名称和代码是同一个字段']);
+    expect(problemsOf('test_wrong', { ...wrong, search: { name: "na'me" } })).toStrictEqual([
+      "test_wrong.na'me 是搜索的字段，不是小写的属性名",
+      "test_wrong.na'me 是搜索的字段，不在字段里"
     ]);
   });
 

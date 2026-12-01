@@ -9,6 +9,7 @@ import {
   filterConditions,
   filterExpression,
   filterKey,
+  filterMatcher,
   filterText,
   isFiltering,
   keptKeys,
@@ -280,6 +281,24 @@ describe('过滤表达式：地图和属性求值用同一个', () => {
   it('没有分类、没有登记这个字段时抛错（拥有者整理过的条件不会走到这里）', () => {
     expect(() => filterExpression('bgdc_cjdcq', { [CLASS_FIELD]: ['x'] })).toThrow('没有分类');
     expect(() => filterExpression(SCHOOL, { name: ['x'] })).toThrow('没有登记字段 name');
+  });
+
+  it('逐条判断多条记录（后端的结果）：编译一次的判断和逐个 featurePasses 一样；没有条件时都通过', () => {
+    const filter = { [CLASS_FIELD]: ['08H213'], type: ['小学', OTHER_ITEM] };
+    const records = [
+      { cc: '08H213', type: '小学' },
+      { cc: '08H213', type: '新的类型' },
+      { cc: '08H213', type: '初级中学' },
+      { cc: '08H211', type: '小学' },
+      {}
+    ];
+    const passes = filterMatcher(SCHOOL, filter);
+
+    const expected = [true, true, false, false, false];
+    expect(records.map(record => passes(record))).toStrictEqual(expected);
+    expect(records.map(record => featurePasses(SCHOOL, filter, record))).toStrictEqual(expected);
+    const all = filterMatcher(SCHOOL, NO_FILTER);
+    expect(records.map(record => all(record))).toStrictEqual([true, true, true, true, true]);
   });
 });
 

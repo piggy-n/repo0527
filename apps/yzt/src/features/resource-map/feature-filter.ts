@@ -133,13 +133,29 @@ export function filterExpression(code: string, filter: FeatureFilter): Expressio
   return conditions.length === 1 ? conditions[0] : ['all', ...conditions];
 }
 
-/** 一个要素（按属性）有没有被过滤掉：和地图同一个表达式，按 style-spec 求值（map.md）；没有条件时都通过 */
-export function featurePasses(code: string, filter: FeatureFilter, properties: Readonly<Record<string, unknown>>): boolean {
+/**
+ * 按条件判断要素（按属性）的函数：表达式只编译一次，逐条判断后端的结果（点选、搜索）时用；和地图同一个表达式，
+ * 按 style-spec 求值（map.md）；没有条件时都通过
+ */
+export function filterMatcher(
+  code: string,
+  filter: FeatureFilter
+): (properties: Readonly<Record<string, unknown>>) => boolean {
   const expression = filterExpression(code, filter);
   if (!expression) {
-    return true;
+    return () => true;
   }
-  return featureFilter(expression, 'filter').filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+  const compiled = featureFilter(expression, 'filter');
+  return properties => compiled.filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+}
+
+/** 一个要素（按属性）有没有被过滤掉：判断一条时用，多条用 filterMatcher */
+export function featurePasses(
+  code: string,
+  filter: FeatureFilter,
+  properties: Readonly<Record<string, unknown>>
+): boolean {
+  return filterMatcher(code, filter)(properties);
 }
 
 /** 一个字段的条件：字段的叫法和勾着的取值的名称 */

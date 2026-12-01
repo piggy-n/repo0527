@@ -22,4 +22,4 @@ paths:
 - 服务端写操作用 `shared/auth/session-guard` 的 `useSessionGuard` 核对会话：提交时 `capture()`，`mutationFn` 发请求前 `assertCurrent()`（调度期间换了会话就不用新凭据发送旧操作），响应后 `isCurrent()`（旧会话不刷新新缓存、不报告成功）；已发出的写操作不随卸载取消。只是过期不算换会话，组合式函数不另外判断 `isActive()`，由 shared/http 在发请求前统一按登录过期处理；路由已限定的角色也不在组合式函数里重复判断
 - shared/http 不依赖路由、UI 和鉴权，这些由 `app/http.ts` 通过 `configureHttp` 注入
 - 例外：AI 对话的后端是第二个服务（同源 `/ai-backend`、Bearer、没有信封、SSE），最小迁移时暂由 `features/ai-chat/ai-client.ts` 用 `fetch` 请求，错误仍转成 `ApiError`，AI 的 401 不结束系统会话；重构时统一进 shared/http，其他模块不照搬（见 `docs/modules/ai-chat.md`）
-- `useQuery` 的 key 变化后，`data` 要到下一轮调度才换成新 key 的结果；同步读取或在侦听里要知道结果属于哪个 key 时，用 `select` 给结果标上 key 再比较（写法见 `features/resource-map/queries.ts` 的 `useFeatureDetailQuery`）
+- `useQuery` 的 key 变化后，`data` 要到下一轮调度才换成新 key 的结果；同步读取或在侦听里要知道结果属于哪个 key 时，用 `select` 给结果标上 key 再比较（写法见 `features/resource-map/queries.ts` 的 `useFeatureDetailQuery`）；用了 `placeholderData` 的查询，占位数据也经过当前的 `select`，标上的是新 key，这时由 queryFn 把 key 写进返回的数据（写法见同一个文件的 `useFeatureSearchQuery`）
