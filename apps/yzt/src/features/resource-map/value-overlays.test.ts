@@ -2,9 +2,11 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import { buildCatalog } from './catalog';
 import { filterFieldsOf } from './filter-fields';
 import { overlayFieldOf } from './legend';
 import { maxHaloWidth, shapeImageId, shapeImages } from './point-shapes';
+import { validateCatalog } from './resource-layers';
 import { EMERGING, VACANT } from './test-overlays';
 import type { ResourceLayerPart, ResourceSymbol } from './symbols';
 import {
@@ -244,6 +246,18 @@ describe('登记的叠加项', () => {
     });
 
     expect(problems).toStrictEqual([]);
+  });
+
+  it('叠加项的图层和资源的图层一起通过 MapLibre 的校验，登记了专题的资源每个专题都是', () => {
+    const catalog = buildCatalog([
+      {
+        code: null,
+        name: '登记了叠加项的资源',
+        children: overlayCodes().map(code => ({ code, name: code, geoType: 'Polygon', yearList: [2026] }))
+      }
+    ]);
+
+    expect(validateCatalog(catalog, 'http://localhost/tiles/')).toStrictEqual(new Map());
   });
 
   it('属性登记了过滤字段时，取值都在过滤字段的取值里（图例按它淡显叠加项，叫法和取值一致）', () => {
