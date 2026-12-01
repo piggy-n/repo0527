@@ -47,8 +47,8 @@ export interface MapPrintOptions {
    */
   readonly legend: (view: MapViewport, size: { readonly width: number; readonly height: number }) => PrintLegendBlock[];
   /**
-   * 画面完整以后、截图之前，同步刷新跟着画面算的内容（如资源叠加项的徽标），不抛错；返回 true 表示改了要提交的样式，
-   * 等它提交、再等一次画面完整后截图
+   * 画面完整以后、截图之前，同步刷新跟着画面算的内容（如资源叠加项的徽标），不抛错；返回 true 表示画面上还不是刷新后的样式
+   * （这次改了，或者之前改的还没画出来），等它提交、再等一次画面完整后截图
    */
   readonly beforeCapture?: () => boolean;
 }

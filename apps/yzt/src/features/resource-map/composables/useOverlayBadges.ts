@@ -13,7 +13,10 @@ import type { ResourceLayers } from './useResourceLayers';
 export interface OverlayBadges {
   /** 各资源的徽标锚点：画面稳定后按画出来的命中图斑求出，每块地一个；不持久化 */
   readonly state: Readonly<ShallowRef<BadgeAnchors>>;
-  /** 按当前画面同步重算（打印截图前用），不抛错；状态换了对象时返回 true */
+  /**
+   * 按当前画面同步重算（打印截图前用），不抛错；画面上的还不是重算后的状态时返回 true：这次换了对象，或者之前换了、
+   * 还没经过一次稳定（同一次空闲里稳定的循环可能先换了），要等它提交、画出来
+   */
   readonly refresh: () => boolean;
 }
 
@@ -77,6 +80,9 @@ export function useOverlayBadges(
       contains: insideScope
     });
 
+  // 最近一次稳定时画面上画着的状态：之后换的要等提交、画出来
+  let rendered = state.value;
+
   const refresh = (): boolean => {
     const view = map.view.value;
     if (!view) {
@@ -84,21 +90,20 @@ export function useOverlayBadges(
     }
     try {
       const next = compute(view);
-      if (next === state.value) {
-        return false;
+      if (next !== state.value) {
+        state.value = next;
       }
-      state.value = next;
-      return true;
     } catch (error) {
       // 保留上一次的锚点，下一次稳定照常再算
       onError(error);
-      return false;
     }
+    return state.value !== rendered;
   };
 
   // 等一次稳定、算一次，直到这一轮作废；任何拒绝都结束这一轮，不会空转
   const settleLoop = async (signal: AbortSignal) => {
     for (;;) {
+      const waiting = state.value;
       try {
         // oxlint-disable-next-line no-await-in-loop -- 每次稳定算一次，算完再等下一次稳定
         await map.whenSettled(signal);
@@ -110,6 +115,10 @@ export function useOverlayBadges(
       }
       if (signal.aborted) {
         return;
+      }
+      // 等的时候没换过：开始等之前提交的已经画出来了。换过的（打印截图前的刷新）可能是这次空闲之后才换的，不算
+      if (state.value === waiting) {
+        rendered = waiting;
       }
       refresh();
     }
