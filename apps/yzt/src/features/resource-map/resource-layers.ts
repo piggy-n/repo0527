@@ -15,6 +15,7 @@ import {
   DEFAULT_OPACITY,
   overlayStyleLayers,
   pointLooks,
+  pointTints,
   type ResourceStyle,
   resourceLabel,
   resourceStyleLayers,
@@ -379,8 +380,8 @@ function badgeLayer(
 }
 
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
-// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；有徽标要画时另有徽标数据源，徽标图层在这个资源的最上面。
-// 徽标数据源一直留着（没有锚点、锚点的键对不上时是 NO_POINTS），不随锚点反复增删
+// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；有徽标要画时另有徽标数据源，徽标图层在这个资源的最上面；
+// 点的改色在主图层的 icon-color 里，不加图层。徽标数据源一直留着（没有锚点、锚点的键对不上时是 NO_POINTS），不随锚点反复增删
 function resourceEntry(
   resource: Resource,
   display: ResourceDisplay,
@@ -406,7 +407,8 @@ function resourceEntry(
   };
   const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(code, year), ...zoomRange };
   const features = featureFilterOf(resource, filter);
-  const own = resourceStyleLayers(resource, style, override);
+  // 点的改色包在主图层的 icon-color 里，不另加图层：本体图层、框选估数、标注、点选、三维插槽都不变
+  const own = resourceStyleLayers(resource, style, override, pointTints(resource, override, style, overlaysOf));
   const overlays = overlaysOf(code).map(overlay => ({
     overlay,
     styled: overlayStyleLayers(resource, overlay, override, style)

@@ -157,7 +157,13 @@ describe('importSymbolDefaults', () => {
   });
 
   it('叠加项先不导入：跳过并说明，不写进发布的默认；现在的发布默认里有的原样留着，部分和字段按固定的先后', () => {
-    const overlays = { vacant: { badge: { fillColor: BLUE }, outline: { outlineWidth: 3, outlineDash: 'solid' } } };
+    const overlays = {
+      vacant: {
+        tint: { fillColor: BLUE },
+        badge: { fillColor: BLUE },
+        outline: { outlineWidth: 3, outlineDash: 'solid' }
+      }
+    };
     const result = run(exportFile({ zhangsan: { bgdc_ccwjq: { uniform: { fillColor: BLUE }, overlays } } }));
 
     expect(JSON.parse(result.next)).toStrictEqual({ bgdc_ccwjq: { uniform: { fillColor: BLUE } } });
@@ -170,7 +176,13 @@ describe('importSymbolDefaults', () => {
         {
           bgdc_ccwjq: {
             uniform: { fillColor: BLUE },
-            overlays: { vacant: { outline: { outlineWidth: 3, outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+            overlays: {
+              vacant: {
+                outline: { outlineWidth: 3, outlineDash: 'solid' },
+                badge: { fillColor: BLUE },
+                tint: { fillColor: BLUE }
+              }
+            }
           }
         },
         null,

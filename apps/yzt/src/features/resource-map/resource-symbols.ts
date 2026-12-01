@@ -25,8 +25,8 @@ import {
 /** 样式方式：按属性配色的资源默认是分类样式，可以换成统一样式 */
 export type SymbolMode = 'uniform' | 'classified';
 
-/** 叠加项（value-overlays.ts）的两个部分：面的描边、徽标；存在覆盖里的键，以后只能增加，不能改名或删除 */
-export const OVERLAY_PARTS = ['outline', 'badge'] as const;
+/** 叠加项（value-overlays.ts）的三个部分：面的描边、徽标，点的改色；存在覆盖里的键，以后只能增加，不能改名或删除 */
+export const OVERLAY_PARTS = ['outline', 'badge', 'tint'] as const;
 export type OverlayPart = (typeof OVERLAY_PARTS)[number];
 
 /** 资源的统一样式，或者分类样式里的一个取值（取值的键见 classification.ts） */
@@ -89,7 +89,7 @@ export interface ThemeSymbolOverride {
   readonly items?: Readonly<Record<string, SymbolOverride>>;
 }
 
-/** 一个叠加项的覆盖：描边记面的描边字段，徽标记点的填充色 */
+/** 一个叠加项的覆盖：描边记面的描边字段，徽标、改色记点的填充色 */
 export type OverlayOverride = Readonly<Partial<Record<OverlayPart, SymbolOverride>>>;
 
 /** 一个资源的覆盖 */
@@ -312,10 +312,11 @@ const labelSchema = z.object({
 const themeSchema = z.object({ items: z.record(z.string(), overrideSchema).optional() });
 
 // 叠加项是后加的可选字段，版本号不变；叠加项的 id 不在这里校验，登记里没有了的保留、不生效。
-// 部分的字段同样按自己的范围校验，不属于这个部分的字段在推导时不使用
+// 部分的字段同样按自己的范围校验，不属于这个部分的字段在推导时不使用；改色是后加的部分，版本号同样不变
 const overlaySchema = z.object({
   outline: overrideSchema.optional(),
-  badge: overrideSchema.optional()
+  badge: overrideSchema.optional(),
+  tint: overrideSchema.optional()
 } satisfies Record<OverlayPart, unknown>);
 
 /** 存下的符号覆盖：按资源的普通对象 */

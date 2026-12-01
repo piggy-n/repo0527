@@ -33,9 +33,9 @@ import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
-import { testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
-import { OVERLAY_COLOR } from './value-overlays';
+import { OVERLAY_COLOR, type ValueOverlay } from './value-overlays';
 
 // 专题用测试的登记（test-themes.ts）：样式和过滤字段，不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
@@ -789,5 +789,53 @@ describe('叠加项的图例', () => {
   it('盖住模型只看资源的填充，叠加项不算', () => {
     const resource = resourceOf('bgdc_ccwjq');
     expect(fillOpacityOf(overlaidEntry('bgdc_ccwjq'))).toBe(fillOpacityOf(legendEntry(resource, 2022, undefined)));
+  });
+});
+
+describe('点的叠加项的图例', () => {
+  const POINTS = buildCatalog([
+    { code: null, name: '测试', children: [layer('csxhjctb_xxp', '学校点层', 'Point')] }
+  ]);
+  const school = required(POINTS.resources.get('csxhjctb_xxp'), '学校点层');
+  // 停用（status 没有过滤字段）和按分类字段的幼托，都只改色
+  const NURSERY: ValueOverlay = {
+    id: 'nursery',
+    label: '幼托',
+    property: 'cc',
+    values: ['08H214'],
+    outline: null,
+    badge: null,
+    tint: { color: '#808080' }
+  };
+  const overlaysOf = testOverlaysOf({ csxhjctb_xxp: [GREYED, NURSERY, VACANT] });
+  const overlaysIn = (override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
+    legendEntry(school, 2025, override, filter, overlaysOf).overlays ?? [];
+
+  it('改色一行是改过颜色的圆点（M 档、白色 1 像素描边），跟着覆盖换颜色；没有改色的叠加项在点上不列', () => {
+    expect(overlaysIn()).toStrictEqual([
+      {
+        id: 'greyed',
+        label: '停用',
+        swatch: { geometry: 'circle', shape: 'circle', fill: '#9AA0A6', stroke: '#FFFFFF', radius: 4, strokeWidth: 1 },
+        excluded: false
+      },
+      {
+        id: 'nursery',
+        label: '幼托',
+        swatch: { geometry: 'circle', shape: 'circle', fill: '#808080', stroke: '#FFFFFF', radius: 4, strokeWidth: 1 },
+        excluded: false
+      }
+    ]);
+    const [greyed] = overlaysIn({ overlays: { greyed: { tint: { fillColor: '#000000' } } } });
+    expect(greyed?.swatch).toMatchObject({ fill: '#000000' });
+  });
+
+  it('命中的类别被过滤掉时淡显，按没有过滤字段的属性改色的不淡显', () => {
+    const faded = overlaysIn(undefined, { [CLASS_FIELD]: ['08H213'] }).map(({ id, excluded }) => [id, excluded]);
+
+    expect(faded).toStrictEqual([
+      ['greyed', false],
+      ['nursery', true]
+    ]);
   });
 });

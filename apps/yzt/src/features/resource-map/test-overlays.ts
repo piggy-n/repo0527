@@ -16,6 +16,17 @@ export const EMERGING: ValueOverlay = {
   badge: { shape: 'square', color: '#0000FF' }
 };
 
+/** 点的叠加"停用"：按 status 的取值把点的填充换成灰色；不画描边、徽标（登记到面上时什么也不画） */
+export const GREYED: ValueOverlay = {
+  id: 'greyed',
+  label: '停用',
+  property: 'status',
+  values: ['停用'],
+  outline: null,
+  badge: null,
+  tint: { color: '#9AA0A6' }
+};
+
 /** 登记了叠加项的资源，按 code：值是叠加项 */
 export function testOverlaysOf(registered: Readonly<Record<string, readonly ValueOverlay[]>>): ValueOverlaysOf {
   return code => registered[code] ?? [];

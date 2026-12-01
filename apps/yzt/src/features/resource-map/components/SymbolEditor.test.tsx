@@ -2,8 +2,8 @@ import { mount, type VueWrapper } from '@vue/test-utils';
 import { ElColorPicker, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, shallowRef } from 'vue';
-import type { SymbolTarget } from '../resource-symbols';
-import type { SymbolField } from '../symbols';
+import type { OverlayPart, SymbolTarget } from '../resource-symbols';
+import type { ColorField, SymbolField } from '../symbols';
 import type { ResourceTreeLayer } from '../api';
 import { buildCatalog } from '../catalog';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
@@ -21,11 +21,11 @@ vi.mock('../style-registry', async importOriginal => {
     resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
   };
 });
-// 叠加项用测试的登记（test-overlays.ts）：坑塘登记"空置"
+// 叠加项用测试的登记（test-overlays.ts）：坑塘登记"空置"，公用设施点登记改色的"停用"
 vi.mock('../value-overlays', async importOriginal => {
   const actual = await importOriginal<typeof import('../value-overlays')>();
-  const { testOverlaysOf, VACANT } = await import('../test-overlays');
-  return { ...actual, valueOverlaysOf: testOverlaysOf({ szy_kt: [VACANT] }) };
+  const { GREYED, testOverlaysOf, VACANT } = await import('../test-overlays');
+  return { ...actual, valueOverlaysOf: testOverlaysOf({ szy_kt: [VACANT], csxhjctb_gyssp: [GREYED] }) };
 });
 
 function layer(code: string, name: string, geoType: ResourceTreeLayer['geoType']) {
@@ -500,8 +500,17 @@ describe('SymbolEditor', () => {
   });
 });
 
-// 叠加项的一个部分：只有给出的字段，没有浅灰底和恢复默认，徽标的填充色叫"徽标色"
-function mountPart(part: 'outline' | 'badge', fields: readonly SymbolField[]) {
+// 叠加项的一个部分：只有给出的字段，没有浅灰底和恢复默认；默认是坑塘的"空置"，徽标的填充色叫"徽标色"
+function mountPart(
+  part: OverlayPart,
+  fields: readonly SymbolField[],
+  {
+    code = 'szy_kt',
+    overlay = 'vacant',
+    name = '空置',
+    colorLabels = { fillColor: '徽标色' }
+  }: { code?: string; overlay?: string; name?: string; colorLabels?: Partial<Record<ColorField, string>> } = {}
+) {
   let owner: ResourceSymbols | undefined;
   const Page = defineComponent(() => {
     const symbols = useResourceSymbols({ catalog: shallowRef(CATALOG) });
@@ -509,10 +518,10 @@ function mountPart(part: 'outline' | 'badge', fields: readonly SymbolField[]) {
     return () => (
       <SymbolEditor
         symbols={symbols}
-        target={{ code: 'szy_kt', overlay: 'vacant', part }}
-        name="空置"
+        target={{ code, overlay, part }}
+        name={name}
         fields={fields}
-        colorLabels={{ fillColor: '徽标色' }}
+        colorLabels={colorLabels}
         bare
       />
     );
@@ -560,6 +569,20 @@ describe('SymbolEditor：叠加项的部分（只显示给出的字段）', () =
     picker(wrapper, '空置的徽标色').vm.$emit('change', 'rgba(0, 0, 255, 1)');
     expect(symbols.overrides.value.get('szy_kt')).toStrictEqual({
       overlays: { vacant: { badge: { fillColor: 'rgba(0, 0, 255, 1)' } } }
+    });
+  });
+
+  it('点的改色只有填充色一行（没有形状、大小、描边），标出部分；拖动时预览、确认时写进叠加项的改色', async () => {
+    const greyed = { code: 'csxhjctb_gyssp', overlay: 'greyed', name: '停用', colorLabels: {} };
+    const { wrapper, symbols } = mountPart('tint', ['fillColor'], greyed);
+
+    expect(labels(wrapper).filter(Boolean)).toStrictEqual(['填充色']);
+    expect(wrapper.get('[data-symbol-overlay]').attributes('data-symbol-part')).toBe('tint');
+    picker(wrapper, '停用的填充色').vm.$emit('activeChange', 'rgba(0, 0, 255, 1)');
+    expect(symbols.preview.value).toMatchObject({ overlay: 'greyed', part: 'tint', field: 'fillColor' });
+    picker(wrapper, '停用的填充色').vm.$emit('change', 'rgba(0, 0, 255, 1)');
+    expect(symbols.overrides.value.get('csxhjctb_gyssp')).toStrictEqual({
+      overlays: { greyed: { tint: { fillColor: 'rgba(0, 0, 255, 1)' } } }
     });
   });
 });

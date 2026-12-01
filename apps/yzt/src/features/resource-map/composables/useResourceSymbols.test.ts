@@ -31,11 +31,11 @@ afterEach(() => {
 // 叠加项用测试的登记（test-overlays.ts）：两个面（一个登记了专题、一个有标注字段）和一个点
 vi.mock('../value-overlays', async importOriginal => {
   const actual = await importOriginal<typeof import('../value-overlays')>();
-  const { testOverlaysOf, VACANT } = await import('../test-overlays');
+  const { GREYED, testOverlaysOf, VACANT } = await import('../test-overlays');
   const { THEMED_CODE: themed } = await import('../test-themes');
   return {
     ...actual,
-    valueOverlaysOf: testOverlaysOf({ [themed]: [VACANT], bgdc_gddb: [VACANT], csxhjctb_gyssp: [VACANT] })
+    valueOverlaysOf: testOverlaysOf({ [themed]: [VACANT], bgdc_gddb: [VACANT], csxhjctb_gyssp: [VACANT, GREYED] })
   };
 });
 
@@ -669,6 +669,40 @@ describe('useResourceSymbols 的叠加项', () => {
     expect(() => symbols.setSymbol(gone, { outlineDash: 'solid' })).toThrow('没有叠加项 gone');
     expect(() => symbols.setSymbol(point, { fillColor: '#000' })).toThrow('没有叠加项 vacant');
     expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('点的改色：默认是登记的颜色的圆点，只能改填充色，记在叠加项的 tint 下；预览只叠在这一部分；面上的叠加项没有改色', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const tint = { code: 'csxhjctb_gyssp', overlay: 'greyed', part: 'tint' } as const;
+
+    expect(symbols.symbolOf(tint)).toStrictEqual({
+      geometry: 'circle',
+      shape: 'circle',
+      size: 'M',
+      fillColor: '#9AA0A6',
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(() => symbols.setSymbol(tint, { size: 'L' })).toThrow('没有 size');
+    expect(() => symbols.setSymbol(tint, { strokeColor: '#000' })).toThrow('没有 strokeColor');
+
+    symbols.previewColor(tint, 'fillColor', '#00F');
+    expect(symbols.overrideOf('csxhjctb_gyssp')).toStrictEqual({ overlays: { greyed: { tint: { fillColor: BLUE } } } });
+    expect(symbols.overrides.value.size).toBe(0);
+
+    symbols.setSymbol(tint, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get('csxhjctb_gyssp')).toStrictEqual({
+      overlays: { greyed: { tint: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(tint)).toMatchObject({ fillColor: BLUE });
+    expect(symbols.hasOverride(tint)).toBe(true);
+    symbols.resetOverlay('csxhjctb_gyssp', 'greyed');
+    expect(symbols.overrides.value.has('csxhjctb_gyssp')).toBe(false);
+
+    const onFill = { code: THEMED_CODE, overlay: 'vacant', part: 'tint' } as const;
+    expect(symbols.symbolOf(onFill)).toBeNull();
+    expect(() => symbols.setSymbol(onFill, { fillColor: '#000' })).toThrow('没有叠加项 vacant');
   });
 
   it('预览只叠加在这个部分上：丢弃别的部分、统一样式不动它，确认时写入并清掉', () => {

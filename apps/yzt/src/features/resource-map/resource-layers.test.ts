@@ -39,8 +39,10 @@ import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { fromStoredResourceLayers } from './resource-layers-preference';
 import { resourceStyle } from './style-registry';
+import { normalizeColor, paintValueOf } from './test-expression';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
-import { testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import type { ValueOverlaysOf } from './value-overlays';
 
 // 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），staff 是数值分档
 // （test-filter-fields.ts 的"人数"），别的资源照登记表
@@ -1116,5 +1118,79 @@ describe('叠加项', () => {
     expect(validateCatalog(TAGGED, TILE_BASE, resourceStyle, overlaysOf)).toStrictEqual(new Map());
     const broken = testOverlaysOf({ bgdc_dltb: [{ ...VACANT, badge: { shape: 'circle', color: '不是颜色' } }] });
     expect([...validateCatalog(TAGGED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['bgdc_dltb']);
+  });
+});
+
+// 公用设施点的主图层的填充色按要素求值
+function pointFillAt(derived: StyleGroup, properties: Record<string, string>): string {
+  const found = layerOf(derived, 'csxhjctb_gyssp');
+  const color = found.type === 'symbol' ? found.paint?.['icon-color'] : undefined;
+  return String(paintValueOf('symbol', 'icon-color', color, properties));
+}
+
+describe('点的改色', () => {
+  // 点和面都登记"停用"：只有点改色，面上什么也不画
+  const tinted = testOverlaysOf({ csxhjctb_gyssp: [GREYED], bgdc_dltb: [GREYED] });
+  const TINTED = catalogOf(DLTB, GYSSP);
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TINTED));
+  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const group = (
+    state: ResourceLayersState = initial,
+    overrideOf: SymbolOverrideOf = () => undefined,
+    overlaysOf: ValueOverlaysOf = tinted
+  ) => resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
+  const plain = (state: ResourceLayersState = initial, overrideOf: SymbolOverrideOf = () => undefined) =>
+    group(state, overrideOf, testOverlaysOf({}));
+
+  it('命中的点画成改过的颜色，别的点照旧按类别、统一配色上色；只有主图层，不加图层，仍是本体图层', () => {
+    const derived = group();
+
+    expect(pointFillAt(derived, { cc: '080901', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(derived, { cc: '080905', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(derived, { cc: '080901', status: '在用' })).toBe(pointFillAt(plain(), { cc: '080901' }));
+    expect(pointFillAt(derived, { cc: '080905' })).toBe(pointFillAt(plain(), { cc: '080905' }));
+    expect(pointFillAt(plain(), { cc: '080901' })).not.toBe(pointFillAt(plain(), { cc: '080905' }));
+
+    const uniform = group(initial, () => ({ mode: 'uniform', uniform: { fillColor: '#123456' } }));
+    expect(pointFillAt(uniform, { cc: '080901', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(uniform, { cc: '080901' })).toBe(normalizeColor('#123456'));
+
+    expect(idsOf(derived).filter(id => id.startsWith(gyssp))).toStrictEqual([gyssp]);
+    expect(isResourceBodyLayer('csxhjctb_gyssp', gyssp)).toBe(true);
+    expect(validateStyleMin({ version: 8, sources: derived.sources, layers: [...derived.layers] })).toStrictEqual([]);
+  });
+
+  it('改色的颜色跟着覆盖（叠加项的 tint 部分）变', () => {
+    const changed = group(initial, code =>
+      code === 'csxhjctb_gyssp' ? { overlays: { greyed: { tint: { fillColor: '#000000' } } } } : undefined
+    );
+
+    expect(pointFillAt(changed, { cc: '080901', status: '停用' })).toBe(normalizeColor('#000000'));
+  });
+
+  it('只换填充：形状、大小、描边、透明度、过滤和不改色时一样；面登记了改色不生效', () => {
+    const half = withDisplay(initial, 'csxhjctb_gyssp', { opacity: 0.5, filter: { [CLASS_FIELD]: ['080901'] } });
+    const tintedLayer = layerOf(group(half), 'csxhjctb_gyssp');
+    const plainLayer = layerOf(plain(half), 'csxhjctb_gyssp');
+
+    expect(tintedLayer.type === 'symbol' && tintedLayer.layout).toStrictEqual(
+      plainLayer.type === 'symbol' && plainLayer.layout
+    );
+    expect('filter' in tintedLayer && tintedLayer.filter).toStrictEqual('filter' in plainLayer && plainLayer.filter);
+    expect({ ...paintOf(group(half), gyssp), 'icon-color': null }).toStrictEqual({
+      ...paintOf(plain(half), gyssp),
+      'icon-color': null
+    });
+    expect(paintOf(group(half), gyssp)).toMatchObject({ 'icon-opacity': 0.5 });
+
+    const dltb = resourceSourceId('bgdc_dltb');
+    const onFill = group().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`));
+    expect(onFill).toStrictEqual(plain().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`)));
+  });
+
+  it('校验时改色和资源的图层一起校验：颜色写错时这个资源不合法', () => {
+    expect(validateCatalog(TINTED, TILE_BASE, resourceStyle, tinted)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...GREYED, tint: { color: '不是颜色' } }] });
+    expect([...validateCatalog(TINTED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
   });
 });

@@ -8,10 +8,10 @@ import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/reg
 import { type PickResource, pickResources } from './feature-query';
 import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch } from './legend';
 import { drawLegendSwatch } from './legend-canvas';
-import { overlayIdOfLayer, type ResourceLayersState } from './resource-layers';
+import { isResourceBodyLayer, overlayIdOfLayer, type ResourceLayersState } from './resource-layers';
 import type { SymbolOverrideOf } from './resource-symbols';
-import { classKeyOf } from './style-registry';
-import { valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
+import { classKeyOf, type ClassKeyOf } from './style-registry';
+import { drawsTint, overlayMatcher, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
 
 // 导出图片的资源图例（ADR 0174）：只列画面里画出来的资源，按属性配色的只列画面里出现的取值（用户 2026-11-24，
 // ADR 0043 第 3 节留下的按需统计）；整屏查一次渲染要素，按图层同一个 match 求出取值
@@ -27,7 +27,10 @@ export function printedResources(
   );
 }
 
-/** 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，没画出要素的资源不在里面 */
+/**
+ * 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，
+ * 没画出要素（或者只画出改色的点）的资源不在里面
+ */
 export type RenderedClasses = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** 画面里画出来的叠加项：键是资源的 code，值是画出了图层的叠加项 id；没画出叠加项的资源不在里面 */
@@ -93,23 +96,58 @@ function scopeInView(
   return whole ? scope : clipToScope(screen, scope);
 }
 
-// 画出来的叠加项：要素在叠加项的图层上、在范围里；已经有了的叠加项不再求交。画徽标的叠加项有承载层（不画的 fill），
-// 命中的地块和画面相交就算画出了这个叠加项，只关掉描边时照样认得出；徽标只放在看得见的部分里，放不下（太窄、
-// 贴着区划边）的地块没有徽标，图例照样列出
-function overlaysIn(code: string, features: readonly RenderedFeature[], inside: (feature: RenderedFeature) => boolean) {
-  const ids = new Set<string>();
+// 点的改色：叠加项的 id 和要素命不命中，按登记的先后
+interface DrawnTint {
+  readonly id: string;
+  readonly matches: (properties: Readonly<Record<string, unknown>>) => boolean;
+}
+
+// 一个资源画出来的取值和叠加项，都只算范围里的；已经有了的不再求交。叠加项按自己的图层认（描边、衬底、承载层），这些图层上的
+// 要素不算取值：画徽标的叠加项有承载层（不画的 fill），命中的地块和画面相交就算画出了这个叠加项，只关掉描边时照样认得出；
+// 徽标只放在看得见的部分里，放不下（太窄、贴着区划边）的地块没有徽标，图例照样列出。改色的点没有自己的图层：本体图层上
+// 命中改色的点算画出了这一项，同地图的 case 只算登记在前的一项；命中改色的点画成改过的颜色，在哪个图层上都不算它的取值
+// （标注图层和资源共用数据源，也会查到）。keys 为 null 是没有画出来、没改色的要素，统一符号的资源画出来时是空集合
+function drawnOf(
+  code: string,
+  features: readonly RenderedFeature[],
+  inside: (feature: RenderedFeature) => boolean,
+  keyOf: ClassKeyOf | null,
+  tints: readonly DrawnTint[]
+): { readonly keys: ReadonlySet<string> | null; readonly overlays: ReadonlySet<string> } {
+  const overlays = new Set<string>();
+  const keys = new Set<string>();
+  let drawn = false;
   for (const feature of features) {
-    const id = overlayIdOfLayer(code, feature.layerId);
-    if (id !== null && !ids.has(id) && inside(feature)) {
-      ids.add(id);
+    const layerOverlay = overlayIdOfLayer(code, feature.layerId);
+    if (layerOverlay !== null) {
+      if (!overlays.has(layerOverlay) && inside(feature)) {
+        overlays.add(layerOverlay);
+      }
+      continue;
+    }
+    const tint = tints.find(({ matches }) => matches(feature.properties));
+    if (tint) {
+      if (isResourceBodyLayer(code, feature.layerId) && !overlays.has(tint.id) && inside(feature)) {
+        overlays.add(tint.id);
+      }
+      continue;
+    }
+    if (!keyOf) {
+      drawn = drawn || inside(feature);
+      continue;
+    }
+    const key = keyOf(feature.properties);
+    if (!keys.has(key) && inside(feature)) {
+      keys.add(key);
     }
   }
-  return ids;
+  const shown = keyOf ? keys.size > 0 : drawn;
+  return { keys: shown ? keys : null, overlays };
 }
 
 /**
  * 整屏查一次各资源画出来的要素，求出取值和画出来的叠加项。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
- * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停
+ * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停。点的改色按命中条件认，命中的点不算它的取值
  */
 export function renderedLegend({
   view,
@@ -118,7 +156,8 @@ export function renderedLegend({
   overrideOf,
   zoom,
   size,
-  scope
+  scope,
+  overlaysOf = valueOverlaysOf
 }: RenderedClassesInput): RenderedLegend {
   const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
   const queried = printedResources(state, invalid, zoom).map(target => ({
@@ -135,25 +174,15 @@ export function renderedLegend({
     area === null || (geometry !== undefined && intersectsScope(geometry, area));
   for (const { target, features } of queried) {
     const { resource } = target;
-    const overlayIds = overlaysIn(resource.code, features, inside);
-    if (overlayIds.size > 0) {
-      overlays.set(resource.code, overlayIds);
-    }
+    const tints = overlaysOf(resource.code)
+      .filter(overlay => drawsTint(resource.geometry, overlay))
+      .map(overlay => ({ id: overlay.id, matches: overlayMatcher(overlay) }));
     const keyOf = classKeyOf(resource, zoom, overrideOf(resource.code));
-    if (!keyOf) {
-      if (features.some(inside)) {
-        classes.set(resource.code, new Set());
-      }
-      continue;
+    const { keys, overlays: drawnOverlays } = drawnOf(resource.code, features, inside, keyOf, tints);
+    if (drawnOverlays.size > 0) {
+      overlays.set(resource.code, drawnOverlays);
     }
-    const keys = new Set<string>();
-    for (const feature of features) {
-      const key = keyOf(feature.properties);
-      if (!keys.has(key) && inside(feature)) {
-        keys.add(key);
-      }
-    }
-    if (keys.size > 0) {
+    if (keys) {
       classes.set(resource.code, keys);
     }
   }
@@ -197,7 +226,7 @@ const UNIFORM_ITEM = '$uniform';
 
 /**
  * 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份。
- * 叠加项只列画面里画出来的
+ * 叠加项只列画面里画出来的；画面里只有改色的点时只列叠加项
  */
 export function printEntries(
   { state, invalid, overrideOf, zoom, overlaysOf = valueOverlaysOf }: PrintLegendInput,
@@ -206,7 +235,8 @@ export function printEntries(
 ): PrintEntry[] {
   return printedResources(state, invalid, zoom).flatMap(({ resource, year, filter }): PrintEntry[] => {
     const present = rendered.get(resource.code);
-    if (!present) {
+    const drawnOverlays = renderedOverlays.get(resource.code);
+    if (!present && !drawnOverlays) {
       return [];
     }
     const { code, name } = resource;
@@ -214,30 +244,30 @@ export function printEntries(
     const title = `${name}（${year}）`;
     const continued = `${name}（${year}，续）`;
     const entry = legendEntry(resource, year, overrideOf(code), filter, overlaysOf);
-    const drawnOverlays = renderedOverlays.get(code);
     const overlays: PrintItem[] = (entry.overlays ?? [])
       .filter(({ id, excluded }) => !excluded && drawnOverlays?.has(id) === true)
       .map(({ id, label, swatch }) => ({ key: id, label, swatch }));
     if (entry.kind === 'symbol' || entry.mode === 'uniform') {
       if (overlays.length === 0) {
-        return [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }];
+        return present ? [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }] : [];
       }
-      const items = [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch }, ...overlays];
-      return [{ kind: 'classes', code, title, continued, opacity, items }];
+      // 画面里只有改色的点时不列资源本身那一行
+      const own = present ? [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch }] : [];
+      return [{ kind: 'classes', code, title, continued, opacity, items: [...own, ...overlays] }];
     }
     let items: PrintItem[];
     if (entry.kind === 'values') {
       // 图例条目列出全部类别（过滤掉的在右侧图例里淡显，ADR 0175）；打印只列画在地图上的：没过滤掉、画面里出现的
-      items = entry.values.filter(({ key, excluded }) => !excluded && present.has(key));
+      items = entry.values.filter(({ key, excluded }) => !excluded && present?.has(key) === true);
     } else {
       const { swatches, excluded } = entry;
-      const shown = new Map([...swatches].filter(([key]) => !excluded.has(key) && present.has(key)));
+      const shown = new Map([...swatches].filter(([key]) => !excluded.has(key) && present?.has(key) === true));
       items = landuseLegendItems('', shown).flatMap(item => {
         const swatch = swatches.get(item.key);
         return swatch ? [{ key: item.key, label: landuseItemLabel(item), swatch }] : [];
       });
     }
-    if (items.length === 0) {
+    if (items.length === 0 && overlays.length === 0) {
       return [];
     }
     return [{ kind: 'classes', code, title, continued, opacity, items: [...items, ...overlays] }];

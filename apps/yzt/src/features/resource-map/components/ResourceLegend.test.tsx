@@ -16,12 +16,16 @@ import { ResourceLegendReset } from './ResourceLegendReset';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 
-// 叠加项用测试的登记（test-overlays.ts）：不在下面主目录里的两个面，统一符号的 test_parcel 和按学段配色的学校面
+// 叠加项用测试的登记（test-overlays.ts）：不在下面主目录里的两个面，统一符号的 test_parcel 和按学段配色的学校面，
+// 还有改色的点 test_point
 vi.mock('../value-overlays', async importOriginal => {
   const actual = await importOriginal<typeof import('../value-overlays')>();
-  const { testOverlaysOf, VACANT } = await import('../test-overlays');
+  const { GREYED, testOverlaysOf, VACANT } = await import('../test-overlays');
   const primary = { id: 'primary', label: '小学', property: 'type', values: ['小学'] };
-  return { ...actual, valueOverlaysOf: testOverlaysOf({ test_parcel: [VACANT], csxhjctb_xxa: [primary] }) };
+  return {
+    ...actual,
+    valueOverlaysOf: testOverlaysOf({ test_parcel: [VACANT], csxhjctb_xxa: [primary], test_point: [GREYED] })
+  };
 });
 
 function layer(
@@ -878,7 +882,11 @@ describe('ResourceLegend 的叠加项', () => {
     {
       code: null,
       name: '测试',
-      children: [layer('test_parcel', '地块', 'Polygon'), layer('csxhjctb_xxa', '学校面', 'Polygon', [2025])]
+      children: [
+        layer('test_parcel', '地块', 'Polygon'),
+        layer('csxhjctb_xxa', '学校面', 'Polygon', [2025]),
+        layer('test_point', '测试点', 'Point')
+      ]
     }
   ]);
 
@@ -929,6 +937,31 @@ describe('ResourceLegend 的叠加项', () => {
     await back(wrapper);
     await button(wrapper, '地块的样式设置').trigger('click');
     expect(document.activeElement).toBe(wrapper.get('[data-settings-heading]').element);
+  });
+
+  it('点的叠加项一行是改过颜色的圆点；浅灰框里只有填充色一行，改了以后恢复这一项的默认可用', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true, catalog: OVERLAID });
+    owner.add(['test_point']);
+    await nextTick();
+
+    expect(overlayRows(wrapper, 'test_point')).toStrictEqual(['停用']);
+    expect(wrapper.find('[data-legend="test_point"] [data-overlay] [data-swatch="circle"]').exists()).toBe(true);
+
+    await button(wrapper, '编辑停用样式').trigger('click');
+    const block = wrapper.get('[data-overlay-settings="greyed"]');
+    expect(document.activeElement).toBe(block.element);
+    const parts = block.findAll('[data-symbol-part]').map(item => item.attributes('data-symbol-part'));
+    expect(parts).toStrictEqual(['tint']);
+    const names = block.findAll('span').filter(item => /^(描边|徽标|填充|形状|大小)/.test(item.text()));
+    expect(names.map(item => item.text())).toStrictEqual(['填充色']);
+    const resetOverlay = () => block.findAll('button').find(item => item.text() === '恢复停用的默认');
+    expect(resetOverlay()?.attributes('disabled')).toBeDefined();
+
+    symbols.setSymbol({ code: 'test_point', overlay: 'greyed', part: 'tint' }, { fillColor: '#000000' });
+    await nextTick();
+    expect(resetOverlay()?.attributes('disabled')).toBeUndefined();
+    await resetOverlay()?.trigger('click');
+    expect(symbols.overrides.value.has('test_point')).toBe(false);
   });
 
   it('过滤把命中的取值都滤掉时叠加项淡显、写明已过滤，仍能点进设置', async () => {

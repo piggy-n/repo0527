@@ -115,8 +115,8 @@ export interface LegendValue {
 }
 
 /**
- * 资源下面的一个叠加项（value-overlays.ts）：预览是透明的面、叠加的描边和中间的徽标。excluded 是过滤把命中的取值都滤掉了：
- * 照样列出、淡显，同类别
+ * 资源下面的一个叠加项（value-overlays.ts）：面的预览是透明的面、叠加的描边和中间的徽标，点的是改过颜色的点。
+ * excluded 是过滤把命中的取值都滤掉了：照样列出、淡显，同类别
  */
 export interface LegendOverlay {
   readonly id: string;
@@ -278,6 +278,12 @@ export function overlaySwatch(outline: ResourceSymbol | null, badge: ResourceSym
   return { ...frame, ...casing, ...mark };
 }
 
+/** 点的叠加项的预览：改色的是改过颜色的点（M 档的圆），只有小标的是小标本身；都不画时为 null */
+export function pointOverlaySwatch(tint: ResourceSymbol | null, badge: ResourceSymbol | null): LegendSwatch | null {
+  const symbol = tint ?? badge;
+  return symbol && swatchOf(symbol);
+}
+
 /**
  * 叠加项的属性对应的过滤字段：经资源能过滤的字段找，登记的字段按属性名，分类字段按基本专题配色规则的属性；
  * 都对不上时为 null（过滤看不出命中的要素还画不画，不淡显）
@@ -298,7 +304,7 @@ function overlayExcluded(code: string, overlay: ValueOverlay, filter: FeatureFil
   return kept !== undefined && !overlay.values.some(value => kept.includes(value));
 }
 
-/** 资源下面的叠加项（value-overlays.ts）：只有画得出来的（面）；和样式方式、专题无关 */
+/** 资源下面的叠加项（value-overlays.ts）：只有画得出来的：面是描边、徽标，点是改色；线没有。和样式方式、专题无关 */
 export function legendOverlays(
   resource: Resource,
   override: ResourceSymbolOverride | undefined,
@@ -309,12 +315,20 @@ export function legendOverlays(
   return overlaysOf(resource.code).flatMap(overlay => {
     const outline = overlaySymbol(resource, overlay, 'outline', override, style);
     const badge = overlaySymbol(resource, overlay, 'badge', override, style);
-    if (!outline && !badge) {
+    const tint = overlaySymbol(resource, overlay, 'tint', override, style);
+    // 点：改过颜色的点；面：透明的面、描边和中间的徽标（线三个部分都是 null）
+    let swatch: LegendSwatch | null = null;
+    if (resource.geometry === 'circle') {
+      swatch = pointOverlaySwatch(tint, badge);
+    } else if (outline || badge) {
+      swatch = overlaySwatch(outline, badge);
+    }
+    if (!swatch) {
       return [];
     }
     const { id, label } = overlay;
     const excluded = overlayExcluded(resource.code, overlay, filter);
-    return [{ id, label, swatch: overlaySwatch(outline, badge), excluded }];
+    return [{ id, label, swatch, excluded }];
   });
 }
 

@@ -69,6 +69,7 @@ import {
   classifiedLayers,
   darkenColor,
   pointIconSize,
+  type PointTint,
   type ResourceLayerStyle,
   type ResourceStyleLayers,
   type ResourceSymbol,
@@ -78,10 +79,13 @@ import {
 } from './symbols';
 import {
   overlayBaseSymbol,
+  overlayCondition,
   overlayLayers,
   overlayPartOverride,
   type OverlayStyleLayers,
-  type ValueOverlay
+  type ValueOverlay,
+  valueOverlaysOf,
+  type ValueOverlaysOf
 } from './value-overlays';
 
 // 样式登记表（ADR 0041 第 2 节）：接口只给 code、名称、几何类型和年份，渲染细节按 code 登记在这里；
@@ -417,19 +421,21 @@ export function themed(style: ResourceStyle, override?: ResourceSymbolOverride):
 
 /**
  * 资源的图层和样式图片（ADR 0044 第 4 节、ADR 0045 第 2 节）：统一样式是默认符号叠加覆盖；
- * 分类样式由各取值叠加覆盖后的符号组合，取值按当前专题。图例用同样的 uniformSymbol、classSymbol 得出预览
+ * 分类样式由各取值叠加覆盖后的符号组合，取值按当前专题。图例用同样的 uniformSymbol、classSymbol 得出预览。
+ * 给了 tints 时点的填充按条件换色（叠加项的改色，pointTints）
  */
 export function resourceStyleLayers(
   resource: Resource,
   baseStyle: ResourceStyle = resourceStyle(resource.code),
-  baseOverride?: ResourceSymbolOverride
+  baseOverride?: ResourceSymbolOverride,
+  tints: readonly PointTint[] = []
 ): ResourceStyleLayers {
   const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
-    return symbolLayers(uniformSymbol(resource, override, style));
+    return symbolLayers(uniformSymbol(resource, override, style), undefined, tints);
   }
-  return classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style));
+  return classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), undefined, tints);
 }
 
 /**
@@ -474,24 +480,46 @@ export function overlayStyleLayers(
 }
 
 /**
+ * 点资源的改色（叠加项的 tint），按登记的先后：命中的条件和叠加了发布的默认、用户覆盖（含预览）的颜色，和样式方式、专题无关。
+ * 不是点资源、没有登记改色时为空
+ */
+export function pointTints(
+  resource: Resource,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
+): PointTint[] {
+  if (resource.geometry !== 'circle') {
+    return [];
+  }
+  return overlaysOf(resource.code).flatMap(overlay => {
+    const symbol = overlaySymbol(resource, overlay, 'tint', override, style);
+    return symbol?.geometry === 'circle' ? [{ condition: overlayCondition(overlay), color: symbol.fillColor }] : [];
+  });
+}
+
+/**
  * 点资源的选中高亮（ADR 0159）：和资源的点图层同样按要素的属性取形状、大小，描边换成高亮色、加宽；
- * 图片就是资源分组里的那几张。不是点资源时为 null
+ * 命中改色的点高亮时仍是改过的颜色。图片就是资源分组里的那几张。不是点资源时为 null
  */
 export function resourceHighlightStyle(
   resource: Resource,
   color: string,
   baseOverride?: ResourceSymbolOverride,
-  baseStyle: ResourceStyle = resourceStyle(resource.code)
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): Extract<ResourceLayerStyle, { type: 'symbol' }> | null {
   if (resource.geometry !== 'circle') {
     return null;
   }
   const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
+  // 改色按投影前的覆盖和样式取：叠加项的覆盖、发布的默认在投影时原样保留
+  const tints = pointTints(resource, baseOverride, baseStyle, overlaysOf);
   const { parts } =
     !rule || symbolModeOf(style, override) === 'uniform'
-      ? symbolLayers(uniformSymbol(resource, override, style), color)
-      : classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), color);
+      ? symbolLayers(uniformSymbol(resource, override, style), color, tints)
+      : classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), color, tints);
   const [part] = parts;
   return part?.type === 'symbol' ? { type: 'symbol', layout: part.layout, paint: part.paint } : null;
 }
