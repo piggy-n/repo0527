@@ -762,3 +762,37 @@ describe('专题', () => {
     expect(validateStyleMin(style)).toStrictEqual([]);
   });
 });
+
+// 产业面一个专题里各类的颜色，不含兜底
+function industryColors(theme: string | undefined): string[] {
+  const rule = themeStyle(resourceStyle('csxhjctb_cya'), theme)?.color;
+  return rule?.kind === 'values' ? rule.entries.map(item => item.color) : [];
+}
+
+describe('产业面、产业点的专题', () => {
+  it('基本专题叫空间类型（cc），另有产业阶段（stage）', () => {
+    for (const code of ['csxhjctb_cya', 'csxhjctb_cyp']) {
+      expect(themeChoices(resourceStyle(code))).toStrictEqual([
+        { id: undefined, label: '空间类型' },
+        { id: 'stage', label: '产业阶段' }
+      ]);
+      const stage = themeStyle(resourceStyle(code), 'stage')?.color;
+      expect(stage?.kind === 'values' ? [stage.property, stage.entries.map(item => item.value)] : null).toStrictEqual([
+        'stage',
+        ['传统产业', '战略性新兴产业', '未来产业']
+      ]);
+    }
+  });
+
+  it('产业阶段的颜色和空间类型的颜色不同：两个专题来回切换时不会把同色看成同一类（"其他"同是兜底的灰色）', () => {
+    const space = new Set(industryColors(undefined).map(color));
+    expect(industryColors('stage').filter(value => space.has(color(value)))).toStrictEqual([]);
+  });
+
+  it('产业面在产业阶段下按 stage 上色', () => {
+    const layer = mainLayer(resource('csxhjctb_cya', 'fill'), resourceStyle('csxhjctb_cya'), { theme: 'stage' });
+
+    expect(fillColorOf(layer, { cc: '060101', stage: '未来产业' })).toBe(color('#7A4FC0'));
+    expect(fillColorOf(layer, { cc: '060101', stage: '传统产业' })).toBe(color('#2278BE'));
+  });
+});

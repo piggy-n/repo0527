@@ -16,6 +16,7 @@ import {
   HIGHWAY_TYPES,
   HOUSING_TYPES,
   INDUSTRY_SPACE_TYPES,
+  INDUSTRY_STAGES,
   MEDICAL_TYPES,
   PARK_TYPES,
   PERMANENT_FARMLAND_TYPES,
@@ -126,6 +127,13 @@ function valueRule(property: string, entries: readonly ClassEntry[], fallback = 
 // 水域的兜底色和类别同是蓝色系
 const WATER_FALLBACK = '#2F80ED';
 
+// 产业面、产业点的专题（用户 2026-11-30 的字段表，叫法见 docs/demo/industry-space.md）：基本专题按空间类型（cc），
+// 另有产业阶段（stage）；产业阶段的过滤字段在 filter-fields.ts 登记，图例按它淡显
+const INDUSTRY_THEMES: ResourceThemes = {
+  label: '空间类型',
+  others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', INDUSTRY_STAGES) }]
+};
+
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
 // 图例摘要的代表取值（summary，ADR 0159）：用户 2026-11-16 确认。地类按 2026-11-01 探查的抽样次数取最常见的、各大类一个，
 // 颜色分不开的换掉（湿地的河流水面和内陆滩涂同是浅蓝，河流水面换成沼泽草地）；界线、道路取常见的几级，学校按中小学、幼托、
@@ -162,8 +170,8 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_syfwya', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_syfwyp', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
-  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES) }],
-  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES) }],
+  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
+  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],

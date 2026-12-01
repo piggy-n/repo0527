@@ -113,7 +113,7 @@ describe('FeatureFilter（ADR 0173）', () => {
   it('产业面有 4 个字段；产业类型可以搜索，"仅此项"只留这一个行业', async () => {
     const { wrapper, filterOf } = setup('csxhjctb_cya');
     const tabs = () => wrapper.findAll('[data-filter-field]');
-    expect(tabs().map(tab => tab.text())).toStrictEqual(['分类', '利用状态', '产业阶段', '产业类型']);
+    expect(tabs().map(tab => tab.text())).toStrictEqual(['空间类型', '利用状态', '产业阶段', '产业类型']);
 
     await tabs()[3]?.trigger('click');
     await wrapper.get('input[aria-label="搜索产业类型的取值"]').setValue('汽车');
