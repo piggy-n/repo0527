@@ -537,6 +537,49 @@ describe('useOverlayBadges', () => {
     expect(pointsOf(badges)).toHaveLength(3);
   });
 
+  it('分轮途中显示状态换了（过滤放宽、露出新的地块）又稳定：目标换了，不接着算，当场重新查', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, queries, resources, waits } = setup({
+      now: () => (clock.now += ROUND_BUDGET_MS)
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    resources.state.value = { ...resources.state.value };
+    features.value = [...features.value, { ...ON_HIT, properties: { guid: guid('c') }, geometry: OTHER_PARCEL }];
+    waits.at(-1)?.resolve();
+    await microtasks();
+    expect(queries).toHaveLength(2);
+    await flushTimes(5);
+    expect(pointsOf(badges)).toHaveLength(3);
+  });
+
+  it('分轮途中视图暂停后恢复（同一个视图）又稳定：还在算的已经作废，不当成接着算，重新开始并算完', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, queries, view, viewport, waits } = setup({
+      now: () => (clock.now += ROUND_BUDGET_MS)
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    // 中间不能有宏任务：旧的那一次醒来就会退出、清掉记录
+    view.value = null;
+    await nextTick();
+    view.value = viewport;
+    await nextTick();
+    waits.at(-1)?.resolve();
+    await microtasks();
+    expect(queries).toHaveLength(2);
+    await flushTimes(5);
+    expect(partialsOf(badges)).toStrictEqual([null, null]);
+  });
+
   it('分轮途中资源的显示状态换了：照样用这次的要素算完（样式没变时不会再稳定）', async () => {
     const clock = { now: 0 };
     const { badges, settle, features, queries, resources } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
