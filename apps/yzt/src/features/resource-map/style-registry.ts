@@ -129,7 +129,7 @@ function valueRule(property: string, entries: readonly ClassEntry[], fallback = 
 // 水域的兜底色和类别同是蓝色系
 const WATER_FALLBACK = '#2F80ED';
 
-// 产业面、产业点的专题（用户 2026-11-30 的字段表，叫法见 docs/demo/industry-space.md）：基本专题按空间类型（cc），
+// 产业面、产业点的专题（用户 2026-11-30 的字段表，叫法见 docs/config/resource-registry.md）：基本专题按空间类型（cc），
 // 另有产业阶段（stage）；产业阶段的过滤字段在 filter-fields.ts 登记，图例按它淡显
 const INDUSTRY_THEMES: ResourceThemes = {
   label: '空间类型',
