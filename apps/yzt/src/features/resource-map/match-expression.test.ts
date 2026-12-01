@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
-import { describe, expect, it } from 'vitest';
-import { containsCondition } from './match-expression';
+import { describe, expect, it, vi } from 'vitest';
+import { containsCondition, rangeCondition } from './match-expression';
 
 // 产业类型那样的多值属性：一个要素的几项用 / 连起来；"制造业"是"汽车制造业"的一部分
 const VALUES = ['制造业', '汽车制造业', '通用设备制造业', '金属制品业', '金属制品、机械和设备修理业'];
@@ -92,5 +92,101 @@ describe('containsCondition：多值属性按包含过滤', () => {
     expect(layerFilter.filter({ zoom: 0 }, { type: 3, properties: { type: '通用设备制造业/新的行业' } })).toBe(true);
     expect(layerFilter.filter({ zoom: 0 }, { type: 3, properties: { type: '制造业' } })).toBe(false);
     expect(layerFilter.filter({ zoom: 0 }, { type: 1, properties: { type: '通用设备制造业' } })).toBe(false);
+  });
+});
+
+// 四档的下限和兜底一项（none）
+const MINS = [0, 10, 50, 100];
+const BANDS = ['none', ...MINS.map(String)];
+
+// 按各档勾没勾拼出的条件：kept 是勾着的档（下限写成字符串）和兜底
+function ranged(kept: readonly string[]): ExpressionSpecification | boolean {
+  return rangeCondition(
+    ['get', 'n'],
+    MINS.map(min => [min, kept.includes(String(min))] as const),
+    kept.includes('none')
+  );
+}
+
+// 属性落进的档：每次只勾一档求值；档不重叠、没有缺口、求值不出运行时错误时正好一档
+function bandsOf(properties: Record<string, unknown>): string[] {
+  return BANDS.filter(band => passes(ranged([band]), properties));
+}
+
+// 没有数值的属性：空串、null、没有这个属性、转不成数字的、小于 0 的、不是数字和字符串的
+const NO_AMOUNT: readonly Record<string, unknown>[] = [
+  { n: '' },
+  { n: null },
+  {},
+  { n: '-' },
+  { n: '34人' },
+  { n: '1,000' },
+  { n: -9999 },
+  { n: '-9999.0' },
+  { n: -1 },
+  { n: true },
+  { n: Number.NaN }
+];
+
+describe('rangeCondition：数值分档', () => {
+  it('数字和数字串按数值分档，左闭右开', () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [0, '0'],
+      [9, '0'],
+      [10, '10'],
+      [49, '10'],
+      [49.5, '10'],
+      [50, '50'],
+      [99, '50'],
+      [99.99, '50'],
+      [100, '100'],
+      [4622, '100'],
+      ['34', '10'],
+      ['0', '0'],
+      ['100.0', '100']
+    ];
+    expect(cases.map(([n]) => bandsOf({ n }))).toStrictEqual(cases.map(([, band]) => [band]));
+  });
+
+  it('没有数值的算兜底：空串、null、没有这个属性、"-"、"34人"、"1,000"、-9999、"-9999.0"、-1、true、NaN', () => {
+    expect(NO_AMOUNT.map(properties => bandsOf(properties))).toStrictEqual(NO_AMOUNT.map(() => ['none']));
+  });
+
+  it('几档同时勾：落在勾着的任一档就通过', () => {
+    const middle = ranged(['10', '50']);
+    expect([10, 99, 9, 100, null].map(n => passes(middle, { n }))).toStrictEqual([true, true, false, false, false]);
+
+    const lowOrNone = ranged(['0', 'none']);
+    expect([null, '', 5, 10].map(n => passes(lowOrNone, { n }))).toStrictEqual([true, true, true, false]);
+  });
+
+  it('全勾时恒真，一项都没勾时恒假；没有档时只看兜底', () => {
+    expect(ranged(BANDS)).toBe(true);
+    expect(ranged([])).toBe(false);
+    expect(rangeCondition(['get', 'n'], [], true)).toBe(true);
+    expect(rangeCondition(['get', 'n'], [], false)).toBe(false);
+  });
+
+  it('数值每个要素只算一次（let）；和几何过滤放在一起时仍按表达式求值', () => {
+    const kept = expressionOf(ranged(['10', 'none']));
+    expect(kept[0]).toBe('let');
+    expect(JSON.stringify(kept).match(/"to-number"/g)).toHaveLength(1);
+
+    const layerFilter = featureFilter(['all', ['==', ['geometry-type'], 'Polygon'], kept], 'filter');
+    expect(layerFilter.filter({ zoom: 0 }, { type: 3, properties: { n: '34' } })).toBe(true);
+    expect(layerFilter.filter({ zoom: 0 }, { type: 3, properties: {} })).toBe(true);
+    expect(layerFilter.filter({ zoom: 0 }, { type: 3, properties: { n: 9 } })).toBe(false);
+    expect(layerFilter.filter({ zoom: 0 }, { type: 1, properties: { n: '34' } })).toBe(false);
+  });
+
+  it('求值不出运行时错误（出错时 style-spec 退回 false 并 warn）', () => {
+    using warn = vi.spyOn(console, 'warn');
+    const values: unknown[] = [0, 9, 10, 49.5, 100, '34', '100.0', ...NO_AMOUNT.map(properties => properties.n)];
+    for (const band of BANDS) {
+      for (const n of values) {
+        passes(ranged([band]), { n });
+      }
+    }
+    expect(warn).not.toHaveBeenCalled();
   });
 });

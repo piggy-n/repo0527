@@ -6,17 +6,21 @@ import { OTHER_ITEM } from '../classification';
 import { type FeatureFilter as Filter, NO_FILTER, normalizedFilter } from '../feature-filter';
 import { CLASS_FIELD, filterFieldsOf } from '../filter-fields';
 import { EMPTY_RESOURCE_LAYERS, mergeDisplayState, type ResourceLayersState } from '../resource-layers';
-import { STATUS_CODE } from '../test-filter-fields';
+import { RANGE_CODE, STATUS_CODE } from '../test-filter-fields';
 import { FeatureFilter } from './FeatureFilter';
 
-// 测试里登记的过滤字段：test_status 的"状态"分了组、只勾"正常"、兜底叫"没有状态"（test-filter-fields.ts），别的资源照登记表
+// 测试里登记的过滤字段：test_status 的"状态"分了组、只勾"正常"、兜底叫"没有状态"，test_ranges 的"人数"是数值分档
+// （test-filter-fields.ts），别的资源照登记表
 vi.mock('../filter-fields', async importOriginal => {
   const actual = await importOriginal<typeof import('../filter-fields')>();
   const fields = await import('../test-filter-fields');
-  const statusFields = [actual.registeredFilterField(fields.STATUS_FIELD)];
+  const registered = new Map([
+    [fields.STATUS_CODE, [actual.registeredFilterField(fields.STATUS_FIELD)]],
+    [fields.RANGE_CODE, [actual.rangeFilterField(fields.STAFF_FIELD)]]
+  ]);
   return {
     ...actual,
-    filterFieldsOf: (code: string) => (code === fields.STATUS_CODE ? statusFields : actual.filterFieldsOf(code))
+    filterFieldsOf: (code: string) => registered.get(code) ?? actual.filterFieldsOf(code)
   };
 });
 
@@ -28,7 +32,8 @@ const CATALOG = buildCatalog([
       { code: 'csxhjctb_xxa', name: '学校面层', geoType: 'Polygon', yearList: [2025] },
       { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] },
       { code: 'csxhjctb_cya', name: '产业面', geoType: 'Polygon', yearList: [2026] },
-      { code: STATUS_CODE, name: '状态点', geoType: 'Point', yearList: [2026] }
+      { code: STATUS_CODE, name: '状态点', geoType: 'Point', yearList: [2026] },
+      { code: RANGE_CODE, name: '人数点', geoType: 'Point', yearList: [2026] }
     ]
   }
 ]);
@@ -174,6 +179,26 @@ describe('FeatureFilter（ADR 0173）', () => {
     await clearButton(wrapper)?.trigger('click');
     expect(filterOf()).toBe(NO_FILTER);
     expect(['正常', '吊销', '注销', OTHER_ITEM].map(key => checked(wrapper, key))).toStrictEqual([true, true, true, true]);
+  });
+
+  it('数值分档的字段：各档平铺、最后是"没有值"，没有搜索；"仅此项"只留这一档', async () => {
+    const { wrapper, filterOf } = setup(RANGE_CODE);
+    expect(wrapper.findAll('[data-filter-value]').map(row => row.attributes('data-filter-value'))).toStrictEqual([
+      '0-10',
+      '10-50',
+      '50-100',
+      '100-',
+      OTHER_ITEM
+    ]);
+    expect(wrapper.find('[data-filter-group]').exists()).toBe(false);
+    expect(value(wrapper, OTHER_ITEM).text()).toContain('没有值');
+    expect(value(wrapper, '10-50').text()).toContain('10～49');
+    expect(wrapper.find('input[aria-label="搜索人数的取值"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('按人数');
+    expect(allBox(wrapper).text()).toContain('5/5');
+
+    await value(wrapper, '10-50').get('[data-filter-only]').trigger('click');
+    expect(filterOf()).toStrictEqual({ staff: ['10-50'] });
   });
 
   it('只有字段、取值和"清空过滤"：不写图例怎么跟，底部不写条件（用户 2026-11-24）；一项都没勾时"全选"写 0 项', () => {

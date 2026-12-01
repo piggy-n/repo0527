@@ -1,7 +1,14 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { classExpression, OTHER_ITEM } from './classification';
-import { CLASS_FIELD, type FilterField, filterFieldsOf, registeredFieldOf } from './filter-fields';
-import { containsCondition, matchExpression } from './match-expression';
+import {
+  CLASS_FIELD,
+  type FilterField,
+  filterFieldsOf,
+  rangeBandsOf,
+  rangeFieldOf,
+  registeredFieldOf
+} from './filter-fields';
+import { containsCondition, matchExpression, rangeCondition } from './match-expression';
 import { resourceStyle } from './style-registry';
 
 // 要素过滤（ADR 0173）：按字段勾选取值，勾着的显示；纯函数，状态在资源的显示状态里（ResourceDisplay.filter）
@@ -85,7 +92,7 @@ export function keptKeys(field: FilterField, filter: FeatureFilter): ReadonlySet
 }
 
 // 一个字段的条件：分类字段用分类样式的匹配结构（和配色同一个），登记的字段按属性的取值，列表以外的算兜底；
-// 多值字段按"包含"，一个列出的取值都不含的算兜底
+// 多值字段按"包含"，一个列出的取值都不含的算兜底；数值分档按档，没有数值的算兜底
 function conditionOf(code: string, id: string, kept: ReadonlySet<string>): ExpressionSpecification | boolean {
   if (id === CLASS_FIELD) {
     const rule = resourceStyle(code).color;
@@ -93,6 +100,11 @@ function conditionOf(code: string, id: string, kept: ReadonlySet<string>): Expre
       throw new Error(`资源 ${code} 没有分类`);
     }
     return classExpression<boolean>(rule, item => kept.has(item.key));
+  }
+  const range = rangeFieldOf(code, id);
+  if (range) {
+    const bands = rangeBandsOf(range).map(({ key, min }) => [min, kept.has(key)] as const);
+    return rangeCondition(['get', range.property], bands, kept.has(OTHER_ITEM));
   }
   const field = registeredFieldOf(code, id);
   if (!field) {
