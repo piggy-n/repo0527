@@ -209,7 +209,7 @@ export const QueryLayerPanel = defineComponent({
                 {`${name}-${entry.year}`}
               </span>,
               <span class={styles.popLabel}>筛选条件</span>,
-              <button type="button" class={styles.popButton} aria-label="关闭" title="关闭" onClick={close}>
+              <button type="button" class={styles.popButton} aria-label="关闭筛选条件" title="关闭" onClick={close}>
                 <SvgIcon name="close" size={16} />
               </button>
             ],

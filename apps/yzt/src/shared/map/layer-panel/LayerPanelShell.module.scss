@@ -44,6 +44,12 @@
   }
 }
 
+// 底栏的内容占满面板的宽度（面板的底栏默认靠右排）
+.footer {
+  flex: 1;
+  min-width: 0;
+}
+
 .sections {
   display: flex;
   flex: none;
@@ -51,12 +57,14 @@
   min-height: 0;
 }
 
+// 分到的高度比标题、搜索行还矮时（面板有底栏、列又矮，如数据查询展开结果时）裁掉，不压到下一段和底栏上
 .section {
   display: flex;
   flex: none;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 // 两段的标题：左边竖条加名称，右边是工具栏

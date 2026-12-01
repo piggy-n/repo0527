@@ -74,7 +74,7 @@ const tool: MapTool = { ..., panModifier: panKey.modifier };   // 按住这个�
 ## 绘制范围（ADR 0104）
 
 ```tsx
-// 页面 setup：创建拥有者（数据查询由 useSpatialForm 创建），登记两个工具，绑定 draw 分组
+// 页面 setup：创建拥有者（数据查询由 useQueryScope 创建），登记两个工具，绑定 draw 分组
 const draw = useShapeDraw(map, { onStart: () => result.clear(), onComplete: shape => submit(shape) });
 map.registerTools(draw.tools);
 map.bindStyle({ draw: draw.deriveGroup });

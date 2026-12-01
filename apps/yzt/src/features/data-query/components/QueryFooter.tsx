@@ -11,7 +11,8 @@ type Method = ShapeKind | 'shp' | 'region';
 const METHODS: readonly { readonly id: Method; readonly label: string; readonly icon: IconName }[] = [
   { id: 'rectangle', label: '框选', icon: 'draw-rectangle' },
   { id: 'polygon', label: '多边形', icon: 'geometry-polygon' },
-  { id: 'shp', label: 'shp文件导入', icon: 'file-upload' },
+  // 四种排一行，"shp文件导入"放不下
+  { id: 'shp', label: 'shp导入', icon: 'file-upload' },
   { id: 'region', label: '行政区', icon: 'map-region-locate' }
 ];
 

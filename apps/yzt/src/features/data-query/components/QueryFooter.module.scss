@@ -1,9 +1,12 @@
 // 数据查询面板的底栏（ADR 0176 第 6 节）：空间选择方式、范围、查询和重置，区块之间 8
+// 上面一条分隔线，和图层的列表分开
 .root {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
   width: 100%;
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-divider);
 }
 
 // 同面板两段的标题（"资源""图层"）：竖条加 14 号半粗
@@ -37,7 +40,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-xs);
-  height: 56px;
+  height: 48px;
   padding: 0 var(--space-xs);
   border: 0;
   border-radius: var(--radius-sm);

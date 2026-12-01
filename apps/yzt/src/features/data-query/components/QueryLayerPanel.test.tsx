@@ -71,7 +71,7 @@ describe('QueryLayerPanel', () => {
     expect(popover.text()).toContain('地类图斑-2022');
     expect(popover.find('[data-condition="DLBM"]').exists()).toBe(true);
 
-    await popover.get('[aria-label="关闭"]').trigger('click');
+    await popover.get('[aria-label="关闭筛选条件"]').trigger('click');
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
     await button.trigger('click');
     await button.trigger('click');

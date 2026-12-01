@@ -335,7 +335,7 @@ export const LayerPanelShell = defineComponent({
                   </button>
                 ),
                 default: renderCore,
-                footer: slots.footer && (() => [<div ref={footer}>{slots.footer?.()}</div>])
+                footer: slots.footer && (() => [<div ref={footer} class={styles.footer}>{slots.footer?.()}</div>])
               }}
             </MxPanel>
           </div>

@@ -1,45 +1,58 @@
 # 数据查询（features/data-query）
 
-对应目录：`apps/yzt/src/features/data-query/`、`apps/yzt/src/pages/data-query/`；决策见 [ADR 0104](../adr/0104-data-query-migration.md)，迁移记录见 [docs/archive/migration.md](../archive/migration.md)"数据查询"。
+对应目录：`apps/yzt/src/features/data-query/`、`apps/yzt/src/pages/data-query/`；决策见 [ADR 0176](../adr/0176-data-query-unified.md)（四合一，取代 [ADR 0104](../adr/0104-data-query-migration.md) 的页面和页签部分），迁移记录见 [docs/archive/migration.md](../archive/migration.md)"数据查询"。
 
-查询统计菜单下的四个页面共用 `DataQueryPage`，专题由路由的 `props` 给出（`topic`）。实测页 `/dev/data-query` 挂真实页面、请求真实接口（查询接口不校验登录）。
+2026-11-30 起四个专题合成一个页面 `/data-query`（ADR 0176），原来的四个地址跳过来；"查询统计 → 数据查询"下只有这一项。实测页 `/dev/data-query` 挂真实页面、请求真实接口、不登录。资源树里年份的选法由原型 `local/design/resource-year/` 定（丙"年份标签"加 ①"三态复选框 · 浅蓝底"）。
 
 ## 结构
 
 ```
-topics.ts            四个专题：标题、图层（表名，也是瓦片里的图层名；几何类型、条件字段、结果列）、自然语言的示例和规则
+resource-fields.ts   按资源代码登记的条件字段和结果列（地类图斑、城镇村等用地、学校面和点、医疗机构面和点）；layerCodeOf 是"资源代码_年份"
 layer-fields.ts      条件字段：地类编码表只写一份，学校、医疗机构的点层和面层共用一套字段
-conditions.ts        条件拼 SQL、高级查询的 SQL 解析、自然语言的规则匹配（纯函数）
-api.ts / queries.ts  结果的一页、命中的要素、导出；QueryRequest 描述一次查询
-result-layers.ts     预览（query-preview）和结果（query-result）的样式分组（纯函数）
+conditions.ts        条件拼接口的 conditions、浮层里显示的 SQL（纯函数）
+query-layers.ts      图层列表的纯函数：加入、移出、排序、改显隐和条件，资源的年份选了多少
+api.ts / queries.ts  结果的一页、命中的要素、导出；QueryRequest 描述一个图层的一次查询
+result-layers.ts     预览（query-preview）和结果（query-result）的样式分组，每个图层一个数据源（纯函数）
 composables/
-  useDataQuery       编排：页签、提交、重置、预览分组；创建下面这些拥有者
-  useAttributeForm   属性查询的表单（自然语言也回填到这里）
-  useSpatialForm     空间查询的图层和范围；范围来自 @mx/map-tools 的绘制工具或上传的 shp
-  useAdvancedForm    高级查询：点击插入、可以直接改的 SQL
-  useNaturalLanguage 模拟解析：等 2 秒、按规则匹配；作废表示成结果，不抛错
-  useQueryResult     最后一次提交的查询：结果表（usePagedList）、命中的要素、定位、第一个结果
-  useQueryExport     导出最后一次成功的查询
-components/          查询面板（外壳、查询方式的按钮组和四种方式的表单）、结果面板、导出按钮、提示文案
+  useDataQuery       编排：资源目录、图层、范围、结果、导出；提交、重置、预览分组
+  useQueryLayers     图层列表的拥有者：年份标签、资源的全选、选中、排序、显隐、每个图层的条件
+  useQueryScope      范围：框选、多边形（@mx/map-tools 的绘制工具）、上传的 shp、行政区，四选一
+  useQueryResults    一次查询的全部图层：页签、当前页签的结果表（usePagedList）、命中的要素、定位、画完的提示
+  useQueryExport     导出当前页签的图层最后一次成功的查询
+components/
+  QueryLayerPanel    资源图层面板：外壳、图层列表、工具栏、浮层复用 shared/map/layer-panel（同现状底图）
+  ResourceYearTree   资源目录：资源名下一行年份标签，三态复选框全选、全不选
+  ConditionEditor    筛选条件的卡片、AND/OR、添加查询条件、显示 SQL
+  QueryFooter        面板的底栏：空间选择方式、当前范围、查询和重置
+  QueryResultPanel   结果：按图层分页签、表格和分页、导出、收起和最大化
 ```
+
+资源目录来自 `shared/resource-catalog`（和现状底图共用一份缓存，见 [resource-catalog.md](resource-catalog.md)）。
 
 ## 规则
 
-- 一次查询是一个 `QueryRequest`：属性类（属性、自然语言、高级查询，`origin` 区分）按行政区划和条件；`geometry` 是画的范围（整理过的 GeoJSON 字符串和外包框）；`shp` 带上传的文件和每次选文件加 1 的 `fileId`（File 序列化后是空对象，查询缓存按 `fileId` 区分）
-- 提交时结果表回到第 1 页，同一个查询再提交时重新请求（`usePagedList` 的规则）；翻页只保留同一次查询的上一页，换了查询不保留（列不同）
-- 提示由面板给出：`submit()` 返回结果对象（不能查询的原因、画完没选图层、没有识别、被作废），每次查询的第一个结果（`outcome`）报空间查询画了几个、自然语言查询成功；结果表的加载失败由表格的 `TableLoadError` 显示，不弹全局提示
-- 定位在下一次渲染之后：结果面板这时已挂上，`useMapOverlay` 登记的悬浮元素都能量到。属性类定位到行政区划（全省用江苏的范围），画的范围按外包框放大一倍，shp 等命中的要素到了按它们的范围；最大 14 级
-- 面板与结果的排布（ADR 0112，参考旧页面）：标题下面是查询方式的按钮组（`radio-group-block`）；"添加查询条件""显示 SQL 语句"是整行的描边按钮；底栏查询在前、重置在后，各占一半。查询面板和结果在同一列，结果从左边开始，有结果时面板让出结果的高度、表单在面板内滚动，结果最大化时面板不显示
-- 2026-10-30（ADR 0119）：高级查询暂时隐藏，按钮组只有属性查询、空间查询、自然语言查询（`SHOWN_QUERY_TABS` 过滤，`QUERY_TABS`、表单、提交、导出的逻辑都保留）；地图控制和底图卡移到右上角（一行，底图卡在控制左边、顶部对齐），结果横跨整页、不再给底图卡让位，最大化时从控制下面开始
-- 2026-11-03（ADR 0128）：控制栏加了行政区边界的入口，默认只显示省界，浮层在底图卡下方
-- 页签切换：属性查询和自然语言查询共用结果，其余切换清掉结果；离开空间查询时结束绘制、清掉画的范围；离开自然语言查询时作废正在进行的解析
-- 选图层时，地图上还有上一次的结果就提示重新查询（同旧页面）；属性查询选图层时加上默认的条件，行政区划回到全省
+- 图层列表的一项是资源的一个年份，身份是表名（`bgdc_dltb_2025`）。点年份标签加入或移出；资源的复选框没全选时把缺的年份整批放到最上面（新的年份在前），全选时全部移出；新加入的选中最上面那个。加入时带上这个资源默认显示的条件（字段的 `shown`）
+- 图层行的勾是显示，也决定查不查：只查勾着的图层；最上面的画在最上面、结果页签排在最前。工具栏只有上移、下移、置顶、置底（对着选中的行），透明度、图例、过滤、标注不做（ADR 0176 第 8 节）
+- 筛选条件每个图层一份，在面板右边的 `LayerPopover` 里改，箭头对着这一行；移出图层时关上。没登记字段的资源"筛选条件"不能点，结果表的列按返回的字段显示（去掉几何字段）
+- 范围四选一，后选的替换先选的，没选时是全省；开始画、选了文件或行政区时上一次的结果作废；选好范围（画完、选了文件或行政区）时，有勾着的图层就直接查询，没有时提示先选图层
+- 一次查询每个勾着的图层一个 `QueryRequest`，都带这个图层的条件：全省、行政区查属性接口（`xzqdm`），画的范围查空间接口（整理过的几何），shp 查上传接口（带每次选文件加 1 的 `fileId`，File 序列化后是空对象）
+- 结果表只请求当前页签的那一页；换页签回到那个页签上次看的页。提交时回到第一个页签、第 1 页，同一个查询再提交时重新请求（`usePagedList` 的规则）
+- 地图：勾着的图层画灰色预览（全省、不带条件），结果画红色（属性类是带条件的 MVT，空间类是命中的要素）；资源目录写了最小显示级别的，数据源从那一级起
+- 定位在下一次渲染之后（结果面板已挂上，`useMapOverlay` 量得到）：全省、行政区定位到区划，画的范围按外包框放大一倍，shp 等命中的要素到了按它们的范围；最大 14 级
+- 提示由页面给出：`submit()` 返回结果对象（不能查询的原因、选好了范围还没有图层），空间类全部图层的要素都到了报画了几个（`drawn`）；结果表的加载失败由表格的 `TableLoadError` 显示
+- 排布：面板和结果在同一列，结果横跨整页，面板占结果以外的高度、资源和图层两段按列的高度分（同现状底图，分割线可以拖、不记偏好），结果最大化时面板不显示；地图控制和底图卡在右上角（ADR 0119），控制栏里有行政区边界的入口（ADR 0128）
+- 导出当前页签的图层，文件名是"资源名-年份"
 
 ## 测试
 
-- 纯函数：`conditions.test.ts`、`topics.test.ts`（配置自检：字段不重复、初始值在选项里、自然语言的规则指向存在的图层）、`result-layers.test.ts`
-- 接口：`api.test.ts`（MSW；带 File 的 FormData 检查交给公共层的内容，不在 jsdom 里解析 multipart）
-- 编排：`composables/useDataQuery.test.ts`（页签切换、各页签的提交检查、画完直接查询、高级查询的后备区划、自然语言的解析与作废）
-- 面板：`components/QueryPanel.test.tsx`
+- 纯函数：`conditions.test.ts`、`result-layers.test.ts`
+- 接口：`api.test.ts`（MSW；空间类带条件；带 File 的 FormData 检查交给公共层的内容，不在 jsdom 里解析 multipart）
+- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、排序、条件）、`composables/useDataQuery.test.ts`（全省和行政区、画的范围直接查询、带条件的请求、页签、预览、重置）
+- 组件：`ResourceYearTree.test.tsx`、`QueryLayerPanel.test.tsx`、`ConditionEditor.test.tsx`；页面：`pages/data-query/DataQueryPage.test.tsx`
 - 真实引擎：`app/data-query-layers.browser.test.ts`（结果的点、面和画的范围在 MapLibre 上画得出来）
-- 生产冒烟：`tools/smoke/data-query.spec.ts`，本地固定接口（查询成功时没有信封，照真实返回）。属性查询：预览瓦片是全省、不带条件，查询后结果表、条数、带条件的结果瓦片，导出 Excel 的请求体和下载的文件名；空间查询：在真实引擎上拖框，画完直接查询、报命中数，发给后端的是闭合矩形；从顶栏切专题：整页重建（条件、结果不带过去，原来的画布已移除），建设中的专题没有查询方式的按钮组
+- 生产冒烟：`tools/smoke/data-query.spec.ts`，本地固定的资源目录和接口：瓦片带 token、401 回登录页、旧地址跳转、全省查询（预览瓦片、页签、条数、带条件的结果瓦片、导出）、资源的全选和页签切换、框选直接查询（带条件、闭合矩形）
+
+## 待实测
+
+- 空间接口（`scope/geojson`、`scope/geojson/page`）和 shp 接口带 `conditions` 时后端是否按条件过滤；不过滤时带条件的图层在画的范围里查不出正确结果（ADR 0176 后果）
+- 资源目录里没登记字段的资源，属性接口按"资源代码_年份"查是否都有表

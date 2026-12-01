@@ -163,7 +163,7 @@ test('全省查询：加入图层先请求全省的预览瓦片；查询后按�
   await panel.getByRole('button', { name: '学校点层2022的筛选条件' }).click();
   const conditions = page.getByRole('dialog', { name: '学校点层2022的筛选条件' });
   await expect(conditions.locator('[data-condition="TYPE"]')).toBeVisible();
-  await conditions.getByRole('button', { name: '关闭' }).click();
+  await conditions.getByRole('button', { name: '关闭筛选条件' }).click();
 
   await panel.getByRole('button', { name: '查询', exact: true }).click();
   const result = page.locator('[data-query-result]');
@@ -198,7 +198,9 @@ test('全省查询：加入图层先请求全省的预览瓦片；查询后按�
 test('资源的全选：两个年份都加入，查询后两个页签，切页签查那个图层', async ({ page, backend }) => {
   await openQuery(page);
   const panel = page.locator('[data-layer-panel]');
-  await panel.getByRole('checkbox', { name: '地类图斑的全部年份' }).check();
+  // Element 的原生复选框是隐藏的，点看得见的框
+  await panel.locator('[data-resource="bgdc_dltb"] .el-checkbox__inner').click();
+  await expect(panel.getByRole('checkbox', { name: '地类图斑的全部年份' })).toBeChecked();
   await expect(panel.locator('[data-current-row]')).toHaveCount(2);
 
   await panel.getByRole('button', { name: '查询', exact: true }).click();

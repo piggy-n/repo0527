@@ -204,7 +204,7 @@ packages/icons/
 | `header-bell` | `bell` | 顶栏右侧的消息按钮（2026-10-27 加入，消息弹框原型在用） |
 | `menu-audit` / `menu-report` | `clipboard-check` / `report-analytics` | 系统管理页面内导航的资源审核、统计报表（数据下载的统计报表也用 `menu-report`） |
 | `menu-list` | `list-details` | 数据下载页面内导航的数据列表（2026-11-02 加入，ADR 0127） |
-| `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间查询的框选、shp 文件导入（2026-10-28 加入；多边形沿用 `geometry-polygon`） |
+| `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间选择方式的框选、shp 导入（2026-10-28 加入；多边形沿用 `geometry-polygon`，行政区沿用 `map-region-locate`） |
 | `vertex-edit` / `undo` / `trash` | `edit` / `arrow-back-up` / `trash` | 自定义范围弹窗的编辑节点、撤销、删除节点（2026-10-31 加入，ADR 0121） |
 | `layer-add` / `layer-remove` | `plus` / `x`（2026-11-22 用户确认添加换成加号：原来是勾，和已加入的绿勾 `layer-added` 同一个图形，分不清动作和状态，`layer-added` 2026-11-24 换成复选框后删掉；2026-11-15 定的勾和叉先后取代过改绘的地图加减、简约的加减号）；`layer-remove` 的图形和 `close` 相同，按用途另起名字，以后换图形只改这两个文件；描边 2（2026-11-16 用户要求加粗，比别的面板图标粗） | 资源图层面板的添加到当前地图、从当前地图移除（ADR 0157）：资源的标题和分类的行尾、图层的行尾、右键菜单（图层工具栏最右的移除 2026-11-24 换成过滤，ADR 0173） |
 | `tree-expand-all` / `tree-collapse-all` | 自绘，仿 `selector`：箭头向外、向内 | 资源的全部展开、全部收起（ADR 0157），和上移、下移的三角区分开 |
