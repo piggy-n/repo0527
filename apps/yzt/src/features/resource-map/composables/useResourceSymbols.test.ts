@@ -8,6 +8,7 @@ import { defaultSymbol } from '../style-registry';
 import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
 import { THEMED_CODE } from '../test-themes';
+import { OVERLAY_COLOR, POINT_BADGE_RADIUS } from '../value-overlays';
 import { useResourceSymbols } from './useResourceSymbols';
 
 // 登记了专题的假资源的发布默认：用例里临时设一份（src/test-setup.ts 把真实的换成了空的）
@@ -653,7 +654,7 @@ describe('useResourceSymbols 的叠加项', () => {
     });
   });
 
-  it('只能改这个部分的字段：描边不能改填充方式，徽标只能改颜色；登记里没有的叠加项、点资源的叠加项为 null、改动抛错', () => {
+  it('只能改这个部分的字段：描边不能改填充方式，徽标只能改颜色；登记里没有的叠加项、点上的描边为 null、改动抛错', () => {
     using ctx = setup(OVERLAID);
     const { symbols } = ctx;
 
@@ -663,12 +664,34 @@ describe('useResourceSymbols 的叠加项', () => {
     expect(() => symbols.previewColor(outline, 'fillColor', '#000')).toThrow('没有 fillColor');
     expect(() => symbols.setSymbol(outline, { outlineDash: 'wavy' as LineDash })).toThrow('没有线型');
     const gone = { code: THEMED_CODE, overlay: 'gone', part: 'outline' } as const;
-    const point = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'badge' } as const;
+    const pointOutline = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'outline' } as const;
     expect(symbols.symbolOf(gone)).toBeNull();
-    expect(symbols.symbolOf(point)).toBeNull();
+    expect(symbols.symbolOf(pointOutline)).toBeNull();
     expect(() => symbols.setSymbol(gone, { outlineDash: 'solid' })).toThrow('没有叠加项 gone');
-    expect(() => symbols.setSymbol(point, { fillColor: '#000' })).toThrow('没有叠加项 vacant');
+    expect(() => symbols.setSymbol(pointOutline, { outlineColor: '#000' })).toThrow('没有叠加项 vacant');
     expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('点的小标：默认是红色五角星，只能改颜色，记在叠加项的 badge 下', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const star = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'badge' } as const;
+
+    expect(symbols.symbolOf(star)).toStrictEqual({
+      geometry: 'circle',
+      shape: 'star',
+      size: POINT_BADGE_RADIUS,
+      fillColor: OVERLAY_COLOR,
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(() => symbols.setSymbol(star, { shape: 'square' })).toThrow('没有 shape');
+
+    symbols.setSymbol(star, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get('csxhjctb_gyssp')).toStrictEqual({
+      overlays: { vacant: { badge: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(star)).toMatchObject({ shape: 'star', fillColor: BLUE });
   });
 
   it('点的改色：默认是登记的颜色的圆点，只能改填充色，记在叠加项的 tint 下；预览只叠在这一部分；面上的叠加项没有改色', () => {

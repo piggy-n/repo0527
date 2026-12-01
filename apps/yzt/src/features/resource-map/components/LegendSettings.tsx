@@ -26,6 +26,9 @@ const LANDUSE_ITEMS = landuseLegendItems();
 // 叠加项的徽标是点，填充色就是徽标的颜色
 const BADGE_LABELS: Partial<Record<ColorField, string>> = { fillColor: '徽标色' };
 
+// 点的小标：填充色就是小标的颜色
+const POINT_BADGE_LABELS: Partial<Record<ColorField, string>> = { fillColor: '小标色' };
+
 interface Choice {
   readonly key: string;
   readonly name: string;
@@ -129,13 +132,14 @@ export const LegendSettings = defineComponent({
       </div>
     );
 
-    // 一个叠加项一块浅灰框：名称和符号，描边的三行、点的填充色、徽标色（同一个符号编辑器的行和取色预览；这种几何上
-    // 不画的部分符号为 null，编辑器什么也不画），最后是恢复这一项的默认
+    // 一个叠加项一块浅灰框：名称和符号，描边的三行、点的填充色、徽标色（点上叫小标色）（同一个符号编辑器的行和取色预览；
+    // 这种几何上不画的部分符号为 null，编辑器什么也不画），最后是恢复这一项的默认
     const renderOverlay = (code: string, overlay: LegendOverlay) => {
       const outline: SymbolTarget = { code, overlay: overlay.id, part: 'outline' };
       const tint: SymbolTarget = { code, overlay: overlay.id, part: 'tint' };
       const badge: SymbolTarget = { code, overlay: overlay.id, part: 'badge' };
       const customized = [outline, tint, badge].some(target => props.symbols.hasOverride(target));
+      const point = props.layers.state.value.catalog?.resources.get(code)?.geometry === 'circle';
       return (
         <section
           key={overlay.id}
@@ -168,7 +172,7 @@ export const LegendSettings = defineComponent({
             target={badge}
             name={overlay.label}
             fields={OVERLAY_FIELDS.badge}
-            colorLabels={BADGE_LABELS}
+            colorLabels={point ? POINT_BADGE_LABELS : BADGE_LABELS}
             bare
           />
           <div class={editorStyles.footer}>

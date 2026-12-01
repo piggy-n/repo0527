@@ -22,7 +22,7 @@ import {
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
-import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import type { ValueOverlay } from './value-overlays';
 
 // 每次求交时区划有几个顶点、裁了几次区划：区划边界上万个坐标，每个要素都对着整个边界求交要几秒，
@@ -432,6 +432,22 @@ describe('renderedLegend 的叠加项', () => {
     );
     expect(scoped.overlays.size).toBe(0);
     expect(scoped.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H214']));
+  });
+
+  it('点的小标按图层认：小标图层上的要素记下这一项，不算取值；主图层上同一个点照常算它的类别', () => {
+    const starred = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [STARRED] }) };
+    const badge = 'resources-csxhjctb_xxp-overlay-starred-badge';
+    const both = renderedLegend({
+      ...starred,
+      view: fakeView({
+        'resources-csxhjctb_xxp': [school({ cc: '08H213', tags: '重点' }), school({ cc: '08H214', tags: '重点' }, badge)]
+      }).view,
+      zoom: 12,
+      scope: null
+    });
+
+    expect(both.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['starred']));
+    expect(both.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H213']));
   });
 });
 

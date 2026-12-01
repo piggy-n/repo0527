@@ -115,7 +115,7 @@ export interface LegendValue {
 }
 
 /**
- * 资源下面的一个叠加项（value-overlays.ts）：面的预览是透明的面、叠加的描边和中间的徽标，点的是改过颜色的点。
+ * 资源下面的一个叠加项（value-overlays.ts）：面的预览是透明的面、叠加的描边和中间的徽标，点的是改过颜色的点或小标。
  * excluded 是过滤把命中的取值都滤掉了：照样列出、淡显，同类别
  */
 export interface LegendOverlay {
@@ -304,7 +304,7 @@ function overlayExcluded(code: string, overlay: ValueOverlay, filter: FeatureFil
   return kept !== undefined && !overlay.values.some(value => kept.includes(value));
 }
 
-/** 资源下面的叠加项（value-overlays.ts）：只有画得出来的：面是描边、徽标，点是改色；线没有。和样式方式、专题无关 */
+/** 资源下面的叠加项（value-overlays.ts）：只有画得出来的：面是描边、徽标，点是改色、小标；线没有。和样式方式、专题无关 */
 export function legendOverlays(
   resource: Resource,
   override: ResourceSymbolOverride | undefined,
@@ -316,7 +316,7 @@ export function legendOverlays(
     const outline = overlaySymbol(resource, overlay, 'outline', override, style);
     const badge = overlaySymbol(resource, overlay, 'badge', override, style);
     const tint = overlaySymbol(resource, overlay, 'tint', override, style);
-    // 点：改过颜色的点；面：透明的面、描边和中间的徽标（线三个部分都是 null）
+    // 点：改过颜色的点，只有小标时是小标；面：透明的面、描边和中间的徽标（线三个部分都是 null）
     let swatch: LegendSwatch | null = null;
     if (resource.geometry === 'circle') {
       swatch = pointOverlaySwatch(tint, badge);

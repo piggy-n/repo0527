@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { Resource, ResourceGeometry } from './catalog';
 import { classItems, OTHER_ITEM } from './classification';
 import { registeredFieldOf } from './filter-fields';
+import { pointReach } from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';
 import {
@@ -27,7 +29,7 @@ import {
   themeStyle
 } from './style-registry';
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
-import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import { overlayCondition, type ValueOverlay } from './value-overlays';
 import { NAMED_STYLE, THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
@@ -881,5 +883,55 @@ describe('点的改色', () => {
     expect(highlight?.layout).toStrictEqual(plain?.layout);
     // 登记表里学校点没有叠加项，和不改色时一样
     expect(resourceHighlightStyle(school, '#f5222d')).toStrictEqual(plain);
+  });
+});
+
+// 点的小标在某一级的 icon-offset（屏幕像素要再乘 icon-size）
+function badgeOffsetAt(layers: ReturnType<typeof overlayStyleLayers>, zoom: number): unknown {
+  const part = layers.parts.find(item => item.suffix === 'overlay-starred-badge');
+  return paintValueOf('symbol', 'icon-offset', part?.type === 'symbol' ? part.layout['icon-offset'] : null, {}, zoom);
+}
+
+// 点的小标的颜色
+function iconColorOf(layers: ReturnType<typeof overlayStyleLayers>): unknown {
+  const [part] = layers.parts;
+  return part?.type === 'symbol' ? part.paint['icon-color'] : undefined;
+}
+
+// 点伸出 [side, -up] 时小标的 icon-offset：除以小标的 icon-size 1.25
+const reachOffset = (looks: Parameters<typeof pointReach>[0], zoom: number): unknown[] => {
+  const stop = required(pointReach(looks).find(item => item.zoom === zoom), `${zoom} 级的断点`);
+  return [expect.closeTo(stop.side / 1.25, 3), expect.closeTo(-stop.up / 1.25, 3)];
+};
+
+describe('点的小标', () => {
+  const school = resource('csxhjctb_xxp', 'circle', 3);
+  const point = resource(THEMED_CODE, 'circle', 1);
+
+  it('按画出的点让开：默认 M 档在 12 级是 [4, -4]，改大、换专题后各类的形状变了时跟着挪', () => {
+    expect(badgeOffsetAt(overlayStyleLayers(school, STARRED), 12)).toStrictEqual([4, -4]);
+
+    const large = { mode: 'uniform', uniform: { size: 'XL' } } as const;
+    const enlarged = badgeOffsetAt(overlayStyleLayers(school, STARRED, large), 12);
+    expect(enlarged).toStrictEqual(reachOffset([{ shape: 'circle', size: 'XL', strokeWidth: 1 }], 12));
+    expect(enlarged).not.toStrictEqual([4, -4]);
+
+    // 换到阶段专题、未来一类改成定位针：针头往上伸得更远
+    const pinned = { theme: 'stage', themes: { stage: { items: { 未来: { shape: 'pin' as const } } } } };
+    const onTheme = badgeOffsetAt(overlayStyleLayers(point, STARRED, pinned, THEMED_STYLE), 12);
+    expect(onTheme).toStrictEqual(reachOffset(pointLooks(point, pinned, THEMED_STYLE), 12));
+    expect(onTheme).not.toStrictEqual(badgeOffsetAt(overlayStyleLayers(point, STARRED, undefined, THEMED_STYLE), 12));
+  });
+
+  it('小标的颜色：登记的，发布默认、用户覆盖依次叠上（叠加项的 badge 部分）', () => {
+    const published: ResourceStyle = {
+      ...resourceStyle(school.code),
+      symbols: { overlays: { starred: { badge: { fillColor: '#808080' } } } }
+    };
+
+    expect(iconColorOf(overlayStyleLayers(school, STARRED))).toBe('#F2A900');
+    expect(iconColorOf(overlayStyleLayers(school, STARRED, undefined, published))).toBe('#808080');
+    const override = { overlays: { starred: { badge: { fillColor: '#FF00FF' } } } };
+    expect(iconColorOf(overlayStyleLayers(school, STARRED, override, published))).toBe('#FF00FF');
   });
 });

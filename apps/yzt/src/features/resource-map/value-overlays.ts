@@ -5,6 +5,7 @@ import {
 } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import type { ResourceGeometry } from './catalog';
+import type { PointReachStop } from './labels';
 import { containsCondition, matchExpression } from './match-expression';
 import {
   maxHaloWidth,
@@ -28,8 +29,9 @@ import {
 } from './symbols';
 
 // 叠加项：按另一个字段的取值，在资源本来的符号上叠加：面上叠一条描边和一个徽标（如产业面的"空置"），填充照旧按当前的配色，
-// 命中的要素另外画；点上改色，命中的点只换填充；线不画。按 code 登记，一个资源一行。点的徽标（放在点旁边的小标）还没做。
-// 徽标每块地一个：画面稳定后按 guid 合并各片，放在看得见部分的不可达极点（overlay-badges.ts、useOverlayBadges.ts）。
+// 命中的要素另外画；点上改色（命中的点只换填充）和右上角的小标；线不画。按 code 登记，一个资源一行。
+// 面的徽标每块地一个：画面稳定后按 guid 合并各片，放在看得见部分的不可达极点（overlay-badges.ts、useOverlayBadges.ts）；
+// 点的小标画在资源的矢量数据源上，跟着点走。
 // 这里不导入样式登记表、过滤字段，它们都能导入这里，不形成导入环；条件和过滤共用 match-expression.ts 的写法
 
 /** 叠加的描边：画在图斑里面，下面衬一条白色实线，压在同色的填充上也看得见 */
@@ -66,7 +68,10 @@ export interface ValueOverlay {
   readonly separator?: string;
   /** 描边；不写是默认的描边（OVERLAY_COLOR 的 XL 档虚线），null 不画 */
   readonly outline?: OverlayOutline | null;
-  /** 徽标；不写是默认的徽标（OVERLAY_COLOR 的圆，中间是名称的第一个字），null 不画 */
+  /**
+   * 面：每块地一个徽标，不写是 OVERLAY_COLOR 的圆、中间是名称的第一个字；点：右上角的小标，不写是 OVERLAY_COLOR 的五角星、
+   * 不写字；null 不画
+   */
   readonly badge?: OverlayBadge | null;
   /** 改色（只对点）：命中的点的填充换成这个颜色；不写不改色（和描边、徽标不同，没有默认的改色） */
   readonly tint?: OverlayTint;
@@ -86,7 +91,7 @@ export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, w
 
 // 按 code 登记：同一个属性的取值不重叠，免得几个徽标叠在同一处；多值属性上取值不同的几项也会命中同一个要素，只登记一项
 // 产业面的空置（用户 2026-11-30：红色虚线外框加地块中间的徽标）：180 实测利用状态在用 873、空置 37、在建 25；
-// 产业点的 2 个空置先不标（点的徽标还没做）
+// 产业点的 2 个空置先不标，要不要标待用户定
 const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([
   ['csxhjctb_cya', [{ id: 'vacant', label: '空置', property: 'status', values: ['空置'] }]]
 ]);
@@ -142,6 +147,17 @@ export const BADGE_RADIUS = 8;
 /** 徽标上的字号（像素） */
 export const BADGE_TEXT_SIZE = 10;
 
+/** 点的小标的半径（像素），不随级别变 */
+export const POINT_BADGE_RADIUS = 5;
+
+// 点的小标不写时：叠加的红色五角星
+const DEFAULT_POINT_BADGE: OverlayBadge = { shape: 'star', color: OVERLAY_COLOR };
+
+/** 点的小标：不写时是红色五角星，null 是不画；登记的字不画（小标太小，登记检查不许写） */
+export function pointBadge(overlay: ValueOverlay): OverlayBadge | null {
+  return overlay.badge === undefined ? DEFAULT_POINT_BADGE : overlay.badge;
+}
+
 // 描边下面的衬底比描边宽 2 像素，两边各露出 1 像素白边；虚线的空隙也露出白色
 const CASING_EXTRA = 2;
 
@@ -177,7 +193,7 @@ export function overlayMatcher(overlay: ValueOverlay): (properties: Readonly<Rec
 /**
  * 一个部分的代码默认符号，编辑、覆盖和预览都按现有的符号走：描边是无填充的面，只有描边的三个字段有用；
  * 徽标是点，只有填充色有用，白色 1 像素描边；改色是点（M 档的圆、白色 1 像素描边，同点的默认样子），只有填充色有用。
- * 描边、徽标只叠在面上，改色只在点上；别的几何、不画的部分为 null
+ * 面上是描边和徽标，点上是改色和右上角的小标（徽标这个部分，半径 POINT_BADGE_RADIUS）；别的几何、不画的部分为 null
  */
 export function overlayBaseSymbol(
   geometry: ResourceGeometry,
@@ -196,6 +212,19 @@ export function overlayBaseSymbol(
           strokeWidth: 1
         }
       : null;
+  }
+  if (geometry === 'circle' && part === 'badge') {
+    const badge = pointBadge(overlay);
+    return (
+      badge && {
+        geometry: 'circle',
+        shape: badge.shape,
+        size: POINT_BADGE_RADIUS,
+        fillColor: badge.color,
+        strokeColor: '#FFFFFF',
+        strokeWidth: 1
+      }
+    );
   }
   if (geometry !== 'fill') {
     return null;
@@ -243,8 +272,8 @@ export function overlayIdOfSuffix(suffix: string): string | null {
 }
 
 /**
- * 这个叠加项在这种几何上画不画徽标：只叠在面上，徽标没登记成 null。覆盖改不出 null（徽标只有填充色能调），
- * 所以和用哪个覆盖无关；画徽标的叠加项有承载层，资源有徽标数据源
+ * 这个叠加项在这种几何上画不画面的徽标（每块地一个、走徽标数据源、有承载层）：只认面，徽标没登记成 null。
+ * 覆盖改不出 null（徽标只有填充色能调），所以和用哪个覆盖无关；点的小标画在矢量数据源上，不经过这里
  */
 export function drawsBadge(geometry: ResourceGeometry, overlay: ValueOverlay): boolean {
   return geometry === 'fill' && overlayBadge(overlay) !== null;
@@ -256,27 +285,71 @@ export interface BadgeStyle {
   readonly paint: NonNullable<SymbolLayerSpecification['paint']>;
 }
 
-/** 叠加项在矢量数据源上的图层和样式图片，加上徽标的样式；不画徽标时为 null */
+/** 叠加项在矢量数据源上的图层和样式图片，加上面的徽标的样式（画在徽标数据源上）；不画徽标、点的小标（在 parts 里）时为 null */
 export interface OverlayStyleLayers extends ResourceStyleLayers {
   readonly badge: BadgeStyle | null;
 }
 
 const NO_LAYERS: OverlayStyleLayers = { parts: [], images: {}, badge: null };
 
+// 点的小标：矢量数据源上一个 symbol 图层，过滤是命中的条件，中心在画出的点伸出的 [side, -up]（pointReach，同标注让开点）。
+// 用按级别插值的 icon-offset，不用 icon-translate（倾斜时压到点上），理由和实测见 resource-registry.md 的"点的小标"
+function pointBadgeLayers(
+  overlay: ValueOverlay,
+  badge: ResourceSymbol | null,
+  reach: readonly PointReachStop[]
+): OverlayStyleLayers {
+  if (badge?.geometry !== 'circle') {
+    return NO_LAYERS;
+  }
+  const iconSize = POINT_BADGE_RADIUS / SHAPE_BASE_RADIUS;
+  const [x, y] = shapeOffset(badge.shape);
+  // icon-offset 的单位是图片像素，乘 icon-size 才是屏幕像素
+  const at = ({ side, up }: PointReachStop): ExpressionSpecification => [
+    'literal',
+    [Number((x + side / iconSize).toFixed(3)), Number((y - up / iconSize).toFixed(3))]
+  ];
+  const offset: ExpressionSpecification =
+    reach.length === 0
+      ? ['literal', [x, y]]
+      : ['interpolate', ['linear'], ['zoom'], ...reach.flatMap(stop => [stop.zoom, at(stop)])];
+  const part: ResourceLayerPart = {
+    suffix: overlaySuffix(overlay.id, 'badge'),
+    type: 'symbol',
+    layout: {
+      'icon-image': shapeImageId(badge.shape),
+      'icon-size': iconSize,
+      'icon-offset': offset,
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    },
+    paint: {
+      'icon-color': badge.fillColor,
+      'icon-halo-color': badge.strokeWidth === 0 ? TRANSPARENT : badge.strokeColor,
+      'icon-halo-width': Number(Math.min(badge.strokeWidth, maxHaloWidth(iconSize)).toFixed(2))
+    },
+    filter: overlayCondition(overlay)
+  };
+  return { parts: [part], images: shapeImages([badge.shape]), badge: null };
+}
+
 /**
  * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：画徽标时最下面是承载层，透明的 fill、不画只供查询，
  * 画面稳定后查它求徽标的锚点；描边宽度大于 0 时是白色实线的衬底和描边两层，都内收（MVT 的外环顺时针，正偏移朝内），
  * 不压到相邻的图斑，线型是常量、实线不设（ADR 0046）。徽标的样式单独给出：SDF 形状（ADR 0159）和字都不参与碰撞，
- * 不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空，
- * 点的改色在点图层的 icon-color 里（symbols.ts 的 tintedColor），不加图层
+ * 不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。点只有右上角的小标（pointBadgeLayers，
+ * 按 reach 让开画出的点），改色在点图层的 icon-color 里（symbols.ts 的 tintedColor），不加图层；线为空
  */
 export function overlayLayers(
   geometry: ResourceGeometry,
   overlay: ValueOverlay,
   outline: ResourceSymbol | null,
-  badge: ResourceSymbol | null
+  badge: ResourceSymbol | null,
+  reach: readonly PointReachStop[] = []
 ): OverlayStyleLayers {
-  // 点的徽标（企业的小标）放在点的右上角，按画出的点的大小（labels.ts 的 pointReach）偏移、没有描边，以后在这里加
+  if (geometry === 'circle') {
+    return pointBadgeLayers(overlay, badge, reach);
+  }
   if (geometry !== 'fill') {
     return NO_LAYERS;
   }

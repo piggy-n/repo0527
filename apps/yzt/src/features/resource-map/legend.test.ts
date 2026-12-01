@@ -33,7 +33,7 @@ import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
-import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
 import { OVERLAY_COLOR, type ValueOverlay } from './value-overlays';
 
@@ -702,6 +702,16 @@ describe('专题的图例', () => {
   });
 });
 
+// 点上不写徽标的叠加项：默认的小标，叠加红的五角星，半径 5、白色 1 像素描边
+const RED_STAR: LegendSwatch = {
+  geometry: 'circle',
+  shape: 'star',
+  fill: OVERLAY_COLOR,
+  stroke: '#FFFFFF',
+  radius: 5,
+  strokeWidth: 1
+};
+
 describe('叠加项的图例', () => {
   const OVERLAID = buildCatalog([
     {
@@ -740,14 +750,16 @@ describe('叠加项的图例', () => {
     badge: { shape: 'circle', fill: OVERLAY_COLOR, stroke: '#FFFFFF', strokeWidth: 1 }
   };
 
-  it('三种条目（统一符号、按取值、地类）都带上叠加项；没登记的资源、线和点没有这个字段', () => {
+  it('三种条目（统一符号、按取值、地类）都带上叠加项；没登记的资源、线没有这个字段，点上的空置是默认的红色五角星', () => {
     const vacant = { id: 'vacant', label: '空置', swatch: VACANT_SWATCH, excluded: false };
 
     expect(overlaidEntry('bgdc_ccwjq')).toMatchObject({ kind: 'symbol', overlays: [vacant] });
     expect(overlaidEntry('bgdc_dltb')).toMatchObject({ kind: 'landuse', overlays: [vacant] });
     expect(overlaidEntry(THEMED_CODE)).toMatchObject({ kind: 'values', overlays: [vacant, { id: 'akind' }] });
     expect('overlays' in overlaidEntry('csxhjctb_hydl')).toBe(false);
-    expect('overlays' in overlaidEntry('csxhjctb_tyhdp')).toBe(false);
+    expect(overlaidEntry('csxhjctb_tyhdp').overlays).toStrictEqual([
+      { id: 'vacant', label: '空置', swatch: RED_STAR, excluded: false }
+    ]);
     expect('overlays' in legendEntry(resourceOf('bgdc_ccwjq'), 2022, undefined)).toBe(false);
   });
 
@@ -811,7 +823,7 @@ describe('点的叠加项的图例', () => {
   const overlaysIn = (override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
     legendEntry(school, 2025, override, filter, overlaysOf).overlays ?? [];
 
-  it('改色一行是改过颜色的圆点（M 档、白色 1 像素描边），跟着覆盖换颜色；没有改色的叠加项在点上不列', () => {
+  it('改色一行是改过颜色的圆点（M 档、白色 1 像素描边），跟着覆盖换颜色；没有改色的叠加项是小标（不写时是红色五角星）', () => {
     expect(overlaysIn()).toStrictEqual([
       {
         id: 'greyed',
@@ -824,7 +836,8 @@ describe('点的叠加项的图例', () => {
         label: '幼托',
         swatch: { geometry: 'circle', shape: 'circle', fill: '#808080', stroke: '#FFFFFF', radius: 4, strokeWidth: 1 },
         excluded: false
-      }
+      },
+      { id: 'vacant', label: '空置', swatch: RED_STAR, excluded: false }
     ]);
     const [greyed] = overlaysIn({ overlays: { greyed: { tint: { fillColor: '#000000' } } } });
     expect(greyed?.swatch).toMatchObject({ fill: '#000000' });
@@ -835,7 +848,27 @@ describe('点的叠加项的图例', () => {
 
     expect(faded).toStrictEqual([
       ['greyed', false],
-      ['nursery', true]
+      ['nursery', true],
+      ['vacant', false]
     ]);
+  });
+
+  it('小标一行是登记的小标（半径 5），跟着覆盖换颜色；同一项既改色又有小标时预览是改过颜色的点', () => {
+    const both: ValueOverlay = { ...STARRED, id: 'both', label: '两样', tint: { color: '#808080' } };
+    const starredIn = (override?: ResourceSymbolOverride) =>
+      legendEntry(school, 2025, override, {}, testOverlaysOf({ csxhjctb_xxp: [STARRED, both] })).overlays ?? [];
+    const [starred, mixed] = starredIn();
+
+    expect(starred?.swatch).toStrictEqual({
+      geometry: 'circle',
+      shape: 'star',
+      fill: '#F2A900',
+      stroke: '#FFFFFF',
+      radius: 5,
+      strokeWidth: 1
+    });
+    expect(mixed?.swatch).toMatchObject({ shape: 'circle', fill: '#808080', radius: 4 });
+    const [changed] = starredIn({ overlays: { starred: { badge: { fillColor: '#FF00FF' } } } });
+    expect(changed?.swatch).toMatchObject({ shape: 'star', fill: '#FF00FF' });
   });
 });

@@ -4,7 +4,7 @@ import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './ValueLegend.module.scss';
 
 /**
- * 资源下面的叠加项（如"空置"）：一行一项，符号按几何画（面是透明的面、叠加的描边、中间的徽标，点是改过颜色的点），样子同子图例的一类；
+ * 资源下面的叠加项（如"空置"）：一行一项，符号按几何画（面是透明的面、叠加的描边、中间的徽标，点是改过颜色的点或小标），样子同子图例的一类；
  * 点击交给上层打开样式设置、聚焦这一项。过滤把命中的取值都滤掉时淡显，同过滤掉的类别
  */
 export const OverlayLegend = defineComponent({
