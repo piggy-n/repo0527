@@ -1,10 +1,9 @@
-import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
-import { ElIcon, ElTooltip } from 'element-plus';
+import { ElTooltip } from 'element-plus';
 import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
-import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { FeatureRecord } from '../api';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
@@ -19,13 +18,10 @@ import {
 } from '../feature-query';
 import { type CandidateList, type FeaturePick, hasMorePages, type MoreStatus } from '../composables/useFeaturePick';
 import styles from './FeatureDetailPanel.module.scss';
+import { errorMessage, PanelNotice, PanelState } from './PanelNotice';
 
 // 候选列表每行的高度（像素），和样式里的一致；框选可能有几千行，只渲染看得见的（ADR 0049 第 4 节）
 const CANDIDATE_HEIGHT = 34;
-
-type NoticeTone = 'info' | 'warning' | 'error';
-
-const NOTICE_ICONS: Readonly<Record<NoticeTone, IconName>> = { info: 'info', warning: 'warning', error: 'warning' };
 
 // 不能查详情的资源（ADR 0047）：说明不常显，放进说明行后面图标的提示，悬停或键盘聚焦时显示，读屏名称是同一句
 const UNSUPPORTED_TIP = '这个资源暂不支持查询完整信息，下面是地图上的属性';
@@ -39,10 +35,6 @@ const renderUnsupportedHint = () => (
   </ElTooltip>
 );
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : '未知错误';
-}
-
 // 候选的数量：后端的有总数；框选用渲染要素的是松手时的快照，不说"共"（ADR 0049 第 2 节）。过滤着时（ADR 0173）后端的总数是
 // 筛之前的：全部筛完了才写"共"，没筛完写筛出的和还没筛的（说明行一行放得下，320 宽的面板里不省略）
 function countOf({ mode, candidates, pages }: CandidateList): string {
@@ -54,46 +46,6 @@ function countOf({ mode, candidates, pages }: CandidateList): string {
     return `共 ${pages.total} 个，已列出 ${candidates.length} 个`;
   }
   return mode === 'box' ? `地图上已画出的 ${candidates.length} 个` : `共 ${candidates.length} 个`;
-}
-
-// 提示条：说明、警告、出错，可以带一个操作（如重试）；和别的按条件出现的块并列时给 key
-function renderNotice(
-  tone: NoticeTone,
-  text: string,
-  action?: { readonly label: string; readonly run: () => void },
-  key?: string
-) {
-  return (
-    <div
-      key={key}
-      class={[styles.notice, styles[tone]]}
-      role={tone === 'error' ? 'alert' : undefined}
-      data-notice={tone}
-    >
-      <SvgIcon class={styles.noticeIcon} name={NOTICE_ICONS[tone]} size={14} />
-      <span class={styles.noticeText}>{text}</span>
-      {action && (
-        <button type="button" class={styles.link} onClick={action.run}>
-          {action.label}
-        </button>
-      )}
-    </div>
-  );
-}
-
-// 居中的状态：识别中、加载中、没有结果
-function renderState(text: string, options: { readonly loading?: boolean; readonly hint?: string } = {}) {
-  return (
-    <div class={styles.state}>
-      {options.loading && (
-        <ElIcon class={['is-loading', styles.spinner]}>
-          <Loading />
-        </ElIcon>
-      )}
-      <span>{text}</span>
-      {options.hint && <span class={styles.hint}>{options.hint}</span>}
-    </div>
-  );
 }
 
 // 标题（区块标题的规格）和下面一行灰色的说明；操作放在标题右边，说明图标紧跟说明
@@ -207,7 +159,14 @@ export const FeatureDetailPanel = defineComponent({
         return null;
       }
       if (more.kind === 'failed') {
-        return renderNotice('error', `加载失败：${messageOf(more.error)}`, { label: '重试', run: props.pick.loadMore });
+        return (
+          <PanelNotice
+            tone="error"
+            text={`加载失败：${errorMessage(more.error)}`}
+            action="重试"
+            onAction={props.pick.loadMore}
+          />
+        );
       }
       const loading = more.kind === 'loading';
       return (
@@ -226,10 +185,10 @@ export const FeatureDetailPanel = defineComponent({
       return (
         <>
           {renderTitle(mode === 'box' ? `框选 · ${name}` : name, `${target.year} · ${countOf(list)}`)}
-          {mode === 'box' &&
-            pages &&
+          {mode === 'box' && pages && (
             // 低级别的瓦片可能不带 guid，批量高亮匹配不到（docs/archive/migration.md"框选的实测"）
-            renderNotice('info', '低级别下地图上可能看不到高亮，放大到 14 级以上可以看到')}
+            <PanelNotice tone="info" text="低级别下地图上可能看不到高亮，放大到 14 级以上可以看到" />
+          )}
           <div
             ref={containerProps.ref}
             class={styles.scroller}
@@ -265,15 +224,19 @@ export const FeatureDetailPanel = defineComponent({
         case 'unsupported':
           return renderRows(code, candidate.properties);
         case 'failed':
-          return renderNotice('error', `详情加载失败：${messageOf(status.error)}`, {
-            label: '重试',
-            run: props.pick.retry
-          });
+          return (
+            <PanelNotice
+              tone="error"
+              text={`详情加载失败：${errorMessage(status.error)}`}
+              action="重试"
+              onAction={props.pick.retry}
+            />
+          );
         case 'loading':
         case undefined:
           break;
       }
-      return detailLoading.value ? renderState('正在加载详情…', { loading: true }) : null;
+      return detailLoading.value ? <PanelState text="正在加载详情…" loading /> : null;
     };
 
     const renderDetail = (candidate: PickCandidate, canGoBack: boolean) => {
@@ -313,7 +276,7 @@ export const FeatureDetailPanel = defineComponent({
       return (
         <>
           {renderTitle(title, `${resource.name} · ${year}`, actions, unsupported ? renderUnsupportedHint() : undefined)}
-          {alert !== null && renderNotice('warning', alert, undefined, 'alert')}
+          {alert !== null && <PanelNotice key="alert" tone="warning" text={alert} />}
           <Fragment key="body">{renderDetailBody(candidate)}</Fragment>
         </>
       );
@@ -325,17 +288,17 @@ export const FeatureDetailPanel = defineComponent({
         case 'idle':
           break;
         case 'identifying':
-          return identifying.value ? renderState('正在识别…', { loading: true }) : null;
+          return identifying.value ? <PanelState text="正在识别…" loading /> : null;
         case 'empty':
-          return renderState('这里没有可查询的要素', { hint: '点在勾选的资源上，或放大地图后再点' });
+          return <PanelState text="这里没有可查询的要素" hint="点在勾选的资源上，或放大地图后再点" />;
         case 'failed': {
-          const text = `${state.target?.resource.name ?? ''}识别失败：${messageOf(state.error)}`;
-          return renderNotice('error', text, { label: '重试', run: props.pick.retry });
+          const text = `${state.target?.resource.name ?? ''}识别失败：${errorMessage(state.error)}`;
+          return <PanelNotice tone="error" text={text} action="重试" onAction={props.pick.retry} />;
         }
         case 'too-many': {
           const { estimate, target } = state;
           const text = `框里约 ${estimate} 个${target.resource.name}，超过 ${BOX_ESTIMATE_LIMIT} 个，没有查询。请缩小框选范围后再试`;
-          return renderNotice('warning', text);
+          return <PanelNotice tone="warning" text={text} />;
         }
         case 'too-complex': {
           // ADR 0051 第 4 节：单击是线、点的容差框和区划求交，放大后容差框变小
@@ -344,7 +307,7 @@ export const FeatureDetailPanel = defineComponent({
             state.mode === 'box'
               ? `这里的区划边界太复杂，没法和框选范围一起查询${name}。请缩小框选范围，或者放大地图后再试`
               : `这里的区划边界太复杂，没法和点击的位置一起查询${name}。请放大地图后再试`;
-          return renderNotice('warning', text);
+          return <PanelNotice tone="warning" text={text} />;
         }
         case 'candidates':
           return renderCandidates(state.list, state.more);

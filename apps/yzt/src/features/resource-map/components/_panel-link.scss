@@ -1,0 +1,25 @@
+// 点选、搜索的面板里的文字链接（返回列表、显示没有值的字段、重试、加载更多），各个面板和提示条用同一份
+@mixin text-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-primary);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary-border-hover);
+  }
+
+  &:disabled {
+    color: var(--color-text-placeholder);
+    cursor: not-allowed;
+  }
+}
