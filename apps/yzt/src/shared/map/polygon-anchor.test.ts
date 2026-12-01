@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
-import type { Polygon, Position } from 'geojson';
+import type { BBox, Polygon, Position } from 'geojson';
 import { describe, expect, it, vi } from 'vitest';
 import type { LngLat } from '@mx/map-core';
 import { required } from '../testing/required';
@@ -267,5 +267,52 @@ describe('placeAnchor', () => {
     const frame = frameOf(view, 'box');
     const placed = placeAnchor(merged, frame, null);
     expect(placeAnchor(merged, frame, placed)).toBe(placed);
+  });
+
+  it('算看得见的范围出错（和区划求交抛错）时不放，不抛', () => {
+    const frame: AnchorFrame = {
+      ...frameOf([117, 33, WEST + (EAST - WEST) / 5, 35], 'box'),
+      visibleArea: () => {
+        throw new Error('退化的区划');
+      }
+    };
+    expect(placeAnchor(merged, frame, null)).toBeNull();
+  });
+
+  it('看得见的范围只要这块地附近：给的外包框盖住这块地，不比它大很多', () => {
+    const nears: BBox[] = [];
+    const frame: AnchorFrame = {
+      ...frameOf([117, 33, WEST + (EAST - WEST) / 5, 35], 'box'),
+      visibleArea: near => {
+        nears.push(near);
+        return rectangle(117, 33, WEST + (EAST - WEST) / 5, 35);
+      }
+    };
+    placeAnchor(merged, frame, null);
+    const [near] = nears;
+    const [west = 0, south = 0, east = 0, north = 0] = required(near, '外包框');
+    expect(west).toBeLessThanOrEqual(WEST);
+    expect(east).toBeGreaterThanOrEqual(EAST);
+    expect(south).toBeLessThanOrEqual(SOUTH);
+    expect(north).toBeGreaterThanOrEqual(NORTH);
+    expect(east - west).toBeLessThan((EAST - WEST) * 1.01);
+  });
+
+  it('交集里的极点只因为离区划的边太近看不见：挪开后看得见、还在交集里就放在挪开的位置，否则不放', () => {
+    // 看得见的范围是左边 1/5 竖条，但离竖条右边 1/8 块宽以内算看不见（像区划的边）：竖条中线上的极点看不见
+    const stripEast = WEST + (EAST - WEST) / 5;
+    const margin = (EAST - WEST) / 8;
+    const base = frameOf([117, 33, stripEast, 35], 'box');
+    const visible = ([lng, lat]: LngLat) => base.visible([lng, lat]) && lng <= stripEast - margin;
+    const moved: LngLat = [stripEast - margin * 1.5, (SOUTH + NORTH) / 2];
+    const frame: AnchorFrame = { ...base, visible, clear: () => moved };
+    expect(placeAnchor(merged, frame, null)).toBe(moved);
+
+    // 挪出了这块地（交集），即使那里看得见
+    const outside: LngLat = [WEST - margin, (SOUTH + NORTH) / 2];
+    const outsideFrame: AnchorFrame = { ...frame, visible: lngLat => lngLat === outside, clear: () => outside };
+    expect(placeAnchor(merged, outsideFrame, null)).toBeNull();
+    // 挪不开
+    expect(placeAnchor(merged, { ...frame, clear: () => null }, null)).toBeNull();
   });
 });

@@ -1,7 +1,14 @@
+import { bboxClip } from '@turf/bbox-clip';
 import type { BBox, Polygon } from 'geojson';
-import type { LngLat, PickResult, ScreenBox, ScreenPoint, ToolView } from '@mx/map-core';
+import type { LngLat, PickResult, RenderedFeature, ScreenBox, ScreenPoint, ToolView } from '@mx/map-core';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
-import { clipToScope, type RegionScope, scopeContains, scopeEdgesNear } from '@/shared/map/region/region-scope';
+import {
+  clipToScope,
+  type RegionScope,
+  scopeContains,
+  type ScopeEdge,
+  scopeEdgesNear
+} from '@/shared/map/region/region-scope';
 import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS, type UnionBudget } from './overlay-badges';
 import { BADGE_RADIUS } from './value-overlays';
 
@@ -87,12 +94,43 @@ export function visibleGround({ from, to }: ScreenBox, pick: GroundPick): Polygo
   return { type: 'Polygon', coordinates: [ring] };
 }
 
-// 屏幕上一点到线段的距离
-function segmentDistance(point: ScreenPoint, a: ScreenPoint, b: ScreenPoint): number {
+// 屏幕上线段离一点最近的地方
+function closestOnSegment(point: ScreenPoint, a: ScreenPoint, b: ScreenPoint): ScreenPoint {
   const [dx, dy] = [b.x - a.x, b.y - a.y];
   const squared = dx * dx + dy * dy;
   const t = squared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / squared));
-  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
+/** 线段（经纬度）裁到矩形里（Liang–Barsky）；不经过矩形时为 null */
+export function clipEdge([[x1 = 0, y1 = 0], [x2 = 0, y2 = 0]]: ScopeEdge, [west, south, east, north]: BBox) {
+  const [dx, dy] = [x2 - x1, y2 - y1];
+  let [enter, leave] = [0, 1];
+  const sides = [
+    [-dx, x1 - west],
+    [dx, east - x1],
+    [-dy, y1 - south],
+    [dy, north - y1]
+  ] as const;
+  for (const [step, room] of sides) {
+    if (step === 0) {
+      if (room < 0) {
+        return null;
+      }
+      continue;
+    }
+    const t = room / step;
+    if (step < 0) {
+      enter = Math.max(enter, t);
+    } else {
+      leave = Math.min(leave, t);
+    }
+    if (enter > leave) {
+      return null;
+    }
+  }
+  const at = (t: number): LngLat => [x1 + t * dx, y1 + t * dy];
+  return [at(enter), at(leave)] as const;
 }
 
 const SQUARE_CORNERS = [
@@ -102,27 +140,63 @@ const SQUARE_CORNERS = [
   [-1, 1]
 ] as const;
 
-// 区划的边在屏幕上离这一点不近于 BADGE_INSET：以它为中心、边长两倍 BADGE_INSET 的方框四角拾取到的地面，外包框里的边
-// 投影到屏幕上量距离。有一角是天空、边的端点投影不到时算太近
-function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionScope, point: ScreenPoint): boolean {
+// 屏幕上最近的区划边：离多远、最近的地方；附近没有边时为 null
+interface EdgeClearance {
+  readonly distance: number;
+  readonly from: ScreenPoint;
+}
+
+// 以这一点为中心、边长两倍 BADGE_INSET 的方框四角拾取地面，外包框里的区划边先裁到外包框里（裁掉的部分可能在相机背后，
+// MapLibre 投影相机背后的点给的是替代点），再投影到屏幕上量距离。有一角是天空、端点投影不到时算压在边上（距离 0）
+function edgeClearance(
+  view: Pick<ToolView, 'project' | 'pick'>,
+  scope: RegionScope,
+  point: ScreenPoint
+): EdgeClearance | null {
   const corners = SQUARE_CORNERS.map(([dx, dy]) =>
     groundAt(at => view.pick(at, { ground: true }), { x: point.x + dx * BADGE_INSET, y: point.y + dy * BADGE_INSET })
   );
   if (corners.some(corner => corner === null)) {
-    return false;
+    return { distance: 0, from: point };
   }
   const lngs = corners.map(corner => corner?.[0] ?? 0);
   const lats = corners.map(corner => corner?.[1] ?? 0);
   const box: BBox = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
-  return scopeEdgesNear(scope, box).every(([[x1 = 0, y1 = 0], [x2 = 0, y2 = 0]]) => {
-    const [a, b] = [view.project([x1, y1]), view.project([x2, y2])];
-    return a !== null && b !== null && segmentDistance(point, a, b) >= BADGE_INSET;
-  });
+  let nearest: EdgeClearance | null = null;
+  for (const edge of scopeEdgesNear(scope, box)) {
+    const clipped = clipEdge(edge, box);
+    if (!clipped) {
+      continue;
+    }
+    const [a, b] = [view.project(clipped[0]), view.project(clipped[1])];
+    if (!a || !b) {
+      return { distance: 0, from: point };
+    }
+    const from = closestOnSegment(point, a, b);
+    const distance = Math.hypot(point.x - from.x, point.y - from.y);
+    if (!nearest || distance < nearest.distance) {
+      nearest = { distance, from };
+    }
+  }
+  return nearest;
+}
+
+// 区划的边在屏幕上离这一点不近于 BADGE_INSET
+function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionScope, point: ScreenPoint): boolean {
+  const clearance = edgeClearance(view, scope, point);
+  return clearance === null || clearance.distance >= BADGE_INSET;
+}
+
+// 看得见的地面裁到一块地附近；什么都不剩时为 null
+function groundNear(ground: Polygon, near: BBox): Polygon | null {
+  const { geometry } = bboxClip(ground, near);
+  return geometry.type === 'Polygon' && geometry.coordinates.length > 0 ? geometry : null;
 }
 
 /**
  * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里并且离区划的边不近于 BADGE_INSET（徽标不压到区划外的遮罩下面）
- * 的点看得见，按点的对象记下；看得见的范围是内缩框里拾取到的地面（visibleGround），再和区划求交，只在要用时算
+ * 的点看得见，按点的对象记下；看得见的范围是内缩框里拾取到的地面（visibleGround，只算一次），裁到给的那块地附近再和区划求交
+ * （三维看到地平线时地面能有上百公里宽，整个和区划求交要上百毫秒）；离区划的边太近的点沿最近那条边的法向往区划里挪开
  */
 export function badgeFrame(
   view: Pick<ToolView, 'project' | 'pick'>,
@@ -142,6 +216,16 @@ export function badgeFrame(
       (scope === null || (contains(scope, lngLat) && clearOfEdges(view, scope, point)))
     );
   };
+  const ground = once(() => {
+    if (!fits) {
+      return null;
+    }
+    const inner: ScreenBox = {
+      from: { x: BADGE_INSET, y: BADGE_INSET },
+      to: { x: width - BADGE_INSET, y: height - BADGE_INSET }
+    };
+    return visibleGround(inner, at => view.pick(at, { ground: true }));
+  });
   return {
     zoom,
     visible: lngLat => {
@@ -157,27 +241,62 @@ export function badgeFrame(
       const [from, to] = [project(a), project(b)];
       return from && to ? Math.hypot(to.x - from.x, to.y - from.y) : Infinity;
     },
-    visibleArea: once(() => {
-      if (!fits) {
+    visibleArea: near => {
+      const whole = ground();
+      const area = whole && groundNear(whole, near);
+      if (!area) {
         return null;
       }
-      const inner: ScreenBox = {
-        from: { x: BADGE_INSET, y: BADGE_INSET },
-        to: { x: width - BADGE_INSET, y: height - BADGE_INSET }
-      };
-      const ground = visibleGround(inner, at => view.pick(at, { ground: true }));
-      if (!ground) {
+      return scope ? clipToScope(area, scope) : area;
+    },
+    clear: lngLat => {
+      if (scope === null) {
+        return lngLat;
+      }
+      const point = project(lngLat);
+      if (point === null) {
         return null;
       }
-      return scope ? clipToScope(ground, scope) : ground;
-    })
+      const clearance = edgeClearance(view, scope, point);
+      if (clearance === null || clearance.distance >= BADGE_INSET) {
+        return lngLat;
+      }
+      const { distance, from } = clearance;
+      if (distance === 0) {
+        return null;
+      }
+      // 挪到离边 BADGE_INSET 再多半个像素
+      const scale = (BADGE_INSET + 0.5) / distance;
+      return groundAt(at => view.pick(at, { ground: true }), {
+        x: from.x + (point.x - from.x) * scale,
+        y: from.y + (point.y - from.y) * scale
+      });
+    }
   };
 }
 
 /**
- * 整屏查一次承载层画出的命中图斑（只查承载层，MapLibre 不解码别的图层的要素），求出下一轮的锚点；没有要放徽标的资源时
- * 不查，是 NO_ANCHORS
+ * 整屏查一次承载层画出的命中图斑，带几何（只查承载层，MapLibre 不解码别的图层的要素）；没有要放徽标的资源时不查，是空的
  */
+export function queryHitFeatures(
+  view: Pick<ToolView, 'queryRendered'>,
+  targets: readonly BadgeTarget[],
+  { width, height }: CanvasSize
+): readonly RenderedFeature[] {
+  if (targets.length === 0) {
+    return [];
+  }
+  return view.queryRendered(
+    { from: { x: 0, y: 0 }, to: { x: width, y: height } },
+    {
+      sources: [...new Set(targets.map(({ sourceId }) => sourceId))],
+      layers: targets.flatMap(({ hitLayerIds }) => hitLayerIds),
+      withGeometry: true
+    }
+  );
+}
+
+/** 整屏查一次承载层（queryHitFeatures），求出下一轮的锚点；没有要放徽标的资源时不查，是 NO_ANCHORS */
 export function renderedBadgeAnchors(
   view: Pick<ToolView, 'queryRendered'>,
   input: RenderedBadgesInput
@@ -186,13 +305,6 @@ export function renderedBadgeAnchors(
   if (targets.length === 0) {
     return NO_ANCHORS;
   }
-  const features = view.queryRendered(
-    { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } },
-    {
-      sources: [...new Set(targets.map(({ sourceId }) => sourceId))],
-      layers: targets.flatMap(({ hitLayerIds }) => hitLayerIds),
-      withGeometry: true
-    }
-  );
+  const features = queryHitFeatures(view, targets, size);
   return nextBadgeAnchors({ previous, placedIn, targets, features, frame, ...(budget ? { budget } : {}) });
 }

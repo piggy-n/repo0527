@@ -1,11 +1,11 @@
 // @vitest-environment node
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
-import type { Polygon } from 'geojson';
+import type { BBox, Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
 import type { LngLat, PickResult, RenderedFeature, RenderedQueryOptions, ScreenBox, ScreenPoint } from '@mx/map-core';
 import { required } from '@/shared/testing/required';
-import { type BadgeTarget, NO_ANCHORS } from './overlay-badges';
-import { BADGE_INSET, badgeFrame, renderedBadgeAnchors } from './rendered-badges';
+import { type BadgeTarget, NO_ANCHORS, unionBudget } from './overlay-badges';
+import { BADGE_INSET, badgeFrame, clipEdge, renderedBadgeAnchors } from './rendered-badges';
 
 const ZOOM = 15;
 const DEGREES_PER_PIXEL = 360 / (512 * 2 ** ZOOM);
@@ -72,6 +72,9 @@ function flatView(features: readonly RenderedFeature[] = [], horizon = -Infinity
 
 const SIZE = { width: 1000, height: 600 };
 
+// 盖住整个画面的外包框：看得见的范围不裁
+const WHOLE: BBox = [117, 33, 119, 35];
+
 describe('badgeFrame', () => {
   it('离画布边不到 BADGE_INSET 的点看不见；有区划时还要在区划里', () => {
     const { view } = flatView();
@@ -85,7 +88,7 @@ describe('badgeFrame', () => {
     expect(scoped.visible(at(200, 300))).toBe(true);
     expect(scoped.visible(at(600, 300))).toBe(false);
     // 看得见的范围是内缩框和区划的交集
-    const area = required(scoped.visibleArea(), '看得见的范围');
+    const area = required(scoped.visibleArea(WHOLE), '看得见的范围');
     expect(booleanPointInPolygon([...at(200, 300)], area)).toBe(true);
     expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
   });
@@ -110,24 +113,78 @@ describe('badgeFrame', () => {
     const narrow = { width: 2 * BADGE_INSET, height: 600 };
     const tiny = badgeFrame(flatView().view, { size: narrow, zoom: ZOOM, scope: null });
     expect(tiny.visible(at(BADGE_INSET, 300))).toBe(false);
-    expect(tiny.visibleArea()).toBeNull();
-    expect(badgeFrame(flatView([], Infinity).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea()).toBeNull();
+    expect(tiny.visibleArea(WHOLE)).toBeNull();
+    expect(badgeFrame(flatView([], Infinity).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea(WHOLE)).toBeNull();
+  });
+
+  it('看得见的范围只取给的外包框附近（三维看到地平线时地面很大，不整个和区划求交）', () => {
+    const frame = badgeFrame(flatView().view, { size: SIZE, zoom: ZOOM, scope: null });
+    const [west, north] = at(100, 100);
+    const [east, south] = at(200, 200);
+    const area = required(frame.visibleArea([west, south, east, north]), '看得见的范围');
+    expect(booleanPointInPolygon([...at(150, 150)], area)).toBe(true);
+    expect(booleanPointInPolygon([...at(300, 300)], area)).toBe(false);
+    // 外包框整个在画面外
+    expect(frame.visibleArea([100, 10, 101, 11])).toBeNull();
+  });
+
+  it('区划的边伸到相机背后：先裁到这一点附近再投影，按画出来的边量距离', () => {
+    // 区划是屏幕上 x < 302.5 的一大块，右边是竖直的长边，南端伸到屏幕 y = 5000；屏幕 y > 3000 的点在相机背后，
+    // 投影给的是替代点（MapLibre 6.12 墨卡托的做法），整条边按端点连线量，离 (300, 560) 远得多
+    const { view } = flatView();
+    const behind: typeof view = {
+      ...view,
+      project: lngLat => {
+        const point = view.project(lngLat);
+        return point.y > 3000 ? { x: -468.6, y: 1200 } : point;
+      }
+    };
+    const scope = rectangle(...at(-1000, 5000), ...at(302.5, -1000));
+    const frame = badgeFrame(behind, { size: SIZE, zoom: ZOOM, scope });
+    expect(frame.visible(at(300, 560))).toBe(false);
+    expect(frame.visible(at(290, 560))).toBe(true);
   });
 
   it('三维上方是天空：看得见的范围从两边往下第一个拾取得到地面的点起，再和区划求交', () => {
     const scope = rectangle(...at(0, 600), ...at(400, 0));
     const frame = badgeFrame(flatView([], 200).view, { size: SIZE, zoom: ZOOM, scope });
-    const area = required(frame.visibleArea(), '看得见的范围');
+    const area = required(frame.visibleArea(WHOLE), '看得见的范围');
     expect(booleanPointInPolygon([...at(200, 300)], area)).toBe(true);
     expect(booleanPointInPolygon([...at(200, 198)], area)).toBe(false);
     expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
   });
 });
 
+describe('clipEdge', () => {
+  const box: BBox = [0, 0, 10, 10];
+
+  it('穿过矩形的裁到矩形边上，在矩形里的不变', () => {
+    expect(clipEdge([[-5, 5], [15, 5]], box)).toStrictEqual([
+      [0, 5],
+      [10, 5]
+    ]);
+    expect(clipEdge([[2, 2], [3, 8]], box)).toStrictEqual([
+      [2, 2],
+      [3, 8]
+    ]);
+    expect(clipEdge([[5, -10], [5, 20]], box)).toStrictEqual([
+      [5, 0],
+      [5, 10]
+    ]);
+  });
+
+  it('不经过矩形的为 null，包括从矩形一角外擦过的', () => {
+    expect(clipEdge([[11, 0], [11, 10]], box)).toBeNull();
+    expect(clipEdge([[5, 16], [16, 5]], box)).toBeNull();
+  });
+});
+
 // 第一轮：在这一刻的画面里放
 function firstRound(view: ReturnType<typeof flatView>['view'], targets: readonly BadgeTarget[], scope: Polygon | null) {
   const frame = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope });
-  return renderedBadgeAnchors(view, { previous: NO_ANCHORS, placedIn: null, targets, size: SIZE, frame });
+  // 不限预算：结果不随机器快慢变
+  const budget = unionBudget(Infinity);
+  return renderedBadgeAnchors(view, { previous: NO_ANCHORS, placedIn: null, targets, size: SIZE, frame, budget });
 }
 
 describe('renderedBadgeAnchors', () => {
@@ -161,6 +218,27 @@ describe('renderedBadgeAnchors', () => {
     expect(x).toBeLessThan(400);
     expect(x).toBeGreaterThan(320);
     expect(y).toBeGreaterThan(250);
+  });
+
+  it('区划里只露出窄窄一条（15 像素宽）：交集的极点离区划边太近，往区划里挪开后放下', () => {
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(385, 450), ...at(600, 250)) };
+    const { view } = flatView([straddling]);
+
+    const anchors = firstRound(view, [TARGET], scope);
+    const [point] = required(anchors.get(TARGET.code), '资源的锚点').data.features;
+    const [lng = 0, lat = 0] = required(point, '徽标').geometry.coordinates;
+    const { x } = view.project([lng, lat]);
+    expect(x).toBeGreaterThanOrEqual(385);
+    expect(x).toBeLessThanOrEqual(400 - BADGE_INSET);
+  });
+
+  it('区划里露出的不到徽标半径：挪开后出了这块地，不放', () => {
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(395, 450), ...at(600, 250)) };
+    const { view } = flatView([straddling]);
+
+    expect(firstRound(view, [TARGET], scope).get(TARGET.code)?.data.features).toStrictEqual([]);
   });
 
   it('三维下边也拾取不到地面、整块的极点在区划外：不放', () => {
