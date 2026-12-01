@@ -1,7 +1,7 @@
 import type { FieldFormat } from './field-format';
 
 // 点选详情的字段：按 code 登记，一个资源一行（标题和分类字段、字段的先后和叫法、必显、格式、附注、隐藏的字段、
-// 标题下面的警示条）。登记了的资源，列出的字段排在前面，没列出的按接口返回的顺序接在后面，不做白名单；没登记的资源照
+// 标题下面的警示条、搜索的字段）。登记了的资源，列出的字段排在前面，没列出的按接口返回的顺序接在后面，不做白名单；没登记的资源照
 // ADR 0047 第 3 节，字段按接口返回的顺序，名称查三调的字段名表。叫法由人确认后再登记；标题字段要是瓦片里有的（14 级以上候选用瓦片的属性）
 
 /** 值下面灰色的附注：另一个字段的值，前后可以加字（成立日期下面的"成立 7 年"） */
@@ -33,6 +33,14 @@ export interface DetailAlert {
   readonly values: readonly string[];
 }
 
+/** 要素搜索的字段：属性名，小写，都要在 fields 里、写了叫法（搜索框的提示用） */
+export interface SearchSpec {
+  /** 名称：按包含查 */
+  readonly name: string;
+  /** 统一社会信用代码：输入是 18 位代码时按它精确查；不写时都按名称查 */
+  readonly code?: string;
+}
+
 /** 一个资源的详情字段 */
 export interface DetailSpec {
   /** 名称（详情的标题、候选每行的名称）：按顺序取第一个有值的 */
@@ -45,6 +53,8 @@ export interface DetailSpec {
   readonly hidden?: readonly string[];
   /** 警示条；不写时没有 */
   readonly alert?: DetailAlert;
+  /** 要素搜索（全省，不按区划）；不写时这个资源不能搜 */
+  readonly search?: SearchSpec;
 }
 
 /** 资源的详情字段，按 code：登记表的是 detailSpecOf，开发页的样例可以换成自己的登记 */

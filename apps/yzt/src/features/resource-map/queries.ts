@@ -1,14 +1,24 @@
-import { skipToken, useQuery } from '@tanstack/vue-query';
+import { type InfiniteData, type Query, skipToken, useInfiniteQuery, useQuery } from '@tanstack/vue-query';
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
-import { type FeatureDetail, fetchFeatureDetail, fetchResourceMinZooms, fetchResourceTree } from './api';
+import {
+  type FeatureDetail,
+  type FeatureRecord,
+  fetchFeatureDetail,
+  fetchResourceMinZooms,
+  fetchResourceTree,
+  type SearchCondition,
+  searchFeatures
+} from './api';
 import { buildCatalog } from './catalog';
+import { FILTER_SCAN_PAGES } from './feature-query';
 import type { ResourceMinZooms } from './min-zooms';
 
 /** 资源图层的 query key 只在这里拼 */
 export const resourceMapKeys = {
   all: ['resource-map'] as const,
   tree: () => [...resourceMapKeys.all, 'tree'] as const,
-  featureDetail: (layerCode: string, guid: string) => [...resourceMapKeys.all, 'feature', layerCode, guid] as const
+  featureDetail: (layerCode: string, guid: string) => [...resourceMapKeys.all, 'feature', layerCode, guid] as const,
+  search: (layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
 };
 
 interface CatalogSources {
@@ -61,6 +71,83 @@ export function useFeatureDetailQuery(feature: MaybeRefOrGetter<FeatureKey | nul
         queryFn,
         // 缓存里只存详情，读出时标上要素
         select: (detail: FeatureDetail): FeatureDetailEntry => ({ feature: key ?? { layerCode: '', guid: '' }, detail })
+      };
+    })
+  );
+}
+
+/** 要素搜索一次取的条数 */
+export const SEARCH_PAGE_SIZE = 20;
+
+/** 要搜的：图层编码（"资源编码_年份"）和条件；text 是提交的输入（去掉首尾空白），"没有找到"里写它 */
+export interface FeatureSearchKey extends SearchCondition {
+  readonly layerCode: string;
+  readonly text: string;
+}
+
+/**
+ * 搜索的一批：查到第 loaded 页为止的记录，没筛过，带着它属于哪次搜索。key 变了以后 data 要到下一轮调度才换，
+ * 占位数据也还是上一次的，拥有者按这里的 key 分辨（http.md"给结果标上 key"的同一个目的）。不用 select 标：
+ * 占位数据会再经过当前的 select，标上的是新 key（query-core 5.104 queryObserver.ts:650-666）
+ */
+export interface FeatureSearchBatch {
+  readonly key: FeatureSearchKey;
+  readonly records: readonly FeatureRecord[];
+  readonly total: number;
+  /** 查到了第几页 */
+  readonly loaded: number;
+}
+
+type SearchData = InfiniteData<FeatureSearchBatch, number>;
+type SearchQueryKey = ReturnType<typeof resourceMapKeys.search>;
+
+// 从第 first 页查后端；passes 给出时（过滤着）这一页一个都不符合、后面还有页，就接着查下一页，最多 FILTER_SCAN_PAGES 页
+// （同点选的 scanPages，ADR 0173）。中止时以 AbortError 结束
+async function scanSearchPages(
+  key: FeatureSearchKey,
+  first: number,
+  passes: ((record: FeatureRecord) => boolean) | null,
+  signal: AbortSignal
+): Promise<FeatureSearchBatch> {
+  const records: FeatureRecord[] = [];
+  for (let pageNum = first; ; pageNum++) {
+    // oxlint-disable-next-line no-await-in-loop -- 一页一页查，有符合的就不再查
+    const page = await searchFeatures(key.layerCode, key.conditions, { pageNum, pageSize: SEARCH_PAGE_SIZE }, signal);
+    records.push(...page.list);
+    const more = pageNum * SEARCH_PAGE_SIZE < page.total;
+    if (signal.aborted || !passes || !more || page.list.some(passes) || pageNum - first + 1 >= FILTER_SCAN_PAGES) {
+      return { key, records, total: page.total, loaded: pageNum };
+    }
+  }
+}
+
+/**
+ * 要素搜索（用户 2026-12-01：全省、结果跟着过滤）：按图层编码和条件缓存没筛过的记录，分批加载更多；为 null 时不查询。
+ * passes 是查询那一刻的过滤，只决定一批连查几页，不进 key：过滤变了不重查，由拥有者重新筛。
+ * 同一个图层换条件时，上一次的结果留作占位（docs/modules/table.md）；换资源、换年份时不留，候选要按它自己的资源算。
+ * 结果不做深层的响应式：记录有几百条，原样交给点选和地图
+ */
+export function useFeatureSearchQuery(
+  search: MaybeRefOrGetter<FeatureSearchKey | null>,
+  passes: () => ((record: FeatureRecord) => boolean) | null
+) {
+  return useInfiniteQuery(
+    computed(() => {
+      const key = toValue(search);
+      return {
+        queryKey: resourceMapKeys.search(key?.layerCode ?? '', key?.conditions ?? ''),
+        queryFn: key
+          ? ({ pageParam, signal }: { pageParam: number; signal: AbortSignal }) =>
+              scanSearchPages(key, pageParam, passes(), signal)
+          : skipToken,
+        initialPageParam: 1,
+        getNextPageParam: (last: FeatureSearchBatch) =>
+          last.loaded * SEARCH_PAGE_SIZE < last.total ? last.loaded + 1 : undefined,
+        placeholderData: (
+          previous: SearchData | undefined,
+          previousQuery: Query<SearchData, Error, SearchData, SearchQueryKey> | undefined
+        ) => (key && previousQuery?.queryKey[2] === key.layerCode ? previous : undefined),
+        shallow: true
       };
     })
   );

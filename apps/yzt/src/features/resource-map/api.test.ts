@@ -5,7 +5,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
-import { fetchFeatureDetail, fetchResourceMinZooms, fetchResourceTree, guidCondition, queryFeaturesAt } from './api';
+import {
+  fetchFeatureDetail,
+  fetchResourceMinZooms,
+  fetchResourceTree,
+  guidCondition,
+  queryFeaturesAt,
+  searchCondition,
+  searchFeatures
+} from './api';
 import { builtInMinZooms } from './min-zooms';
 import { resourceTreeData, resourceTreeResponse } from './test-data';
 
@@ -250,5 +258,75 @@ describe('要素查询（ADR 0047）', () => {
   it('guid 格式不对时不发请求，直接抛错', async () => {
     expect(() => guidCondition("a' OR '1'='1")).toThrow('要素主键格式不对');
     await expect(fetchFeatureDetail('bgdc_dltb_2022', 'ABC')).rejects.toThrow('要素主键格式不对');
+  });
+});
+
+// 按名称包含查的条件
+const byName = (words: string) => ({ conditions: `"qymc" LIKE '%${words}%'`, match: words });
+
+describe('要素搜索', () => {
+  const FIRM = { name: 'qymc', code: 'uscc' };
+
+  it('按名称包含查：去掉首尾空白，去掉 % _ \\（按字面查），单引号写两次；关键字是整理过的', () => {
+    expect(searchCondition(FIRM, ' 无锡 ')).toStrictEqual(byName('无锡'));
+    expect(searchCondition(FIRM, "奥'利")).toStrictEqual({ conditions: `"qymc" LIKE '%奥''利%'`, match: "奥'利" });
+    expect(searchCondition(FIRM, '100%_无\\锡')).toStrictEqual(byName('100无锡'));
+    expect(searchCondition(FIRM, ' 华科 % ')).toStrictEqual(byName('华科'));
+  });
+
+  it('整理后没有字时为 null，不查', () => {
+    expect(['%_', '   ', '', '\\', ' % _ '].map(keyword => searchCondition(FIRM, keyword))).toStrictEqual([
+      null,
+      null,
+      null,
+      null,
+      null
+    ]);
+  });
+
+  it('18 位统一社会信用代码（不分大小写）按代码精确查；字符集不对、位数不对、没登记代码字段时按名称', () => {
+    const exact = { conditions: `"uscc" = '91320214MA1111111A'`, match: null };
+    expect(searchCondition(FIRM, '91320214ma1111111a')).toStrictEqual(exact);
+    expect(searchCondition(FIRM, ' 91320214MA1111111A ')).toStrictEqual(exact);
+
+    const named = [
+      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `91320214MA1111111${letter}`),
+      '91320214MA1111111',
+      '91320214MA1111111AB',
+      '91320214MA11111无锡'
+    ];
+    expect(named.map(keyword => searchCondition(FIRM, keyword))).toStrictEqual(named.map(byName));
+    expect(searchCondition({ name: 'qymc' }, '91320214MA1111111A')).toStrictEqual(byName('91320214MA1111111A'));
+  });
+
+  it('按条件查属性：全省、分页，返回没有信封', async () => {
+    const record = { guid: GUID, qymc: '无锡宏达电子有限公司' };
+    const body = { total: 41, list: [record], pageNum: 3, pageSize: 20, pages: 3 };
+    const received = mockQuery('/api/query/attr/page', body);
+    const conditions = `"qymc" LIKE '%宏达%'`;
+
+    const result = await searchFeatures('csxhjctb_test_2026', conditions, { pageNum: 3, pageSize: 20 });
+
+    expect(result).toStrictEqual({ total: 41, list: [record] });
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: 'csxhjctb_test_2026',
+      xzqdm: '320000',
+      conditions,
+      pageNum: '3',
+      pageSize: '20'
+    });
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await searchFeatures('csxhjctb_test_2026', `"qymc" LIKE '%宏达%'`, { pageNum: 1, pageSize: 20 }).catch(
+      (error: unknown) => error
+    );
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

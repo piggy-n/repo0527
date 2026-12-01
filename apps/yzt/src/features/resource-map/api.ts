@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { appConfig } from '@/shared/config/app-config';
 import { http } from '@/shared/http/client';
 import { geometryTextSchema } from '@/shared/map/geometry-schema';
+import type { SearchSpec } from './detail-fields';
 import { builtInMinZooms, type ResourceMinZooms, resourceMinZoomsSchema } from './min-zooms';
 
 // 结构按 2026-10-09、10-11 实测的返回确定（docs/archive/migration.md）；resource（所属分类名）与分类路径重复，不声明
@@ -163,6 +164,45 @@ export function queryFeaturesAt(
 /** 按 guid 查属性 */
 export function queryFeatureAttributes(layerCode: string, guid: string, signal?: AbortSignal) {
   const query = { layerCode, xzqdm: PROVINCE_CODE, conditions: guidCondition(guid), pageNum: 1, pageSize: 2 };
+  return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
+}
+
+// 统一社会信用代码（GB 32100）：18 位，数字和除 I、O、S、V、Z 以外的大写字母；不验校验位
+const USCC_PATTERN = /^[0-9A-HJ-NP-RTUWXY]{18}$/;
+// LIKE 的通配符和转义符：从输入里去掉，按字面包含查
+const LIKE_SPECIALS = /[%_\\]/g;
+
+/** 搜索的条件 */
+export interface SearchCondition {
+  /** attr/page 的 conditions */
+  readonly conditions: string;
+  /** 按名称包含查时是整理过的关键字（结果里标出来）；按代码精确查时为 null */
+  readonly match: string | null;
+}
+
+/**
+ * 搜索框的输入拼成属性查询的条件：登记了代码字段、输入是 18 位统一社会信用代码（不分大小写）时按代码精确查，
+ * 否则按名称包含查（去掉 % _ \，单引号写两次）；整理后没有字时为 null，不查。
+ * 不抛错：拥有者在 computed 里调用（AGENTS.md），字段名由 detail-fields.test.ts 的登记检查保证
+ */
+export function searchCondition({ name, code }: SearchSpec, keyword: string): SearchCondition | null {
+  const text = keyword.trim();
+  const upper = text.toUpperCase();
+  if (code && USCC_PATTERN.test(upper)) {
+    return { conditions: `"${code}" = '${upper}'`, match: null };
+  }
+  const words = text.replaceAll(LIKE_SPECIALS, '').trim();
+  return words === '' ? null : { conditions: `"${name}" LIKE '%${words.replaceAll("'", "''")}%'`, match: words };
+}
+
+/** 按条件查属性（全省，不按区划，用户 2026-12-01），分页；条件由 searchCondition 给出，图层编码是"资源编码_年份" */
+export function searchFeatures(
+  layerCode: string,
+  conditions: string,
+  { pageNum, pageSize }: { readonly pageNum: number; readonly pageSize: number },
+  signal?: AbortSignal
+) {
+  const query = { layerCode, xzqdm: PROVINCE_CODE, conditions, pageNum, pageSize };
   return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
 }
 

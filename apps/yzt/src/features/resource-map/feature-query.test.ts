@@ -15,10 +15,11 @@ import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
-import type { DetailSpec } from './detail-fields';
+import { detailCodes, type DetailSpec, detailSpecOf } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
+  drawnResource,
   featureAlert,
   featureBounds,
   featureLabel,
@@ -37,6 +38,8 @@ import {
   queryCapabilityOf,
   renderedCandidates,
   screenDistance,
+  searchLabels,
+  searchTargets,
   serverCandidates,
   weightedEstimate
 } from './feature-query';
@@ -192,6 +195,104 @@ describe('pickResources', () => {
       'bgdc_dltb',
       'csxhjctb_gyssp'
     ]);
+  });
+});
+
+describe('drawnResource', () => {
+  it('画在地图上的：图层编码带所选的年份，数据源，当前的过滤；不看级别', () => {
+    const filter = { [CLASS_FIELD]: ['0101'] };
+    const displays = new Map([...STATE.displays, ['bgdc_dltb', { ...display(2022), filter }]]);
+    const state = { ...STATE, displays };
+
+    expect(drawnResource(state, new Map(), 'bgdc_dltb')).toStrictEqual({ ...DLTB, filter });
+    expect(drawnResource(state, new Map(), 'bgdc_dltb')?.filter).toBe(filter);
+    expect(drawnResource(STATE, new Map(), 'bgdc_cjdcq')?.layerCode).toBe('bgdc_cjdcq_2023');
+    // 9 级起显示的资源照样给出
+    const lrdl = { ...STATE, displays: new Map([...STATE.displays, ['csxhjctb_lrdl', display(2025)]]) };
+    expect(drawnResource(lrdl, new Map(), 'csxhjctb_lrdl')).toStrictEqual(targetOf('csxhjctb_lrdl', 2025));
+  });
+
+  it('没加入、没勾选、不在目录、被校验拦下、目录没加载时为 null', () => {
+    const removed = { ...display(2022), added: false };
+    const displays = new Map([...STATE.displays, ['bgdc_dltb', removed], ['bgdc_xzq', display(2022)]]);
+    const state = { ...STATE, displays };
+
+    expect(
+      [
+        drawnResource(state, new Map(), 'bgdc_dltb'),
+        drawnResource(STATE, new Map(), 'szy_kt'),
+        drawnResource(state, new Map(), 'bgdc_xzq'),
+        drawnResource(STATE, new Map(), 'csxhjctb_lvll'),
+        drawnResource(STATE, new Map([['bgdc_dltb', '图层不合法']]), 'bgdc_dltb'),
+        drawnResource({ ...STATE, catalog: null }, new Map(), 'bgdc_dltb')
+      ]
+    ).toStrictEqual([null, null, null, null, null, null]);
+  });
+});
+
+describe('searchTargets', () => {
+  const SEARCHABLE: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [{ field: 'name' }],
+    search: { name: 'name' }
+  };
+  // 地类图斑、公用设施点、坑塘（没勾选）登记了搜索
+  const specOf = (code: string) =>
+    ['bgdc_dltb', 'csxhjctb_gyssp', 'szy_kt'].includes(code) ? SEARCHABLE : { ...SEARCHABLE, search: undefined };
+
+  it('只留画在地图上、没被校验拦下、登记了搜索的，按图层顺序，不看级别', () => {
+    expect(searchTargets(STATE, new Map(), specOf)).toStrictEqual([DLTB, targetOf('csxhjctb_gyssp', 2025)]);
+    expect(searchTargets(STATE, new Map([['bgdc_dltb', '图层不合法']]), specOf)).toStrictEqual([
+      targetOf('csxhjctb_gyssp', 2025)
+    ]);
+    const order = ['csxhjctb_gyssp', ...STATE.order.filter(code => code !== 'csxhjctb_gyssp')];
+    expect(searchTargets({ ...STATE, order }, new Map(), specOf).map(target => target.resource.code)).toStrictEqual([
+      'csxhjctb_gyssp',
+      'bgdc_dltb'
+    ]);
+  });
+
+  it('没有能搜的资源时是空数组；不传登记时用登记表', () => {
+    expect(searchTargets(STATE, new Map(), () => null)).toStrictEqual([]);
+    expect(searchTargets({ ...STATE, catalog: null }, new Map(), specOf)).toStrictEqual([]);
+    expect(searchTargets(STATE, new Map())).toStrictEqual([]);
+  });
+});
+
+describe('searchLabels', () => {
+  const FIRM: DetailSpec = {
+    title: ['qymc'],
+    category: [],
+    fields: [
+      { field: 'qymc', label: '企业名称' },
+      { field: 'uscc', label: '统一社会信用代码' },
+      { field: 'dlmc' },
+      { field: 'remark' }
+    ],
+    search: { name: 'qymc', code: 'uscc' }
+  };
+
+  it('名称和代码字段的叫法；没登记代码字段时代码为 null', () => {
+    expect(searchLabels('test_firm', FIRM)).toStrictEqual({ name: '企业名称', code: '统一社会信用代码' });
+    expect(searchLabels('test_firm', { ...FIRM, search: { name: 'qymc' } })).toStrictEqual({
+      name: '企业名称',
+      code: null
+    });
+  });
+
+  it('没登记搜索、没登记详情字段时为 null；没写叫法时同详情的字段（查三调的字段名表，再查不到用属性名）', () => {
+    expect(searchLabels('test_firm', { ...FIRM, search: undefined })).toBeNull();
+    expect(searchLabels('bgdc_dltb', null)).toBeNull();
+    expect(searchLabels('test_firm', { ...FIRM, search: { name: 'dlmc', code: 'remark' } })).toStrictEqual({
+      name: '地类名称',
+      code: 'remark'
+    });
+  });
+
+  it('登记了搜索的资源都能按 guid 查详情（结果要在详情里打开）', () => {
+    const searchable = detailCodes().filter(code => detailSpecOf(code)?.search !== undefined);
+    expect(searchable.filter(code => !queryCapabilityOf(code).detail)).toStrictEqual([]);
   });
 });
 

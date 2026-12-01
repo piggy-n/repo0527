@@ -4,8 +4,18 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { defineComponent, shallowRef } from 'vue';
+import type { FeatureRecord } from './api';
+import { FILTER_SCAN_PAGES } from './feature-query';
 import { builtInMinZooms } from './min-zooms';
-import { type FeatureKey, resourceMapKeys, useFeatureDetailQuery, useResourceCatalogQuery } from './queries';
+import {
+  type FeatureKey,
+  type FeatureSearchKey,
+  resourceMapKeys,
+  SEARCH_PAGE_SIZE,
+  useFeatureDetailQuery,
+  useFeatureSearchQuery,
+  useResourceCatalogQuery
+} from './queries';
 import { resourceTreeData, resourceTreeResponse } from './test-data';
 
 const server = setupServer();
@@ -194,5 +204,173 @@ describe('useFeatureDetailQuery', () => {
     expect(detail.data.value?.detail.properties).toStrictEqual({ guid: GUID_B, name: '要素 b' });
     const previous = queryClient.getQueryState(resourceMapKeys.featureDetail('bgdc_dltb_2022', GUID_A));
     expect(previous?.fetchStatus).toBe('idle');
+  });
+});
+
+// 第 index 条记录的 guid
+const hex = (index: number) => index.toString(16).padStart(32, '0');
+
+describe('useFeatureSearchQuery', () => {
+  const LAYER = 'csxhjctb_test_2026';
+  const OTHER_LAYER = 'csxhjctb_test_2025';
+  const keyOf = (words: string, layerCode = LAYER): FeatureSearchKey => ({
+    layerCode,
+    conditions: `"name" LIKE '%${words}%'`,
+    match: words,
+    text: words
+  });
+
+  interface SearchRequest {
+    readonly layerCode: string;
+    readonly conditions: string;
+    readonly pageNum: number;
+    readonly pageSize: number;
+  }
+
+  // 一共 total 条，第 n 条的 kind 由 kindOf 给出；hold 给出时等它放行再返回
+  function mockSearch(
+    total: number,
+    kindOf: (index: number) => string = () => '甲',
+    hold?: (conditions: string) => Promise<void>
+  ) {
+    const requests: SearchRequest[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', async ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        const conditions = params.get('conditions') ?? '';
+        const pageNum = Number(params.get('pageNum'));
+        const pageSize = Number(params.get('pageSize'));
+        requests.push({ layerCode: params.get('layerCode') ?? '', conditions, pageNum, pageSize });
+        await hold?.(conditions);
+        const first = (pageNum - 1) * pageSize;
+        const length = Math.max(0, Math.min(pageSize, total - first));
+        const list = Array.from({ length }, (_, offset) => first + offset).map(index => ({
+          guid: hex(index),
+          kind: kindOf(index)
+        }));
+        return HttpResponse.json({ total, list });
+      })
+    );
+    return requests;
+  }
+
+  let search: ReturnType<typeof useFeatureSearchQuery>;
+  let queryClient: QueryClient;
+  const searchKey = shallowRef<FeatureSearchKey | null>(null);
+  // 查询那一刻的过滤：为 null 时不过滤
+  let passes: ((record: FeatureRecord) => boolean) | null = null;
+
+  const SearchHost = defineComponent({
+    setup() {
+      search = useFeatureSearchQuery(searchKey, () => passes);
+      return () => null;
+    }
+  });
+
+  function mountSearch(key: FeatureSearchKey | null, filter: ((record: FeatureRecord) => boolean) | null = null) {
+    searchKey.value = key;
+    passes = filter;
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(SearchHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+  }
+
+  const pageNums = (requests: readonly SearchRequest[]) => requests.map(({ pageNum }) => pageNum);
+
+  it('没有要搜的时不查询', async () => {
+    const requests = mockSearch(5);
+    mountSearch(null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(search.fetchStatus.value).toBe('idle');
+    expect(search.data.value).toBeUndefined();
+    expect(requests).toStrictEqual([]);
+  });
+
+  it('一批 20 条，带着它属于哪次搜索；加载更多接在后面，取完后没有更多', async () => {
+    const requests = mockSearch(45);
+    const key = keyOf('宏达');
+    mountSearch(key);
+
+    await vi.waitFor(() => expect(search.data.value).toBeDefined());
+    const [first] = search.data.value?.pages ?? [];
+    expect(first?.key).toBe(key);
+    expect([first?.records.length, first?.total, first?.loaded]).toStrictEqual([20, 45, 1]);
+    expect(requests).toStrictEqual([
+      { layerCode: LAYER, conditions: key.conditions, pageNum: 1, pageSize: SEARCH_PAGE_SIZE }
+    ]);
+    expect(search.hasNextPage.value).toBe(true);
+
+    await search.fetchNextPage();
+    expect(search.hasNextPage.value).toBe(true);
+    await search.fetchNextPage();
+
+    const pages = search.data.value?.pages ?? [];
+    expect(pages.map(({ records, loaded }) => [records.length, loaded])).toStrictEqual([
+      [20, 1],
+      [20, 2],
+      [5, 3]
+    ]);
+    expect(pages[2]?.records[0]?.guid).toBe(hex(40));
+    expect(pageNums(requests)).toStrictEqual([1, 2, 3]);
+    expect(search.hasNextPage.value).toBe(false);
+  });
+
+  it('过滤着时一页都不符合、后面还有页，同一次接着查，有符合的就停；连查到上限为止；不过滤时只查一页', async () => {
+    const scanned = mockSearch(200, index => (index >= 20 && index < 40 ? '乙' : '甲'));
+    mountSearch(keyOf('乙'), record => record.kind === '乙');
+    await vi.waitFor(() => expect(search.data.value).toBeDefined());
+    expect(pageNums(scanned)).toStrictEqual([1, 2]);
+    expect(search.data.value?.pages.map(({ records, loaded }) => [records.length, loaded])).toStrictEqual([[40, 2]]);
+
+    const none = mockSearch(200);
+    searchKey.value = keyOf('丙');
+    await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('丙'));
+    expect(pageNums(none)).toStrictEqual(Array.from({ length: FILTER_SCAN_PAGES }, (_, index) => index + 1));
+    expect(search.data.value?.pages[0]?.loaded).toBe(FILTER_SCAN_PAGES);
+    expect(search.hasNextPage.value).toBe(true);
+
+    const plain = mockSearch(200);
+    passes = null;
+    searchKey.value = keyOf('丁');
+    await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('丁'));
+    expect(pageNums(plain)).toStrictEqual([1]);
+  });
+
+  it('同一个图层换条件时，新的到以前占位的是上一次的（带着上一次的 key）；换图层编码时不占位', async () => {
+    const gates = new Map<string, () => void>();
+    const hold = (conditions: string) =>
+      conditions.includes('宏达')
+        ? Promise.resolve()
+        : new Promise<void>(resolve => {
+            gates.set(conditions, resolve);
+          });
+    mockSearch(3, () => '甲', hold);
+    const first = keyOf('宏达');
+    mountSearch(first);
+    await vi.waitFor(() => expect(search.data.value).toBeDefined());
+
+    searchKey.value = keyOf('华科');
+    await vi.waitFor(() => expect(search.isFetching.value).toBe(true));
+    expect(search.isPlaceholderData.value).toBe(true);
+    expect(search.data.value?.pages[0]?.key).toBe(first);
+
+    gates.get(keyOf('华科').conditions)?.();
+    await vi.waitFor(() => expect(search.isFetching.value).toBe(false));
+    searchKey.value = keyOf('光科', OTHER_LAYER);
+    await vi.waitFor(() => expect(search.isFetching.value).toBe(true));
+    expect(search.data.value).toBeUndefined();
+  });
+
+  // 同 useFeatureDetailQuery：看缓存里旧查询的状态，不看 MSW 收到的 signal
+  it('换条件时取消上一个请求', async () => {
+    mockSearch(3, () => '甲', conditions => (conditions.includes('宏达') ? new Promise(() => {}) : Promise.resolve()));
+    const first = keyOf('宏达');
+    mountSearch(first);
+    await vi.waitFor(() => expect(search.fetchStatus.value).toBe('fetching'));
+
+    searchKey.value = keyOf('华科');
+
+    await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('华科'));
+    expect(queryClient.getQueryState(resourceMapKeys.search(LAYER, first.conditions))?.fetchStatus).toBe('idle');
   });
 });

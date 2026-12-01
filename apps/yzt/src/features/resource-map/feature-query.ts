@@ -14,8 +14,8 @@ import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import { type FeatureRecord, isFeatureGuid } from './api';
 import type { Resource, ResourceGeometry } from './catalog';
-import { type DetailField, type DetailNote, type DetailSpec, detailSpecOf } from './detail-fields';
-import { type FeatureFilter, featurePasses } from './feature-filter';
+import { type DetailField, type DetailNote, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
+import { type FeatureFilter, filterMatcher } from './feature-filter';
 import { formatFieldValue, plainText } from './field-format';
 import { isLabelLayer } from './labels';
 import { LANDUSE_FIELD_LABELS } from './landuse';
@@ -84,6 +84,21 @@ export interface PickResource {
   readonly filter: FeatureFilter;
 }
 
+/** 画在地图上的一个资源（已加入并显示、在目录里、没被校验拦下），不看当前级别；不是时为 null */
+export function drawnResource(
+  state: ResourceLayersState,
+  invalid: ReadonlyMap<string, unknown>,
+  code: string
+): PickResource | null {
+  const resource = state.catalog?.resources.get(code);
+  const display = state.displays.get(code);
+  if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
+    return null;
+  }
+  const layerCode = tilesetOf(code, display.year);
+  return { resource, year: display.year, sourceId: resourceSourceId(code), layerCode, filter: display.filter };
+}
+
 /** 参与识别的资源，从上到下：画在地图上（已加入并显示）、当前级别显示、没被校验拦下的 */
 export function pickResources(
   state: ResourceLayersState,
@@ -91,13 +106,8 @@ export function pickResources(
   zoom: number
 ): PickResource[] {
   return state.order.flatMap(code => {
-    const resource = state.catalog?.resources.get(code);
-    const display = state.displays.get(code);
-    if (!resource || !display || !isDrawn(display) || invalid.has(code) || zoom < (resource.minzoom ?? 0)) {
-      return [];
-    }
-    const layerCode = tilesetOf(code, display.year);
-    return [{ resource, year: display.year, sourceId: resourceSourceId(code), layerCode, filter: display.filter }];
+    const target = drawnResource(state, invalid, code);
+    return target && zoom >= (target.resource.minzoom ?? 0) ? [target] : [];
   });
 }
 
@@ -151,9 +161,10 @@ export function renderedCandidates(
  */
 export function serverCandidates(target: PickResource, records: readonly FeatureRecord[]): PickCandidate[] {
   const unique = new Map<string, PickCandidate>();
+  const passes = filterMatcher(target.resource.code, target.filter);
   for (const record of records) {
     const { guid } = record;
-    if (isFeatureGuid(guid) && !unique.has(guid) && featurePasses(target.resource.code, target.filter, record)) {
+    if (isFeatureGuid(guid) && !unique.has(guid) && passes(record)) {
       unique.set(guid, candidate(target, guid, record, 'server', 0));
     }
   }
@@ -709,6 +720,42 @@ export function featureLabel(
   return { name, category: category === name ? null : category };
 }
 
+// 登记的字段的叫法：用登记的，没写时同没登记叫法的字段（查三调的字段名表），再查不到用属性名
+function registeredLabel(spec: DetailSpec, field: string): string {
+  return spec.fields.find(item => item.field === field)?.label ?? LANDUSE_FIELD_LABELS[field.toUpperCase()] ?? field;
+}
+
+/** 能搜索的资源，从上到下：画在地图上、没被校验拦下、登记了搜索的；不看当前级别（全省搜，用户 2026-12-01） */
+export function searchTargets(
+  state: ResourceLayersState,
+  invalid: ReadonlyMap<string, unknown>,
+  specOf: DetailSpecOf = detailSpecOf
+): PickResource[] {
+  return state.order.flatMap(code => {
+    const target = specOf(code)?.search ? drawnResource(state, invalid, code) : null;
+    return target ? [target] : [];
+  });
+}
+
+/** 搜索字段的叫法 */
+export interface SearchLabels {
+  readonly name: string;
+  /** 没登记代码字段时为 null */
+  readonly code: string | null;
+}
+
+/** 登记的搜索字段的叫法（搜索框的提示用）；没登记搜索时为 null */
+export function searchLabels(code: string, spec: DetailSpec | null = detailSpecOf(code)): SearchLabels | null {
+  const search = spec?.search;
+  if (!spec || !search) {
+    return null;
+  }
+  return {
+    name: registeredLabel(spec, search.name),
+    code: search.code === undefined ? null : registeredLabel(spec, search.code)
+  };
+}
+
 /** 详情的一行 */
 export interface FeatureRow {
   readonly key: string;
@@ -772,10 +819,7 @@ export function featureAlert(
   if (typeof value !== 'string' || !values.includes(value)) {
     return null;
   }
-  // 叫法用登记的，没写时同没登记叫法的字段
-  const label =
-    spec.fields.find(item => item.field === field)?.label ?? LANDUSE_FIELD_LABELS[field.toUpperCase()] ?? field;
-  return `${label}：${value}`;
+  return `${registeredLabel(spec, field)}：${value}`;
 }
 
 /**
