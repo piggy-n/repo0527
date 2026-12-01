@@ -90,6 +90,22 @@ describe('badgeFrame', () => {
     expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
   });
 
+  it('离区划边不到 BADGE_INSET 的点也看不见（徽标会有一部分压在区划外的遮罩下面），斜的边按屏幕上的距离算', () => {
+    const { view } = flatView();
+    const scoped = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope: rectangle(...at(0, 600), ...at(400, 0)) });
+    expect(scoped.visible(at(400 - BADGE_INSET - 1, 300))).toBe(true);
+    expect(scoped.visible(at(400 - BADGE_INSET + 2, 300))).toBe(false);
+
+    // 区划是屏幕上 x + y < 600 的三角形，边是 45° 的斜线
+    const corners = [at(0, 600), at(0, 0), at(600, 0), at(0, 600)].map(([lng, lat]) => [lng, lat]);
+    const triangle: Polygon = { type: 'Polygon', coordinates: [corners] };
+    const slanted = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope: triangle });
+    // 离斜边 14 / √2 ≈ 9.9 像素
+    expect(slanted.visible(at(293, 293))).toBe(true);
+    // 离斜边 12 / √2 ≈ 8.5 像素：左右上下各偏 BADGE_INSET 的点都还在区划里
+    expect(slanted.visible(at(294, 294))).toBe(false);
+  });
+
   it('画布小于两倍内缩时什么都看不见；下边也拾取不到地面时看得见的范围为空', () => {
     const narrow = { width: 2 * BADGE_INSET, height: 600 };
     const tiny = badgeFrame(flatView().view, { size: narrow, zoom: ZOOM, scope: null });

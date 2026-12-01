@@ -2,10 +2,10 @@
 import { bbox } from '@turf/bbox';
 import { booleanIntersects } from '@turf/boolean-intersects';
 import { intersect } from '@turf/intersect';
-import type { Geometry, LineString, MultiPolygon, Polygon, Position } from 'geojson';
+import type { BBox, Geometry, LineString, MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it, vi } from 'vitest';
 import cityFile from '../boundary/data/jiangsu-city.json?raw';
-import { clipToScope, intersectsScope, type RegionScope, scopeContains } from './region-scope';
+import { clipToScope, intersectsScope, type RegionScope, scopeContains, scopeEdgesNear } from './region-scope';
 
 // 每次逐段求交时范围有几个坐标：范围外的要素对着上万个坐标的区划直接求交，每个要 5～8 毫秒（ADR 0174 审查）
 const intersections = vi.hoisted((): number[] => []);
@@ -104,6 +104,52 @@ function pointsOf(geometry: RegionScope | null): string[] {
     .flat(2)
     .map(([lng = 0, lat = 0]) => `${lng.toFixed(9)},${lat.toFixed(9)}`)
     .toSorted();
+}
+
+describe('scopeEdgesNear', () => {
+  it('外包框和矩形相交的边，含洞的边；矩形在范围外时没有', () => {
+    const near = scopeEdgesNear(SCOPE, [3.5, 3.5, 4.5, 4.5]);
+    // 洞的左下角
+    expect(near).toStrictEqual([
+      [
+        [4, 4],
+        [6, 4]
+      ],
+      [
+        [4, 6],
+        [4, 4]
+      ]
+    ]);
+    expect(scopeEdgesNear(SCOPE, [11, 11, 12, 12])).toStrictEqual([]);
+    expect(scopeEdgesNear(TWO_PARTS, [1.5, -0.5, 4.5, 0.5])).toHaveLength(4);
+  });
+
+  it('南京市界：结果和逐段判断外包框一样', () => {
+    const nanjing = cityGeometry('320100');
+    const polygons = nanjing.type === 'Polygon' ? [nanjing.coordinates] : nanjing.coordinates;
+    const all = polygons.flat().flatMap(ring => ring.slice(1).map((end, index) => [ring[index] ?? [], end] as const));
+    const [west = 0, south = 0, east = 0, north = 0] = bbox(nanjing);
+    const boxes = Array.from({ length: 50 }, (_, index): BBox => {
+      const x = west + ((index * 0.37) % 1) * (east - west);
+      const y = south + ((index * 0.61) % 1) * (north - south);
+      const size = 0.001 * (1 + (index % 7) * 10);
+      return [x, y, x + size, y + size];
+    });
+
+    const found = boxes.map(bounds => edgeKeys(scopeEdgesNear(nanjing, bounds)));
+    expect(found).toStrictEqual(boxes.map(bounds => edgeKeys(all.filter(edge => edgeOverlaps(bounds, edge)))));
+    expect(found.filter(edges => edges.length > 0).length).toBeGreaterThan(5);
+  });
+});
+
+// 线段的外包框和矩形相交
+function edgeOverlaps([west, south, east, north]: BBox, [[x1 = 0, y1 = 0], [x2 = 0, y2 = 0]]: readonly Position[]) {
+  return Math.max(x1, x2) >= west && Math.min(x1, x2) <= east && Math.max(y1, y2) >= south && Math.min(y1, y2) <= north;
+}
+
+// 线段排好序，比较两组是否相同
+function edgeKeys(edges: readonly (readonly Position[])[]): string[] {
+  return edges.map(edge => JSON.stringify(edge)).toSorted();
 }
 
 describe('区划范围：求交前先裁掉远处的边', () => {

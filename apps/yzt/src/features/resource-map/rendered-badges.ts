@@ -1,7 +1,7 @@
-import type { Polygon } from 'geojson';
+import type { BBox, Polygon } from 'geojson';
 import type { LngLat, PickResult, ScreenBox, ScreenPoint, ToolView } from '@mx/map-core';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
-import { clipToScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
+import { clipToScope, type RegionScope, scopeContains, scopeEdgesNear } from '@/shared/map/region/region-scope';
 import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS } from './overlay-badges';
 import { BADGE_RADIUS } from './value-overlays';
 
@@ -71,9 +71,42 @@ export function visibleGround({ from, to }: ScreenBox, pick: GroundPick): Polygo
   return { type: 'Polygon', coordinates: [ring] };
 }
 
+// 屏幕上一点到线段的距离
+function segmentDistance(point: ScreenPoint, a: ScreenPoint, b: ScreenPoint): number {
+  const [dx, dy] = [b.x - a.x, b.y - a.y];
+  const squared = dx * dx + dy * dy;
+  const t = squared === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / squared));
+  return Math.hypot(point.x - (a.x + t * dx), point.y - (a.y + t * dy));
+}
+
+const SQUARE_CORNERS = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1]
+] as const;
+
+// 区划的边在屏幕上离这一点不近于 BADGE_INSET：以它为中心、边长两倍 BADGE_INSET 的方框四角拾取到的地面，外包框里的边
+// 投影到屏幕上量距离。有一角是天空、边的端点投影不到时算太近
+function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionScope, point: ScreenPoint): boolean {
+  const corners = SQUARE_CORNERS.map(([dx, dy]) =>
+    groundAt(at => view.pick(at, { ground: true }), { x: point.x + dx * BADGE_INSET, y: point.y + dy * BADGE_INSET })
+  );
+  if (corners.some(corner => corner === null)) {
+    return false;
+  }
+  const lngs = corners.map(corner => corner?.[0] ?? 0);
+  const lats = corners.map(corner => corner?.[1] ?? 0);
+  const box: BBox = [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)];
+  return scopeEdgesNear(scope, box).every(([[x1 = 0, y1 = 0], [x2 = 0, y2 = 0]]) => {
+    const [a, b] = [view.project([x1, y1]), view.project([x2, y2])];
+    return a !== null && b !== null && segmentDistance(point, a, b) >= BADGE_INSET;
+  });
+}
+
 /**
- * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里的点看得见；看得见的范围是内缩框里拾取到的地面（visibleGround），
- * 再和区划求交，只在要用时算
+ * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里并且离区划的边不近于 BADGE_INSET（徽标不压到区划外的遮罩下面）
+ * 的点看得见，按点的对象记下；看得见的范围是内缩框里拾取到的地面（visibleGround），再和区划求交，只在要用时算
  */
 export function badgeFrame(
   view: Pick<ToolView, 'project' | 'pick'>,
@@ -81,18 +114,28 @@ export function badgeFrame(
 ): AnchorFrame {
   const fits = width > 2 * BADGE_INSET && height > 2 * BADGE_INSET;
   const project = (lngLat: LngLat) => view.project(lngLat);
+  const known = new WeakMap<LngLat, boolean>();
+  const visible = (lngLat: LngLat) => {
+    const point = fits ? project(lngLat) : null;
+    return (
+      point !== null &&
+      point.x >= BADGE_INSET &&
+      point.x <= width - BADGE_INSET &&
+      point.y >= BADGE_INSET &&
+      point.y <= height - BADGE_INSET &&
+      (scope === null || (contains(scope, lngLat) && clearOfEdges(view, scope, point)))
+    );
+  };
   return {
     zoom,
     visible: lngLat => {
-      const point = fits ? project(lngLat) : null;
-      return (
-        point !== null &&
-        point.x >= BADGE_INSET &&
-        point.x <= width - BADGE_INSET &&
-        point.y >= BADGE_INSET &&
-        point.y <= height - BADGE_INSET &&
-        (scope === null || contains(scope, lngLat))
-      );
+      const cached = known.get(lngLat);
+      if (cached !== undefined) {
+        return cached;
+      }
+      const result = visible(lngLat);
+      known.set(lngLat, result);
+      return result;
     },
     screenDistance: (a, b) => {
       const [from, to] = [project(a), project(b)];
