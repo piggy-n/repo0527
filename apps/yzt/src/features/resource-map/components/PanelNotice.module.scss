@@ -1,0 +1,74 @@
+@use './panel-link';
+
+// 提示条：浅色底，图标和第一行文字对齐
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-sm) 10px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-regular);
+}
+
+.noticeIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.noticeText {
+  flex: 1;
+  min-width: 0;
+}
+
+.info {
+  background-color: var(--color-neutral-bg-light);
+
+  .noticeIcon {
+    color: var(--color-text-secondary);
+  }
+}
+
+.warning {
+  background-color: var(--color-warning-bg);
+
+  .noticeIcon {
+    color: var(--color-warning);
+  }
+}
+
+.error {
+  background-color: var(--color-danger-bg-solid);
+
+  .noticeIcon,
+  .noticeText {
+    color: var(--color-danger);
+  }
+}
+
+.link {
+  @include panel-link.text-link;
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) 0 var(--space-sm);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text-secondary);
+  text-align: center;
+}
+
+.spinner {
+  font-size: 16px;
+  color: var(--color-primary);
+}
+
+.hint {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
