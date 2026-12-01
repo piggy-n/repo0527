@@ -39,7 +39,7 @@ import {
 } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
-import { type FeatureDetail, queryFeaturesAt } from '../api';
+import { type FeatureDetail, type FeatureRecord, queryFeaturesAt } from '../api';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
@@ -187,6 +187,11 @@ export interface FeaturePick {
   readonly tools: Readonly<Record<typeof FEATURE_PICK_TOOL, MapTool>>;
   /** 从候选列表进入详情：记下视角，详情到了以后定位并闪烁；不是当前列表里的候选时抛错 */
   readonly choose: (candidate: PickCandidate) => void;
+  /**
+   * 从别处（如搜索结果）打开一个要素的详情：作废进行中的识别和加载更多，没有可返回的列表，详情到了以后定位并闪烁。
+   * 资源没画在地图上、年份或过滤条件和 target 的不同、被校验拦下，或者记录没有 guid、被当前条件滤掉时抛错，状态不变
+   */
+  readonly open: (target: PickResource, record: Readonly<FeatureRecord>) => void;
   /** 回到候选列表和进入前的视角；没有可返回的列表时什么也不做 */
   readonly back: () => void;
   /** 加载下一页候选；没有更多、正在加载时什么也不做 */
@@ -602,6 +607,24 @@ export function useFeaturePick(
     showDetail(candidate, { list: current.list, camera: camera.value }, map.beginCameraOperation());
   };
 
+  const open = (target: PickResource, record: Readonly<FeatureRecord>) => {
+    const { code, name } = target.resource;
+    // 先校验（同 choose），不合法时什么也不作废；isShown 不传属性时还比过滤条件没变
+    if (resources.configErrors.value.has(code) || !isShown(resources.state.value, target)) {
+      throw new Error(`${name}没有画在地图上，不能打开它的要素`);
+    }
+    // 和后端识别的结果同一个筛法（ADR 0173）：没有 guid、被当前条件滤掉的不算
+    const [candidate] = serverCandidates(target, [record]);
+    if (!candidate) {
+      throw new Error('只能打开有 guid、符合当前过滤条件的要素');
+    }
+    identifications.abort();
+    pages.abort();
+    remaining = null;
+    // 打开是一次新的意图，开始新的相机操作；详情到了以后由 watch(detail) 定位、闪烁
+    showDetail(candidate, null, map.beginCameraOperation());
+  };
+
   const back = () => {
     const current = state.value;
     if (current.kind !== 'detail' || !current.back) {
@@ -848,6 +871,7 @@ export function useFeaturePick(
     detail,
     tools: { [FEATURE_PICK_TOOL]: pickTool },
     choose,
+    open,
     back,
     loadMore,
     retry,

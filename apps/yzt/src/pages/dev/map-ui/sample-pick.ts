@@ -7,7 +7,7 @@ import type {
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
 import type { DetailSample } from './sample-details';
 
-// 样例不挂地图：返回列表、加载更多、重试、定位、关闭都什么也不做
+// 样例不挂地图：打开、返回列表、加载更多、重试、定位、关闭都什么也不做
 const ignore = () => undefined;
 
 /** 固定状态的点选：只给详情窗口显示，show 换一种详情 */
@@ -24,6 +24,7 @@ export function samplePick(initial: DetailSample): {
     detail: computed(() => detail.value),
     tools: { [FEATURE_PICK_TOOL]: { persistent: true } },
     choose: ignore,
+    open: ignore,
     back: ignore,
     loadMore: ignore,
     retry: ignore,
