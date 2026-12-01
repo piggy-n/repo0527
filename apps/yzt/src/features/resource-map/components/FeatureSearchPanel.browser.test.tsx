@@ -2,7 +2,7 @@ import 'element-plus/dist/index.css';
 import { MxPanel } from '@mx/ui';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { computed, defineComponent, shallowRef } from 'vue';
+import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
 import type { FeatureRecord } from '../api';
 import { buildCatalog } from '../catalog';
@@ -47,7 +47,7 @@ const RECORDS: FeatureRecord[] = Array.from({ length: 25 }, (_, index) => ({
   type: index % 5 === 0 ? '九年一贯制学校（含附设幼儿园和特殊教育班）' : '小学'
 }));
 
-const results = (stale: boolean): FeatureSearchState => ({
+const results = (stale: boolean): Extract<FeatureSearchState, { kind: 'results' }> => ({
   kind: 'results',
   key: { layerCode: SCHOOL.layerCode, conditions: "name LIKE '%南京%'", match: '南京', text: '南京' },
   candidates: serverCandidates(SCHOOL, RECORDS),
@@ -128,6 +128,28 @@ describe('FeatureSearchPanel 的布局', () => {
     const category = required(first.lastElementChild, '第一行的分类');
     expect(getComputedStyle(category).whiteSpace).toBe('nowrap');
     expect(category.getBoundingClientRect().right).toBeLessThanOrEqual(first.getBoundingClientRect().right);
+  });
+
+  it('294 宽：没有找到一长串连续的字母时折行，不往两边伸出内容区，左边不被裁掉', async () => {
+    using ctx = setup(294);
+    const text = 'a'.repeat(50);
+    ctx.state.value = {
+      ...results(false),
+      key: { layerCode: SCHOOL.layerCode, conditions: `name LIKE '%${text}%'`, match: text, text },
+      candidates: [],
+      total: 0,
+      scanned: 0,
+      hasMore: false
+    };
+    await nextTick();
+    const empty = required(
+      [...ctx.panel.querySelectorAll('span')].find(span => span.textContent === `没有找到"${text}"`),
+      '没有找到的那一行'
+    );
+    const content = ctx.panel.getBoundingClientRect();
+    expect(empty.getBoundingClientRect().left).toBeGreaterThanOrEqual(content.left);
+    expect(empty.getBoundingClientRect().right).toBeLessThanOrEqual(content.right);
+    expect(ctx.scroller.scrollWidth).toBeLessThanOrEqual(ctx.scroller.clientWidth);
   });
 
   it('往下滚时搜索框不动，吸在滚动区的上沿，上面不露出滚过去的结果', () => {
