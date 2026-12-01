@@ -13,6 +13,7 @@ import {
 } from '../query-config';
 import { useQueryConfigStore } from '../store';
 import { useDiscardConfirm } from './useDiscardConfirm';
+import { useResourceImport } from './useResourceImport';
 
 /** 正在配置的资源：从列表打开时的行，标题在字段加载前就能显示 */
 interface ConfigTarget {
@@ -43,8 +44,8 @@ export interface QueryConfigRow extends ConfigField {
 }
 
 /**
- * 资源的查询配置：字段来自资源详情的查询，配置保存在内存 store（后端还没有接口），草稿、关联字典和离开前的确认在这里；
- * 不渲染、不提示。离开（返回列表、切目录、换页面）时有未保存的修改要先确认（useDiscardConfirm）
+ * 资源的查询配置：字段来自资源详情的查询，配置保存在内存 store（后端还没有接口），草稿、关联字典、属性规范的导入和离开前的确认在这里；
+ * 不渲染、不提示。离开（返回列表、切目录、换页面）时有未保存的修改要先确认（useDiscardConfirm），导入中不能离开
  */
 export function useQueryConfig() {
   const session = useSessionStore();
@@ -65,7 +66,12 @@ export function useQueryConfig() {
     const current = draft.value;
     return current !== null && current.fields.some(({ code }) => !sameConfig(current, code));
   });
-  const { confirming, allowLeave, answerDiscard } = useDiscardConfirm({ dirty: () => dirty.value, busy: () => false });
+  // 编辑中和字段加载失败时不能导入：导入会改字段，和草稿冲突
+  const importer = useResourceImport(detail, () => !editing.value && !query.isError.value);
+  const { confirming, allowLeave, answerDiscard } = useDiscardConfirm({
+    dirty: () => dirty.value,
+    busy: () => importer.pending.value
+  });
 
   function sameConfig(current: ConfigDraft, code: string): boolean {
     const next = current.configs[code];
@@ -123,14 +129,14 @@ export function useQueryConfig() {
   );
 
   function open(row: ResourceRecord) {
-    if (disposed || editing.value || confirming.value) {
+    if (disposed || editing.value || confirming.value || importer.pending.value) {
       return;
     }
     target.value = { id: row.id, name: row.name, year: row.year };
     error.value = '';
   }
 
-  /** 返回列表；返回 false 表示没有离开（用户选择继续编辑） */
+  /** 返回列表；返回 false 表示没有离开（用户选择继续编辑，或导入中） */
   async function close(): Promise<boolean> {
     const token = sessionGuard.capture();
     if (!(await allowLeave()) || disposed || !sessionGuard.isCurrent(token)) {
@@ -145,7 +151,7 @@ export function useQueryConfig() {
 
   function beginEdit() {
     const id = target.value?.id;
-    if (!id || !detail.value || disposed || editing.value || query.isError.value) {
+    if (!id || !detail.value || disposed || editing.value || query.isError.value || importer.pending.value) {
       return;
     }
     const base = savedConfigs(id, fields.value);
@@ -229,6 +235,7 @@ export function useQueryConfig() {
     query,
     detail,
     rows,
+    importer,
     editing,
     dirty,
     error: readonly(error),

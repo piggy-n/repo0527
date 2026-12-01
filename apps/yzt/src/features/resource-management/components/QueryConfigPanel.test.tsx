@@ -86,6 +86,10 @@ async function click(root: ParentNode | null | undefined, name: string) {
   await flushPromises();
 }
 
+const headerButtons = () =>
+  [...document.querySelectorAll('[data-query-config] header button')].map(item => item.textContent?.trim());
+const focused = () => document.activeElement?.textContent?.trim();
+
 const openDialog = () =>
   [...document.querySelectorAll<HTMLElement>('.el-overlay')].find(overlay => overlay.style.display !== 'none');
 
@@ -159,5 +163,93 @@ describe('查询配置面板', () => {
 
     expect(document.querySelector('[data-query-config] .el-alert')?.textContent).toContain('下拉控件要关联字典：BSM');
     expect(owner.editing.value).toBe(true);
+  });
+
+  it('头部原位切换：查看时返回、修改；编辑时换成取消编辑、保存，不显示返回、没有底栏；焦点交给换上来的按钮', async () => {
+    const { owner } = await mountPanel();
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    expect(headerButtons()).toEqual(['返回', '修改']);
+
+    await click(document, '修改');
+    expect(headerButtons()).toEqual(['取消编辑', '保存']);
+    expect(document.querySelector('[data-query-config] footer')).toBeNull();
+    expect(focused()).toBe('取消编辑');
+    expect(button(document, '保存')?.disabled).toBe(true);
+
+    // 没有修改：直接退出编辑，焦点回到修改
+    await click(document, '取消编辑');
+    expect(headerButtons()).toEqual(['返回', '修改']);
+    expect(focused()).toBe('修改');
+
+    // 有修改时确认放弃后才退出
+    await click(document, '修改');
+    owner.setEnabled('BSM', false);
+    await flushPromises();
+    await click(document, '取消编辑');
+    expect(owner.confirming.value).toBe(true);
+    owner.answerDiscard(true);
+    await flushPromises();
+    expect(headerButtons()).toEqual(['返回', '修改']);
+    expect(focused()).toBe('修改');
+
+    // 保存后同样回到修改
+    await click(document, '修改');
+    owner.setEnabled('BSM', false);
+    await flushPromises();
+    await click(document, '保存');
+    expect(headerButtons()).toEqual(['返回', '修改']);
+    expect(focused()).toBe('修改');
+  });
+
+  it('导入紧跟属性结构描述表标题：编辑中不能导入；上传中返回、修改、配置字典项不能点，成功后显示结果并重读字段', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    server.use(
+      mock.post('/backend/resource-management/layer/create-attribute-by-excel', async () => {
+        await gate;
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+    const { owner } = await mountPanel();
+    // 导入成功后重读的字段：第二个字段换了名称
+    let reads = 0;
+    server.use(
+      mock.get('/backend/resource-management/layer/struct', ({ request }) => {
+        reads++;
+        const response = resourceDetailResponse(new URL(request.url).searchParams.get('id') ?? '');
+        const [first, second] = response.data.attributes;
+        return HttpResponse.json({
+          ...response,
+          data: { ...response.data, attributes: [required(first, '第一个字段'), { ...required(second, '第二个字段'), name: '导入后的名称' }] }
+        });
+      })
+    );
+    const section = required(document.querySelector('[data-query-config] h3')?.parentElement?.parentElement, '区块标题行');
+    expect(section.textContent).toBe('属性结构描述表导入（支持 .xlsx、.xls）');
+
+    await click(document, '修改');
+    expect(button(document, '导入')?.disabled).toBe(true);
+    await click(document, '取消编辑');
+    expect(button(document, '导入')?.disabled).toBe(false);
+
+    const input = required(document.querySelector<HTMLInputElement>('input[type="file"]'), '文件输入框');
+    Object.defineProperty(input, 'files', { value: [new File(['内容'], '属性规范.xlsx')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await flushPromises();
+    expect(owner.importer.pending.value).toBe(true);
+    expect(button(document, '返回')?.disabled).toBe(true);
+    expect(button(document, '修改')?.disabled).toBe(true);
+    expect(button(document, '导入')?.disabled).toBe(true);
+    expect(button(document.querySelector('.el-table__body tr'), '配置字典项')?.disabled).toBe(true);
+
+    release();
+    await vi.waitFor(() => expect(document.querySelector('[data-query-config] [role="status"]')?.textContent).toBe('导入成功'));
+    expect(button(document, '返回')?.disabled).toBe(false);
+    expect(button(document, '修改')?.disabled).toBe(false);
+    expect(button(document.querySelector('.el-table__body tr'), '配置字典项')?.disabled).toBe(false);
+    await vi.waitFor(() => expect(rows()[1]?.[0]).toBe('导入后的名称'));
+    expect(reads).toBe(1);
   });
 });

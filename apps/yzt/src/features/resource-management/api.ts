@@ -152,27 +152,12 @@ const resourceDetailSchema = z.object({
 
 export type ResourceDetail = z.infer<typeof resourceDetailSchema>;
 
-/** 详情和属性同源读取；校验响应身份，不能把另一资源的结构当作当前编辑目标 */
+/** 详情和属性同源读取；校验响应身份，不能把另一资源的结构当作正在看的资源 */
 export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   return http.get('/resource-management/layer/struct', {
     query: { id },
     schema: resourceDetailSchema.refine(detail => detail.id === id, '资源详情 ID 不匹配'),
     signal,
-    silent: true
-  });
-}
-
-export interface ResourceDetailChange {
-  id: string;
-  resourceName: string;
-  attributes: ResourceAttribute[];
-}
-
-/** 保存数据分类和字段名称：资源 ID 和分类在 query 里，属性数组是正文（shared/http 两者可以同时传，不需要旧项目的兼容写法） */
-export function saveResourceDetail(change: ResourceDetailChange) {
-  return http.put('/resource-management/layer/edit-struct', change.attributes, {
-    query: { id: change.id, resourceName: change.resourceName },
-    schema: z.unknown(),
     silent: true
   });
 }

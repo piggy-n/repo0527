@@ -10,8 +10,8 @@ import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import type { ResourceRecord } from '../api';
 import { resourceManagementKeys } from '../queries';
-import { resourceDetailResponse, resourceDirectoryResponse } from '../test-data';
-import { useResourceDetail } from './useResourceDetail';
+import { resourceDetailResponse } from '../test-data';
+import { useQueryConfig } from './useQueryConfig';
 import { validateResourceExcel } from './useResourceImport';
 
 const server = setupServer();
@@ -84,17 +84,18 @@ async function host() {
   session.start({ token: createTestJwtExpiringAt(Date.now() + 3_600_000), user: { loginName: 'admin', role: Role.admin } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
-  let detail!: ReturnType<typeof useResourceDetail>;
+  // 导入在查询配置里：编辑、离开和导入互斥由它负责
+  let owner!: ReturnType<typeof useQueryConfig>;
   const wrapper = mount(
     defineComponent(() => {
-      detail = useResourceDetail(resourceDirectoryResponse().data);
+      owner = useQueryConfig();
       return () => null;
     }),
     { global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]] } }
   );
-  detail.open(row, 'land');
-  await vi.waitFor(() => expect(detail.detail.value?.id).toBe(row.id));
-  return { detail, importer: detail.importer, client, session, wrapper };
+  owner.open(row);
+  await vi.waitFor(() => expect(owner.detail.value?.id).toBe(row.id));
+  return { owner, importer: owner.importer, client, session, wrapper };
 }
 
 async function expectBlocked(result: Promise<boolean>) {
@@ -112,7 +113,7 @@ describe('Excel 导入业务', () => {
 
   it('非法文件不发请求；成功重读当前详情并失效全部相关缓存，不解释未知结果', async () => {
     const api = backend();
-    const { importer, detail, client } = await host();
+    const { importer, owner, client } = await host();
     const keys = [[...resourceManagementKeys.pages(), 'cached'], resourceManagementKeys.detail('other'),
       resourceManagementKeys.years(), ['other-feature']];
     keys.forEach(key => client.setQueryData(key, []));
@@ -122,26 +123,26 @@ describe('Excel 导入业务', () => {
     expect(await importer.upload(file())).toBe(true);
     expect(importer.stage.value).toBe('success');
     expect(importer.message.value).toBe('导入成功');
-    expect(detail.detail.value?.attributes[0]?.name).toBe('导入后的名称');
+    expect(owner.detail.value?.attributes[0]?.name).toBe('导入后的名称');
     expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, false]);
   });
 
-  it('立即防重复，导入中不能编辑、返回或切换详情；编辑中不能导入', async () => {
+  it('立即防重复，导入中不能编辑、返回或换资源；查询配置编辑中不能导入', async () => {
     const api = backend();
-    const { importer, detail } = await host();
-    detail.beginEdit();
+    const { importer, owner } = await host();
+    owner.beginEdit();
     await expectBlocked(importer.upload(file()));
-    await detail.cancelEdit();
+    await owner.cancelEdit();
     api.state.hold = true;
     const pending = importer.upload(file());
     expect(importer.pending.value).toBe(true);
     await expectBlocked(importer.upload(file()));
-    await expectBlocked(detail.close());
-    await expectBlocked(detail.allowLeave());
-    detail.beginEdit();
-    expect(detail.editing.value).toBe(false);
-    detail.open({ ...row, id: 'other' }, 'land');
-    expect(detail.target.value?.id).toBe(row.id);
+    await expectBlocked(owner.close());
+    await expectBlocked(owner.allowLeave());
+    owner.beginEdit();
+    expect(owner.editing.value).toBe(false);
+    owner.open({ ...row, id: 'other' });
+    expect(owner.target.value?.id).toBe(row.id);
     await vi.waitFor(() => expect(api.writes).toHaveLength(1));
     api.writes[0].release();
     expect(await pending).toBe(true);
@@ -169,13 +170,13 @@ describe('Excel 导入业务', () => {
     expect(api.writes).toHaveLength(1);
   });
 
-  it('写入成功但刷新失败仍表示导入成功，详情独立暴露读取错误', async () => {
+  it('写入成功但刷新失败仍表示导入成功，字段独立暴露读取错误', async () => {
     const api = backend();
-    const { importer, detail } = await host();
+    const { importer, owner } = await host();
     api.state.failRead = true;
     expect(await importer.upload(file())).toBe(true);
     expect(importer.stage.value).toBe('success');
-    expect(detail.query.isError.value).toBe(true);
+    expect(owner.query.isError.value).toBe(true);
     await expectBlocked(importer.upload(file()));
     expect(api.writes).toHaveLength(1);
   });
@@ -195,7 +196,7 @@ describe('Excel 导入业务', () => {
 
   it('会话切换后旧响应不失效新缓存或显示结果；普通用户与过期会话不能上传', async () => {
     const api = backend();
-    const { importer, detail, session, client } = await host();
+    const { importer, owner, session, client } = await host();
     api.state.hold = true;
     const pending = importer.upload(file());
     await vi.waitFor(() => expect(api.writes).toHaveLength(1));
@@ -205,7 +206,7 @@ describe('Excel 导入业务', () => {
     expect(await pending).toBe(false);
     expect(client.getQueryState(resourceManagementKeys.detail('other'))?.isInvalidated).toBe(false);
     expect(importer.stage.value).toBe('idle');
-    detail.open(row, 'land');
+    owner.open(row);
     await expectBlocked(importer.upload(file()));
     session.start({ token: createTestJwtExpiringAt(Date.now() - 1000), user: { loginName: 'old', role: Role.admin } });
     await expectBlocked(importer.upload(file()));

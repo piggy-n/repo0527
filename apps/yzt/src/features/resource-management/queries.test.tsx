@@ -7,9 +7,7 @@ import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import * as api from './api';
-import {
-  useResourceDetailMutation, useResourceDirectoryMutation, useResourceImportMutation, useResourceStatusMutation
-} from './queries';
+import { useResourceDirectoryMutation, useResourceImportMutation, useResourceStatusMutation } from './queries';
 
 afterEach(() => {
   localStorage.clear();
@@ -17,7 +15,7 @@ afterEach(() => {
 });
 
 describe('资源写入的会话边界', () => {
-  it.each(['directory', 'detail', 'status', 'import'] as const)('%s 调度前换会话不发送旧操作', async kind => {
+  it.each(['directory', 'status', 'import'] as const)('%s 调度前换会话不发送旧操作', async kind => {
     const pinia = createPinia();
     setActivePinia(pinia);
     const session = useSessionStore();
@@ -26,7 +24,6 @@ describe('资源写入的会话边界', () => {
     const queryClient = new QueryClient();
     const requests = [
       vi.spyOn(api, 'changeResourceDirectory').mockResolvedValue(undefined),
-      vi.spyOn(api, 'saveResourceDetail').mockResolvedValue(undefined),
       vi.spyOn(api, 'setResourceStatus').mockResolvedValue(undefined),
       vi.spyOn(api, 'importResourceExcel').mockResolvedValue(undefined)
     ];
@@ -34,12 +31,10 @@ describe('资源写入的会话边界', () => {
     const wrapper = mount(
       defineComponent(() => {
         const directory = useResourceDirectoryMutation();
-        const detail = useResourceDetailMutation();
         const status = useResourceStatusMutation();
         const importer = useResourceImportMutation();
         const operations = {
           directory: () => directory.mutateAsync({ change: { kind: 'remove', id: 'one' }, token }),
-          detail: () => detail.mutateAsync({ change: { id: 'one', resourceName: '土地资源', attributes: [] }, token }),
           status: () => status.mutateAsync({ id: 'one', enabled: true, token }),
           import: () =>
             importer.mutateAsync({

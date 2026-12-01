@@ -35,9 +35,9 @@ export const ResourceDirectoryPanel = defineComponent({
     selected: String,
     loading: Boolean,
     error: Boolean,
-    // 编辑详情、保存、导入期间不能改目录
+    // 编辑查询配置、导入期间不能改目录
     maintenanceDisabled: Boolean,
-    // 切换前的确认（例如详情有未保存的修改），返回 false 时不切换
+    // 切换前的确认（例如查询配置有未保存的修改、导入中），返回 false 时不切换
     beforeSelect: Function as PropType<(id: string) => Promise<boolean>>
   },
   emits: {
@@ -52,7 +52,7 @@ export const ResourceDirectoryPanel = defineComponent({
     const showLoading = useDelayedFlag(() => props.loading);
     const showSaving = useDelayedFlag(editor.pending);
     const showChecking = useDelayedFlag(() => editor.check.value.state === 'checking');
-    // 写入中、编辑详情等期间不能维护，复选框也锁住
+    // 写入中、编辑查询配置或导入期间不能维护，复选框也锁住
     const actionsDisabled = () => editor.pending.value || mover.pending.value || props.maintenanceDisabled;
     // 还有进行中的维护（删除前查资源条数、等确认）时，行尾和头部的维护入口也不能用，不能再开一次
     const entriesDisabled = () => actionsDisabled() || editor.target.value !== null;

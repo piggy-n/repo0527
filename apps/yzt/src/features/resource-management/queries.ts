@@ -12,12 +12,10 @@ import {
   fetchResourceYears,
   importResourceExcel,
   type ResourceDetail,
-  type ResourceDetailChange,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
   type ResourcePage,
   type ResourcePageParams,
-  saveResourceDetail,
   setResourceStatus
 } from './api';
 
@@ -138,31 +136,6 @@ export function useResourceDirectoryMutation() {
         queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
         queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() })
       ]);
-    }
-  });
-}
-
-interface DetailSubmission {
-  change: ResourceDetailChange;
-  token: string | undefined;
-}
-
-/** 保存资源详情（分类与字段名称）；成功后刷新这个资源的详情和列表 */
-export function useResourceDetailMutation() {
-  const queryClient = useQueryClient();
-  const sessionGuard = useSessionGuard();
-  return useMutation({
-    mutationFn: ({ change, token }: DetailSubmission) => {
-      sessionGuard.assertCurrent(token);
-      return saveResourceDetail(change);
-    },
-    onSuccess: async (_data, { change, token }) => {
-      if (sessionGuard.isCurrent(token)) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(change.id) }),
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() })
-        ]);
-      }
     }
   });
 }

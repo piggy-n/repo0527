@@ -33,7 +33,7 @@ function failureMessage(cause: unknown): string {
 
 /**
  * 属性规范 Excel 的导入（服务端写操作）：不自动重试，也不随页面销毁取消；界面只显示当前会话、当前资源的结果。
- * available 为 false（编辑中、保存中、详情加载失败）时不导入
+ * available 为 false（查询配置编辑中、字段加载失败）时不导入
  */
 export function useResourceImport(
   detail: MaybeRefOrGetter<ResourceDetail | undefined>,

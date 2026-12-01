@@ -4,7 +4,7 @@ import { useSessionGuard } from '@/shared/auth/session-guard';
 interface DiscardConfirmOptions {
   /** 有没有未保存的修改 */
   dirty: () => boolean;
-  /** 进行中的写入（保存、导入）期间不能离开 */
+  /** 进行中的写入（如导入）期间不能离开 */
   busy: () => boolean;
 }
 

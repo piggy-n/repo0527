@@ -22,10 +22,8 @@ interface Backend {
   failDetail: boolean;
   emptyAttributes: boolean;
   holdDetail?: Promise<void>;
-  holdSave?: Promise<void>;
   holdStatus: Map<string, Promise<void>>;
   statuses: { id: string; status: string | null }[];
-  saves: { id: string | null; resourceName: string | null; attributes: Attribute[] }[];
   holdPage?: Promise<void>;
   holdDirectoryWrite?: Promise<void>;
   holdImport?: Promise<void>;
@@ -40,24 +38,13 @@ interface Backend {
   moves: { ids: string[]; parentId: string | null }[];
 }
 
-interface Attribute {
-  attrId: string | null;
-  name: string | null;
-  code: string;
-  fieldType: string;
-  fieldLength: string;
-  year: number;
-  remark: string | null;
-}
-
 // 产物测试只使用本地接口样本，不导入源码，也不读写真实业务数据
 const test = base.extend<{ resourceBackend: Backend }>({
   resourceBackend: [async ({ context }, use) => {
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
-      failPage: false, failDetail: false, emptyAttributes: false, saves: [], holdStatus: new Map(), statuses: [],
+      failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], imports: [], detailYear: 2025, imported: false,
       empty: new Set(['三区三线', '永久基本农田']), moves: [] };
-    const saved = new Map<string, { resourceName: string; attributes: Attribute[] }>();
     const enabled = new Map<string, string>();
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
@@ -136,8 +123,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
           year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: params.resource,
           layer_code: `LAYER_${index}`, dataset_code: 'DATASET', slice: index % 2 === 0,
           enable: enabled.get(`row-${index}`) ?? (index % 3 === 0 ? 'false' : 'true')
-        })).filter(row => (!saved.has(row.id) || saved.get(row.id)?.resourceName === params.resource) &&
-          (!params.layerName || row.layer_name.includes(params.layerName)) &&
+        })).filter(row => (!params.layerName || row.layer_name.includes(params.layerName)) &&
           (!params.year || String(row.year) === params.year));
         const pages = Math.ceil(rows.length / params.pageSize);
         const pageNum = Math.min(params.pageNum, Math.max(pages, 1));
@@ -155,11 +141,11 @@ const test = base.extend<{ resourceBackend: Backend }>({
         await backend.holdDetail;
         fail = backend.failDetail;
         const id = url.searchParams.get('id')!;
-        data = { id, resourceName: saved.get(id)?.resourceName ?? '土地资源', datasetName: '年度调查数据集',
+        data = { id, resourceName: '土地资源', datasetName: '年度调查数据集',
           datasetCode: 'DATASET', datasets: 'CCWJQ, CJDCQ, CJDCQJX, CZCDYD, CZKFBJ, DLTB, FJMSQ, GDDB, GFBQ',
           year: backend.detailYear, submit_unit: '江苏省基础地理信息中心', layerName: 'DLTB', layerCode: 'LAYER',
           elementType: '其他', layerRecord: 29307, coordinate: 'Geodetic Coordinate System 2000 (EPSG:4490)',
-          attributes: backend.emptyAttributes ? [] : saved.get(id)?.attributes ?? Array.from({ length: 33 }, (_, index) => ({
+          attributes: backend.emptyAttributes ? [] : Array.from({ length: 33 }, (_, index) => ({
             attrId: index === 0 ? null : `attribute-${index}`, name: index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
             code: `FIELD_${index}`, fieldType: index === 0 ? 'Long' : 'String', fieldLength: '100', year: 2025,
             remark: index === 0 ? '必须保留的备注' : null
@@ -180,15 +166,6 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         backend.imported = !fail;
         data = { unknown: '测试响应，不解释数量或部分成功' };
-      } else if (endpoint === '/resource-management/layer/edit-struct' && request.method() === 'PUT') {
-        const attributes = request.postDataJSON() as Attribute[];
-        const id = url.searchParams.get('id');
-        const resourceName = url.searchParams.get('resourceName');
-        backend.saves.push({ id, resourceName, attributes });
-        await backend.holdSave;
-        fail = backend.failWrite;
-        if (!fail && id && resourceName) { saved.set(id, { resourceName, attributes }); }
-        data = null;
       } else if (endpoint.startsWith('/resource-management/menu/')) {
         backend.writes.push(endpoint);
         await backend.holdDirectoryWrite;
@@ -667,7 +644,7 @@ test('首次加载用骨架，查询期间保留行并显示遮罩，切页卸�
   expect(resourceBackend.writes).toEqual([]);
 });
 
-test('详情头部修改、属性保存失败保留草稿、保存后刷新列表并保留分页筛选', async ({ page, resourceBackend }) => {
+test('查看只读：头部只有返回，没有修改、导入和输入框；返回保留分页筛选', async ({ page, resourceBackend }) => {
   await enter(page);
   await page.getByPlaceholder('请输入资源名称').fill('记录');
   await page.getByRole('button', { name: '查询', exact: true }).click();
@@ -676,71 +653,74 @@ test('详情头部修改、属性保存失败保留草稿、保存后刷新列�
   await page.getByRole('button', { name: '查看', exact: true }).first().click();
   const detail = page.locator('[data-resource-detail]');
   await expect(detail.getByText('数据集元数据', { exact: true })).toBeVisible();
-  await expect(detail.locator('header').getByRole('button', { name: '修改', exact: true })).toBeVisible();
+  await expect(detail.locator('header').getByRole('button')).toHaveText(['返回']);
+  await expect(detail.locator('header')).toContainText('土地资源记录212024 · 查看');
+  await expect(detail.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
+  await expect(detail.locator('input')).toHaveCount(0);
   await expect(detail.locator('footer')).toHaveCount(0);
-  await detail.getByRole('button', { name: '修改', exact: true }).click();
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true }).fill(' 标识码 ');
-  await page.getByRole('textbox', { name: 'FIELD_1字段名称', exact: true }).fill('   ');
-  await detail.locator('.el-select__wrapper').click();
-  await page.getByRole('option', { name: '基础库 / 水资源', exact: true }).click();
-  resourceBackend.failWrite = true;
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(detail.getByText('模拟接口失败')).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true })).toHaveValue(' 标识码 ');
-  resourceBackend.failWrite = false;
-  let release!: () => void;
-  resourceBackend.holdSave = new Promise<void>(resolve => { release = resolve; });
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
-  await expect(page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true })).toBeDisabled();
-  release();
-  await expect(detail.getByRole('button', { name: '修改', exact: true })).toBeVisible();
-  expect(resourceBackend.saves).toHaveLength(2);
-  expect(resourceBackend.saves[1]).toMatchObject({ id: 'row-21', resourceName: '水资源' });
-  expect(resourceBackend.saves[1].attributes[0]).toEqual({ attrId: null, name: '标识码', code: 'FIELD_0',
-    fieldType: 'Long', fieldLength: '100', year: 2025, remark: '必须保留的备注' });
-  expect(resourceBackend.saves[1].attributes[1].name).toBeNull();
+  await expect(detail.locator('.el-table__row').nth(1)).toContainText('属性名称1');
   await page.getByRole('button', { name: '返回', exact: true }).click();
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('记录');
   await expect(page.locator('.el-pager .is-active')).toHaveText('2');
-  await expect(page.locator('.el-table__row').first()).toContainText('土地资源记录22');
+  await expect(page.locator('.el-table__row').first()).toContainText('土地资源记录21');
+  // 查看不发任何写请求：目录、导入、启停都没有，读取只有列表和这个详情
+  expect(resourceBackend.writes).toEqual([]);
+  expect(resourceBackend.imports).toEqual([]);
+  expect(resourceBackend.statuses).toEqual([]);
 });
 
-test('未保存返回、切目录、取消编辑和路由离开都确认；拒绝不改目录高亮', async ({ page }) => {
+test('查询配置编辑时头部原位换成取消编辑、保存，没有返回；未保存时切目录、取消编辑和路由离开都确认', async ({ page }) => {
   await enter(page);
-  await page.getByRole('button', { name: '查看', exact: true }).first().click();
-  await page.getByRole('button', { name: '修改', exact: true }).click();
-  await page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true }).fill('未保存');
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  const panel = page.locator('[data-query-config]');
+  const header = panel.locator('header');
+  await expect(panel.locator('.el-table__row')).toHaveCount(33);
+  await expect(header.getByRole('button')).toHaveText(['返回', '修改']);
+  const modify = await header.getByRole('button', { name: '修改', exact: true }).boundingBox();
+  await header.getByRole('button', { name: '修改', exact: true }).click();
+  // 保存占住修改原来的位置（右边缘对齐），头部没有返回，焦点在取消编辑
+  await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
+  await expect(header.getByRole('button', { name: '取消编辑', exact: true })).toBeFocused();
+  const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
+  expect(Math.abs(save!.x + save!.width - modify!.x - modify!.width)).toBeLessThanOrEqual(1);
+  await expect(panel.locator('footer')).toHaveCount(0);
+  const firstSwitch = panel.locator('.el-table__row').first().getByRole('switch');
+  await expect(firstSwitch).toBeChecked();
+  await panel.locator('.el-table__row').first().locator('.el-switch').click();
   const dialog = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
-  await page.getByRole('button', { name: '返回', exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
   await expect(dialog).toBeVisible();
   await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toContainText('土地资源');
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
-  await page.getByRole('button', { name: '取消编辑', exact: true }).click();
+  await header.getByRole('button', { name: '取消编辑', exact: true }).click();
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'FIELD_0字段名称', exact: true })).toHaveValue('未保存');
+  await expect(firstSwitch).not.toBeChecked();
   await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
   await page.getByRole('link', { name: '文件管理', exact: true }).click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(page).toHaveURL(/\/resource-management$/);
+  // 放弃后退出编辑，焦点回到修改，开关恢复
+  await header.getByRole('button', { name: '取消编辑', exact: true }).click();
+  await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
+  await expect(header.getByRole('button')).toHaveText(['返回', '修改']);
+  await expect(header.getByRole('button', { name: '修改', exact: true })).toBeFocused();
+  await expect(firstSwitch).toBeChecked();
+  // 再次编辑后切目录并放弃，回到水资源的列表
+  await header.getByRole('button', { name: '修改', exact: true }).click();
+  await panel.locator('.el-table__row').first().locator('.el-switch').click();
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
   await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
   await expect(page.locator('h2').filter({ hasText: '水资源' })).toBeVisible();
-  await expect(page.locator('[data-resource-detail]')).toHaveCount(0);
+  await expect(panel).toHaveCount(0);
 });
 
-test('详情加载、错误重试、空属性结构及保存后刷新失败', async ({ page, resourceBackend }) => {
+test('详情加载、错误重试和空属性结构；查询配置加载中不能修改、不显示导入', async ({ page, resourceBackend }) => {
   await enter(page);
   let release!: () => void;
   resourceBackend.holdDetail = new Promise<void>(resolve => { release = resolve; });
   await page.getByRole('button', { name: '查看', exact: true }).first().click();
   await expect(page.locator('.el-skeleton')).toBeVisible();
-  await expect(page.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
   resourceBackend.failDetail = true;
   release();
   await expect(page.getByText('资源详情加载失败', { exact: false })).toBeVisible();
@@ -748,26 +728,28 @@ test('详情加载、错误重试、空属性结构及保存后刷新失败', as
   resourceBackend.emptyAttributes = true;
   await page.getByRole('button', { name: '重试详情', exact: true }).click();
   await expect(page.getByText('暂无属性结构', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '修改', exact: true }).click();
-  await page.locator('[data-resource-detail] .el-select__wrapper').click();
-  await page.getByRole('option', { name: '基础库 / 水资源', exact: true }).click();
-  resourceBackend.failDetail = true;
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.getByText('资源详情加载失败，当前显示上次结果', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
-  resourceBackend.failDetail = false;
-  await page.getByRole('button', { name: '重试详情', exact: true }).click();
-  await expect(page.locator('[data-resource-detail]').getByText('水资源', { exact: true })).toBeVisible();
-  expect(resourceBackend.saves).toHaveLength(1);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+  resourceBackend.emptyAttributes = false;
+  resourceBackend.holdDetail = new Promise<void>(resolve => { release = resolve; });
+  await page.getByRole('button', { name: '查询配置', exact: true }).nth(1).click();
+  const panel = page.locator('[data-query-config]');
+  await expect(panel.locator('.el-skeleton')).toBeVisible();
+  await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
+  release();
+  await expect(panel.locator('.el-table__row')).toHaveCount(33);
+  await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
 });
 
-test('Excel 直接选择上传：校验、原生 multipart、鉴权、互斥和成功刷新', async ({ page, resourceBackend }, testInfo) => {
+test('Excel 在查询配置里直接选择上传：校验、原生 multipart、鉴权、互斥和成功刷新', async ({ page, resourceBackend }, testInfo) => {
   await enter(page);
-  await page.getByRole('button', { name: '查看', exact: true }).first().click();
-  const upload = page.getByRole('button', { name: '导入', exact: true });
-  const input = page.locator('input[type="file"]');
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  const panel = page.locator('[data-query-config]');
+  const upload = panel.getByRole('button', { name: '导入', exact: true });
+  const input = panel.locator('input[type="file"]');
   await expect(upload).toBeVisible();
-  await expect(page.getByText('（支持 .xlsx、.xls）', { exact: true })).toBeVisible();
+  await expect(panel.getByText('（支持 .xlsx、.xls）', { exact: true })).toBeVisible();
   await input.setInputFiles({ name: '错误.txt', mimeType: 'text/plain', buffer: Buffer.from('错误格式') });
   await expect(page.getByRole('alert')).toContainText('请选择 .xlsx 或 .xls 文件');
   await input.setInputFiles({ name: '空.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.alloc(0) });
@@ -790,8 +772,9 @@ test('Excel 直接选择上传：校验、原生 multipart、鉴权、互斥和�
     expect(resourceBackend.imports[0].contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(resourceBackend.imports[0].token).toBeTruthy();
     await expect(upload).toBeDisabled();
-    await expect(page.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
-    await expect(page.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '修改', exact: true })).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
     await page.getByRole('link', { name: '文件管理', exact: true }).click();
     await expect(page).toHaveURL(/\/resource-management$/);
     await expect(page.getByRole('status')).not.toContainText('导入成功');
@@ -799,13 +782,13 @@ test('Excel 直接选择上传：校验、原生 multipart、鉴权、互斥和�
     await page.screenshot({ path: testInfo.outputPath('excel-pending.png') });
   } finally { release(); }
   await expect(page.getByRole('status')).toHaveText('导入成功');
-  await expect(page.getByText('导入后的字段', { exact: true })).toBeVisible();
+  await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
   expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(2);
-  await page.getByRole('button', { name: '修改', exact: true }).click();
+  await panel.getByRole('button', { name: '修改', exact: true }).click();
   await expect(upload).toBeDisabled();
-  await page.getByRole('button', { name: '取消编辑', exact: true }).click();
+  await panel.getByRole('button', { name: '取消编辑', exact: true }).click();
   await expect(upload).toBeEnabled();
-  await page.getByRole('button', { name: '返回', exact: true }).click();
+  await panel.getByRole('button', { name: '返回', exact: true }).click();
   await expect.poll(() => resourceBackend.pages.length).toBe(2);
 });
 
@@ -828,8 +811,8 @@ test('Excel 原生发送到 100% 后仍等待服务端，处理状态覆盖六�
     route.continue({ url: localUrl }));
   try {
     await enter(page);
-    await page.getByRole('button', { name: '查看', exact: true }).first().click();
-    await page.locator('input[type="file"]').setInputFiles({
+    await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+    await page.locator('[data-query-config] input[type="file"]').setInputFiles({
       name: '进度测试.xlsx', mimeType: 'application/octet-stream', buffer: Buffer.alloc(64 * 1024, 1)
     });
     await expect(page.getByRole('status')).toHaveText('文件已发送，正在处理…');
@@ -840,7 +823,7 @@ test('Excel 原生发送到 100% 后仍等待服务端，处理状态覆盖六�
       // oxlint-disable-next-line no-await-in-loop -- 等待同一尺寸的真实布局
       await settleAnimations(page);
       // oxlint-disable-next-line no-await-in-loop -- 每个尺寸独立记录实际布局
-      const layout = await page.locator('[data-resource-detail]').evaluate((element: {
+      const layout = await page.locator('[data-query-config]').evaluate((element: {
         clientHeight: number; scrollHeight: number; ownerDocument: { documentElement: { scrollWidth: number } };
       }) => ({ client: element.clientHeight, scroll: element.scrollHeight,
         documentWidth: element.ownerDocument.documentElement.scrollWidth }));
@@ -862,8 +845,9 @@ test('Excel 失败后可重选同一文件，缺年份不补造参数，成功�
   resourceBackend.detailYear = null;
   resourceBackend.failWrite = true;
   await enter(page);
-  await page.getByRole('button', { name: '查看', exact: true }).first().click();
-  const input = page.locator('input[type="file"]');
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  const panel = page.locator('[data-query-config]');
+  const input = panel.locator('input[type="file"]');
   const file = { name: '规范.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('固定样本') };
   await input.setInputFiles(file);
   await expect(page.getByRole('alert')).toContainText('模拟接口失败');
@@ -872,15 +856,15 @@ test('Excel 失败后可重选同一文件，缺年份不补造参数，成功�
   resourceBackend.failDetail = true;
   await input.setInputFiles(file);
   await expect(page.getByRole('status')).toHaveText('导入成功');
-  await expect(page.getByRole('button', { name: '重试详情', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: '重试字段', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
   resourceBackend.failDetail = false;
-  await page.getByRole('button', { name: '重试详情', exact: true }).click();
-  await expect(page.getByText('导入后的字段', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: '重试字段', exact: true }).click();
+  await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
   expect(resourceBackend.imports).toHaveLength(2);
 });
 
-test('详情与编辑多尺寸布局：长标题、属性表滚动、固定头尾和未保存弹窗', async ({ page }, testInfo) => {
+test('查看多尺寸布局：长标题、元数据收起、只有属性表滚动、头部固定', async ({ page }, testInfo) => {
   await enter(page);
   await page.getByRole('button', { name: '查看', exact: true }).first().click();
   await expect(page.locator('[data-resource-detail] .el-table__row')).toHaveCount(33);
@@ -897,17 +881,8 @@ test('详情与编辑多尺寸布局：长标题、属性表滚动、固定头�
     const body = detail.locator(':scope > header + div');
     await expect(body).toHaveCSS('overflow', 'hidden');
     await expect(page.getByText('数据分类', { exact: true })).toBeInViewport();
-    const back = await page.getByRole('button', { name: '返回', exact: true }).boundingBox();
-    const modify = await page.getByRole('button', { name: '修改', exact: true }).boundingBox();
+    const back = await detail.locator('header').getByRole('button', { name: '返回', exact: true }).boundingBox();
     expect(back!.height).toBe(32);
-    expect(modify!.height).toBe(back!.height);
-    const upload = await page.getByRole('button', { name: '导入', exact: true }).boundingBox();
-    const hint = await page.getByText('（支持 .xlsx、.xls）', { exact: true }).boundingBox();
-    expect(upload).not.toBeNull();
-    expect(hint).not.toBeNull();
-    expect(hint!.x).toBeGreaterThan(upload!.x + upload!.width);
-    expect(Math.abs(hint!.y + hint!.height / 2 - upload!.y - upload!.height / 2)).toBeLessThanOrEqual(1);
-    expect(hint!.x + hint!.width).toBeLessThanOrEqual(width);
     if (width <= 760 || height <= 700) {
       await page.getByRole('button', { name: '展开数据集元数据', exact: true }).click();
       await expect(page.getByRole('button', { name: '数据集名称：年度调查数据集', exact: true })).toBeInViewport();
@@ -923,16 +898,55 @@ test('详情与编辑多尺寸布局：长标题、属性表滚动、固定头�
     )).toBeGreaterThan(0);
     expect(await body.evaluate((element: { scrollTop: number }) => element.scrollTop)).toBe(0);
     await expect(page.getByText('数据分类', { exact: true })).toBeInViewport();
-    await expect(page.locator('[data-resource-detail] header').getByRole('button', { name: '修改', exact: true })).toBeInViewport();
+    await expect(detail.locator('header').getByRole('button', { name: '返回', exact: true })).toBeInViewport();
     await settleAnimations(page);
     await page.screenshot({ path: testInfo.outputPath(`detail-${width}-${height}.png`) });
-    await page.getByRole('button', { name: '修改', exact: true }).click();
-    await page.getByRole('textbox', { name: 'FIELD_32字段名称', exact: true }).fill('窄屏未保存名称');
-    await expect(page.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
-    await expect(page.getByRole('button', { name: '返回', exact: true })).toBeInViewport();
+  };
+  for (const [width, height] of [[1440, 900], [1200, 800], [1199, 800], [760, 640], [390, 844], [1440, 600]]) {
+    // oxlint-disable-next-line no-await-in-loop -- 复用同一详情逐个验证尺寸，保存独立截图
+    await checkSize(width, height);
+  }
+});
+
+test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位切换，未保存弹窗', async ({ page }, testInfo) => {
+  await enter(page);
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  const panel = page.locator('[data-query-config]');
+  const header = panel.locator('header');
+  await expect(panel.locator('.el-table__row')).toHaveCount(33);
+  const checkSize = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await expect.poll(() => page.locator('html').evaluate(
+      (element: { scrollWidth: number }, viewportWidth) => element.scrollWidth <= viewportWidth, width
+    )).toBe(true);
+    const back = await header.getByRole('button', { name: '返回', exact: true }).boundingBox();
+    const modify = await header.getByRole('button', { name: '修改', exact: true }).boundingBox();
+    expect(back!.height).toBe(32);
+    expect(modify!.height).toBe(32);
+    const upload = await panel.getByRole('button', { name: '导入', exact: true }).boundingBox();
+    const hint = await panel.getByText('（支持 .xlsx、.xls）', { exact: true }).boundingBox();
+    expect(hint!.x).toBeGreaterThan(upload!.x + upload!.width);
+    expect(Math.abs(hint!.y + hint!.height / 2 - upload!.y - upload!.height / 2)).toBeLessThanOrEqual(1);
+    expect(hint!.x + hint!.width).toBeLessThanOrEqual(width);
+    // 只有表格滚动，头部和导入留在原处
+    await panel.getByText('属性名称32', { exact: true }).scrollIntoViewIfNeeded();
+    await expect.poll(() => panel.locator('.el-table__body-wrapper .el-scrollbar__wrap').evaluate(
+      (element: { scrollTop: number }) => element.scrollTop
+    )).toBeGreaterThan(0);
+    await expect(header.getByRole('button', { name: '修改', exact: true })).toBeInViewport();
+    await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeInViewport();
     await settleAnimations(page);
-    await page.screenshot({ path: testInfo.outputPath(`edit-${width}-${height}.png`) });
-    await page.getByRole('button', { name: '取消编辑', exact: true }).click();
+    await page.screenshot({ path: testInfo.outputPath(`query-config-${width}-${height}.png`) });
+    await header.getByRole('button', { name: '修改', exact: true }).click();
+    await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
+    const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
+    expect(Math.abs(save!.x + save!.width - modify!.x - modify!.width)).toBeLessThanOrEqual(1);
+    await panel.locator('.el-table__row').last().locator('.el-switch').click();
+    await expect(header.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
+    await expect(header.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+    await settleAnimations(page);
+    await page.screenshot({ path: testInfo.outputPath(`query-config-edit-${width}-${height}.png`) });
+    await header.getByRole('button', { name: '取消编辑', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading')).toHaveCSS('font-size', '16px');
@@ -943,10 +957,10 @@ test('详情与编辑多尺寸布局：长标题、属性表滚动、固定头�
     await settleAnimations(page);
     await page.screenshot({ path: testInfo.outputPath(`discard-${width}-${height}.png`) });
     await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
-    await expect(page.getByRole('button', { name: '修改', exact: true })).toBeVisible();
+    await expect(header.getByRole('button', { name: '修改', exact: true })).toBeFocused();
   };
   for (const [width, height] of [[1440, 900], [1200, 800], [1199, 800], [760, 640], [390, 844], [1440, 600]]) {
-    // oxlint-disable-next-line no-await-in-loop -- 复用同一详情逐个验证尺寸，保存独立截图
+    // oxlint-disable-next-line no-await-in-loop -- 复用同一查询配置逐个验证尺寸，保存独立截图
     await checkSize(width, height);
   }
 });

@@ -28,7 +28,7 @@ import { RouteName } from '@/shared/router/route-names';
 import styles from './ResourceManagementPage.module.scss';
 
 /**
- * 资源管理（管理员）：左侧资源目录；右侧是资源列表，查看时换成详情，查询配置时换成字段的查询配置。
+ * 资源管理（管理员）：左侧资源目录；右侧是资源列表，查看时换成只读的详情，查询配置时换成字段的查询配置（编辑、导入都在这里）。
  * 写入成功后由查询缓存刷新数据
  */
 export const ResourceManagementPage = defineComponent({
@@ -37,7 +37,7 @@ export const ResourceManagementPage = defineComponent({
     const router = useRouter();
     const list = useResourceList();
     const { directoryQuery, yearsQuery } = list;
-    const detail = useResourceDetail(() => directoryQuery.data.value ?? []);
+    const detail = useResourceDetail();
     const queryConfig = useQueryConfig();
     // 列表出错或刷新中时显示的状态可能已过时，不能启停
     const status = useResourceStatus(list.resources, () => !list.isError.value && !list.refreshing.value);
@@ -45,30 +45,23 @@ export const ResourceManagementPage = defineComponent({
     const extraction = useDataExtraction();
     const application = useDataApplication();
     const session = useSessionStore();
-    // 离开页面前确认未保存的修改；会话已结束（退出、过期）时直接放行，回到登录页。详情和查询配置同一时间只开一个
-    onBeforeRouteLeave(
-      async () => !session.isActive() || ((await detail.allowLeave()) && (await queryConfig.allowLeave()))
-    );
+    // 离开页面前确认查询配置未保存的修改，导入中不能离开；会话已结束（退出、过期）时直接放行，回到登录页
+    onBeforeRouteLeave(async () => !session.isActive() || (await queryConfig.allowLeave()));
     // 当前资源节点的上级路径（如"基础库 / 土地资源"），作为标题的说明
     const parentPath = computed(() => {
       const id = list.directoryId.value;
       return id ? ancestorPath(findDirectory(directoryQuery.data.value ?? [], id)) : '';
     });
-    // 编辑、保存、导入期间不能改目录
-    const maintenanceDisabled = computed(
-      () =>
-        detail.editing.value || detail.pending.value || detail.importer.pending.value || queryConfig.editing.value
-    );
+    // 编辑查询配置、导入期间不能改目录
+    const maintenanceDisabled = computed(() => queryConfig.editing.value || queryConfig.importer.pending.value);
 
-    // 切换目录时先关闭详情和查询配置；有未保存的修改时等用户确认
+    // 切换目录时先关闭详情和查询配置；查询配置有未保存的修改时等用户确认。两者同一时间只开一个
     async function beforeSelect(id: string): Promise<boolean> {
-      return id === list.directoryId.value || ((await detail.close()) && (await queryConfig.close()));
-    }
-
-    function view(row: ResourceRecord) {
-      if (list.directoryId.value) {
-        detail.open(row, list.directoryId.value);
+      if (id === list.directoryId.value) {
+        return true;
       }
+      detail.close();
+      return queryConfig.close();
     }
 
     // 去系统管理的字典项管理，选中关联的字典；离开前的确认由路由守卫负责
@@ -139,7 +132,7 @@ export const ResourceManagementPage = defineComponent({
                 serviceCount={services.count}
                 onToggle={row => void toggleStatus(row)}
                 onRetry={() => void list.refresh()}
-                onView={view}
+                onView={detail.open}
                 onConfigure={queryConfig.open}
                 onApply={application.start}
                 onListServices={services.openList}
@@ -185,7 +178,6 @@ export const ResourceManagementPage = defineComponent({
             default: renderMain
           }}
         </MxSplitLayout>
-        <DiscardChangesDialog owner={detail} message="离开后，本次对数据分类和字段名称的修改将不会保存。" />
         <DiscardChangesDialog owner={queryConfig} message="离开后，本次对查询配置的修改将不会保存。" />
         <DictionaryPickDialog owner={queryConfig} />
         <ResourceServiceDialogs owner={services} />

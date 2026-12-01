@@ -55,7 +55,7 @@ function host() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
   let owner!: ReturnType<typeof useQueryConfig>;
-  mount(
+  const wrapper = mount(
     defineComponent(() => {
       owner = useQueryConfig();
       return () => null;
@@ -65,7 +65,13 @@ function host() {
   const dictionaries = useDictionaryStore();
   const category = required(dictionaries.addCategory('国土调查'), '分类');
   const dictionaryId = required(dictionaries.addDictionary(category, '地类编码'), '字典');
-  return { owner, session, dictionaries, dictionaryId, store: useQueryConfigStore() };
+  return { owner, session, wrapper, dictionaries, dictionaryId, store: useQueryConfigStore() };
+}
+
+// 应当立即得到 false 的离开：和下一轮事件赛跑，挂起时报断言失败而不是超时
+async function expectBlocked(result: Promise<boolean>) {
+  expect(await Promise.race([result, new Promise(resolve => setTimeout(() => resolve('unexpected-pending'), 0))]))
+    .toBe(false);
 }
 
 async function openLoaded(owner: ReturnType<typeof useQueryConfig>) {
@@ -191,6 +197,46 @@ describe('useQueryConfig', () => {
     expect(await left).toBe(true);
     expect(owner.target.value).toBeNull();
     expect(owner.editing.value).toBe(false);
+  });
+
+  it('同一时间只有一个确认：确认中再离开立即不允许，不共用前一次的回答', async () => {
+    backend();
+    const { owner } = host();
+    await openLoaded(owner);
+    owner.beginEdit();
+    owner.setEnabled('BSM', false);
+
+    const first = owner.close();
+    expect(owner.confirming.value).toBe(true);
+    await expectBlocked(owner.close());
+    await expectBlocked(owner.allowLeave());
+    await expectBlocked(owner.cancelEdit().then(() => !owner.editing.value));
+    owner.answerDiscard(false);
+    expect(await first).toBe(false);
+    expect(owner.editing.value).toBe(true);
+    expect(owner.target.value?.id).toBe('layer-1');
+  });
+
+  it.each(['session', 'unmount'] as const)('确认期间 %s 变化：等着的离开得到 false，之后的回答不再关闭', async kind => {
+    backend();
+    const { owner, session, wrapper } = host();
+    await openLoaded(owner);
+    owner.beginEdit();
+    owner.setEnabled('BSM', false);
+
+    const leaving = owner.close();
+    expect(owner.confirming.value).toBe(true);
+    if (kind === 'session') {
+      session.start({ token: createTestJwtExpiringAt(Date.now() + 7_200_000), user: { loginName: 'new', role: Role.admin } });
+    } else {
+      wrapper.unmount();
+    }
+    await expectBlocked(leaving);
+    expect(owner.confirming.value).toBe(false);
+    const target = owner.target.value;
+    owner.answerDiscard(true);
+    await flushPromises();
+    expect(owner.target.value).toBe(target);
   });
 
   it('换会话时清掉打开的资源、草稿和保存的配置', async () => {
