@@ -9,7 +9,14 @@ export const FEATURE_PICK_TOOL = 'feature-pick';
 export type ToolbarToolId = typeof BROWSE_TOOL | typeof FEATURE_PICK_TOOL | MeasureToolId;
 
 /** 工具栏上的动作：由页面给出回调；开关面板的动作由页面告诉工具栏是否显示为按下（ADR 0036）。默认视角在基础组里（ADR 0053） */
-export type ToolbarActionId = 'clear' | 'region-locate' | 'coordinate-locate' | 'boundaries' | 'legend' | 'print';
+export type ToolbarActionId =
+  | 'clear'
+  | 'region-locate'
+  | 'coordinate-locate'
+  | 'feature-search'
+  | 'boundaries'
+  | 'legend'
+  | 'print';
 
 export type ToolbarItemId = ToolbarToolId | ToolbarActionId;
 
@@ -34,6 +41,8 @@ export const TOOLBAR_ACTIONS: Readonly<Record<ToolbarActionId, ToolbarItem>> = {
   clear: { label: '清除测量与定位标记', icon: 'map-clear', lines: ['清除'] },
   'region-locate': { label: '区划定位', icon: 'map-region-locate' },
   'coordinate-locate': { label: '坐标定位', icon: 'map-coordinate-locate' },
+  // 要素搜索：搜地图上登记了搜索的资源的要素
+  'feature-search': { label: '搜索', icon: 'map-feature-search' },
   // "行政区"三个字不拆开
   boundaries: { label: '行政区边界', icon: 'map-boundaries', lines: ['行政区', '边界'] },
   legend: { label: '图例', icon: 'map-legend' },
