@@ -102,11 +102,11 @@ describe('能过滤的字段（ADR 0173）', () => {
 describe('产业面、产业点的登记', () => {
   const INDUSTRY = ['csxhjctb_cya', 'csxhjctb_cyp'];
 
-  it('字段：分类、利用状态、产业阶段、产业类型；取值不重复，产业类型按 / 拆开的单项不含分隔符', () => {
+  it('字段：空间类型（分类字段，叫专题的名称）、利用状态、产业阶段、产业类型；取值不重复，产业类型按 / 拆开的单项不含分隔符', () => {
     for (const code of INDUSTRY) {
       const fields = filterFieldsOf(code);
       expect(fields.map(field => [field.id, field.label])).toStrictEqual([
-        [CLASS_FIELD, '分类'],
+        [CLASS_FIELD, '空间类型'],
         ['status', '利用状态'],
         ['stage', '产业阶段'],
         ['type', '产业类型']
