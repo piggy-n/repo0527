@@ -719,12 +719,12 @@ describe('叠加项的图例', () => {
   });
   const overlaidEntry = (code: string, override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
     legendEntry(resourceOf(code), 2022, override, filter, overlaysOf);
-  // 默认的"空置"：透明的面、白色衬底上的 2 像素虚线，中间是带白边的圆（预览里不写字）
+  // 默认的"空置"：透明的面、白色衬底上的 XL 档（2.4 像素）虚线，中间是带白边的圆（预览里不写字）
   const VACANT_SWATCH: LegendSwatch = {
     geometry: 'fill',
     fill: 'rgba(0, 0, 0, 0)',
     outline: OVERLAY_COLOR,
-    outlineWidth: 2,
+    outlineWidth: 2.4,
     outlineDash: [3, 2],
     casing: '#FFFFFF',
     badge: { shape: 'circle', fill: OVERLAY_COLOR, stroke: '#FFFFFF', strokeWidth: 1 }

@@ -613,11 +613,11 @@ describe('useResourceSymbols 的叠加项', () => {
       geometry: 'fill',
       fillStyle: 'none',
       outlineDash: 'dashed',
-      outlineWidth: 2
+      outlineWidth: 'XL'
     });
     expect(symbols.symbolOf(badge)).toMatchObject({ geometry: 'circle', shape: 'circle' });
 
-    symbols.setSymbol(outline, { outlineDash: 'solid', outlineWidth: 2 });
+    symbols.setSymbol(outline, { outlineDash: 'solid', outlineWidth: 'XL' });
     symbols.setSymbol(badge, { fillColor: '#00F' });
     expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
       overlays: { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: BLUE } } }

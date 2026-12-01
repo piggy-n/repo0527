@@ -54,7 +54,7 @@ export interface ValueOverlay {
   readonly values: readonly string[];
   /** 多值属性的分隔符：含其中一项就叠加，同过滤的多值字段 */
   readonly separator?: string;
-  /** 描边；不写是默认的描边（OVERLAY_COLOR 的 2 像素虚线），null 不画 */
+  /** 描边；不写是默认的描边（OVERLAY_COLOR 的 XL 档虚线），null 不画 */
   readonly outline?: OverlayOutline | null;
   /** 徽标；不写是默认的徽标（OVERLAY_COLOR 的圆，中间是名称的第一个字），null 不画 */
   readonly badge?: OverlayBadge | null;
@@ -69,8 +69,8 @@ export type ValueOverlaysOf = (code: string) => readonly ValueOverlay[];
  */
 export const OVERLAY_COLOR = '#D6004A';
 
-/** 默认的描边：2 像素虚线 */
-export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, width: 2, dash: 'dashed' };
+/** 默认的描边：XL 档（2.4 像素）虚线；用档位，样式设置里选中的是 XL，不显示成自定义 */
+export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, width: 'XL', dash: 'dashed' };
 
 // 按 code 登记：同一个属性的取值不重叠，一个要素最多命中一项，免得几个徽标叠在同一处。
 // 产业面的空置（用户 2026-11-30：红色虚线外框加地块中间的徽标）：180 实测利用状态在用 873、空置 37、在建 25；

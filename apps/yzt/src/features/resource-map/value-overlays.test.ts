@@ -73,9 +73,9 @@ describe('命中的条件', () => {
 });
 
 describe('默认的描边和徽标', () => {
-  it('不写时是默认的：2 像素虚线，圆形徽标中间是名称的第一个字，颜色都是叠加的红；null 是不画', () => {
-    expect(overlayOutline(VACANT)).toStrictEqual({ color: OVERLAY_COLOR, width: 2, dash: 'dashed' });
-    expect(DEFAULT_OVERLAY_OUTLINE.width).toBe(2);
+  it('不写时是默认的：XL 档虚线（样式设置里是档位，不是自定义），圆形徽标中间是名称的第一个字，颜色都是叠加的红；null 是不画', () => {
+    expect(overlayOutline(VACANT)).toStrictEqual({ color: OVERLAY_COLOR, width: 'XL', dash: 'dashed' });
+    expect(DEFAULT_OVERLAY_OUTLINE.width).toBe('XL');
     expect(overlayBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
     expect(overlayOutline({ ...VACANT, outline: null })).toBeNull();
     expect(overlayBadge({ ...VACANT, badge: null })).toBeNull();
@@ -89,7 +89,7 @@ describe('默认的描边和徽标', () => {
       fillStyle: 'none',
       patternColor: 'rgba(0, 0, 0, 0)',
       outlineColor: OVERLAY_COLOR,
-      outlineWidth: 2,
+      outlineWidth: 'XL',
       outlineDash: 'dashed'
     });
     expect(symbolOf(VACANT, 'badge')).toStrictEqual({
@@ -136,13 +136,13 @@ describe('叠加项的图层', () => {
 
     expect(partOf(parts, 'overlay-vacant-casing').paint).toStrictEqual({
       'line-color': '#FFFFFF',
-      'line-width': 4,
-      'line-offset': 2
+      'line-width': 4.4,
+      'line-offset': 2.2
     });
     expect(partOf(parts, 'overlay-vacant').paint).toStrictEqual({
       'line-color': OVERLAY_COLOR,
-      'line-width': 2,
-      'line-offset': 2,
+      'line-width': 2.4,
+      'line-offset': 2.2,
       'line-dasharray': [3, 2]
     });
 
