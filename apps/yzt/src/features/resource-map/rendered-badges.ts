@@ -10,17 +10,31 @@ import { BADGE_RADIUS } from './value-overlays';
 /** 离画布边这么近（徽标的半径加 1 像素）的点算看不见：徽标会被画布边切掉 */
 export const BADGE_INSET = BADGE_RADIUS + 1;
 
-/** 整屏求锚点：上一轮的结果、要放徽标的资源和这一刻的画面 */
-export interface RenderedBadgesInput {
-  readonly previous: BadgeAnchors;
-  readonly targets: readonly BadgeTarget[];
-  /** 画布的 CSS 尺寸 */
-  readonly size: { readonly width: number; readonly height: number };
+/** 画布的 CSS 尺寸 */
+export interface CanvasSize {
+  readonly width: number;
+  readonly height: number;
+}
+
+/** 这一刻的画面（badgeFrame）的输入 */
+export interface BadgeFrameInput {
+  readonly size: CanvasSize;
   readonly zoom: number;
   /** 区划范围（同 region-clip 的输入）：徽标只放在区划里看得见的部分；没有时为 null */
   readonly scope: RegionScope | null;
   /** 点在不在区划里；不给时直接判断，拥有者按点的对象记下结果 */
   readonly contains?: (scope: RegionScope, lngLat: LngLat) => boolean;
+}
+
+/** 整屏求锚点：上一轮的结果、要放徽标的资源和这一刻的画面 */
+export interface RenderedBadgesInput {
+  readonly previous: BadgeAnchors;
+  /** previous 是在哪个画面里放的；见 nextBadgeAnchors */
+  readonly placedIn: AnchorFrame | null;
+  readonly targets: readonly BadgeTarget[];
+  readonly size: CanvasSize;
+  /** 这一刻的画面（badgeFrame）：投影、画布尺寸、区划都没变时拥有者给同一个对象 */
+  readonly frame: AnchorFrame;
 }
 
 // 只算一次的值
@@ -110,7 +124,7 @@ function clearOfEdges(view: Pick<ToolView, 'project' | 'pick'>, scope: RegionSco
  */
 export function badgeFrame(
   view: Pick<ToolView, 'project' | 'pick'>,
-  { size: { width, height }, zoom, scope, contains = scopeContains }: Omit<RenderedBadgesInput, 'previous' | 'targets'>
+  { size: { width, height }, zoom, scope, contains = scopeContains }: BadgeFrameInput
 ): AnchorFrame {
   const fits = width > 2 * BADGE_INSET && height > 2 * BADGE_INSET;
   const project = (lngLat: LngLat) => view.project(lngLat);
@@ -163,10 +177,10 @@ export function badgeFrame(
  * 不查，是 NO_ANCHORS
  */
 export function renderedBadgeAnchors(
-  view: Pick<ToolView, 'project' | 'pick' | 'queryRendered'>,
+  view: Pick<ToolView, 'queryRendered'>,
   input: RenderedBadgesInput
 ): BadgeAnchors {
-  const { previous, targets, size } = input;
+  const { previous, placedIn, targets, size, frame } = input;
   if (targets.length === 0) {
     return NO_ANCHORS;
   }
@@ -178,5 +192,5 @@ export function renderedBadgeAnchors(
       withGeometry: true
     }
   );
-  return nextBadgeAnchors({ previous, targets, features, frame: badgeFrame(view, input) });
+  return nextBadgeAnchors({ previous, placedIn, targets, features, frame });
 }

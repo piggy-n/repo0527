@@ -60,6 +60,8 @@ export const MAX_UNIONS = 200;
 export interface BadgeAnchorsInput {
   /** 上一轮的结果：没变的部分沿用同一个对象 */
   readonly previous: BadgeAnchors;
+  /** previous 是在哪个画面里放的：和 frame 是同一个对象时，合并结果没变的地块沿用锚点、不再放置；没有时为 null */
+  readonly placedIn?: AnchorFrame | null;
   /** 要放徽标的资源，从上到下 */
   readonly targets: readonly BadgeTarget[];
   /** 整屏查到的承载层要素，带几何 */
@@ -124,11 +126,12 @@ function sameEntries<K, V>(a: ReadonlyMap<K, V>, b: ReadonlyMap<K, V>): boolean 
 
 const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) => (a < b ? -1 : a > b ? 1 : 0);
 
-// 一个资源这一轮的锚点；画面里没有它的地块时为 null
+// 一个资源这一轮的锚点；画面里没有它的地块时为 null。samePlace：上一轮也是在这个画面里放的
 function resourceBadges(
   target: BadgeTarget,
   features: readonly RenderedFeature[],
   frame: AnchorFrame,
+  samePlace: boolean,
   own: ResourceBadges | undefined,
   budget: { left: number }
 ): ResourceBadges | null {
@@ -146,6 +149,11 @@ function resourceBadges(
       if (union && pieces.size > 1 && merged.partial !== 'small') {
         budget.left -= 1;
       }
+    }
+    // 同一个画面、同样的合并结果放出来的位置相同（placeAnchor 对自己的结果不再移动），放不下的也不再求交
+    if (samePlace && cached?.merged === merged) {
+      anchors.set(key, cached);
+      continue;
     }
     anchors.set(key, anchorOf(cached, merged, placeAnchor(merged, frame, cached?.at ?? null), properties));
   }
@@ -168,16 +176,18 @@ function resourceBadges(
 /**
  * 下一轮的锚点：每个资源按承载层上的地块，每块地一个点。上一轮的键不同时不沿用；当前级别低于资源的最小级别时原样保留上一轮
  * （图层的 minzoom 把徽标藏起来了，放大回来立即有）；片没变（签名相同）时沿用合并结果，超出预算的下一轮再算；
- * 位置的规则见 placeAnchor。都没变时返回 previous 本身，只变了一个资源时只换它
+ * 位置的规则见 placeAnchor，上一轮在同一个画面里放过、合并结果没变的沿用。都没变时返回 previous 本身，只变了一个资源时只换它
  */
 export function nextBadgeAnchors({
   previous,
+  placedIn = null,
   targets,
   features,
   frame,
   unions = MAX_UNIONS
 }: BadgeAnchorsInput): BadgeAnchors {
   const budget = { left: unions };
+  const samePlace = placedIn === frame;
   const next = new Map<string, ResourceBadges>();
   for (const target of targets) {
     const kept = previous.get(target.code);
@@ -188,7 +198,7 @@ export function nextBadgeAnchors({
       }
       continue;
     }
-    const badges = resourceBadges(target, features, frame, own, budget);
+    const badges = resourceBadges(target, features, frame, samePlace, own, budget);
     if (badges) {
       next.set(target.code, badges);
     }

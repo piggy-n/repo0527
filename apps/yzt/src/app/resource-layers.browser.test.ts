@@ -21,7 +21,7 @@ import { pickResources, planIdentify, pointsInBox } from '@/features/resource-ma
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
 import { type BadgeAnchors, NO_ANCHORS } from '@/features/resource-map/overlay-badges';
 import { POINT_SHAPE_NAMES, shapeImageId } from '@/features/resource-map/point-shapes';
-import { renderedBadgeAnchors } from '@/features/resource-map/rendered-badges';
+import { badgeFrame, renderedBadgeAnchors } from '@/features/resource-map/rendered-badges';
 import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
@@ -402,12 +402,13 @@ describe('叠加项', () => {
       previous = NO_ANCHORS
     }: { readonly data?: typeof dataOf; readonly scope?: RegionScope | null; readonly previous?: BadgeAnchors } = {}
   ): Promise<BadgeAnchors> {
+    const frame = badgeFrame(ctx.view, { size: SIZE, zoom: ctx.map.getZoom(), scope });
     const badges = renderedBadgeAnchors(ctx.view, {
       previous,
+      placedIn: null,
       targets: overlayBadgeTargets(state, new Map(), overlaysOf),
       size: SIZE,
-      zoom: ctx.map.getZoom(),
-      scope
+      frame
     });
     const drawn = nextRender(ctx.map, '徽标渲染完成');
     ctx.session.style.setGroup('resources', groupOf({}, state, overlaysOf, { badges, data }));

@@ -92,12 +92,17 @@ interface Wait {
 }
 
 // 地图上下文：whenSettled、whenComplete 由用例放行；切换二三维像上下文一样先作废绑定在旧租约上的等待，视图入口不变
-function setup({ hidden = false, onError = vi.fn<(error: unknown) => void>() } = {}) {
+function setup({
+  hidden = false,
+  onError = vi.fn<(error: unknown) => void>(),
+  region = null
+}: { hidden?: boolean; onError?: (error: unknown) => void; region?: Polygon | null } = {}) {
   const features = { value: [ON_HIT] as readonly RenderedFeature[] };
   const { viewport, queries } = fakeViewport(features);
   const view = shallowRef<MapViewport | null>(viewport);
   const dimension = shallowRef<ViewKind>('2d');
   const camera = shallowRef<CameraState>({ center: [118.3, 33.94], zoom: 15, bearing: 0, pitch: 0 });
+  const projectionRevision = shallowRef(0);
   let lease = new AbortController();
   const waits: Wait[] = [];
   const completions: Wait[] = [];
@@ -113,7 +118,8 @@ function setup({ hidden = false, onError = vi.fn<(error: unknown) => void>() } =
     dimension,
     whenSettled: waitIn(waits),
     whenComplete: waitIn(completions),
-    useCamera: () => camera
+    useCamera: () => camera,
+    projectionRevision
   };
   const resources = {
     state: shallowRef(STATE),
@@ -122,7 +128,7 @@ function setup({ hidden = false, onError = vi.fn<(error: unknown) => void>() } =
   };
   const scope = effectScope();
   const badges = required(
-    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError })),
+    scope.run(() => useOverlayBadges(map, resources, { overlaysOf, onError, scope: () => region })),
     '徽标的拥有者'
   );
   const switchDimension = (kind: ViewKind) => {
@@ -153,6 +159,7 @@ function setup({ hidden = false, onError = vi.fn<(error: unknown) => void>() } =
     waits,
     completions,
     switchDimension,
+    projectionRevision,
     settle,
     idle,
     scope,
@@ -292,6 +299,25 @@ describe('useOverlayBadges', () => {
     expect(badges.refresh()).toBe(true);
     await idle();
     expect(badges.refresh()).toBe(false);
+  });
+
+  it('投影、画布尺寸、区划都没变时再稳定：沿用画面和放好的锚点，放不下的地块也不再求交；投影变了才重新放', async () => {
+    // 区划是画面左边一条，地块在它右边，放不下
+    const region = rectangle(LEFT, 33.9, LEFT + 0.005, TOP);
+    const { badges, settle, viewport, projectionRevision } = setup({ region });
+    const picks = vi.spyOn(viewport, 'pick');
+    await flush();
+    await settle();
+    expect(badges.state.value.get(CODE)?.anchors.get(guid('a'))?.at).toBeNull();
+    const placed = picks.mock.calls.length;
+    expect(placed).toBeGreaterThan(0);
+
+    await settle();
+    expect(picks.mock.calls.length).toBe(placed);
+
+    projectionRevision.value += 1;
+    await settle();
+    expect(picks.mock.calls.length).toBeGreaterThan(placed);
   });
 
   it('算的时候出错：交给 onError，保留上一次的锚点，下一次稳定照常', async () => {

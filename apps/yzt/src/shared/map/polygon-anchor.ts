@@ -274,12 +274,27 @@ export function mergePieces(
   return merged && areaOf(merged) > 0 ? result(merged, null) : result(largest, 'failed');
 }
 
-// 经纬度的面换成格，不取整
-function gridShape(shape: PolygonShape): MultiPolygon {
-  return {
+// 看得见的范围换成格（不取整）和它的外包框：按范围的对象记下，同一个画面里的地块共用
+const gridAreas = new WeakMap<PolygonShape, { readonly shape: MultiPolygon; readonly bounds: GridBounds }>();
+
+function gridAreaOf(area: PolygonShape): { readonly shape: MultiPolygon; readonly bounds: GridBounds } {
+  const known = gridAreas.get(area);
+  if (known) {
+    return known;
+  }
+  const shape: MultiPolygon = {
     type: 'MultiPolygon',
-    coordinates: polygonsOf(shape).map(rings => rings.map(ring => ring.map(position => toGrid(position))))
+    coordinates: polygonsOf(area).map(rings => rings.map(ring => ring.map(position => toGrid(position))))
   };
+  const converted = { shape, bounds: boundsOf(positionsOf(shape)) };
+  gridAreas.set(area, converted);
+  return converted;
+}
+
+// 两个外包框相交，相接也算
+function boundsOverlap([west, north, east, south]: GridBounds, other: GridBounds): boolean {
+  const [otherWest, otherNorth, otherEast, otherSouth] = other;
+  return east >= otherWest && west <= otherEast && south >= otherNorth && north <= otherSouth;
 }
 
 /**
@@ -307,9 +322,14 @@ export function placeAnchor(
   if (area === null) {
     return null;
   }
+  const grid = gridAreaOf(area);
+  // 外包框不相交时不求交（如区划外、离看得见的部分远的地块）
+  if (!boundsOverlap(merged.bounds, grid.bounds)) {
+    return null;
+  }
   let clipped: PolygonShape | null;
   try {
-    clipped = geometry.intersect(shape, gridShape(area));
+    clipped = geometry.intersect(shape, grid.shape);
   } catch {
     return null;
   }

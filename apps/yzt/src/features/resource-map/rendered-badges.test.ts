@@ -124,13 +124,18 @@ describe('badgeFrame', () => {
   });
 });
 
+// 第一轮：在这一刻的画面里放
+function firstRound(view: ReturnType<typeof flatView>['view'], targets: readonly BadgeTarget[], scope: Polygon | null) {
+  const frame = badgeFrame(view, { size: SIZE, zoom: ZOOM, scope });
+  return renderedBadgeAnchors(view, { previous: NO_ANCHORS, placedIn: null, targets, size: SIZE, frame });
+}
+
 describe('renderedBadgeAnchors', () => {
   it('整屏查一次，只查承载层、数据源去重，带几何；没有目标时不查', () => {
     const { view, queries } = flatView([PARCEL]);
-    const input = { previous: NO_ANCHORS, size: SIZE, zoom: ZOOM, scope: null };
     const twin: BadgeTarget = { ...TARGET, code: 'test_twin', hitLayerIds: ['twin-hit'] };
 
-    const anchors = renderedBadgeAnchors(view, { ...input, targets: [TARGET, twin] });
+    const anchors = firstRound(view, [TARGET, twin], null);
     expect(queries).toStrictEqual([
       [
         { from: { x: 0, y: 0 }, to: { x: 1000, y: 600 } },
@@ -139,7 +144,7 @@ describe('renderedBadgeAnchors', () => {
     ]);
     expect(required(anchors.get(TARGET.code), '资源的锚点').data.features).toHaveLength(1);
 
-    expect(renderedBadgeAnchors(view, { ...input, targets: [] })).toBe(NO_ANCHORS);
+    expect(firstRound(view, [], null)).toBe(NO_ANCHORS);
     expect(queries).toHaveLength(1);
   });
 
@@ -149,13 +154,7 @@ describe('renderedBadgeAnchors', () => {
     const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(320, 450), ...at(520, 250)) };
     const { view } = flatView([straddling], 200);
 
-    const anchors = renderedBadgeAnchors(view, {
-      previous: NO_ANCHORS,
-      targets: [TARGET],
-      size: SIZE,
-      zoom: ZOOM,
-      scope
-    });
+    const anchors = firstRound(view, [TARGET], scope);
     const [point] = required(anchors.get(TARGET.code), '资源的锚点').data.features;
     const [lng = 0, lat = 0] = required(point, '徽标').geometry.coordinates;
     const { x, y } = view.project([lng, lat]);
@@ -169,13 +168,7 @@ describe('renderedBadgeAnchors', () => {
     const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(320, 450), ...at(520, 250)) };
     const { view } = flatView([straddling], Infinity);
 
-    const anchors = renderedBadgeAnchors(view, {
-      previous: NO_ANCHORS,
-      targets: [TARGET],
-      size: SIZE,
-      zoom: ZOOM,
-      scope
-    });
+    const anchors = firstRound(view, [TARGET], scope);
     expect(anchors.get(TARGET.code)?.data.features).toStrictEqual([]);
   });
 });

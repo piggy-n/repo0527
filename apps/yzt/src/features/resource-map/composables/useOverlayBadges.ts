@@ -2,9 +2,10 @@ import type { LngLat } from '@mx/map-core';
 import type { MapContext, MapViewport } from '@mx/map-vue';
 import { LatestController, safeReporter } from '@mx/utils';
 import { computed, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
+import type { AnchorFrame } from '@/shared/map/polygon-anchor';
 import { type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import { type BadgeAnchors, NO_ANCHORS } from '../overlay-badges';
-import { renderedBadgeAnchors } from '../rendered-badges';
+import { badgeFrame, type CanvasSize, renderedBadgeAnchors } from '../rendered-badges';
 import { overlayBadgeTargets } from '../resource-layers';
 import { valueOverlaysOf, type ValueOverlaysOf } from '../value-overlays';
 import type { ResourceLayers } from './useResourceLayers';
@@ -35,13 +36,28 @@ function reportToConsole(error: unknown): void {
 
 const isAbort = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
 
+// 画面由什么决定
+interface FrameKey {
+  readonly view: MapViewport;
+  readonly revision: number;
+  readonly size: CanvasSize;
+  readonly scope: RegionScope | null;
+}
+
+const sameFrameKey = (a: FrameKey, b: FrameKey) =>
+  a.view === b.view &&
+  a.revision === b.revision &&
+  a.size.width === b.size.width &&
+  a.size.height === b.size.height &&
+  a.scope === b.scope;
+
 /**
  * 叠加项的徽标每块地一个（value-overlays.ts）：每次画面稳定（上下文的 whenSettled）后整屏查一次承载层画出的命中图斑，
  * 按 guid 合并各片、求出锚点（overlay-badges.ts），状态没变时不换对象，所以提交、重画、再稳定后就停下。
  * 视图挂上或换掉、暂停后恢复、切换二三维时重新开始等稳定；作用域销毁时停止。在 provideMap 所在组件的 setup 里调用
  */
 export function useOverlayBadges(
-  map: Pick<MapContext, 'view' | 'dimension' | 'whenSettled' | 'useCamera'>,
+  map: Pick<MapContext, 'view' | 'dimension' | 'whenSettled' | 'useCamera' | 'projectionRevision'>,
   resources: Pick<ResourceLayers, 'state' | 'configErrors' | 'hiddenInScene'>,
   options: OverlayBadgesOptions = {}
 ): OverlayBadges {
@@ -70,15 +86,27 @@ export function useOverlayBadges(
     return inside;
   };
 
-  const compute = (view: MapViewport): BadgeAnchors =>
-    renderedBadgeAnchors(view, {
-      previous: state.value,
-      targets: targets.value,
-      size: view.size(),
-      zoom: camera.value.zoom,
-      scope: scopeOf(),
-      contains: insideScope
-    });
+  // 这一刻的画面：视图、投影（相机、画布尺寸、二三维）、区划都没变时沿用同一个对象，算过的看得见、看得见的范围一起沿用
+  let lastFrame: { readonly key: FrameKey; readonly frame: AnchorFrame } | null = null;
+  const frameOf = (view: MapViewport, size: CanvasSize): AnchorFrame => {
+    const key: FrameKey = { view, revision: map.projectionRevision.value, size, scope: scopeOf() };
+    if (lastFrame && sameFrameKey(lastFrame.key, key)) {
+      return lastFrame.frame;
+    }
+    const frame = badgeFrame(view, { size, zoom: camera.value.zoom, scope: key.scope, contains: insideScope });
+    lastFrame = { key, frame };
+    return frame;
+  };
+  // state 是在哪个画面里放的
+  let placedIn: AnchorFrame | null = null;
+
+  const compute = (view: MapViewport): BadgeAnchors => {
+    const size = view.size();
+    const frame = frameOf(view, size);
+    const next = renderedBadgeAnchors(view, { previous: state.value, placedIn, targets: targets.value, size, frame });
+    placedIn = frame;
+    return next;
+  };
 
   // 最近一次稳定时画面上画着的状态：之后换的要等提交、画出来
   let rendered = state.value;

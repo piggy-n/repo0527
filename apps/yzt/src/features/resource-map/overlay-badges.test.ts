@@ -172,6 +172,31 @@ describe('nextBadgeAnchors', () => {
     expect(second.get(TARGET.code)?.anchors.get(guid('a'))).toBe(first.get(TARGET.code)?.anchors.get(guid('a')));
   });
 
+  it('上一轮在同一个画面里放过、合并结果没变：沿用锚点，不再放置（放不下的也不再求交）；换了画面才重新放', () => {
+    const features = [on(HIT, plot(118.3), { guid: guid('a') })];
+    const asked = { count: 0 };
+    const frame: AnchorFrame = {
+      ...frameOf(),
+      visible: () => {
+        asked.count += 1;
+        return false;
+      },
+      visibleArea: () => {
+        asked.count += 1;
+        return null;
+      }
+    };
+    const first = nextBadgeAnchors({ previous: NO_ANCHORS, placedIn: null, targets: [TARGET], features, frame });
+    const placed = asked.count;
+    expect(placed).toBeGreaterThan(0);
+
+    expect(nextBadgeAnchors({ previous: first, placedIn: frame, targets: [TARGET], features, frame })).toBe(first);
+    expect(asked.count).toBe(placed);
+
+    nextBadgeAnchors({ previous: first, placedIn: frame, targets: [TARGET], features, frame: { ...frame } });
+    expect(asked.count).toBeGreaterThan(placed);
+  });
+
   it('看不见的地块没有点，锚点留着合并结果', () => {
     const features = [on(HIT, plot(118.3), { guid: guid('a') })];
     const hidden: AnchorFrame = { ...frameOf(), visible: () => false, visibleArea: () => null };
