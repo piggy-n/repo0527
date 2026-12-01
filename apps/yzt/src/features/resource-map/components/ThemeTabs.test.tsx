@@ -216,6 +216,23 @@ describe('专题标签（图层的图例浮层）', () => {
     expect(picker(wrapper).props('modelValue')).toBe('传统');
   });
 
+  it('右侧"图例"页选的类别，在图层浮层切了专题以后不再算数，进设置时是新专题的第一类', async () => {
+    const { wrapper } = mountWith((layers, symbols) => (
+      <div>
+        <ResourceLegend layers={layers} symbols={symbols} />
+        <LayerLegend layers={layers} symbols={symbols} code={THEMED_CODE} configuring={false} />
+      </div>
+    ));
+    // 右侧图例里点了"其他"进设置，再返回；两个专题都有"其他"（键 $other）
+    await wrapper.get('[data-resource-legend] [data-value="$other"] button').trigger('click');
+    expect(picker(wrapper).props('modelValue')).toBe('$other');
+    await required(wrapper.findAll('button').find(item => item.text() === '返回图例'), '返回图例').trigger('click');
+
+    await wrapper.get(`[data-layer-legend="${THEMED_CODE}"] [data-legend-theme="stage"]`).trigger('click');
+    await wrapper.get(`[data-legend="${THEMED_CODE}"] [data-legend-settings-button]`).trigger('click');
+    expect(picker(wrapper).props('modelValue')).toBe('传统');
+  });
+
   it('统一配色时浮层没有图例内容，也没有专题标签', async () => {
     const { wrapper, symbols } = mountLayer();
     symbols.setMode(THEMED_CODE, 'uniform');

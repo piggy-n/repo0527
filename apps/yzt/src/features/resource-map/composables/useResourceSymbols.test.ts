@@ -1,22 +1,32 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
 import type { ResourceTreeLayer } from '../api';
 import { buildCatalog, type ResourceCatalog } from '../catalog';
+import type { ResourceSymbolOverride } from '../resource-symbols';
 import { defaultSymbol } from '../style-registry';
 import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
 import { THEMED_CODE } from '../test-themes';
 import { useResourceSymbols } from './useResourceSymbols';
 
+// 登记了专题的假资源的发布默认：用例里临时设一份（src/test-setup.ts 把真实的换成了空的）
+const published = vi.hoisted(() => ({ symbols: undefined as ResourceSymbolOverride | undefined }));
+
 // 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
 vi.mock('../style-registry', async importOriginal => {
   const actual = await importOriginal<typeof import('../style-registry')>();
   const themes = await import('../test-themes');
+  const themedStyle = () =>
+    published.symbols ? { ...themes.THEMED_STYLE, symbols: published.symbols } : themes.THEMED_STYLE;
   return {
     ...actual,
-    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themedStyle() : actual.resourceStyle(code))
   };
+});
+
+afterEach(() => {
+  published.symbols = undefined;
 });
 // 叠加项用测试的登记（test-overlays.ts）：两个面（一个登记了专题、一个有标注字段）和一个点
 vi.mock('../value-overlays', async importOriginal => {
@@ -501,6 +511,36 @@ describe('useResourceSymbols 的专题', () => {
     expect(symbols.hasOverride(baseOther)).toBe(true);
   });
 
+  it('专题的取值按这个专题的发布默认，不用基本专题同一个键的；和发布默认相同的改动不记', () => {
+    const GREEN = 'rgba(0, 255, 0, 1)';
+    published.symbols = {
+      items: { $other: { fillColor: GREEN } },
+      themes: { stage: { items: { 传统: { fillColor: BLUE } } } }
+    };
+    using ctx = setup();
+    const { symbols } = ctx;
+
+    expect(symbols.symbolOf(baseOther)).toMatchObject({ fillColor: GREEN });
+    expect(symbols.symbolOf(stageOther)).toMatchObject({ fillColor: '#777777' });
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'stage' })).toMatchObject({ fillColor: BLUE });
+
+    symbols.setSymbol({ code: THEMED_CODE, item: '传统', theme: 'stage' }, { fillColor: '#00F' });
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+  });
+
+  it('切回基本专题后只剩各专题的取值时仍算改过', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    symbols.setTheme(THEMED_CODE, undefined);
+
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+  });
+
   it('预览按目标的专题：别的专题同一个键的丢弃不动它，切换专题时清掉', () => {
     using ctx = setup();
     const { symbols } = ctx;
@@ -588,6 +628,29 @@ describe('useResourceSymbols 的叠加项', () => {
     // 叠加项和统一样式、取值、样式方式互不影响
     expect(symbols.hasOverride({ code: THEMED_CODE })).toBe(false);
     expect(symbols.modeOf(THEMED_CODE)).toBe('classified');
+  });
+
+  it('发布默认叠加在登记的默认上，只用这个部分能调的字段；用户的改动再叠加在上面，和发布默认相同的不记', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const outlineBefore = symbols.symbolOf(outline);
+    const badgeBefore = symbols.symbolOf(badge);
+    published.symbols = {
+      overlays: {
+        vacant: { outline: { outlineDash: 'solid', fillColor: '#000000' }, badge: { fillColor: BLUE, shape: 'square' } }
+      }
+    };
+
+    expect(symbols.symbolOf(outline)).toStrictEqual({ ...outlineBefore, outlineDash: 'solid' });
+    expect(symbols.symbolOf(badge)).toStrictEqual({ ...badgeBefore, fillColor: BLUE });
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    symbols.setSymbol(outline, { outlineDash: 'dotted' });
+    expect(symbols.symbolOf(outline)).toMatchObject({ outlineDash: 'dotted' });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      overlays: { vacant: { outline: { outlineDash: 'dotted' } } }
+    });
   });
 
   it('只能改这个部分的字段：描边不能改填充方式，徽标只能改颜色；登记里没有的叠加项、点资源的叠加项为 null、改动抛错', () => {

@@ -1,6 +1,7 @@
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
+import { useSelectedItems } from '../composables/useSelectedItems';
 import { type LegendEntry, legendEntry } from '../legend';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendSettings } from './LegendSettings';
@@ -38,13 +39,10 @@ export const LayerLegend = defineComponent({
     'update:configuring': (configuring: boolean) => typeof configuring === 'boolean'
   },
   setup(props, { emit }) {
-    const selected = ref<ReadonlyMap<string, string>>(new Map());
+    const selectedItems = useSelectedItems(props.symbols);
     const landuseBrowse = ref<ReadonlyMap<string, LanduseBrowse>>(new Map());
     // 从叠加项进的样式设置：那一块标上 data-settings-focus，页面进设置时把焦点给它；回到图例时清掉
     const focusOverlay = ref<string | null>(null);
-    const select = (code: string, item: string) => {
-      selected.value = new Map([...selected.value, [code, item]]);
-    };
     watch(
       () => props.configuring,
       configuring => {
@@ -64,7 +62,7 @@ export const LayerLegend = defineComponent({
 
     // 点子图例的一类：选中它，进样式设置
     const edit = (code: string, item: string) => {
-      select(code, item);
+      selectedItems.select(code, item);
       focusOverlay.value = null;
       emit('update:configuring', true);
     };
@@ -77,14 +75,6 @@ export const LayerLegend = defineComponent({
 
     const renderOverlays = (current: LegendEntry) =>
       current.overlays && <OverlayLegend key="overlays" overlays={current.overlays} onEdit={editOverlay} />;
-
-    // 切换专题：选中的类别属于原来的专题，清掉
-    const selectTheme = (code: string, theme: string | undefined) => {
-      const next = new Map(selected.value);
-      next.delete(code);
-      selected.value = next;
-      props.symbols.setTheme(code, theme);
-    };
 
     const renderItems = (current: Exclude<LegendEntry, { kind: 'symbol' }>) =>
       current.kind === 'landuse' ? (
@@ -122,8 +112,8 @@ export const LayerLegend = defineComponent({
               entry={current}
               heading={false}
               focusOverlay={focusOverlay.value}
-              selected={selected.value.get(current.code)}
-              onUpdate:selected={(key: string) => select(current.code, key)}
+              selected={selectedItems.selectedOf(current.code)}
+              onUpdate:selected={(key: string) => selectedItems.select(current.code, key)}
             />
           </div>
         );
@@ -146,7 +136,7 @@ export const LayerLegend = defineComponent({
                 key="themes"
                 themes={current.themes}
                 theme={current.theme}
-                onSelect={(theme: string | undefined) => selectTheme(current.code, theme)}
+                onSelect={(theme: string | undefined) => props.symbols.setTheme(current.code, theme)}
               />
             )}
             {renderItems(current)}
