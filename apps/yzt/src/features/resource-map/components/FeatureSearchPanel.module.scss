@@ -1,0 +1,124 @@
+// 要素搜索：外观、内边距和滚动由外壳负责，结果跟着外壳滚；资源和搜索框吸在滚动区的上沿（同图例的行头）
+
+@use './panel-link';
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+// 粘性定位按滚动区的内容框算，功能面板内容区的上内边距是 --space-sm：整块上移这段、再用同样的内边距补回来，
+// 搜索框不动，吸住时上面是这块不透明的底，滚过去的结果不从缝里露出来
+.head {
+  position: sticky;
+  z-index: 2;
+  top: calc(-1 * var(--space-sm));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: calc(-1 * var(--space-sm));
+  padding: var(--space-sm) 0 4px;
+  background-color: var(--color-bg-container);
+}
+
+// 显示旧结果时的遮罩（z-index 2000）关在这里，不盖到吸顶的搜索框上
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  isolation: isolate;
+}
+
+// 数量和结果的名称对齐
+.meta {
+  padding: 0 var(--space-sm);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
+}
+
+.results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// 一行一个：名称在左、分类在右，同点选的候选（没有序号）
+.result {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  box-sizing: border-box;
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--space-sm);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  font: inherit;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  color: var(--color-text-regular);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: -2px;
+  }
+
+  mark {
+    background: none;
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+// 资源详情里正在看的那一个
+.current {
+  &,
+  &:hover {
+    background-color: var(--color-primary-bg);
+  }
+
+  .name {
+    color: var(--color-primary);
+  }
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unnamed {
+  color: var(--color-text-placeholder);
+}
+
+.category {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+}
+
+.link {
+  @include panel-link.text-link;
+}
