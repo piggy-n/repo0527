@@ -10,6 +10,7 @@ import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './Lan
 import { LegendPreview } from './LegendPreview';
 import { LegendSettings } from './LegendSettings';
 import styles from './ResourceLegend.module.scss';
+import { ThemeTabs } from './ThemeTabs';
 import { ValueLegend } from './ValueLegend';
 
 /**
@@ -151,11 +152,31 @@ export const ResourceLegend = defineComponent({
       collapsed.value = next;
     };
 
+    // 切换专题：选中的类别属于原来的专题，清掉，进样式设置时是新专题的第一类
+    const selectTheme = (code: string, theme: string | undefined) => {
+      const next = new Map(selectedItems.value);
+      next.delete(code);
+      selectedItems.value = next;
+      props.symbols.setTheme(code, theme);
+    };
+
+    // 登记了专题的资源在子图例最上面一行切换专题，点了立即换（方案甲）
+    const renderThemes = (entry: Exclude<LegendEntry, { kind: 'symbol' }>) =>
+      entry.themes && (
+        <ThemeTabs
+          key="themes"
+          themes={entry.themes}
+          theme={entry.theme}
+          onSelect={(theme: string | undefined) => selectTheme(entry.code, theme)}
+        />
+      );
+
     // 展开的子图例：点一类进这一类的样式设置（用户 2026-11-24）
     const renderClassified = (entry: Exclude<LegendEntry, { kind: 'symbol' }>): VNode => {
       if (entry.kind === 'landuse') {
         return (
           <LanduseLegend
+            key="classes"
             code={entry.code}
             swatches={entry.swatches}
             excluded={entry.excluded}
@@ -167,6 +188,7 @@ export const ResourceLegend = defineComponent({
       }
       return (
         <ValueLegend
+          key="classes"
           code={entry.code}
           values={entry.values}
           onEdit={(item: string) => openSettings(entry.code, item)}
@@ -238,7 +260,12 @@ export const ResourceLegend = defineComponent({
               <SvgIcon name="symbol-settings" size={16} />
             </button>
           </div>
-          {isOpen && <div class={styles.content}>{renderClassified(entry)}</div>}
+          {isOpen && (
+            <div class={styles.content}>
+              {renderThemes(entry)}
+              {renderClassified(entry)}
+            </div>
+          )}
         </li>
       );
     };

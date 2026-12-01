@@ -89,6 +89,33 @@ export interface ResourceStyle {
   readonly summary?: readonly string[];
   /** 发布的默认符号（ADR 0154）：叠加在算出的默认符号上，用户的覆盖再叠加在它上面 */
   readonly symbols?: ResourceSymbolOverride;
+  /** 另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
+  readonly themes?: ResourceThemes;
+}
+
+/** 资源的一个专题：另一套按属性配色。基本专题是 ResourceStyle.color */
+export interface ResourceTheme {
+  /** 符号覆盖里的键（theme、themes），登记后不改名、不复用 */
+  readonly id: string;
+  /** 图例上专题标签的名称 */
+  readonly label: string;
+  readonly color: ColorRule;
+  /** 图例摘要的代表取值（ADR 0159），同 ResourceStyle.summary */
+  readonly summary?: readonly string[];
+}
+
+/** 资源登记的专题 */
+export interface ResourceThemes {
+  /** 基本专题的名称，也是分类字段的叫法 */
+  readonly label: string;
+  /** 另外的专题，按界面上的先后 */
+  readonly others: readonly ResourceTheme[];
+}
+
+/** 图例上能选的一个专题；基本专题的 id 是 undefined */
+export interface ThemeChoice {
+  readonly id: string | undefined;
+  readonly label: string;
 }
 
 // 按取值配色的规则：字段加字典（ADR 0123）
@@ -293,15 +320,85 @@ export function symbolModeOf(style: ResourceStyle, override?: ResourceSymbolOver
   return layerMode(override, defaultSymbolMode(style));
 }
 
+/** 图例上能选的专题：基本专题在前；没登记专题、不按属性配色的资源为空 */
+export function themeChoices(style: ResourceStyle): readonly ThemeChoice[] {
+  const { color, themes } = style;
+  if (!color || !themes) {
+    return [];
+  }
+  return [{ id: undefined, label: themes.label }, ...themes.others.map(({ id, label }) => ({ id, label }))];
+}
+
+// 登记里的专题；基本专题、没登记的专题为 null
+function registeredTheme(style: ResourceStyle, id: string | undefined): ResourceTheme | null {
+  if (id === undefined || !style.color) {
+    return null;
+  }
+  return style.themes?.others.find(theme => theme.id === id) ?? null;
+}
+
+// 样式换到专题上：配色规则、摘要和发布默认的取值换成这个专题的，其余字段照旧
+function styleOnTheme(style: ResourceStyle, theme: ResourceTheme): ResourceStyle {
+  const { symbols } = style;
+  const themeSymbols = symbols && {
+    ...symbols,
+    items: symbols.themes?.[theme.id]?.items,
+    theme: undefined,
+    themes: undefined
+  };
+  return { ...style, color: theme.color, summary: theme.summary, themes: undefined, symbols: themeSymbols };
+}
+
+/** 资源在某个专题上的样式；基本专题（undefined）是它本身，登记里没有的专题为 null */
+export function themeStyle(style: ResourceStyle, theme: string | undefined): ResourceStyle | null {
+  if (theme === undefined) {
+    return style;
+  }
+  const registered = registeredTheme(style, theme);
+  return registered && styleOnTheme(style, registered);
+}
+
+/** 覆盖选中、登记里也有的专题；基本专题（没选、选的已经不在登记里）为 undefined */
+export function activeTheme(style: ResourceStyle, override?: ResourceSymbolOverride): string | undefined {
+  return registeredTheme(style, override?.theme)?.id;
+}
+
+/** 投影后的样式和覆盖：交给只认基本专题的推导 */
+export interface ThemedStyle {
+  readonly style: ResourceStyle;
+  readonly override: ResourceSymbolOverride | undefined;
+}
+
+/**
+ * 按当前专题投影（推导的入口先调一次，下游只认基本专题）：样式换到专题上，覆盖的取值换成这个专题的取值。
+ * 样式方式是整层的，按投影前的覆盖算好写死；只换 items、theme、themes 和样式方式，覆盖的其余字段原样保留。
+ * 基本专题时原样返回，投影的结果再投影不变
+ */
+export function themed(style: ResourceStyle, override?: ResourceSymbolOverride): ThemedStyle {
+  const theme = registeredTheme(style, override?.theme);
+  if (!theme) {
+    return { style, override };
+  }
+  const projected: ResourceSymbolOverride = {
+    ...override,
+    mode: symbolModeOf(style, override),
+    items: override?.themes?.[theme.id]?.items,
+    theme: undefined,
+    themes: undefined
+  };
+  return { style: styleOnTheme(style, theme), override: projected };
+}
+
 /**
  * 资源的图层和样式图片（ADR 0044 第 4 节、ADR 0045 第 2 节）：统一样式是默认符号叠加覆盖；
- * 分类样式由各取值叠加覆盖后的符号组合。图例用同样的 uniformSymbol、classSymbol 得出预览
+ * 分类样式由各取值叠加覆盖后的符号组合，取值按当前专题。图例用同样的 uniformSymbol、classSymbol 得出预览
  */
 export function resourceStyleLayers(
   resource: Resource,
-  style: ResourceStyle = resourceStyle(resource.code),
-  override?: ResourceSymbolOverride
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  baseOverride?: ResourceSymbolOverride
 ): ResourceStyleLayers {
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
     return symbolLayers(uniformSymbol(resource, override, style));
@@ -316,12 +413,13 @@ export function resourceStyleLayers(
 export function resourceHighlightStyle(
   resource: Resource,
   color: string,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): Extract<ResourceLayerStyle, { type: 'symbol' }> | null {
   if (resource.geometry !== 'circle') {
     return null;
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   const { parts } =
     !rule || symbolModeOf(style, override) === 'uniform'
@@ -353,12 +451,13 @@ export function resourceLabel(
 /** 点资源画出的各种点（统一样式一种，分类样式每个取值一种），标注据此让开点；不是点资源时为空 */
 export function pointLooks(
   resource: Resource,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): PointLook[] {
   if (resource.geometry !== 'circle') {
     return [];
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   const symbols =
     !rule || symbolModeOf(style, override) === 'uniform'
@@ -387,12 +486,13 @@ const CLASS_KEY_SPEC = {
 export function pointMarkOf(
   resource: Resource,
   zoom: number,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): PointMarkOf | null {
   if (resource.geometry !== 'circle') {
     return null;
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const markOf = (symbol: ResourceSymbol): PointMark =>
     symbol.geometry === 'circle'
       ? { shape: symbol.shape, iconSize: pointIconSize(symbol.size, zoom), strokeWidth: symbol.strokeWidth }
@@ -423,15 +523,16 @@ function classKeyEvaluator(rule: ColorRule, zoom: number): ClassKeyOf {
 }
 
 /**
- * 要素在地图上按哪个取值画（ADR 0174，打印的图例只列画面里出现的取值）：资源没有分类、或者用统一样式时为 null。
+ * 要素在地图上按哪个取值画（ADR 0174，打印的图例只列画面里出现的取值），取值按当前专题：资源没有分类、或者用统一样式时为 null。
  * 没对上任何取值的要素是兜底的键（OTHER_ITEM），同图层
  */
 export function classKeyOf(
   resource: Resource,
   zoom: number,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): ClassKeyOf | null {
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   return rule && symbolModeOf(style, override) !== 'uniform' ? classKeyEvaluator(rule, zoom) : null;
 }

@@ -190,7 +190,8 @@ function mergedLabel(
 
 /**
  * 一个资源的新默认：现在的发布默认叠加这个用户的覆盖，就是他在页面上看到的样子；样式方式按他看到的写。
- * 取值不在规则里、没登记分类的资源带了取值或方式时跳过这些部分，原因记进 skipped
+ * 取值不在规则里、没登记分类的资源带了取值或方式时跳过这些部分，原因记进 skipped。
+ * 专题和各专题的取值先不导入（跳过并写明），现在的发布默认里有的原样留着
  */
 function mergedDefault(
   code: string,
@@ -201,12 +202,16 @@ function mergedDefault(
   const uniform = { ...current?.uniform, ...person.uniform };
   const label = mergedLabel(code, person.label, current?.label, skipped);
   const labelPart = label ? { label } : {};
+  if (person.theme !== undefined || person.themes) {
+    skipped.push(`${code}：选的专题和专题的取值不导入`);
+  }
+  const themePart = { theme: current?.theme, themes: current?.themes };
   const rule = resourceStyle(code).color;
   if (!rule) {
     if (person.items || person.mode) {
       skipped.push(`${code}：没有登记分类，只有统一样式，取值和样式方式用不上`);
     }
-    return pruneOverride({ uniform, ...labelPart });
+    return pruneOverride({ uniform, ...labelPart, ...themePart });
   }
   const keys = new Set(classItems(rule).map(item => item.key));
   const entries = Object.entries(person.items ?? {});
@@ -216,7 +221,7 @@ function mergedDefault(
   }
   const items = mergeItems(current?.items, Object.fromEntries(entries.filter(([key]) => keys.has(key))));
   const mode = layerMode(person, layerMode(current, CODE_DEFAULT_MODE));
-  return pruneOverride({ uniform, mode, items, ...labelPart });
+  return pruneOverride({ uniform, mode, items, ...labelPart, ...themePart });
 }
 
 const shown = (value: string | number | boolean | undefined) => (value === undefined ? '代码默认' : String(value));
@@ -282,15 +287,26 @@ function labelFieldsOfOverride(label: LabelOverride): Record<string, string | nu
 
 const byKey = ([a]: readonly [string, unknown], [b]: readonly [string, unknown]) => compareText(a, b);
 
-/** 发布默认符号文件的固定格式：按 code、取值排序，字段按点、线、面的顺序，标注在最后，结尾换行 */
+// 一组取值的覆盖：按取值排序，字段按点、线、面的顺序
+const itemsText = (items: Readonly<Record<string, SymbolOverride>>) =>
+  Object.fromEntries(Object.entries(items).toSorted(byKey).map(([key, item]) => [key, fieldsOf(item)]));
+
+/**
+ * 发布默认符号文件的固定格式：按 code、取值排序，字段按点、线、面的顺序，标注在后面，结尾换行。
+ * 专题不导入，只有现在的文件里已经有时原样写回，不悄悄丢掉
+ */
 export function symbolDefaultsText(overrides: SymbolOverrides): string {
-  const resources = [...overrides].toSorted(byKey).map(([code, { uniform, mode, items, label }]) => {
-    const sortedItems = Object.entries(items ?? {}).toSorted(byKey);
+  const resources = [...overrides].toSorted(byKey).map(([code, { uniform, mode, items, label, theme, themes }]) => {
+    const sortedThemes = Object.entries(themes ?? {})
+      .toSorted(byKey)
+      .map(([id, entry]) => [id, { items: itemsText(entry.items ?? {}) }] as const);
     const value = {
       ...(uniform ? { uniform: fieldsOf(uniform) } : {}),
       ...(mode ? { mode } : {}),
-      ...(items ? { items: Object.fromEntries(sortedItems.map(([key, item]) => [key, fieldsOf(item)])) } : {}),
-      ...(label ? { label: labelFieldsOfOverride(label) } : {})
+      ...(items ? { items: itemsText(items) } : {}),
+      ...(label ? { label: labelFieldsOfOverride(label) } : {}),
+      ...(theme === undefined ? {} : { theme }),
+      ...(themes ? { themes: Object.fromEntries(sortedThemes) } : {})
     };
     return [code, value] as const;
   });

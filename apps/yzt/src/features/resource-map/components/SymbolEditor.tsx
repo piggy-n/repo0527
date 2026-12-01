@@ -4,7 +4,7 @@ import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { type LegendSwatch, swatchOf } from '../legend';
 import { COLOR_PRESETS } from '../palette';
 import { POINT_SHAPE_NAMES, POINT_SHAPES } from '../point-shapes';
-import type { SymbolTarget } from '../resource-symbols';
+import { sameTarget, symbolTargetKey, type SymbolTarget } from '../resource-symbols';
 import {
   type ColorField,
   colorLabel,
@@ -64,7 +64,7 @@ export const SymbolEditor = defineComponent({
   name: 'SymbolEditor',
   props: {
     symbols: { type: Object as PropType<ResourceSymbols>, required: true },
-    /** 资源的统一样式，或者分类样式里的一个取值 */
+    /** 资源的统一样式，或者分类样式（某个专题）里的一个取值 */
     target: { type: Object as PropType<SymbolTarget>, required: true },
     name: { type: String, required: true },
     /** 由调用方区分当前图例与整个图层的恢复范围 */
@@ -75,11 +75,11 @@ export const SymbolEditor = defineComponent({
     const set = (patch: SymbolOverride) => props.symbols.setSymbol(props.target, patch);
 
     // 取色器随编辑器销毁或换了目标时不会再报回确认的颜色：丢弃这个目标没确认的预览，别的编辑器的新预览不动。
-    // 上层每次渲染可能给出新的目标对象，按资源和取值比较；卸载时等取色器先卸载完再丢弃
+    // 上层每次渲染可能给出新的目标对象，按目标的各个字段（资源、专题、取值）比较；卸载时等取色器先卸载完再丢弃
     watch(
       () => props.target,
       (target, previous) => {
-        if (target.code !== previous.code || target.item !== previous.item) {
+        if (!sameTarget(target, previous)) {
           props.symbols.clearPreview(previous);
         }
       }
@@ -369,7 +369,7 @@ export const SymbolEditor = defineComponent({
 
     // 关掉描边前的宽度：同一次编辑里再选回线型时恢复；没有就回到 M（发布的默认可能本来就是 0）。只是界面状态，不保存
     const widthsBeforeNone = new Map<string, SymbolSize>();
-    const targetKey = () => `${props.target.code}|${props.target.item ?? ''}`;
+    const targetKey = () => symbolTargetKey(props.target);
 
     // 描边方式（用户 2026-11-24）：同填充方式的"无填充"，第一项是"无描边"，写成宽度 0（ADR 0045，存储的格式不变）；
     // 其余是线型。无填充时不能再选无描边
@@ -474,7 +474,11 @@ export const SymbolEditor = defineComponent({
 
     return () =>
       symbol.value && (
-        <div class={styles.editor} data-symbol-editor={props.target.item ?? props.target.code}>
+        <div
+          class={styles.editor}
+          data-symbol-editor={props.target.item ?? props.target.code}
+          data-symbol-theme={props.target.theme}
+        >
           {slots.lead?.()}
           {renderFields()}
           <div class={styles.footer}>

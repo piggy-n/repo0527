@@ -4,6 +4,7 @@ import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { type LegendEntry, legendEntry } from '../legend';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendSettings } from './LegendSettings';
+import { ThemeTabs } from './ThemeTabs';
 import { ValueLegend } from './ValueLegend';
 import styles from './LayerLegend.module.scss';
 
@@ -54,9 +55,18 @@ export const LayerLegend = defineComponent({
       emit('update:configuring', true);
     };
 
+    // 切换专题：选中的类别属于原来的专题，清掉
+    const selectTheme = (code: string, theme: string | undefined) => {
+      const next = new Map(selected.value);
+      next.delete(code);
+      selected.value = next;
+      props.symbols.setTheme(code, theme);
+    };
+
     const renderItems = (current: Exclude<LegendEntry, { kind: 'symbol' }>) =>
       current.kind === 'landuse' ? (
         <LanduseLegend
+          key="classes"
           code={current.code}
           swatches={current.swatches}
           excluded={current.excluded}
@@ -67,7 +77,12 @@ export const LayerLegend = defineComponent({
           onEdit={(item: string) => edit(current.code, item)}
         />
       ) : (
-        <ValueLegend code={current.code} values={current.values} onEdit={(item: string) => edit(current.code, item)} />
+        <ValueLegend
+          key="classes"
+          code={current.code}
+          values={current.values}
+          onEdit={(item: string) => edit(current.code, item)}
+        />
       );
 
     return () => {
@@ -93,9 +108,20 @@ export const LayerLegend = defineComponent({
       if (current.kind === 'symbol' || current.mode === 'uniform') {
         return null;
       }
+      // 登记了专题的资源在子图例最上面一行切换专题；包一层，和子图例的间距同右侧"图例"页
       return (
         <div class={styles.legend} data-layer-legend={current.code}>
-          {renderItems(current)}
+          <div>
+            {current.themes && (
+              <ThemeTabs
+                key="themes"
+                themes={current.themes}
+                theme={current.theme}
+                onSelect={(theme: string | undefined) => selectTheme(current.code, theme)}
+              />
+            )}
+            {renderItems(current)}
+          </div>
         </div>
       );
     };

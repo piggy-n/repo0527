@@ -8,7 +8,18 @@ import { buildCatalog } from '../catalog';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
 import { COLOR_PRESETS } from '../palette';
 import { required } from '@/shared/testing/required';
+import { THEMED_CODE } from '../test-themes';
 import { SymbolEditor } from './SymbolEditor';
+
+// 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const themes = await import('../test-themes');
+  return {
+    ...actual,
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themes.THEMED_STYLE : actual.resourceStyle(code))
+  };
+});
 
 function layer(code: string, name: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name, geoType, yearList: [2022] as [number] };
@@ -22,7 +33,8 @@ const CATALOG = buildCatalog([
       layer('csxhjctb_gyssp', '公用设施点层', 'Point'),
       layer('bgdc_cjdcqjx', '村级调查区界线', 'Line'),
       layer('szy_kt', '坑塘', 'Polygon'),
-      layer('csxhjctb_hydl', '水域线层', 'Line')
+      layer('csxhjctb_hydl', '水域线层', 'Line'),
+      layer(THEMED_CODE, '专题面', 'Polygon')
     ]
   }
 ]);
@@ -53,12 +65,12 @@ function mountEditors(initial: readonly SymbolTarget[]) {
     owner = symbols;
     return () => (
       <div data-renders={renders.value}>
-        {targets.value.map(({ code, item }) => (
+        {targets.value.map(target => (
           <SymbolEditor
-            key={code}
+            key={target.code}
             symbols={symbols}
-            target={item === undefined ? { code } : { code, item }}
-            name={item ?? CATALOG.resources.get(code)?.name ?? code}
+            target={{ ...target }}
+            name={target.item ?? CATALOG.resources.get(target.code)?.name ?? target.code}
           />
         ))}
       </div>
@@ -519,5 +531,21 @@ describe('SymbolEditor：卸载和换目标时的预览', () => {
     targets.value = [{ code: 'csxhjctb_hydl', item: '水渠' }];
     await nextTick();
     expect(symbols.preview.value).toMatchObject({ code: 'szy_kt' });
+  });
+
+  it('换了专题也是换了目标：两个专题同一个键（其他）的预览不留到另一个专题上', async () => {
+    const stageOther = { code: THEMED_CODE, item: '$other', theme: 'stage' };
+    const { wrapper, symbols, targets, renders } = mountEditors([stageOther]);
+    picker(wrapper, '$other的填充色').vm.$emit('activeChange', 'rgba(0, 0, 0, 1)');
+    expect(wrapper.get('[data-symbol-editor]').attributes('data-symbol-theme')).toBe('stage');
+    expect(symbols.preview.value).toMatchObject({ item: '$other', theme: 'stage' });
+    renders.value += 1;
+    await nextTick();
+    expect(symbols.preview.value).not.toBeNull();
+
+    targets.value = [{ code: THEMED_CODE, item: '$other' }];
+    await nextTick();
+    expect(symbols.preview.value).toBeNull();
+    expect(wrapper.get('[data-symbol-editor]').attributes('data-symbol-theme')).toBeUndefined();
   });
 });

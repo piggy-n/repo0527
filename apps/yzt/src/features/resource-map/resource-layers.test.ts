@@ -583,6 +583,26 @@ describe('validateCatalog', () => {
     expect([...invalid.keys()]).toStrictEqual(['csxhjctb_hydl']);
     expect(invalid.get('csxhjctb_hydl')?.join()).toContain('unique');
   });
+
+  it('登记了专题的资源逐个专题校验：只有别的专题不合法也记下，原因前面写专题名', () => {
+    const base = styleWithDuplicateValues('csxhjctb_hydl').color;
+    const valid = resourceStyle('csxhjctb_hydl').color;
+    if (!base || !valid) {
+      throw new Error('水域线层没有配色规则');
+    }
+    const themes = (color: typeof base) => ({ label: '类别', others: [{ id: 'dup', label: '重复', color }] });
+    const styleOf = (code: string) =>
+      code === 'csxhjctb_hydl' ? { color: valid, themes: themes(base) } : resourceStyle(code);
+    const invalid = validateCatalog(CATALOG, TILE_BASE, styleOf);
+
+    expect([...invalid.keys()]).toStrictEqual(['csxhjctb_hydl']);
+    const reasons = invalid.get('csxhjctb_hydl') ?? [];
+    expect(reasons.length).toBeGreaterThan(0);
+    expect(reasons.every(reason => reason.startsWith('重复：') && reason.includes('unique'))).toBe(true);
+    const fine = (code: string) =>
+      code === 'csxhjctb_hydl' ? { color: valid, themes: themes(valid) } : resourceStyle(code);
+    expect(validateCatalog(CATALOG, TILE_BASE, fine)).toStrictEqual(new Map());
+  });
 });
 
 const idsOf = (group: StyleGroup) => group.layers.map(({ id }) => id);

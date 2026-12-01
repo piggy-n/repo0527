@@ -29,6 +29,35 @@ export type SymbolMode = 'uniform' | 'classified';
 export interface SymbolTarget {
   readonly code: string;
   readonly item?: string;
+  /** 取值属于哪个专题；不写是基本专题（样式登记表的 color）。统一样式和专题无关，不写 */
+  readonly theme?: string;
+}
+
+/** 资源里的哪一个符号：目标去掉资源 */
+export type SymbolPart = Omit<SymbolTarget, 'code'>;
+
+// 目标的各个字段：比较、作键时逐项看。写成映射类型，目标加了字段而这里没列上时通不过类型检查
+const TARGET_FIELDS: { readonly [K in keyof SymbolTarget]-?: K } = { code: 'code', item: 'item', theme: 'theme' };
+const TARGET_FIELD_NAMES = Object.values(TARGET_FIELDS);
+
+/** 两个目标是同一个符号：逐个字段相同 */
+export function sameTarget(a: SymbolTarget, b: SymbolTarget): boolean {
+  return TARGET_FIELD_NAMES.every(field => a[field] === b[field]);
+}
+
+/** 目标的稳定写法：按目标记界面状态时作键 */
+export function symbolTargetKey(target: SymbolTarget): string {
+  return JSON.stringify(TARGET_FIELD_NAMES.map(field => target[field] ?? null));
+}
+
+/** 只留有值的字段：存进预览时不带值为 undefined 的键 */
+export function compactTarget({ code, item, theme }: SymbolTarget): SymbolTarget {
+  return { code, ...(item === undefined ? {} : { item }), ...(theme === undefined ? {} : { theme }) };
+}
+
+/** 基本专题以外的一个专题的覆盖：各取值按取值的键 */
+export interface ThemeSymbolOverride {
+  readonly items?: Readonly<Record<string, SymbolOverride>>;
 }
 
 /** 一个资源的覆盖 */
@@ -40,6 +69,13 @@ export interface ResourceSymbolOverride {
   readonly items?: Readonly<Record<string, SymbolOverride>>;
   /** 标注的样式（ADR 0160），和样式方式无关；显隐是资源的显示状态，不在这里 */
   readonly label?: LabelOverride;
+  /**
+   * 选的专题（资源另登记的一套按属性配色）：按类别配色时用它的规则，二三维共用、按账号记住；不写是基本专题。
+   * 登记里已经没有的专题保留、不生效
+   */
+  readonly theme?: string;
+  /** 基本专题以外各专题的取值覆盖，按专题；基本专题的取值仍在 items */
+  readonly themes?: Readonly<Record<string, ThemeSymbolOverride>>;
 }
 
 export type SymbolOverrides = ReadonlyMap<string, ResourceSymbolOverride>;
@@ -50,9 +86,7 @@ export type SymbolOverrideOf = (code: string) => ResourceSymbolOverride | undefi
 export const noSymbolOverride: SymbolOverrideOf = () => undefined;
 
 /** 拖动取色时的临时预览：某个目标的一个颜色字段；参与推导，不写入覆盖、不保存（ADR 0044 第 6 节） */
-export interface SymbolPreview {
-  readonly code: string;
-  readonly item?: string;
+export interface SymbolPreview extends SymbolTarget {
   readonly field: ColorField;
   readonly color: string;
 }
@@ -80,49 +114,77 @@ export function layerMode(override: ResourceSymbolOverride | undefined, below: S
   return override?.items ? 'classified' : below;
 }
 
+type ItemOverrides = Readonly<Record<string, SymbolOverride>>;
+
+// 去掉空的取值，一项都不剩时为 undefined
+function prunedItems(items: ItemOverrides | undefined): ItemOverrides | undefined {
+  const kept = Object.entries(items ?? {}).filter(([, item]) => !isEmpty(item));
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
+// 各专题去掉空的取值，什么都不剩的专题不留
+function prunedThemes(themes: ResourceSymbolOverride['themes']): ResourceSymbolOverride['themes'] {
+  const kept = Object.entries(themes ?? {}).flatMap(([id, theme]) => {
+    const items = prunedItems(theme.items);
+    return items ? [[id, { items }] as const] : [];
+  });
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
 /**
  * 去掉空的统一样式、取值和标注，什么都不剩时为 undefined；样式方式和下面一层的默认方式相同、
- * 由调过的内容也推得出时不记（ADR 0154）。标注不参与推断样式方式
+ * 由调过的内容也推得出时不记（ADR 0154）。标注、专题和各专题的取值不参与推断样式方式；基本专题不记
  */
 export function pruneOverride(
   override: ResourceSymbolOverride,
   defaultMode: SymbolMode = CODE_DEFAULT_MODE
 ): ResourceSymbolOverride | undefined {
-  const items = Object.entries(override.items ?? {}).filter(([, item]) => !isEmpty(item));
+  const items = prunedItems(override.items);
   const content: ResourceSymbolOverride = {
     ...(isEmpty(override.uniform) ? {} : { uniform: override.uniform }),
-    ...(items.length > 0 ? { items: Object.fromEntries(items) } : {})
+    ...(items ? { items } : {})
   };
-  const { mode } = override;
+  const { mode, theme } = override;
   const keepsMode = mode !== undefined && (mode !== defaultMode || mode !== layerMode(content, defaultMode));
+  const themes = prunedThemes(override.themes);
   const pruned: ResourceSymbolOverride = {
     ...(content.uniform ? { uniform: content.uniform } : {}),
     ...(keepsMode ? { mode } : {}),
     ...(content.items ? { items: content.items } : {}),
-    ...(isEmpty(override.label) ? {} : { label: override.label })
+    ...(isEmpty(override.label) ? {} : { label: override.label }),
+    ...(theme === undefined ? {} : { theme }),
+    ...(themes ? { themes } : {})
   };
   return Object.keys(pruned).length > 0 ? pruned : undefined;
 }
 
-/** 目标（统一样式或某个取值）的覆盖 */
+/** 目标（统一样式，或者某个专题里的一个取值）的覆盖 */
 export function targetOverride(
   override: ResourceSymbolOverride | undefined,
-  item: string | undefined
+  { item, theme }: SymbolPart
 ): SymbolOverride | undefined {
-  return item === undefined ? override?.uniform : override?.items?.[item];
+  if (item === undefined) {
+    return override?.uniform;
+  }
+  return theme === undefined ? override?.items?.[item] : override?.themes?.[theme]?.items?.[item];
 }
 
 /** 换掉目标的覆盖，去掉空的部分；defaultMode 是资源的默认样式方式 */
 export function withTargetOverride(
   override: ResourceSymbolOverride | undefined,
-  item: string | undefined,
+  { item, theme }: SymbolPart,
   next: SymbolOverride,
   defaultMode: SymbolMode = CODE_DEFAULT_MODE
 ): ResourceSymbolOverride | undefined {
   if (item === undefined) {
     return pruneOverride({ ...override, uniform: next }, defaultMode);
   }
-  return pruneOverride({ ...override, items: { ...override?.items, [item]: next } }, defaultMode);
+  if (theme === undefined) {
+    return pruneOverride({ ...override, items: { ...override?.items, [item]: next } }, defaultMode);
+  }
+  const current = override?.themes?.[theme];
+  const themes = { ...override?.themes, [theme]: { ...current, items: { ...current?.items, [item]: next } } };
+  return pruneOverride({ ...override, themes }, defaultMode);
 }
 
 /** 推导用的覆盖：确认的覆盖再叠加临时预览 */
@@ -137,8 +199,8 @@ export function effectiveOverride(
     return override;
   }
   const color: Partial<Record<ColorField, string>> = { [preview.field]: preview.color };
-  const next = { ...targetOverride(override, preview.item), ...color };
-  return withTargetOverride(override, preview.item, next, defaultMode);
+  const next = { ...targetOverride(override, preview), ...color };
+  return withTargetOverride(override, preview, next, defaultMode);
 }
 
 const colorSchema = z.string().refine(value => normalizeColor(value) !== null, '颜色解析不了');
@@ -188,6 +250,9 @@ const labelSchema = z.object({
   overlap: z.boolean().optional()
 });
 
+// 专题是后加的可选字段，版本号不变；专题的 id 不在这里校验，登记里没有了的专题保留、不生效
+const themeSchema = z.object({ items: z.record(z.string(), overrideSchema).optional() });
+
 /** 存下的符号覆盖：按资源的普通对象 */
 export const storedSymbolsSchema = z.record(
   z.string(),
@@ -195,7 +260,9 @@ export const storedSymbolsSchema = z.record(
     uniform: overrideSchema.optional(),
     mode: z.enum(['uniform', 'classified']).optional(),
     items: z.record(z.string(), overrideSchema).optional(),
-    label: labelSchema.optional()
+    label: labelSchema.optional(),
+    theme: z.string().optional(),
+    themes: z.record(z.string(), themeSchema).optional()
   })
 );
 
