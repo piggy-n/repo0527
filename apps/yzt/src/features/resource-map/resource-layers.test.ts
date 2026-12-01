@@ -37,7 +37,7 @@ import { fromStoredResourceLayers } from './resource-layers-preference';
 import { resourceStyle } from './style-registry';
 import { normalizeColor, paintValueOf } from './test-expression';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
-import { GREYED, testOverlaysOf, VACANT } from './test-overlays';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import type { ValueOverlaysOf } from './value-overlays';
 
 // 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），staff 是数值分档
@@ -926,7 +926,7 @@ describe('叠加项', () => {
   const dltb = resourceSourceId('bgdc_dltb');
   const ids = [`${dltb}-overlay-vacant-casing`, `${dltb}-overlay-vacant`, `${dltb}-overlay-vacant-badge`];
 
-  it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点、线不叠加', () => {
+  it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点只有登记了的小标，线不叠加', () => {
     const group = overlaid(initial);
     const own = idsOf(group).filter(id => id === dltb || id.startsWith(`${dltb}-`));
 
@@ -936,11 +936,17 @@ describe('叠加项', () => {
       expect(found && 'source' in found && found.source).toBe(dltb);
       expect(found && 'source-layer' in found && found['source-layer']).toBe('bgdc_dltb_2022');
     }
+    // 点上的空置画登记的小标，在点自己的矢量数据源上；线没有叠加图层
+    const gyssp = resourceSourceId('csxhjctb_gyssp');
     expect(idsOf(group).filter(id => id.includes('overlay') && !id.startsWith(dltb))).toStrictEqual([
+      `${gyssp}-overlay-vacant-badge`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant-casing`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant`,
       `${resourceSourceId(TAGS.code)}-overlay-vacant-badge`
     ]);
+    const star = group.layers.find(item => item.id === `${gyssp}-overlay-vacant-badge`);
+    expect(star && 'source' in star && star.source).toBe(gyssp);
+    expect(star && 'source-layer' in star && star['source-layer']).toBe('csxhjctb_gyssp_2025');
     expect(group.images?.[shapeImageId('circle')]).toBeDefined();
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
   });
@@ -1074,5 +1080,65 @@ describe('点的改色', () => {
     expect(validateCatalog(TINTED, TILE_BASE, resourceStyle, tinted)).toStrictEqual(new Map());
     const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...GREYED, tint: { color: '不是颜色' } }] });
     expect([...validateCatalog(TINTED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
+  });
+});
+
+// 资源自己的矢量数据源上画得出这个点的图层
+function vectorPointsDrawn(group: StyleGroup, code: string, properties: Record<string, unknown>): string[] {
+  return group.layers
+    .filter(
+      item =>
+        'source' in item &&
+        item.source === resourceSourceId(code) &&
+        'filter' in item &&
+        featureFilter(item.filter, item.id).filter({ zoom: 12 }, { type: 'Point', properties })
+    )
+    .map(({ id }) => id);
+}
+
+describe('点的小标', () => {
+  const starred = testOverlaysOf({ csxhjctb_gyssp: [STARRED] });
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, GYSSP)));
+  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const star = `${gyssp}-overlay-starred-badge`;
+  const group = (state: ResourceLayersState = initial) =>
+    resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overlaysOf: starred });
+  // 小标在某个透明度下的 paint
+  const opacityAt = (opacity: number) => paintOf(group(withDisplay(initial, 'csxhjctb_gyssp', { opacity })), star);
+
+  it('接在点图层后面，只画命中、没被过滤掉的点；多值属性按"包含"', () => {
+    const derived = group();
+
+    expect(idsOf(derived).filter(id => id.startsWith(gyssp))).toStrictEqual([gyssp, star]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '重点' })).toStrictEqual([gyssp, star]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '示范/重点' })).toContain(star);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '重点工程' })).toStrictEqual([gyssp]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901' })).toStrictEqual([gyssp]);
+
+    // 要素过滤滤掉这一类时点和小标都不画
+    const filtered = group(withDisplay(initial, 'csxhjctb_gyssp', { filter: { [CLASS_FIELD]: ['080905'] } }));
+    expect(vectorPointsDrawn(filtered, 'csxhjctb_gyssp', { cc: '080901', tags: '重点' })).toStrictEqual([]);
+    expect(vectorPointsDrawn(filtered, 'csxhjctb_gyssp', { cc: '080905', tags: '重点' })).toStrictEqual([gyssp, star]);
+    expect(validateStyleMin({ version: 8, sources: filtered.sources, layers: [...filtered.layers] })).toStrictEqual([]);
+  });
+
+  it('透明度乘在小标上，不低于 10%（SDF），0 时不画；没有字的透明度', () => {
+    expect(opacityAt(0.5)).toMatchObject({ 'icon-opacity': 0.5 });
+    expect(opacityAt(0.05)).toMatchObject({ 'icon-opacity': 0.1 });
+    expect(opacityAt(0)).toMatchObject({ 'icon-opacity': 0 });
+    expect(Object.keys(opacityAt(0.5) ?? {})).not.toContain('text-opacity');
+  });
+
+  it('小标的图层不算画出要素本身的图层，能反查是哪个叠加项；插槽仍是主图层', () => {
+    expect(isResourceBodyLayer('csxhjctb_gyssp', star)).toBe(false);
+    expect(overlayIdOfLayer('csxhjctb_gyssp', star)).toBe('starred');
+    expect(lowestLayerOf(initial, new Map(), ['csxhjctb_gyssp'])).toBe(gyssp);
+  });
+
+  it('校验时小标和资源的图层一起校验：颜色写错时这个资源不合法', () => {
+    const catalog = catalogOf(DLTB, GYSSP);
+    expect(validateCatalog(catalog, TILE_BASE, resourceStyle, starred)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...STARRED, badge: { shape: 'star', color: '不是颜色' } }] });
+    expect([...validateCatalog(catalog, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
   });
 });

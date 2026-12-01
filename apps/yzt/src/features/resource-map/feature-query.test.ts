@@ -501,6 +501,21 @@ describe('planIdentify', () => {
     expect(candidateSummary(deduped).map(([id]) => id)).toStrictEqual(['c']);
   });
 
+  it('点在点的小标上也选中这个点：和主图层同一个 guid 只出一个候选，距离按点本身算；点离得超出容差时小标也不算', () => {
+    // 小标图层和点在同一个数据源上，要素带着点的几何
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const near: Point = { type: 'Point', coordinates: [6, 0] };
+    const view = fakeView([
+      onPointLayer(badge, 'a', near),
+      onPointLayer(POINTS.sourceId, 'a', near),
+      onPointLayer(badge, 'b', FAR)
+    ]).view;
+
+    const [task] = planIdentify([POINTS], ORIGIN, 15, view, null, () => CIRCLE_MARK) ?? [];
+
+    expect(candidateSummary(task)).toStrictEqual([['a', 2]]);
+  });
+
   it('点在标注的文字上（ADR 0160）：标注图层在点击位置查到的要素距离算 0，离点超出容差也是候选；资源图层上同样远的点照样滤掉', () => {
     const view = fakeView([
       onPointLayer('resource-labels-csxhjctb_gyssp', 'a', FAR),
@@ -785,6 +800,21 @@ describe('planBox', () => {
     expect(pointsInBox(features, { from: BOX.to, to: BOX.from }, project)).toHaveLength(2);
   });
 
+  it('点的小标的图层不算：只在小标图层上查到的点不是候选', () => {
+    const gyssp = targetOf('csxhjctb_gyssp', 2025);
+    const at = (id: string, layerId: string): RenderedFeature => ({
+      sourceId: gyssp.sourceId,
+      layerId,
+      properties: { guid: guid(id) },
+      geometry: { type: 'Point', coordinates: [10, 10] }
+    });
+    const badge = `${gyssp.sourceId}-overlay-starred-badge`;
+
+    const [task] = planBox([gyssp], BOX, 15, fakeView([at('a', gyssp.sourceId), at('a', badge), at('b', badge)]).view);
+
+    expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
+  });
+
   it('14 级以下登记的数据集查后端（框的四角拾取成多边形）并继续看下面的资源，遇到渲染要素的结果停下', () => {
     const features = [
       rendered(CJDCQJX.sourceId, { guid: guid('e') }, 0),
@@ -879,6 +909,16 @@ describe('weightedEstimate', () => {
     }));
 
     expect(weightedEstimate('bgdc_dltb', [...body, ...overlays])).toBe(weightedEstimate('bgdc_dltb', body));
+  });
+
+  it('点的小标的图层不算：画了小标的点估数不变', () => {
+    const body = [onLayer(POINTS, null, { guid: guid('a') }), onLayer(POINTS, null, { bsm: '2' })];
+    const badges = [
+      onLayer(POINTS, 'overlay-starred-badge', { guid: guid('b') }),
+      onLayer(POINTS, 'overlay-starred-badge', { bsm: '9' })
+    ];
+
+    expect(weightedEstimate('csxhjctb_gyssp', [...body, ...badges])).toBe(2);
   });
 
   it('标注图层（ADR 0160）不算：开着标注时估数不变', () => {

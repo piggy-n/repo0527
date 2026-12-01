@@ -20,11 +20,11 @@ const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch:
 // 还有改色的点 test_point
 vi.mock('../value-overlays', async importOriginal => {
   const actual = await importOriginal<typeof import('../value-overlays')>();
-  const { GREYED, testOverlaysOf, VACANT } = await import('../test-overlays');
+  const { GREYED, STARRED, testOverlaysOf, VACANT } = await import('../test-overlays');
   const primary = { id: 'primary', label: '小学', property: 'type', values: ['小学'] };
   return {
     ...actual,
-    valueOverlaysOf: testOverlaysOf({ test_parcel: [VACANT], csxhjctb_xxa: [primary], test_point: [GREYED] })
+    valueOverlaysOf: testOverlaysOf({ test_parcel: [VACANT], csxhjctb_xxa: [primary], test_point: [GREYED, STARRED] })
   };
 });
 
@@ -944,7 +944,7 @@ describe('ResourceLegend 的叠加项', () => {
     owner.add(['test_point']);
     await nextTick();
 
-    expect(overlayRows(wrapper, 'test_point')).toStrictEqual(['停用']);
+    expect(overlayRows(wrapper, 'test_point')).toStrictEqual(['停用', '重点']);
     expect(wrapper.find('[data-legend="test_point"] [data-overlay] [data-swatch="circle"]').exists()).toBe(true);
 
     await button(wrapper, '编辑停用样式').trigger('click');
@@ -962,6 +962,34 @@ describe('ResourceLegend 的叠加项', () => {
     expect(resetOverlay()?.attributes('disabled')).toBeUndefined();
     await resetOverlay()?.trigger('click');
     expect(symbols.overrides.value.has('test_point')).toBe(false);
+  });
+
+  it('点的小标一行是小标本身；浅灰框里只有一行"小标色"，面的徽标仍叫"徽标色"', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true, catalog: OVERLAID });
+    owner.add(['test_point', 'test_parcel']);
+    await nextTick();
+
+    const starred = wrapper.get('[data-legend="test_point"] [data-overlay="starred"]');
+    expect(starred.get('[data-swatch="circle"] [data-piece]').attributes('fill')).toBe('#F2A900');
+
+    await button(wrapper, '编辑重点样式').trigger('click');
+    const block = wrapper.get('[data-overlay-settings="starred"]');
+    const parts = block.findAll('[data-symbol-part]').map(item => item.attributes('data-symbol-part'));
+    expect(parts).toStrictEqual(['badge']);
+    const names = block.findAll('span').filter(item => /^(描边|徽标|填充|形状|大小|小标)/.test(item.text()));
+    expect(names.map(item => item.text())).toStrictEqual(['小标色']);
+
+    symbols.setSymbol({ code: 'test_point', overlay: 'starred', part: 'badge' }, { fillColor: '#000000' });
+    await nextTick();
+    expect(symbols.overrides.value.get('test_point')).toStrictEqual({
+      overlays: { starred: { badge: { fillColor: 'rgba(0, 0, 0, 1)' } } }
+    });
+
+    await back(wrapper);
+    await button(wrapper, '编辑空置样式').trigger('click');
+    const parcel = wrapper.get('[data-overlay-settings="vacant"]');
+    expect(parcel.findAll('span').some(item => item.text() === '徽标色')).toBe(true);
+    expect(parcel.findAll('span').some(item => item.text() === '小标色')).toBe(false);
   });
 
   it('过滤把命中的取值都滤掉时叠加项淡显、写明已过滤，仍能点进设置', async () => {

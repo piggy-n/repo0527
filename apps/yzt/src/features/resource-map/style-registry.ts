@@ -50,7 +50,7 @@ import {
   OTHER_ITEM,
   symbolClasses
 } from './classification';
-import { codeDefaultLabel, type PointLook, type ResourceLabel, resolveLabel } from './labels';
+import { codeDefaultLabel, type PointLook, pointReach, type ResourceLabel, resolveLabel } from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor } from './palette';
 import type { PointMark } from './point-shapes';
@@ -473,7 +473,9 @@ export function overlayStyleLayers(
 ): ResourceStyleLayers {
   const outline = overlaySymbol(resource, overlay, 'outline', override, style);
   const badge = overlaySymbol(resource, overlay, 'badge', override, style);
-  return overlayLayers(resource.geometry, overlay, outline, badge);
+  // 点的小标按画出的点让开：各类的点伸出多远取最大，跟着当前专题和覆盖（同标注）
+  const reach = resource.geometry === 'circle' ? pointReach(pointLooks(resource, override, style)) : [];
+  return overlayLayers(resource.geometry, overlay, outline, badge, reach);
 }
 
 /**

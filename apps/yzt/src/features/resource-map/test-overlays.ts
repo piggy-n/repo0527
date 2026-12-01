@@ -44,6 +44,17 @@ export const GREYED: ValueOverlay = {
   tint: { color: '#9AA0A6' }
 };
 
+/** 点的叠加"重点"：多值属性 tags 含"重点"时点的右上角画金色五角星；不改色、不画描边 */
+export const STARRED: ValueOverlay = {
+  id: 'starred',
+  label: '重点',
+  property: 'tags',
+  values: ['重点'],
+  separator: '/',
+  outline: null,
+  badge: { shape: 'star', color: '#F2A900' }
+};
+
 /** 登记了叠加项的资源，按 code：值是叠加项 */
 export function testOverlaysOf(registered: Readonly<Record<string, readonly ValueOverlay[]>>): ValueOverlaysOf {
   return code => registered[code] ?? [];

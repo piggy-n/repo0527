@@ -291,7 +291,7 @@ const GEOMETRY_FILTERS: Readonly<Record<ResourceGeometry, ExpressionSpecificatio
 interface ResourceEntry {
   readonly id: string;
   readonly source: VectorSourceSpecification;
-  /** 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），叠加项的图层接在后面，从下到上 */
+  /** 主图层，以及按需拆出的纹理图层、描边图层（ADR 0045 第 2 节），叠加项的图层接在后面（点的小标也在这里），从下到上 */
   readonly layers: readonly LayerSpecification[];
   readonly images: StyleImages;
 }
@@ -327,14 +327,15 @@ function layerOf(
     const paint = { ...part.paint, 'line-opacity': opacity };
     return { ...shared, type: 'line', layout: part.layout, paint };
   }
-  // 点、叠加项徽标的 symbol 图层（ADR 0159）：图标的透明度同时作用于填充和描边，有字时字也一样（SDF，同标注）
+  // 点、点的小标的 symbol 图层（ADR 0159）：图标的透明度同时作用于填充和描边，有字时字也一样（SDF，同标注）
   const text = 'text-field' in part.layout ? { 'text-opacity': sdfOpacity(opacity) } : {};
   const paint = { ...part.paint, 'icon-opacity': sdfOpacity(opacity), ...text };
   return { ...shared, type: 'symbol', layout: part.layout, paint };
 }
 
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
-// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；点的改色在主图层的 icon-color 里，不加图层
+// 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；点的改色在主图层的 icon-color 里，不加图层，
+// 点的小标在矢量数据源上、接在点图层后面
 function resourceEntry(
   resource: Resource,
   { opacity, year, filter }: ResourceDisplay,

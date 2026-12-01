@@ -1,17 +1,25 @@
 // @vitest-environment node
-import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
+import {
+  type ExpressionSpecification,
+  featureFilter,
+  type LayerSpecification,
+  type SourceSpecification,
+  validateStyleMin
+} from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import { required } from '@/shared/testing/required';
 import type { ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
 import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
+import { pointReach } from './labels';
 import { overlayFieldOf } from './legend';
-import { maxHaloWidth, shapeImageId, shapeImages } from './point-shapes';
+import { maxHaloWidth, SHAPE_BASE_RADIUS, shapeImageId, shapeImages, shapeOffset } from './point-shapes';
 import { validateCatalog } from './resource-layers';
-import { BUILDING, EMERGING, GREYED, VACANT } from './test-overlays';
 import { OVERLAY_PARTS, type OverlayPart } from './resource-symbols';
-import type { ResourceLayerPart, ResourceSymbol } from './symbols';
+import { BUILDING, EMERGING, GREYED, STARRED, VACANT } from './test-overlays';
+import { paintValueOf } from './test-expression';
+import type { ResourceLayerPart, ResourceStyleLayers, ResourceSymbol } from './symbols';
 import {
   BADGE_RADIUS,
   DEFAULT_OVERLAY_OUTLINE,
@@ -28,6 +36,8 @@ import {
   overlayOutline,
   overlayPartOverride,
   overlaySuffix,
+  POINT_BADGE_RADIUS,
+  pointBadge,
   type ValueOverlay,
   valueOverlaysOf
 } from './value-overlays';
@@ -108,7 +118,7 @@ describe('默认的描边和徽标', () => {
     expect(overlayBadge(EMERGING)).toStrictEqual({ shape: 'square', color: '#0000FF' });
   });
 
-  it('两个部分表示成现有的符号：描边是无填充的面，徽标是白色 1 像素描边的点；只叠在面上', () => {
+  it('描边、徽标表示成现有的符号：面上是无填充的面和白色 1 像素描边的点，点上的徽标是右上角的小标', () => {
     expect(symbolOf(VACANT, 'outline')).toStrictEqual({
       geometry: 'fill',
       fillColor: 'rgba(0, 0, 0, 0)',
@@ -127,8 +137,27 @@ describe('默认的描边和徽标', () => {
       strokeWidth: 1
     });
     expect(symbolOf({ ...VACANT, outline: null }, 'outline')).toBeNull();
-    expect(overlayBaseSymbol('circle', VACANT, 'badge')).toBeNull();
+    // 点上是右上角的小标：登记的形状和颜色，不带字；不写、null 不画
+    expect(overlayBaseSymbol('circle', VACANT, 'badge')).toStrictEqual({
+      geometry: 'circle',
+      shape: 'circle',
+      size: POINT_BADGE_RADIUS,
+      fillColor: OVERLAY_COLOR,
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(overlayBaseSymbol('circle', STARRED, 'badge')).toMatchObject({ shape: 'star', fillColor: '#F2A900' });
+    expect(overlayBaseSymbol('circle', GREYED, 'badge')).toBeNull();
+    expect(overlayBaseSymbol('line', VACANT, 'badge')).toBeNull();
     expect(overlayBaseSymbol('line', VACANT, 'outline')).toBeNull();
+  });
+
+  it('点的小标：同面的徽标，登记了才画，不写、null 都不画', () => {
+    expect(pointBadge({ ...VACANT, badge: undefined })).toBeNull();
+    expect(pointBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
+    expect(pointBadge(STARRED)).toStrictEqual({ shape: 'star', color: '#F2A900' });
+    expect(pointBadge(GREYED)).toBeNull();
+    expect(overlayBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
   });
 
   it('覆盖里只用这个部分能调的字段，存下的别的字段不使用', () => {
@@ -166,6 +195,21 @@ describe('默认的描边和徽标', () => {
 
 // 默认的"空置"的图层
 const vacant = () => overlayLayers('fill', VACANT, symbolOf(VACANT, 'outline'), symbolOf(VACANT, 'badge'));
+
+// M 档、白色 1 像素描边的圆点各级伸出多远（点资源的默认符号）
+const REACH = pointReach([{ shape: 'circle', size: 'M', strokeWidth: 1 }]);
+
+// 点上"重点"的图层：只有右上角的小标
+const starred = () => overlayLayers('circle', STARRED, null, overlayBaseSymbol('circle', STARRED, 'badge'), REACH);
+
+// 点的小标的图层（点的叠加项只有这一个图层）
+function badgePart(layers: ResourceStyleLayers) {
+  const part = required(layers.parts[0], '小标的图层');
+  if (part.type !== 'symbol') {
+    throw new Error('小标不是 symbol 图层');
+  }
+  return part;
+}
 
 describe('叠加项的图层', () => {
   it('从下到上是白色衬底、描边、徽标，过滤都是命中的条件；图片是徽标的形状，和点资源用同一个对象', () => {
@@ -256,14 +300,65 @@ describe('叠加项的图层', () => {
     expect(Number(badge.paint['icon-halo-width'])).toBeLessThanOrEqual(maxHaloWidth(2));
   });
 
-  it('没有字的徽标没有文字的属性；点、线不叠加', () => {
+  it('没有字的徽标没有文字的属性；线不叠加，点没有小标时为空', () => {
     const { parts } = overlayLayers('fill', EMERGING, null, symbolOf(EMERGING, 'badge'));
     const [badge] = parts;
 
     expect(badge?.type === 'symbol' && Object.keys(badge.layout).some(key => key.startsWith('text-'))).toBe(false);
     expect(badge?.type === 'symbol' && Object.keys(badge.paint).some(key => key.startsWith('text-'))).toBe(false);
-    expect(overlayLayers('circle', VACANT, null, null)).toStrictEqual({ parts: [], images: {} });
+    expect(overlayLayers('circle', GREYED, null, null, REACH)).toStrictEqual({ parts: [], images: {} });
     expect(overlayLayers('line', VACANT, null, null)).toStrictEqual({ parts: [], images: {} });
+  });
+
+  it('点的小标：矢量数据源上一个 symbol 图层，过滤是命中条件；五角星、白色 1 像素描边、不写字、不参与碰撞', () => {
+    const layers = starred();
+    const { parts, images } = layers;
+    const part = badgePart(layers);
+
+    expect(parts).toHaveLength(1);
+    expect(part.suffix).toBe('overlay-starred-badge');
+    expect(overlayIdOfSuffix(part.suffix ?? '')).toBe('starred');
+    expect(part.filter).toStrictEqual(overlayCondition(STARRED));
+    expect(part.layout).toMatchObject({
+      'icon-image': shapeImageId('star'),
+      'icon-size': POINT_BADGE_RADIUS / SHAPE_BASE_RADIUS,
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    });
+    expect(Object.keys(part.layout).some(key => key.startsWith('text-'))).toBe(false);
+    expect(part.paint).toStrictEqual({ 'icon-color': '#F2A900', 'icon-halo-color': '#FFFFFF', 'icon-halo-width': 1 });
+    expect(images).toStrictEqual(shapeImages(['star']));
+    expect(images[shapeImageId('star')]).toBe(shapeImages(['star'])[shapeImageId('star')]);
+    const layer: LayerSpecification = {
+      id: 'badge',
+      type: 'symbol',
+      source: 'points',
+      layout: part.layout,
+      paint: part.paint,
+      filter: required(part.filter, '小标的过滤')
+    };
+    const points: SourceSpecification = { type: 'geojson', data: { type: 'FeatureCollection', features: [] } };
+    expect(validateStyleMin({ version: 8, sources: { points }, layers: [layer] })).toStrictEqual([]);
+  });
+
+  it('小标在点的右上角：icon-offset 按级别插值，乘 icon-size 是点伸出的 [side, -up]；定位针加上针的偏移', () => {
+    const offsetAt = (layers: ResourceStyleLayers, zoom: number) =>
+      paintValueOf('symbol', 'icon-offset', badgePart(layers).layout['icon-offset'], {}, zoom);
+
+    // M 档白色 1 像素描边的圆：6、12、16 级伸出 3、5、7 像素，icon-size 1.25
+    expect([6, 12, 14, 16].map(zoom => offsetAt(starred(), zoom))).toStrictEqual([
+      [2.4, -2.4],
+      [4, -4],
+      [4.8, -4.8],
+      [5.6, -5.6]
+    ]);
+    const pin: ValueOverlay = { ...STARRED, badge: { shape: 'pin', color: '#F2A900' } };
+    const [x, y] = shapeOffset('pin');
+    const pinLayers = overlayLayers('circle', pin, null, overlayBaseSymbol('circle', pin, 'badge'), REACH);
+    expect(offsetAt(pinLayers, 12)).toStrictEqual([x + 4, expect.closeTo(y - 4, 3)]);
+    // 没有给出点伸出多远时在点的位置上（只有测试这样调）
+    const flat = overlayLayers('circle', STARRED, null, overlayBaseSymbol('circle', STARRED, 'badge'));
+    expect(badgePart(flat).layout['icon-offset']).toStrictEqual(['literal', [0, 0]]);
   });
 
   it('图层后缀能反查叠加项；资源自己的图层后缀不是叠加项', () => {
@@ -301,16 +396,23 @@ describe('登记的叠加项', () => {
     expect(Object.keys(OVERLAY_GEO_TYPES).toSorted()).toStrictEqual(overlayCodes().toSorted());
   });
 
-  it('每一项在资源的几何上画得出东西，不写用不上的部分：改色只对点，点上不画描边', () => {
+  it('每一项在资源的几何上画得出东西，不写用不上的部分：改色只对点，点上不画描边，点的小标不写字、一个点资源最多一项', () => {
     const problems = registered.flatMap(([code, overlays]) => {
       const geometry = geometryOf(code);
-      return overlays.flatMap(overlay => [
-        ...(OVERLAY_PARTS.every(part => overlayBaseSymbol(geometry, overlay, part) === null)
-          ? [`${code} ${overlay.id}：什么也不画`]
-          : []),
-        ...(overlay.tint !== undefined && geometry !== 'circle' ? [`${code} ${overlay.id}：改色只对点`] : []),
-        ...(geometry === 'circle' && overlay.outline ? [`${code} ${overlay.id}：点上不画描边`] : [])
-      ]);
+      const badged = overlays.filter(
+        overlay => geometry === 'circle' && overlayBaseSymbol(geometry, overlay, 'badge') !== null
+      );
+      return [
+        ...overlays.flatMap(overlay => [
+          ...(OVERLAY_PARTS.every(part => overlayBaseSymbol(geometry, overlay, part) === null)
+            ? [`${code} ${overlay.id}：什么也不画`]
+            : []),
+          ...(overlay.tint !== undefined && geometry !== 'circle' ? [`${code} ${overlay.id}：改色只对点`] : []),
+          ...(geometry === 'circle' && overlay.outline ? [`${code} ${overlay.id}：点上不画描边`] : []),
+          ...(geometry === 'circle' && overlay.badge?.text !== undefined ? [`${code} ${overlay.id}：点的小标不写字`] : [])
+        ]),
+        ...(badged.length > 1 ? [`${code}：${badged.map(({ id }) => id).join('、')} 的小标都在右上角，会叠在一起`] : [])
+      ];
     });
 
     expect(problems).toStrictEqual([]);
