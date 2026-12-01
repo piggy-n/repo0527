@@ -3,6 +3,7 @@ import { MxPanel, MxTitle } from '@mx/ui';
 import { ElButton, ElRadioButton, ElRadioGroup } from 'element-plus';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import { RouterLink } from 'vue-router';
+import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
@@ -29,6 +30,8 @@ import { modelKey } from '@/features/scene-models/layer-panel';
 import { CurrentMapLayerPanel } from '../../current-map/layer-panel/CurrentMapLayerPanel';
 import { useCurrentLayers } from '../../current-map/layer-panel/useCurrentLayers';
 import styles from './DevMapUiPage.module.scss';
+import { DEFAULT_DETAIL_SAMPLE, DETAIL_SAMPLES, sampleSpecOf } from './sample-details';
+import { samplePick } from './sample-pick';
 import { SAMPLE_CATALOG, SAMPLE_MODELS, SAMPLE_REQUESTS, SAMPLE_THUMBNAILS } from './samples';
 
 // 数据加载的明细用固定的几项，时钟不走：只看明细的位置和外观
@@ -102,6 +105,17 @@ const MapUiSamples = defineComponent({
       name: SAMPLE_CATALOG.resources.get(code)?.name ?? code,
       display: layers.state.value.displays.get(code)
     })));
+    // 资源详情：固定的点选结果，切换几种详情；示例场所的登记只在本页
+    const detailPick = samplePick(DEFAULT_DETAIL_SAMPLE);
+    const detailSample = ref(DEFAULT_DETAIL_SAMPLE.id);
+    const detailCollapsed = ref(false);
+    const showDetail = (id: string) => {
+      const sample = DETAIL_SAMPLES.find(item => item.id === id);
+      if (sample) {
+        detailSample.value = id;
+        detailPick.show(sample);
+      }
+    };
     selectCount(codes.length);
     panels.show('legend');
 
@@ -258,6 +272,33 @@ const MapUiSamples = defineComponent({
                   panelCollapsed={layout.collapsed.value}
                   panelLayout={() => requestSplit.value}
                   area={() => requestArea.value ?? null}
+                />
+              </div>
+            </div>
+          </section>
+          <section class={styles.sample} data-sample-detail>
+            <MxTitle level="panel">资源详情</MxTitle>
+            <p class={styles.note}>固定的点选结果，不查接口；示例场所登记了警示条。</p>
+            <div class={styles.controls}>
+              <ElRadioGroup
+                modelValue={detailSample.value}
+                onUpdate:modelValue={value => showDetail(String(value))}
+                size="small"
+              >
+                {DETAIL_SAMPLES.map(({ id, label }) => (
+                  <ElRadioButton key={id} value={id}>
+                    {label}
+                  </ElRadioButton>
+                ))}
+              </ElRadioGroup>
+            </div>
+            <div class={styles.stage}>
+              <div class={styles.panelColumn}>
+                <FeatureDetailWindow
+                  pick={detailPick.pick}
+                  specOf={sampleSpecOf}
+                  collapsed={detailCollapsed.value}
+                  onUpdate:collapsed={value => (detailCollapsed.value = value)}
                 />
               </div>
             </div>

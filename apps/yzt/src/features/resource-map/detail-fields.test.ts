@@ -2,6 +2,9 @@
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
 import { detailCodes, detailSpecOf, type DetailSpec } from './detail-fields';
+import { type FilterField, filterFieldsOf, registeredFilterField } from './filter-fields';
+import { overlayFieldOf } from './legend';
+import { STATUS_FIELD } from './test-filter-fields';
 
 // 2026-11 探查到的属性（probe:resource-classes 的属性抽样，瓦片里也都有）
 const INDUSTRY_PROPERTIES = [
@@ -49,7 +52,28 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
       problems.push(`${code}.${field} 是标题或分类字段，不在字段里`);
     }
   }
+  if (spec.alert) {
+    const { field, values } = spec.alert;
+    if (!listed.has(field)) {
+      problems.push(`${code}.${field} 是警示条的字段，不在字段里`);
+    }
+    if (values.length === 0) {
+      problems.push(`${code} 警示条没有取值`);
+    }
+    if (new Set(values).size !== values.length) {
+      problems.push(`${code} 警示条的取值重复`);
+    }
+  }
   return problems;
+}
+
+// 警示条的取值不在同属性的过滤字段里：field 是这个属性能过滤时的过滤字段
+function alertFilterProblems(code: string, spec: DetailSpec, field: FilterField | undefined): string[] {
+  if (!spec.alert || !field) {
+    return [];
+  }
+  const keys = new Set(field.values.map(({ key }) => key));
+  return spec.alert.values.filter(value => !keys.has(value)).map(value => `${code}：警示条的取值 ${value} 不在过滤字段里`);
 }
 
 describe('detailSpecOf', () => {
@@ -57,7 +81,7 @@ describe('detailSpecOf', () => {
     expect(detailSpecOf('bgdc_dltb')).toBeNull();
   });
 
-  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题和分类字段在字段里', () => {
+  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复', () => {
     const problems = detailCodes().flatMap(code => {
       const spec = detailSpecOf(code);
       return spec ? problemsOf(code, spec) : [`${code} 没有登记`];
@@ -81,6 +105,51 @@ describe('detailSpecOf', () => {
       'test_wrong.CC 不是小写',
       'test_wrong.name 是标题或分类字段，不在字段里'
     ]);
+  });
+
+  it('自洽的检查能查出写错的警示条', () => {
+    const repeated: DetailSpec = {
+      title: [],
+      category: [],
+      fields: [{ field: 'name' }],
+      alert: { field: 'state', values: ['停用', '停用'] }
+    };
+    const empty: DetailSpec = { ...repeated, fields: [{ field: 'state' }], alert: { field: 'state', values: [] } };
+
+    expect(problemsOf('test_wrong', repeated)).toStrictEqual([
+      'test_wrong.state 是警示条的字段，不在字段里',
+      'test_wrong 警示条的取值重复'
+    ]);
+    expect(problemsOf('test_wrong', empty)).toStrictEqual(['test_wrong 警示条没有取值']);
+  });
+
+  // 警示条、过滤、置灰用同一组取值：属性能过滤时，警示条的取值都要是过滤字段的取值（属性到过滤字段的查法同叠加项）
+  it('警示条的字段能过滤时，取值都在过滤字段的取值里', () => {
+    const problems = detailCodes().flatMap(code => {
+      const spec = required(detailSpecOf(code), `${code} 的登记`);
+      if (!spec.alert) {
+        return [];
+      }
+      const fieldId = overlayFieldOf(code, spec.alert.field);
+      return alertFilterProblems(code, spec, filterFieldsOf(code).find(({ id }) => id === fieldId));
+    });
+
+    expect(problems).toStrictEqual([]);
+  });
+
+  it('和过滤字段对照的检查能查出不在里面的取值；属性不能过滤时不查', () => {
+    const spec: DetailSpec = {
+      title: [],
+      category: [],
+      fields: [{ field: 'state' }],
+      alert: { field: 'state', values: ['注销', '停业'] }
+    };
+    const field = registeredFilterField(STATUS_FIELD);
+
+    expect(alertFilterProblems('test_status', spec, field)).toStrictEqual([
+      'test_status：警示条的取值 停业 不在过滤字段里'
+    ]);
+    expect(alertFilterProblems('test_status', spec, undefined)).toStrictEqual([]);
   });
 
   it('产业面、产业点登记的字段和隐藏的字段都是探查到的属性', () => {

@@ -19,6 +19,7 @@ import type { DetailSpec } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
+  featureAlert,
   featureBounds,
   featureLabel,
   type FeatureRow,
@@ -1027,6 +1028,41 @@ describe('featureLabel', () => {
     });
     // 没登记时仍按前缀
     expect(featureLabel('csxhjctb_parcel', parcel, null)).toStrictEqual({ name: '不用的名称', category: '医药制造业' });
+  });
+});
+
+describe('featureAlert', () => {
+  // 测试用的登记：运行状态是停用、注销时有警示条；地类名称没写叫法
+  const SITE: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [{ field: 'name', label: '名称' }, { field: 'state', label: '运行状态', always: true }, { field: 'dlmc' }],
+    alert: { field: 'state', values: ['停用', '注销'] }
+  };
+
+  it('取值命中时是"叫法：原值"，原值照写；字段名不分大小写', () => {
+    expect(featureAlert('test_site', { name: '东区泵站', state: '停用' }, SITE)).toBe('运行状态：停用');
+    expect(featureAlert('test_site', { STATE: '注销' }, SITE)).toBe('运行状态：注销');
+  });
+
+  it('没命中、没有值、只是包含、不是字符串时为 null', () => {
+    const missed = [{ state: '在用' }, {}, { state: null }, { state: '' }, { state: '停用/在用' }].map(properties =>
+      featureAlert('test_site', properties, SITE)
+    );
+    expect(missed).toStrictEqual([null, null, null, null, null]);
+    // 数字不和字符串的取值相等，同叠加项的 match
+    const numbered: DetailSpec = { ...SITE, alert: { field: 'state', values: ['1'] } };
+    expect(featureAlert('test_site', { state: 1 }, numbered)).toBeNull();
+    expect(featureAlert('test_site', { state: '1' }, numbered)).toBe('运行状态：1');
+  });
+
+  it('没登记警示条、没登记详情字段时为 null；警示的字段没写叫法时查三调的字段名表', () => {
+    const plain: DetailSpec = { title: ['name'], category: [], fields: SITE.fields };
+    expect(featureAlert('test_site', { state: '停用' }, plain)).toBeNull();
+    expect(featureAlert('bgdc_dltb', { dlmc: '水田' }, null)).toBeNull();
+
+    const landuse: DetailSpec = { ...SITE, alert: { field: 'dlmc', values: ['水田'] } };
+    expect(featureAlert('test_site', { DLMC: '水田' }, landuse)).toBe('地类名称：水田');
   });
 });
 

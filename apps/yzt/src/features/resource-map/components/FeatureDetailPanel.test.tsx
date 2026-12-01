@@ -8,12 +8,13 @@ import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
 import { required } from '@/shared/testing/required';
 import type { ResourceTreeCategory } from '../api';
 import { buildCatalog } from '../catalog';
-import type { DetailSpec } from '../detail-fields';
+import type { DetailSpec, DetailSpecOf } from '../detail-fields';
 import { NO_FILTER } from '../feature-filter';
 import type { PickCandidate, PickResource } from '../feature-query';
 import type { CandidateList, FeatureDetailStatus, FeaturePick, FeaturePickState } from '../composables/useFeaturePick';
 import { FeatureDetailPanel } from './FeatureDetailPanel';
 import styles from './FeatureDetailPanel.module.scss';
+import { FeatureDetailWindow } from './FeatureDetailWindow';
 
 // 测试用的详情登记，不依赖真实资源的登记：标题取空间类型，分类取利用状态，三个必显字段（一个是面积），隐藏 cc
 const PARCEL_SPEC = vi.hoisted(
@@ -96,14 +97,35 @@ function fakePick(initial: FeaturePickState, initialDetail: FeatureDetailStatus 
   return { pick, state, detail };
 }
 
-/** 页面创建地图，渲染面板（面板登记为悬浮元素，要在 provideMap 下面） */
-function mountPanel(pick: FeaturePick) {
+/** 页面创建地图，渲染面板（面板登记为悬浮元素，要在 provideMap 下面）；不传登记时用默认的登记表 */
+function mountPanel(pick: FeaturePick, specOf?: DetailSpecOf) {
   const Page = defineComponent(() => {
     provideMap({ groups: ['selection'], camera: CAMERA });
-    return () => <FeatureDetailPanel pick={pick} />;
+    return () => <FeatureDetailPanel pick={pick} specOf={specOf} />;
   });
   return mount(Page);
 }
+
+// 传入的登记：产业地块换成标题取名称、运行状态是停用时有警示条的登记（同一个资源，和 PARCEL_SPEC 分得开）
+const SITE_SPEC: DetailSpec = {
+  title: ['name'],
+  category: [],
+  fields: [
+    { field: 'name', label: '名称', always: true },
+    { field: 'state', label: '运行状态', always: true }
+  ],
+  alert: { field: 'state', values: ['停用'] }
+};
+const siteSpecOf: DetailSpecOf = code => (code === 'test_parcel' ? SITE_SPEC : null);
+
+// 面板里从上到下的几块：标题、提示条（按语气）、字段表
+const blocks = (wrapper: VueWrapper) =>
+  [...wrapper.get('[data-feature-detail-panel]').element.children].map(child => {
+    if (child.classList.contains(styles.heading)) {
+      return 'heading';
+    }
+    return child.getAttribute('data-notice') ?? child.tagName.toLowerCase();
+  });
 
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper.findAll('button').find(item => item.text() === text);
@@ -480,5 +502,72 @@ describe('FeatureDetailPanel', () => {
 
     await vi.advanceTimersByTimeAsync(300);
     expect(wrapper.text()).toContain('正在识别');
+  });
+
+  it('登记了警示条的资源：取值命中时标题下面一条警告"叫法：原值"，在字段前面；没命中时没有', async () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', state: '停用' };
+    const { pick, detail } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick, siteSpecOf);
+
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+    expect(notice(wrapper, 'warning').attributes('role')).toBeUndefined();
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'warning', 'dl']);
+
+    detail.value = { kind: 'ready', detail: { properties: { ...properties, state: '在用' }, geometry: POINT } };
+    await nextTick();
+    expect(notice(wrapper, 'warning').exists()).toBe(false);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl']);
+  });
+
+  it('警示条：详情到了以前按候选的属性，到了按完整的属性；详情失败时仍在，错误在它下面', async () => {
+    const using = candidate(PARCEL, 8, { guid: '8'.repeat(32), name: '东区泵站', state: '在用' });
+    const { pick, detail } = fakePick({ kind: 'detail', candidate: using, back: null }, { kind: 'loading' });
+    const wrapper = mountPanel(pick, siteSpecOf);
+    expect(notice(wrapper, 'warning').exists()).toBe(false);
+
+    const properties = { ...using.properties, state: '停用' };
+    detail.value = { kind: 'ready', detail: { properties, geometry: POINT } };
+    await nextTick();
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+
+    const stopped = candidate(PARCEL, 9, { guid: '9'.repeat(32), name: '西区泵站', state: '停用' });
+    const error = new Error('系统异常');
+    const failed = fakePick({ kind: 'detail', candidate: stopped, back: null }, { kind: 'failed', error });
+    expect(blocks(mountPanel(failed.pick, siteSpecOf))).toStrictEqual(['heading', 'warning', 'error']);
+  });
+
+  it('传入的登记代替登记表：同一个要素，不传时按登记表，传了按传入的', () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
+    const status: FeatureDetailStatus = { kind: 'ready', detail: { properties, geometry: POINT } };
+    const state: FeaturePickState = { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null };
+
+    const registered = mountPanel(fakePick(state, status).pick);
+    expect(titleOf(registered)).toBe('工业空间');
+    expect(notice(registered, 'warning').exists()).toBe(false);
+
+    const passed = mountPanel(fakePick(state, status).pick, siteSpecOf);
+    expect(titleOf(passed)).toBe('东区泵站');
+  });
+
+  it('详情窗口把传入的登记交给面板', () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const Page = defineComponent(() => {
+      provideMap({ groups: ['selection'], camera: CAMERA });
+      return () => <FeatureDetailWindow pick={pick} specOf={siteSpecOf} />;
+    });
+    const wrapper = mount(Page);
+
+    expect(titleOf(wrapper)).toBe('东区泵站');
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
   });
 });

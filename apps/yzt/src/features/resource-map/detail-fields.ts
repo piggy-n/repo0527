@@ -1,6 +1,6 @@
 import type { FieldFormat } from './field-format';
 
-// 点选详情的字段：按 code 登记，一个资源一行（标题和分类字段、字段的先后和叫法、必显、格式、隐藏的字段）。
+// 点选详情的字段：按 code 登记，一个资源一行（标题和分类字段、字段的先后和叫法、必显、格式、隐藏的字段、标题下面的警示条）。
 // 登记了的资源，列出的字段排在前面，没列出的按接口返回的顺序接在后面，不做白名单；没登记的资源照 ADR 0047 第 3 节，
 // 字段按接口返回的顺序，名称查三调的字段名表。叫法由人确认后再登记；标题字段要是瓦片里有的（14 级以上候选用瓦片的属性）
 
@@ -15,6 +15,14 @@ export interface DetailField {
   readonly format?: FieldFormat;
 }
 
+/** 详情标题下面的警示条：这个字段的取值是其中一个时显示"叫法：原值" */
+export interface DetailAlert {
+  /** 属性名，小写，要在 fields 里（叫法用登记的） */
+  readonly field: string;
+  /** 命中的取值：整个取值相等的字符串才算，同叠加项 */
+  readonly values: readonly string[];
+}
+
 /** 一个资源的详情字段 */
 export interface DetailSpec {
   /** 名称（详情的标题、候选每行的名称）：按顺序取第一个有值的 */
@@ -25,7 +33,12 @@ export interface DetailSpec {
   readonly fields: readonly DetailField[];
   /** 不列出的字段（主键和几何本来就不列） */
   readonly hidden?: readonly string[];
+  /** 警示条；不写时没有 */
+  readonly alert?: DetailAlert;
 }
+
+/** 资源的详情字段，按 code：登记表的是 detailSpecOf，开发页的样例可以换成自己的登记 */
+export type DetailSpecOf = (code: string) => DetailSpec | null;
 
 // 产业面、产业点（用户 2026-11-30 给的字段表）：业务字段在前、都必显，后面是变化前的地类和数据年份（沿用三调的叫法）；
 // cc 和 ccn 重复、changetype 全是"-"，不列；ifcon 含义不明，没登记，按接口顺序接在后面显示编码
