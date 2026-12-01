@@ -14,7 +14,8 @@ const CATALOG = buildCatalog([
     name: '测试',
     children: [
       { code: 'csxhjctb_xxa', name: '学校面层', geoType: 'Polygon', yearList: [2025] },
-      { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] }
+      { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] },
+      { code: 'csxhjctb_cya', name: '产业面', geoType: 'Polygon', yearList: [2026] }
     ]
   }
 ]);
@@ -107,6 +108,21 @@ describe('FeatureFilter（ADR 0173）', () => {
     await wrapper.findAll('[data-filter-field]')[0]?.trigger('click');
     await wrapper.findAll('[data-filter-field]')[1]?.trigger('click');
     expect(wrapper.get<HTMLInputElement>('input[aria-label="搜索办学类型的取值"]').element.value).toBe('');
+  });
+
+  it('产业面有 4 个字段；产业类型可以搜索，"仅此项"只留这一个行业', async () => {
+    const { wrapper, filterOf } = setup('csxhjctb_cya');
+    const tabs = () => wrapper.findAll('[data-filter-field]');
+    expect(tabs().map(tab => tab.text())).toStrictEqual(['分类', '利用状态', '产业阶段', '产业类型']);
+
+    await tabs()[3]?.trigger('click');
+    await wrapper.get('input[aria-label="搜索产业类型的取值"]').setValue('汽车');
+    expect(wrapper.findAll('[data-filter-value]').map(item => item.attributes('data-filter-value'))).toStrictEqual([
+      '汽车制造业'
+    ]);
+    await value(wrapper, '汽车制造业').get('[data-filter-only]').trigger('click');
+    expect(filterOf()).toStrictEqual({ type: ['汽车制造业'] });
+    expect(tabs()[3]?.text()).toBe('产业类型1');
   });
 
   it('地类按一级类分组，组能整组勾掉、再整组勾上；地类写编码', async () => {

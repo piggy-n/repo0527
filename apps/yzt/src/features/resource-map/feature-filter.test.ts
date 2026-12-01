@@ -16,7 +16,7 @@ import {
   sameFilter,
   withFieldKept
 } from './feature-filter';
-import { CLASS_FIELD, type FilterField, filterFieldsOf, pickValues } from './filter-fields';
+import { CLASS_FIELD, type FilterField, filterFieldsOf, pickValues, registeredFieldOf } from './filter-fields';
 
 const SCHOOL = 'csxhjctb_xxa';
 
@@ -96,6 +96,54 @@ describe('能过滤的字段（ADR 0173）', () => {
     const grass = fieldOf('lcsh_cdtb', CLASS_FIELD);
     expect(keysOf(grass).every(key => key === OTHER_ITEM || GRASSLAND_LANDUSE.includes(key))).toBe(true);
     expect(keysOf(grass).length).toBeLessThan(keysOf(landuse).length);
+  });
+});
+
+describe('产业面、产业点的登记', () => {
+  const INDUSTRY = ['csxhjctb_cya', 'csxhjctb_cyp'];
+
+  it('字段：分类、利用状态、产业阶段、产业类型；取值不重复，产业类型按 / 拆开的单项不含分隔符', () => {
+    for (const code of INDUSTRY) {
+      const fields = filterFieldsOf(code);
+      expect(fields.map(field => [field.id, field.label])).toStrictEqual([
+        [CLASS_FIELD, '分类'],
+        ['status', '利用状态'],
+        ['stage', '产业阶段'],
+        ['type', '产业类型']
+      ]);
+      for (const field of fields) {
+        expect(new Set(keysOf(field)).size, `${code}.${field.id}`).toBe(field.values.length);
+      }
+      const kinds = registeredFieldOf(code, 'type');
+      expect(kinds?.separator).toBe('/');
+      expect(kinds?.values.filter(value => value === '' || value.includes('/'))).toStrictEqual([]);
+    }
+  });
+
+  it('产业面：产业类型 47 项按行业分类代码排，不在分类里的写法在最后；没有点层才有的修理业', () => {
+    expect(keysOf(fieldOf('csxhjctb_cya', 'status'))).toStrictEqual(['在用', '在建', '空置', OTHER_ITEM]);
+    expect(keysOf(fieldOf('csxhjctb_cya', 'stage'))).toStrictEqual(['传统产业', '战略性新兴产业', '未来产业', OTHER_ITEM]);
+    const kinds = keysOf(fieldOf('csxhjctb_cya', 'type'));
+    expect(kinds).toHaveLength(48);
+    expect(kinds.slice(0, 3)).toStrictEqual(['农、林、牧、渔专业及辅助活动', '农副食品加工业', '食品制造业']);
+    expect(kinds.slice(-5)).toStrictEqual(['制造业', '专业设备制造业', '纺织、服装服饰业', '战略性新兴产业', OTHER_ITEM]);
+    expect(kinds).not.toContain('金属制品、机械和设备修理业');
+  });
+
+  it('产业点：利用状态只有在用、空置，产业类型 31 项', () => {
+    expect(keysOf(fieldOf('csxhjctb_cyp', 'status'))).toStrictEqual(['在用', '空置', OTHER_ITEM]);
+    const kinds = keysOf(fieldOf('csxhjctb_cyp', 'type'));
+    expect(kinds).toHaveLength(32);
+    expect(kinds).toContain('金属制品、机械和设备修理业');
+    expect(kinds).not.toContain('制造业');
+  });
+
+  it('产业类型按包含过滤：勾汽车制造业时组合取值也显示，勾"制造业"不误中别的制造业', () => {
+    expect(featurePasses('csxhjctb_cya', { type: ['汽车制造业'] }, { type: '汽车制造业/通用设备制造业' })).toBe(true);
+    expect(featurePasses('csxhjctb_cya', { type: ['汽车制造业'] }, { type: '通用设备制造业' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', { type: ['制造业'] }, { type: '汽车制造业' })).toBe(false);
+    expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '空置' })).toBe(true);
+    expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '在用' })).toBe(false);
   });
 });
 
