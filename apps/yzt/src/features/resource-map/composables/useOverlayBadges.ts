@@ -78,7 +78,7 @@ interface SettleInput {
  * 叠加项的徽标每块地一个（value-overlays.ts）：每次画面稳定（上下文的 whenSettled）后整屏查一次承载层画出的命中图斑，
  * 按 guid 合并各片、求出锚点（overlay-badges.ts），状态没变时不换对象，所以提交、重画、再稳定后就停下；画面、目标、
  * 承载层的瓦片都没变时再稳定不再查（三维里模型加载时 MapLibre 每帧都空闲一次）。一轮求并集超出 ROUND_BUDGET_MS 时剩下的
- * 先取最大的一片，让出主线程后用同一次查到的要素接着算，画面变了就停下，又稳定了就按那时的画面重新查。视图挂上或换掉、
+ * 先取最大的一片，让出主线程后用同一次查到的要素接着算，画面变了就停下，又稳定、输入也变了就按那时的画面重新查。视图挂上或换掉、
  * 暂停后恢复、切换二三维时重新开始等稳定；作用域销毁时停止。在 provideMap 所在组件的 setup 里调用
  */
 export function useOverlayBadges(
@@ -169,8 +169,8 @@ export function useOverlayBadges(
   // 用查到的要素按预算算一轮、换上新的状态；出错时返回 false
   const round = (input: SettleInput, features: readonly RenderedFeature[], budget: UnionBudget): boolean => {
     try {
-      const { frame } = input;
-      const next = nextBadgeAnchors({ previous: state.value, placedIn, targets: input.targets, features, frame, budget });
+      const { frame, targets: list } = input;
+      const next = nextBadgeAnchors({ previous: state.value, placedIn, targets: list, features, frame, budget });
       placedIn = frame;
       if (next !== state.value) {
         state.value = next;
@@ -183,9 +183,24 @@ export function useOverlayBadges(
     }
   };
 
-  // 还在分轮算的那一次稳定：又稳定了、视图换了、作用域销毁时作废
+  // 还在分轮算的那一次稳定：输入变了的稳定、视图换了、打印前的刷新、作用域销毁时作废
   const chains = new LatestController();
   onScopeDispose(() => chains[Symbol.dispose]());
+  // 还在分轮算的那一次的输入；没有在算时为 null
+  let running: SettleInput | null = null;
+  // 分轮途中又稳定了：画面、目标、瓦片请求都没变，并且那一次开始时承载层的瓦片已经到齐，就让它接着算，不重查
+  // （三维里模型加载时每帧都稳定一次）
+  const continues = (view: MapViewport) => {
+    if (running === null || running.loading || chains.signal.aborted) {
+      return false;
+    }
+    try {
+      const input = inputOf(view);
+      return input.frame === running.frame && input.targets === running.targets && input.activity === running.activity;
+    } catch {
+      return false;
+    }
+  };
 
   // 打印截图前用，不限预算：截下的是算完的徽标；作废还在分轮算的
   const refresh = (): boolean => {
@@ -229,33 +244,40 @@ export function useOverlayBadges(
       fail(error, input);
       return;
     }
-    for (;;) {
-      if (!round(input, features, budget)) {
-        return;
-      }
-      if (!budget.deferred()) {
-        finish(input);
-        return;
-      }
-      // oxlint-disable-next-line no-await-in-loop -- 一轮一轮地算，每轮之间让出主线程
-      await nextTask();
-      if (signals.some(signal => signal.aborted) || map.view.value !== view) {
-        return;
-      }
-      try {
-        if (frameOf(view, view.size()) !== input.frame) {
+    running = input;
+    try {
+      for (;;) {
+        if (!round(input, features, budget)) {
           return;
         }
-      } catch (error) {
-        fail(error, null);
-        return;
+        if (!budget.deferred()) {
+          finish(input);
+          return;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- 一轮一轮地算，每轮之间让出主线程
+        await nextTask();
+        if (signals.some(signal => signal.aborted) || map.view.value !== view) {
+          return;
+        }
+        try {
+          if (frameOf(view, view.size()) !== input.frame) {
+            return;
+          }
+        } catch (error) {
+          fail(error, null);
+          return;
+        }
+        budget = unionBudget(ROUND_BUDGET_MS, now);
       }
-      budget = unionBudget(ROUND_BUDGET_MS, now);
+    } finally {
+      if (running === input) {
+        running = null;
+      }
     }
   };
 
-  // 每次稳定都立即开始算（第一轮同步算完），随即订阅下一次稳定：算的时候、让出主线程的空隙里发生的稳定都接得住，
-  // 而且是在发生的那一刻按那时的画面算，不会留到画面变了以后。任何拒绝都结束这一轮，不会空转
+  // 每次稳定都立即开始算（第一轮同步算完；分轮途中输入没变时让还在算的接着算），随即订阅下一次稳定：算的时候、
+  // 让出主线程的空隙里发生的稳定都接得住，而且是在发生的那一刻按那时的画面算，不会留到画面变了以后。任何拒绝都结束这一轮，不会空转
   const settleLoop = async (view: MapViewport, signal: AbortSignal) => {
     // 开始等的时候的状态：订阅之前就提交了，这次稳定时已经画出来
     let waiting = revision;
@@ -273,8 +295,10 @@ export function useOverlayBadges(
         return;
       }
       renderedRevision = waiting;
-      const chain = chains.next();
-      void afterSettle(view, [signal, chain]);
+      if (!continues(view)) {
+        const chain = chains.next();
+        void afterSettle(view, [signal, chain]);
+      }
       waiting = revision;
     }
   };
