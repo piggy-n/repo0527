@@ -38,8 +38,8 @@ export interface AnchorFrame {
   readonly visible: (lngLat: LngLat) => boolean;
   /** 两点在屏幕上的距离（像素），投影不到时为 Infinity */
   readonly screenDistance: (a: LngLat, b: LngLat) => number;
-  /** 看得见的范围（经纬度），只在要用时算：null 是什么都看不见，undefined 是算不出（三维有一角是天空） */
-  readonly visibleArea: () => PolygonShape | null | undefined;
+  /** 看得见的范围（经纬度），只在要用时算；什么都看不见、算不出时为 null */
+  readonly visibleArea: () => PolygonShape | null;
 }
 
 /** 用到的几何计算：默认是真实的库，测试注入会抛错的实现 */
@@ -283,9 +283,9 @@ function gridShape(shape: PolygonShape): MultiPolygon {
 }
 
 /**
- * 一块地的锚点；看不见时为 null。极点看得见时用它（离上一次的位置不超过 STICKY_PIXELS 时不动）；看不见时，上一次的位置
- * 还看得见、还在面里就不动（平移时不重新居中）；否则取面和看得见的范围的交集里最宽敞那一块的极点，算不出看得见的范围、
- * 求交出错时用整块的极点
+ * 一块地的锚点；看不见时为 null，不放在看不见的地方。极点看得见时用它（离上一次的位置不超过 STICKY_PIXELS 时不动）；
+ * 看不见时，上一次的位置还看得见、还在面里就不动（平移时不重新居中）；否则取面和看得见的范围的交集里最宽敞那一块的极点，
+ * 它也要看得见。看得见的范围为空、算不出，求交出错时为 null
  */
 export function placeAnchor(
   merged: MergedPolygon,
@@ -304,9 +304,6 @@ export function placeAnchor(
     return kept;
   }
   const area = frame.visibleArea();
-  if (area === undefined) {
-    return pole;
-  }
   if (area === null) {
     return null;
   }
@@ -314,7 +311,8 @@ export function placeAnchor(
   try {
     clipped = geometry.intersect(shape, gridShape(area));
   } catch {
-    return pole;
+    return null;
   }
-  return clipped && poleOf(clipped, frame.zoom, geometry);
+  const placed = clipped && poleOf(clipped, frame.zoom, geometry);
+  return placed && frame.visible(placed) ? placed : null;
 }

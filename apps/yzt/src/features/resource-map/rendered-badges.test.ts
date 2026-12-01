@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import type { Polygon } from 'geojson';
 import { describe, expect, it } from 'vitest';
@@ -5,8 +6,6 @@ import type { LngLat, PickResult, RenderedFeature, RenderedQueryOptions, ScreenB
 import { required } from '@/shared/testing/required';
 import { type BadgeTarget, NO_ANCHORS } from './overlay-badges';
 import { BADGE_INSET, badgeFrame, renderedBadgeAnchors } from './rendered-badges';
-
-// 导入了 @mx/map-tools（screenBoxPolygon），不能用 node 环境
 
 const ZOOM = 15;
 const DEGREES_PER_PIXEL = 360 / (512 * 2 ** ZOOM);
@@ -50,8 +49,9 @@ const PARCEL: RenderedFeature = {
 // 屏幕上的一点换成经纬度
 const at = (x: number, y: number): LngLat => [118.29 + x * DEGREES_PER_PIXEL, 33.94 - y * COS * DEGREES_PER_PIXEL];
 
-// 平面的视图：左上角 (118.29, 33.94)，15 级每像素的经度跨度；miss 时拾取不到（三维有一角是天空）
-function flatView(features: readonly RenderedFeature[] = [], miss = false) {
+// 平面的视图：左上角 (118.29, 33.94)，15 级每像素的经度跨度；horizon 以上拾取不到（三维上方是天空），为 Infinity 时
+// 哪里都拾取不到
+function flatView(features: readonly RenderedFeature[] = [], horizon = -Infinity) {
   const queries: [ScreenPoint | ScreenBox, RenderedQueryOptions][] = [];
   return {
     queries,
@@ -61,7 +61,7 @@ function flatView(features: readonly RenderedFeature[] = [], miss = false) {
         y: (33.94 - lat) / COS / DEGREES_PER_PIXEL
       }),
       pick: ({ x, y }: ScreenPoint): PickResult =>
-        miss ? { kind: 'miss' } : { kind: 'hit', surface: 'map', lngLat: at(x, y) },
+        y < horizon ? { kind: 'miss' } : { kind: 'hit', surface: 'map', lngLat: at(x, y) },
       queryRendered: (area: ScreenPoint | ScreenBox, options: RenderedQueryOptions) => {
         queries.push([area, options]);
         return features;
@@ -90,12 +90,21 @@ describe('badgeFrame', () => {
     expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
   });
 
-  it('画布小于两倍内缩时什么都看不见；拾取不到地面时算不出看得见的范围', () => {
+  it('画布小于两倍内缩时什么都看不见；下边也拾取不到地面时看得见的范围为空', () => {
     const narrow = { width: 2 * BADGE_INSET, height: 600 };
     const tiny = badgeFrame(flatView().view, { size: narrow, zoom: ZOOM, scope: null });
     expect(tiny.visible(at(BADGE_INSET, 300))).toBe(false);
     expect(tiny.visibleArea()).toBeNull();
-    expect(badgeFrame(flatView([], true).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea()).toBeUndefined();
+    expect(badgeFrame(flatView([], Infinity).view, { size: SIZE, zoom: ZOOM, scope: null }).visibleArea()).toBeNull();
+  });
+
+  it('三维上方是天空：看得见的范围从两边往下第一个拾取得到地面的点起，再和区划求交', () => {
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const frame = badgeFrame(flatView([], 200).view, { size: SIZE, zoom: ZOOM, scope });
+    const area = required(frame.visibleArea(), '看得见的范围');
+    expect(booleanPointInPolygon([...at(200, 300)], area)).toBe(true);
+    expect(booleanPointInPolygon([...at(200, 198)], area)).toBe(false);
+    expect(booleanPointInPolygon([...at(600, 300)], area)).toBe(false);
   });
 });
 
@@ -116,5 +125,41 @@ describe('renderedBadgeAnchors', () => {
 
     expect(renderedBadgeAnchors(view, { ...input, targets: [] })).toBe(NO_ANCHORS);
     expect(queries).toHaveLength(1);
+  });
+
+  it('三维上方是天空、整块的极点在区划外：放在区划里看得见的那部分，不放回看不见的极点', () => {
+    // 区划是画面左边 400 像素，地块横跨 320～520，整块的极点在区划外
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(320, 450), ...at(520, 250)) };
+    const { view } = flatView([straddling], 200);
+
+    const anchors = renderedBadgeAnchors(view, {
+      previous: NO_ANCHORS,
+      targets: [TARGET],
+      size: SIZE,
+      zoom: ZOOM,
+      scope
+    });
+    const [point] = required(anchors.get(TARGET.code), '资源的锚点').data.features;
+    const [lng = 0, lat = 0] = required(point, '徽标').geometry.coordinates;
+    const { x, y } = view.project([lng, lat]);
+    expect(x).toBeLessThan(400);
+    expect(x).toBeGreaterThan(320);
+    expect(y).toBeGreaterThan(250);
+  });
+
+  it('三维下边也拾取不到地面、整块的极点在区划外：不放', () => {
+    const scope = rectangle(...at(0, 600), ...at(400, 0));
+    const straddling: RenderedFeature = { ...PARCEL, geometry: rectangle(...at(320, 450), ...at(520, 250)) };
+    const { view } = flatView([straddling], Infinity);
+
+    const anchors = renderedBadgeAnchors(view, {
+      previous: NO_ANCHORS,
+      targets: [TARGET],
+      size: SIZE,
+      zoom: ZOOM,
+      scope
+    });
+    expect(anchors.get(TARGET.code)?.data.features).toStrictEqual([]);
   });
 });

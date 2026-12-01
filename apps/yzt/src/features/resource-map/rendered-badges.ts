@@ -1,5 +1,5 @@
-import type { LngLat, ScreenBox, ToolView } from '@mx/map-core';
-import { screenBoxPolygon } from '@mx/map-tools';
+import type { Polygon } from 'geojson';
+import type { LngLat, PickResult, ScreenBox, ScreenPoint, ToolView } from '@mx/map-core';
 import type { AnchorFrame } from '@/shared/map/polygon-anchor';
 import { clipToScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import { type BadgeAnchors, type BadgeTarget, nextBadgeAnchors, NO_ANCHORS } from './overlay-badges';
@@ -29,9 +29,51 @@ function once<T>(compute: () => T): () => T {
   return () => (cached ??= { value: compute() }).value;
 }
 
+type GroundPick = (point: ScreenPoint) => PickResult;
+
+function groundAt(pick: GroundPick, point: ScreenPoint): LngLat | null {
+  const result = pick(point);
+  return result.kind === 'hit' ? result.lngLat : null;
+}
+
+// 竖边上从上往下第一个拾取得到地面的点（上端是天空时二分到 1 像素以内）；below 是下端拾取到的地面
+function firstGround(pick: GroundPick, x: number, top: number, bottom: number, below: LngLat): LngLat {
+  const upper = groundAt(pick, { x, y: top });
+  if (upper) {
+    return upper;
+  }
+  let [sky, ground, found] = [top, bottom, below];
+  while (ground - sky > 1) {
+    const middle = (sky + ground) / 2;
+    const hit = groundAt(pick, { x, y: middle });
+    if (hit) {
+      [ground, found] = [middle, hit];
+    } else {
+      sky = middle;
+    }
+  }
+  return found;
+}
+
 /**
- * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里的点看得见；看得见的范围是内缩框四角只打地面拾取到的地面，
- * 再和区划求交（只在要用时算，三维有一角是天空时算不出）
+ * 屏幕矩形（from 是左上角）里看得见的地面（经纬度，左上起顺时针）：四角都拾取得到时就是四角；三维上方是天空时，左右两边
+ * 各从上往下找第一个拾取得到地面的点，和下面两角拼成四边形（地平线在屏幕上是直线）。下面两角拾取不到时为 null
+ */
+export function visibleGround({ from, to }: ScreenBox, pick: GroundPick): Polygon | null {
+  const bottomRight = groundAt(pick, to);
+  const bottomLeft = groundAt(pick, { x: from.x, y: to.y });
+  if (!bottomRight || !bottomLeft) {
+    return null;
+  }
+  const topLeft = firstGround(pick, from.x, from.y, to.y, bottomLeft);
+  const topRight = firstGround(pick, to.x, from.y, to.y, bottomRight);
+  const ring = [topLeft, topRight, bottomRight, bottomLeft, topLeft].map(([lng, lat]) => [lng, lat]);
+  return { type: 'Polygon', coordinates: [ring] };
+}
+
+/**
+ * 这一刻的画面：投影在内缩 BADGE_INSET 的画布里、在区划里的点看得见；看得见的范围是内缩框里拾取到的地面（visibleGround），
+ * 再和区划求交，只在要用时算
  */
 export function badgeFrame(
   view: Pick<ToolView, 'project' | 'pick'>,
@@ -64,9 +106,9 @@ export function badgeFrame(
         from: { x: BADGE_INSET, y: BADGE_INSET },
         to: { x: width - BADGE_INSET, y: height - BADGE_INSET }
       };
-      const ground = screenBoxPolygon(inner, at => view.pick(at, { ground: true }));
+      const ground = visibleGround(inner, at => view.pick(at, { ground: true }));
       if (!ground) {
-        return undefined;
+        return null;
       }
       return scope ? clipToScope(ground, scope) : ground;
     })

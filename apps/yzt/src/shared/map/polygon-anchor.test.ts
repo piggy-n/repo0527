@@ -52,7 +52,7 @@ const RIGHT = rectangle(EDGE - BUFFER, SOUTH, EAST, NORTH);
 // 画面：经纬度框里的点看得见，距离按墨卡托换成 15 级的像素；看得见的范围默认是这个框
 function frameOf(
   [west, south, east, north]: readonly number[],
-  area: PolygonShape | null | undefined | 'box'
+  area: PolygonShape | null | 'box'
 ): AnchorFrame & { readonly areas: number } {
   const state = { areas: 0 };
   return {
@@ -222,7 +222,7 @@ describe('placeAnchor', () => {
     expect(frame.areas).toBe(0);
   });
 
-  it('都看不见时放在面和看得见的范围的交集里；看得见的范围为空时不放，算不出时用整块的极点', () => {
+  it('都看不见时放在面和看得见的范围的交集里；看得见的范围为空、算不出，求交出错时不放，不放回看不见的极点', () => {
     const view = [117, 33, WEST + (EAST - WEST) / 5, 35];
     const placed = required(placeAnchor(merged, frameOf(view, 'box'), null), '锚点');
     const visible = rectangle(WEST, SOUTH, WEST + (EAST - WEST) / 5, NORTH);
@@ -230,17 +230,21 @@ describe('placeAnchor', () => {
     // 交集是 1/5 宽的竖条，极点在竖条的中线附近
     expect(pixels(placed, [WEST + (EAST - WEST) / 10, placed[1]])).toBeLessThan(SIDE / 50);
     expect(placeAnchor(merged, frameOf(view, null), null)).toBeNull();
-    expect(placeAnchor(merged, frameOf(view, undefined), null)).toBe(pole);
     // 交集为空：看得见的范围在面外
     expect(placeAnchor(merged, frameOf(view, rectangle(117, 33, 117.1, 33.1)), null)).toBeNull();
-    // 求交出错时用整块的极点
     const failing = {
       ...DEFAULT_ANCHOR_GEOMETRY,
       intersect: () => {
         throw new Error('退化的输入');
       }
     };
-    expect(placeAnchor(merged, frameOf(view, 'box'), null, failing)).toBe(pole);
+    expect(placeAnchor(merged, frameOf(view, 'box'), null, failing)).toBeNull();
+  });
+
+  it('交集里的极点看不见时不放', () => {
+    // 看得见的范围比真正看得见的大（如区划边上留的余量不在里面）：交集是整块，极点看不见
+    const view = [117, 33, WEST + (EAST - WEST) / 5, 35];
+    expect(placeAnchor(merged, frameOf(view, rectangle(117, 33, 119, 35)), null)).toBeNull();
   });
 
   it('放在交集里的点下一次还看得见，原样沿用，收敛', () => {
