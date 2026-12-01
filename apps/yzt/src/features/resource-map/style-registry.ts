@@ -50,7 +50,14 @@ import {
   OTHER_ITEM,
   symbolClasses
 } from './classification';
-import { codeDefaultLabel, type PointLook, pointReach, type ResourceLabel, resolveLabel } from './labels';
+import {
+  codeDefaultLabel,
+  type PointLook,
+  pointReach,
+  type PointReachStop,
+  type ResourceLabel,
+  resolveLabel
+} from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor } from './palette';
 import type { PointMark } from './point-shapes';
@@ -81,6 +88,7 @@ import {
   overlayCondition,
   overlayLayers,
   overlayPartOverride,
+  pointBadgeMark,
   type ValueOverlay,
   valueOverlaysOf,
   type ValueOverlaysOf
@@ -562,8 +570,8 @@ export function pointLooks(
   );
 }
 
-/** 按要素的属性给出它在地图上画出的样子 */
-export type PointMarkOf = (properties: Readonly<Record<string, unknown>>) => PointMark;
+/** 按要素的属性给出它在地图上画出的样子；overlay 是查到它的小标图层的叠加项时，给出这一项画在它右上角的小标 */
+export type PointMarkOf = (properties: Readonly<Record<string, unknown>>, overlay?: string | null) => PointMark;
 
 // 取值的键按 MapLibre 的语义求值：和图层的 match 是同一个表达式（map.md：地图以外的求值一律用 style-spec）
 const CLASS_KEY_SPEC = {
@@ -575,13 +583,15 @@ const CLASS_KEY_SPEC = {
 
 /**
  * 点资源的要素在这一级画出的样子（ADR 0159 第 3 节）：按属性找到它的取值和符号，给出形状、icon-size 和描边宽度，
- * 点选按到它的距离过滤和排序；icon-size 同图层的曲线。不是点资源时为 null
+ * 点选按到它的距离过滤和排序；icon-size 同图层的曲线。查到的是小标图层上的要素时给出那个小标（点在小标上按到小标的距离算，
+ * 点改大以后小标离点远了也选得中）。不是点资源时为 null
  */
 export function pointMarkOf(
   resource: Resource,
   zoom: number,
   baseOverride?: ResourceSymbolOverride,
-  baseStyle: ResourceStyle = resourceStyle(resource.code)
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): PointMarkOf | null {
   if (resource.geometry !== 'circle') {
     return null;
@@ -591,16 +601,52 @@ export function pointMarkOf(
     symbol.geometry === 'circle'
       ? { shape: symbol.shape, iconSize: pointIconSize(symbol.size, zoom), strokeWidth: symbol.strokeWidth }
       : { shape: 'circle', iconSize: 0, strokeWidth: 0 };
+  const badges = pointBadgeMarks(resource, zoom, baseOverride, baseStyle, overlaysOf);
+  const badgeOf = (overlay?: string | null) => (overlay ? badges.get(overlay) : undefined);
   const rule = style.color;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
     const mark = markOf(uniformSymbol(resource, override, style));
-    return () => mark;
+    return (_, overlay) => badgeOf(overlay) ?? mark;
   }
   const items = classItems(rule);
   const marks = new Map(items.map(item => [item.key, markOf(classSymbol(resource, item, override, style))]));
   const fallback = marks.get(OTHER_ITEM) ?? markOf(uniformSymbol(resource, override, style));
   const keyOf = classKeyEvaluator(rule, zoom);
-  return properties => marks.get(keyOf(properties)) ?? fallback;
+  return (properties, overlay) => badgeOf(overlay) ?? marks.get(keyOf(properties)) ?? fallback;
+}
+
+// 各叠加项的小标在这一级画出的样子，按叠加项的 id：同小标图层（overlayStyleLayers）。icon-offset 是 layout 属性，
+// MapLibre 按瓦片的整数级求值，所以位置取这一级取整后的 reach
+function pointBadgeMarks(
+  resource: Resource,
+  zoom: number,
+  override: ResourceSymbolOverride | undefined,
+  style: ResourceStyle,
+  overlaysOf: ValueOverlaysOf
+): ReadonlyMap<string, PointMark> {
+  const overlays = overlaysOf(resource.code);
+  if (overlays.length === 0) {
+    return new Map();
+  }
+  const reach = reachAt(pointReach(pointLooks(resource, override, style)), Math.floor(zoom));
+  return new Map(
+    overlays.flatMap(overlay => {
+      const mark = pointBadgeMark(overlaySymbol(resource, overlay, 'badge', override, style), reach);
+      return mark ? [[overlay.id, mark] as const] : [];
+    })
+  );
+}
+
+// 按断点线性插值的 reach，断点以外取两端的值（同图层的 interpolate）
+function reachAt(stops: readonly PointReachStop[], zoom: number): Pick<PointReachStop, 'side' | 'up'> {
+  const upper = stops.findIndex(stop => stop.zoom >= zoom);
+  const high = stops[upper === -1 ? stops.length - 1 : upper];
+  const low = stops[Math.max(0, upper - 1)];
+  if (!high || !low || upper <= 0) {
+    return { side: high?.side ?? 0, up: high?.up ?? 0 };
+  }
+  const ratio = (zoom - low.zoom) / (high.zoom - low.zoom);
+  return { side: low.side + (high.side - low.side) * ratio, up: low.up + (high.up - low.up) * ratio };
 }
 
 /** 按要素的属性给出它属于哪个取值（分类样式里取值的键） */

@@ -773,10 +773,10 @@ describe('点的叠加项', () => {
   const STARRED_POINT = 13;
 
   // 画上小标：样式没变时也要画一帧（等的是 idle）
-  async function drawStars(ctx: ReturnType<typeof setup>, state = STATE): Promise<void> {
+  async function drawStars(ctx: ReturnType<typeof setup>, state = STATE, override = MAGENTA): Promise<void> {
     await nextRender(ctx.map, '首次渲染完成');
     const rendered = nextRender(ctx.map, '画上小标');
-    ctx.session.style.setGroup('resources', groupOf({ [XXP]: MAGENTA }, state, starredOf));
+    ctx.session.style.setGroup('resources', groupOf({ [XXP]: override }, state, starredOf));
     ctx.map.triggerRepaint();
     await rendered;
   }
@@ -844,7 +844,8 @@ describe('点的叠加项', () => {
     const star = await magentaCentroid(map, at.x, at.y, 14);
     const click = { x: at.x + star.x, y: at.y + star.y };
 
-    const [task] = planIdentify(targets, click, 12, toolView, null, () => pointMarkOf(school, 12)) ?? [];
+    const markOf = () => pointMarkOf(school, 12, MAGENTA, undefined, starredOf);
+    const [task] = planIdentify(targets, click, 12, toolView, null, markOf) ?? [];
     const candidates = task?.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : [];
     expect(candidates[0]).toBe(pointGuid(STARRED_POINT));
 
@@ -857,6 +858,32 @@ describe('点的叠加项', () => {
     expect(drawn).not.toContain(pointGuid(STARRED_POINT));
     expect(drawn.length).toBeGreaterThan(0);
     expect((await magentaCentroid(map, at.x, at.y, 14)).count).toBe(0);
+    expect(ctx.uncaught).toStrictEqual([]);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('只把一类改大时小标都按它让开：别的类的点的小标离点远了，点在小标上照样选中这个点', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, view } = ctx;
+    // 08H212 一类改成 20 像素：13 号（08H213，M 档，半径 4）的小标中心在 [21, -21]，到点本身约 25 像素
+    const enlarged: ResourceSymbolOverride = { ...MAGENTA, items: { '08H212': { size: 20 } } };
+    await drawStars(ctx, STATE, enlarged);
+    const toolView: ToolView = {
+      kind: '2d',
+      pick: (point, options) => view.pick(point, options),
+      project: lngLat => view.project(lngLat),
+      queryRendered: (area, options) => view.queryRendered(area, options)
+    };
+    const school = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+    const targets = pickResources(STATE, new Map(), 12).filter(target => target.resource.code === XXP);
+    const at = projectedPoint(map, STARRED_POINT);
+    const star = await magentaCentroid(map, at.x, at.y, 30);
+    expect(offsetCheck(star, { x: 21, y: -21 })).toBe('ok');
+
+    const markOf = () => pointMarkOf(school, 12, enlarged, undefined, starredOf);
+    const [task] = planIdentify(targets, { x: at.x + star.x, y: at.y + star.y }, 12, toolView, null, markOf) ?? [];
+    const candidates = task?.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : [];
+    expect(candidates[0]).toBe(pointGuid(STARRED_POINT));
     expect(ctx.uncaught).toStrictEqual([]);
     expect(ctx.errors).toStrictEqual([]);
   });

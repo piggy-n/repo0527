@@ -368,10 +368,13 @@ export function planIdentify(
       })
       .filter(({ layerId }) => !isLabelLayer(layerId));
     const project = (lngLat: LngLat) => view.project(lngLat);
-    // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片
+    // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片；
+    // 小标图层上的要素按到小标的距离算
     const mark = type === 'circle' ? markOf(target) : null;
     const candidates = renderedCandidates(target, withinScope(features, area), feature =>
-      mark ? markScreenDistance(feature, mark, anchor, project) : screenDistance(feature.geometry, anchor, project)
+      mark
+        ? markScreenDistance(feature, mark, anchor, project, overlayIdOfLayer(code, feature.layerId))
+        : screenDistance(feature.geometry, anchor, project)
     );
     const rendered = mark ? candidates.filter(({ distance }) => distance <= tolerance) : candidates;
     const server = identifyStep(queryCapabilityOf(code), view.kind, zoom, rendered).kind === 'server' && geometry();
@@ -581,15 +584,16 @@ function segmentDistance(point: ScreenPoint, a: ScreenPoint, b: ScreenPoint): nu
 
 /**
  * 点要素到点击位置的屏幕距离，按它画出的形状算（ADR 0159 第 3 节）：形状由属性定（mark），定位针取到针尖和针头里近的一个；
- * 不是点、投影不到时为无穷大
+ * 要素查自叠加项（overlay）的小标图层时按到那个小标的距离算。不是点、投影不到时为无穷大
  */
 export function markScreenDistance(
   { geometry, properties }: RenderedFeature,
   markOf: PointMarkOf,
   point: ScreenPoint,
-  project: (lngLat: LngLat) => ScreenPoint | null
+  project: (lngLat: LngLat) => ScreenPoint | null,
+  overlay: string | null = null
 ): number {
-  const mark = markOf(properties);
+  const mark = markOf(properties, overlay);
   const toPosition = ([lng, lat]: Position) => {
     const projected = lng === undefined || lat === undefined ? null : project([lng, lat]);
     return projected ? markDistance(mark, point.x - projected.x, point.y - projected.y) : Infinity;
