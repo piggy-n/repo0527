@@ -456,6 +456,85 @@ describe('useOverlayBadges', () => {
     expect(pointsOf(badges)).toHaveLength(3);
   });
 
+  it('分轮途中又稳定了一次：当场按那时的画面重新查、作废还在算的；之后相机动了，不在动着的画面上查', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, viewport, projectionRevision, waits } = setup({
+      now: () => (clock.now += ROUND_BUDGET_MS)
+    });
+    const queried = vi.fn<(revision: number) => void>();
+    const query = viewport.queryRendered.bind(viewport);
+    vi.spyOn(viewport, 'queryRendered').mockImplementation((area, options) => {
+      queried(projectionRevision.value);
+      return query(area, options);
+    });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    // 第一轮的提交画出来，空闲一次：当场重新查
+    waits.at(-1)?.resolve();
+    await microtasks();
+    expect(queried).toHaveBeenCalledTimes(2);
+
+    projectionRevision.value += 1;
+    await flushTimes(5);
+    expect(queried.mock.calls).toStrictEqual([[0], [0]]);
+  });
+
+  it('分轮途中新的瓦片到了、又稳定了一次：作废的那一次不会接着用旧的要素把新到的地块算掉', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, waits } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    features.value = [...features.value, { ...ON_HIT, properties: { guid: guid('c') }, geometry: OTHER_PARCEL }];
+    waits.at(-1)?.resolve();
+    await flushTimes(5);
+    expect(pointsOf(badges)).toHaveLength(3);
+  });
+
+  it('分轮途中资源的显示状态换了：照样用这次的要素算完（样式没变时不会再稳定）', async () => {
+    const clock = { now: 0 };
+    const { badges, settle, features, queries, resources } = setup({ now: () => (clock.now += ROUND_BUDGET_MS) });
+    features.value = [...split(118.3, 'a'), ...split(118.31, 'b')];
+    await flush();
+    await settle();
+    await microtasks();
+    expect(partialsOf(badges)).toStrictEqual([null, 'budget']);
+
+    resources.state.value = { ...resources.state.value };
+    await flushTimes(3);
+    expect(partialsOf(badges)).toStrictEqual([null, null]);
+    expect(queries).toHaveLength(1);
+  });
+
+  it('稳定时承载层的瓦片还在请求（上下文晚一帧才算上刚到的瓦片）：算了也不记成算完，下一次稳定照样查', async () => {
+    const { badges, settle, features, queries, map } = setup();
+    map.sourceActivity.value = new Map([
+      [SOURCE, { requested: 2, loaded: 1, failed: 0, startedAt: 0, finishedAt: null }]
+    ]);
+    await flush();
+    await settle();
+    expect(pointsOf(badges)).toHaveLength(1);
+
+    // 最后一张瓦片画出来的那次稳定：上下文还没更新瓦片请求
+    features.value = [ON_HIT, { ...ON_HIT, properties: { guid: guid('b') }, geometry: OTHER_PARCEL }];
+    await settle();
+    expect(queries).toHaveLength(2);
+    expect(pointsOf(badges)).toHaveLength(2);
+
+    // 这一轮请求完了：记成算完，再稳定不查
+    map.sourceActivity.value = new Map([[SOURCE, { requested: 2, loaded: 2, failed: 0, startedAt: 0, finishedAt: 1 }]]);
+    await settle();
+    await settle();
+    expect(queries).toHaveLength(3);
+  });
+
   it('接着算之前投影变了（相机在动）：停下，等下一次稳定再算', async () => {
     const clock = { now: 0 };
     const { badges, settle, features, queries, projectionRevision } = setup({
