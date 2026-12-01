@@ -1,6 +1,27 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { required } from '@/shared/testing/required';
 import { detailCodes, detailSpecOf, type DetailSpec } from './detail-fields';
+
+// 2026-11 探查到的属性（probe:resource-classes 的属性抽样，瓦片里也都有）
+const INDUSTRY_PROPERTIES = [
+  'cc',
+  'dlmc',
+  'ifcon',
+  'stage',
+  'changetype',
+  'farea',
+  'guid',
+  'sjnf',
+  'type',
+  'dlbm',
+  'ccn',
+  'status'
+];
+const PROBED: Readonly<Record<string, readonly string[]>> = {
+  csxhjctb_cya: INDUSTRY_PROPERTIES,
+  csxhjctb_cyp: INDUSTRY_PROPERTIES
+};
 
 // 一个登记里写错的地方
 function problemsOf(code: string, spec: DetailSpec): string[] {
@@ -56,5 +77,15 @@ describe('detailSpecOf', () => {
       'test_wrong.farea 既列出又隐藏',
       'test_wrong.name 是标题或分类字段，不在字段里'
     ]);
+  });
+
+  it('产业面、产业点登记的字段和隐藏的字段都是探查到的属性', () => {
+    const unknown = Object.entries(PROBED).flatMap(([code, probed]) => {
+      const spec = required(detailSpecOf(code), `${code} 的登记`);
+      const fields = [...spec.fields.map(({ field }) => field), ...(spec.hidden ?? [])];
+      return fields.filter(field => !probed.includes(field)).map(field => `${code}.${field}`);
+    });
+
+    expect(unknown).toStrictEqual([]);
   });
 });
