@@ -18,16 +18,17 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
-import type { ResourceTreeCategory, ResourceTreeLayer } from '../api';
+import { required } from '@/shared/testing/required';
+import type { FeatureRecord, ResourceTreeCategory, ResourceTreeLayer } from '../api';
 import { buildCatalog } from '../catalog';
-import { NO_FILTER } from '../feature-filter';
+import { type FeatureFilter, NO_FILTER } from '../feature-filter';
 import { CLASS_FIELD } from '../filter-fields';
-import type { PickCandidate } from '../feature-query';
-import { type ResourceDisplay, type ResourceLayersState, withYearForAll } from '../resource-layers';
+import type { PickCandidate, PickResource } from '../feature-query';
+import { type ResourceDisplay, type ResourceLayersState, resourceSourceId, withYearForAll } from '../resource-layers';
 import type { PointMark } from '../point-shapes';
 import type { LabelTarget } from '../labels';
 import type { PointHighlightOf } from '../selection-style';
-import type { PointMarkOf } from '../style-registry';
+import { type PointMarkOf, tilesetOf } from '../style-registry';
 import { type FeaturePick, hasMorePages, useFeaturePick } from './useFeaturePick';
 
 // 五角星的高亮样式，描边是给的颜色（ADR 0159）
@@ -1820,6 +1821,208 @@ describe('useFeaturePick：和其他操作的交错', () => {
 
     owner.retry();
     await vi.waitFor(() => expect(kindOf(owner)).toBe('detail'));
+  });
+});
+
+// 从别处打开要素时交给拥有者的资源：同点选的构造，年份、过滤条件、目录可以和显示状态不同
+function targetOf(code: string, year: number, filter: FeatureFilter = NO_FILTER, catalog = CATALOG): PickResource {
+  const resource = required(catalog.resources.get(code), `测试目录里的 ${code}`);
+  return { resource, year, sourceId: resourceSourceId(code), layerCode: tilesetOf(code, year), filter };
+}
+
+const PADDY_ONLY: FeatureFilter = { [CLASS_FIELD]: ['0101'] };
+
+// open 的两种错误：资源没画在地图上；记录没有 guid、被当前条件滤掉
+const notDrawn = ({ resource }: PickResource) => `${resource.name}没有画在地图上，不能打开它的要素`;
+const NOT_OPENABLE = '只能打开有 guid、符合当前过滤条件的要素';
+
+// 调用抛出的错误信息；没抛错时为 null
+function thrownBy(action: () => void): string | null {
+  try {
+    action();
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+describe('useFeaturePick：从别处打开（open）', () => {
+  it('进入详情、不能返回，详情到了以后定位并闪烁；会话记下选中的要素；不通知页面开始识别', async () => {
+    mockDetail();
+    const { owner, select, fitBounds, onIdentifyStart } = setup(12);
+
+    owner.open(targetOf('bgdc_dltb', 2022), { guid: guid(5), dlmc: '水田' });
+
+    expect(owner.state.value).toMatchObject({
+      kind: 'detail',
+      back: null,
+      candidate: { guid: guid(5), origin: 'server', properties: { dlmc: '水田' }, target: { sourceId: DLTB } }
+    });
+    await nextTick();
+    expect(select).toHaveBeenLastCalledWith([{ sourceId: DLTB, featureId: guid(5) }]);
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    expect(fitBounds).toHaveBeenCalledOnce();
+    expect(fitBounds).toHaveBeenCalledWith([119.28, 33.82, 119.28, 33.82], { maxZoom: 17 });
+    expect(highlightColor(owner)).toBe('#ff7875');
+    expect(onIdentifyStart).not.toHaveBeenCalled();
+  });
+
+  it('作废进行中的识别：晚到的结果不显示', async () => {
+    const slow = gate();
+    mockIdentify(async () => {
+      await slow.opened;
+      return page(1, [{ guid: guid(9) }]);
+    });
+    mockDetail();
+    const { owner, send, fitBounds } = setup(12);
+    send(click());
+    expect(kindOf(owner)).toBe('identifying');
+
+    owner.open(targetOf('bgdc_dltb', 2022), { guid: guid(5) });
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    slow.open();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(selectedGuid(owner)).toBe(guid(5));
+    expect(fitBounds).toHaveBeenCalledOnce();
+  });
+
+  it('作废进行中的加载更多：晚到的一页不回到列表', async () => {
+    const slow = gate();
+    const records = Array.from({ length: 32 }, (_, index) => ({ guid: guid(index) }));
+    mockIdentify(async (layerCode, pageNum) => {
+      if (layerCode !== 'bgdc_czcdyd_2022') {
+        return page(0, []);
+      }
+      if (pageNum === 2) {
+        await slow.opened;
+      }
+      return page(32, pageNum === 1 ? records.slice(0, 30) : records.slice(30));
+    });
+    mockDetail();
+    const { owner, send } = setup(12);
+    send(click());
+    await vi.waitFor(() => expect(kindOf(owner)).toBe('candidates'));
+    owner.loadMore();
+    expect(owner.state.value).toMatchObject({ more: { kind: 'loading' } });
+
+    owner.open(targetOf('bgdc_dltb', 2022), { guid: guid(40) });
+    slow.open();
+    await new Promise(resolve => setTimeout(resolve, 50));
+
+    expect(owner.state.value).toMatchObject({ kind: 'detail', back: null, candidate: { guid: guid(40) } });
+  });
+
+  it('资源没画在地图上、年份或过滤条件对不上、被校验拦下，记录没有 guid、被当前条件滤掉时抛错：什么也不变，进行中的识别照常', async () => {
+    const slow = gate();
+    mockIdentify(async layerCode => {
+      await slow.opened;
+      return layerCode === 'bgdc_czcdyd_2022' ? page(1, [{ guid: guid(9) }]) : page(0, []);
+    });
+    mockDetail();
+    const filtered = withDisplay(STATE, 'bgdc_dltb', { filter: PADDY_ONLY });
+    const withoutParcels = buildCatalog(
+      tree.map(category => ({ ...category, children: category.children.filter(({ code }) => code !== 'bgdc_dltb') }))
+    );
+    const land = targetOf('bgdc_dltb', 2022);
+    const lastYear = targetOf('bgdc_czcdyd', 2021);
+    const paddy = targetOf('bgdc_dltb', 2022, PADDY_ONLY);
+    const valid = new Map<string, readonly string[]>();
+    // 用例名、显示状态、校验结果、交给 open 的资源和记录、预期的错误
+    type Case = [string, ResourceLayersState, typeof valid, PickResource, FeatureRecord, string];
+    const cases: Case[] = [
+      ['没加入', withDisplay(STATE, 'bgdc_dltb', { added: false }), valid, land, { guid: guid(5) }, notDrawn(land)],
+      ['取消勾选', withDisplay(STATE, 'bgdc_dltb', { checked: false }), valid, land, { guid: guid(5) }, notDrawn(land)],
+      ['年份和显示的不同', STATE, valid, lastYear, { guid: guid(5) }, notDrawn(lastYear)],
+      ['不在目录里', { ...STATE, catalog: withoutParcels }, valid, land, { guid: guid(5) }, notDrawn(land)],
+      ['被校验拦下', STATE, new Map([['bgdc_dltb', ['图层不合法']]]), land, { guid: guid(5) }, notDrawn(land)],
+      ['过滤条件和显示的不同', filtered, valid, land, { guid: guid(5), dlbm: '0101' }, notDrawn(land)],
+      ['记录没有 guid', STATE, valid, land, { bsm: '5', dlbm: '0101' }, NOT_OPENABLE],
+      ['被当前条件滤掉', filtered, valid, paddy, { guid: guid(5), dlbm: '0103' }, NOT_OPENABLE]
+    ];
+
+    // 每个用例一个拥有者，识别进行中时打开
+    const runs = cases.map(([name, state, invalid, target, record]) => {
+      const { owner, send, beginCameraOperation } = setup(12, state, invalid);
+      send(click());
+      const before = owner.state.value;
+      const started = beginCameraOperation.mock.calls.length;
+      const error = thrownBy(() => owner.open(target, record));
+      const outcome = {
+        name,
+        error,
+        kind: kindOf(owner),
+        kept: owner.state.value === before,
+        operations: beginCameraOperation.mock.calls.length - started
+      };
+      return { owner, outcome };
+    });
+    expect(runs.map(({ outcome }) => outcome)).toStrictEqual(
+      cases.map(([name, , , , , error]) => ({ name, error, kind: 'identifying', kept: true, operations: 0 }))
+    );
+    slow.open();
+
+    const owners = runs.map(({ owner }) => owner);
+    await vi.waitFor(() => expect(owners.map(selectedGuid)).toStrictEqual(cases.map(() => guid(9))));
+  });
+
+  it('级别低于资源的最小显示级别也能打开', async () => {
+    mockDetail();
+    const catalog = buildCatalog(tree, { bgdc_dltb: 15 });
+    const { owner, fitBounds } = setup(10, { ...STATE, catalog });
+
+    owner.open(targetOf('bgdc_dltb', 2022, NO_FILTER, catalog), { guid: guid(5) });
+
+    expect(selectedGuid(owner)).toBe(guid(5));
+    await vi.waitFor(() => expect(fitBounds).toHaveBeenCalledOnce());
+  });
+
+  it('再打开同一个要素照样定位', async () => {
+    mockDetail();
+    const { owner, fitBounds } = setup(15);
+    const target = targetOf('bgdc_dltb', 2022);
+    owner.open(target, { guid: guid(5) });
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    expect(fitBounds).toHaveBeenCalledOnce();
+
+    owner.open(target, { guid: guid(5) });
+    await nextTick();
+
+    expect(fitBounds).toHaveBeenCalledTimes(2);
+  });
+
+  it('详情到之前用户发起了别的定位：不再定位', async () => {
+    mockDetail();
+    const { owner, fitBounds, interrupt } = setup(15);
+
+    owner.open(targetOf('bgdc_dltb', 2022), { guid: guid(5) });
+    interrupt();
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    await nextTick();
+
+    expect(selectedGuid(owner)).toBe(guid(5));
+    expect(fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('打开以后要素被过滤掉、资源取消勾选：关闭', async () => {
+    mockDetail();
+    const paddyOrIrrigated = { [CLASS_FIELD]: ['0101', '0102'] };
+    const { owner, resources } = setup(15, withDisplay(STATE, 'bgdc_dltb', { filter: paddyOrIrrigated }));
+    owner.open(targetOf('bgdc_dltb', 2022, paddyOrIrrigated), { guid: guid(5), dlbm: '0101' });
+
+    resources.state.value = withDisplay(STATE, 'bgdc_dltb', { filter: PADDY_ONLY });
+    await nextTick();
+    expect(selectedGuid(owner)).toBe(guid(5));
+    resources.state.value = withDisplay(STATE, 'bgdc_dltb', { filter: { [CLASS_FIELD]: ['0102'] } });
+    await nextTick();
+    expect(kindOf(owner)).toBe('idle');
+
+    resources.state.value = STATE;
+    await nextTick();
+    owner.open(targetOf('bgdc_dltb', 2022), { guid: guid(6) });
+    resources.state.value = withDisplay(STATE, 'bgdc_dltb', { checked: false });
+    await nextTick();
+    expect(kindOf(owner)).toBe('idle');
   });
 });
 
