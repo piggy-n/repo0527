@@ -32,7 +32,7 @@ export const SAMPLE_MODELS = buildModelCatalog(
   'http://localhost/3dt/manifest.json'
 );
 
-/** 固定目录：涵盖单年份、多年份、点线面及两种复杂图例，不读取后台 */
+/** 固定目录：涵盖单年份、多年份、点线面、两种复杂图例和登记了专题的资源（产业面），不读取后台 */
 export const SAMPLE_CATALOG = buildCatalog([{
   code: null,
   name: '基础库',
@@ -60,6 +60,11 @@ export const SAMPLE_CATALOG = buildCatalog([{
         { code: 'csxhjctb_xxp', name: '学校点层', geoType: 'Point', yearList: [2024, 2025] },
         { code: 'sample_long', name: '用于检查完整名称与换行的公共服务设施面层', geoType: 'Polygon', yearList: [2025] }
       ]
+    },
+    {
+      code: 'industry',
+      name: '产业空间',
+      children: [{ code: 'csxhjctb_cya', name: '产业面', geoType: 'Polygon', yearList: [2026] }]
     }
   ]
 }]);
