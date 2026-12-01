@@ -362,7 +362,7 @@ describe('FeatureDetailPanel', () => {
     expect([status.text(), status.attributes('data-empty')]).toStrictEqual(['-', 'true']);
     expect(wrapper.text()).toContain('另有 1 个字段没有值');
 
-    // 面积：值一行，下面灰色的换算一行；只在空格处折行
+    // 面积：值一行，下面灰色的换算一行；数字不从中间断开
     const area = required(fields[2], '占地面积的行').get('dd');
     const lines = [...area.element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
     expect(lines.map(node => node.textContent)).toStrictEqual(['12,085 平方米', '1.21 公顷 · 18.13 亩']);

@@ -139,7 +139,7 @@
     color: var(--color-text-placeholder);
   }
 
-  // 有换算的值（面积）只在空格处折行，数字不从中间断开
+  // 有换算的值（面积）按词折行，数字不从中间断开
   .measured {
     word-break: normal;
   }

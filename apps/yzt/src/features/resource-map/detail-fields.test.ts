@@ -37,6 +37,9 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
     }
   });
   for (const field of spec.hidden ?? []) {
+    if (field !== field.toLowerCase()) {
+      problems.push(`${code}.${field} 不是小写`);
+    }
     if (listed.has(field)) {
       problems.push(`${code}.${field} 既列出又隐藏`);
     }
@@ -68,13 +71,14 @@ describe('detailSpecOf', () => {
       title: ['name'],
       category: [],
       fields: [{ field: 'Type' }, { field: 'farea' }, { field: 'farea' }],
-      hidden: ['farea']
+      hidden: ['farea', 'CC']
     };
 
     expect(problemsOf('test_wrong', wrong)).toStrictEqual([
       'test_wrong.Type 不是小写',
       'test_wrong.farea 重复',
       'test_wrong.farea 既列出又隐藏',
+      'test_wrong.CC 不是小写',
       'test_wrong.name 是标题或分类字段，不在字段里'
     ]);
   });
