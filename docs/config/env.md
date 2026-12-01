@@ -17,6 +17,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 |---|---|---|
 | `.env` | 提交 | 所有模式共用的变量，公网部署只用它 |
 | `.env.intranet` | 提交 | 内网部署（`intranet` 模式）：`VITE_TIANDITU_ENABLED=false`，并用 `VITE_TIANDITU_KEY=` 清空继承的公网 key（ADR 0032）；`VITE_SCENE_TERRAIN=none`（没有天地图也就没有它的地形，ADR 0170） |
+| `.env.demo` | 提交（只在演示分支） | 演示（`demo` 模式）：`VITE_DEMO_MOCK=true`，企业点由页面里的 Mock 回答；`pnpm --filter yzt dev --mode demo`、`pnpm --filter yzt exec vite build --mode demo` 使用，其余继承 `.env`（公网的配置，和 180 的 `pnpm build` 一样） |
 | `.env.local`、`.env.[mode].local` | 不提交（`.gitignore` 中的 `*.local`） | 个人临时覆盖，例如连接另一台后端 |
 | `.env.development`、`.env.production` | 需要时再建 | 只在某个模式下不同的变量 |
 
@@ -60,6 +61,12 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `VITE_SCENE_GROUND_CLAMP` | `true` | `appConfig.sceneGroundClamp`，现状底图交给 `useSceneModels` 的 `groundClamp` | 三维模型贴地（ADR 0170，用户 2026-11-23）。`true` 时清单写了地面点 `ground` 的倾斜摄影、白膜、高斯泼溅整体竖直平移，地面点落到地图的表面上：没有地形时是 0 米，有地形时是那里的地形高度；只改画面上的位置，拾取、漫游、导航网格仍按真实高度。没写地面点的、室内和地下的模型不动。`false` 时都按真实高度摆（徐州的模型悬在底图上方三四十米）。地面点怎么估见 [3dt-manifest](3dt-manifest.md)"贴地的参照"。内网继承，写错时启动就报错 |
 | `VITE_SCENE_TERRAIN` | `none` | `appConfig.sceneTerrain`，`app/map-terrain.ts` 建地形、注册协议，经 map-vue 的 `MAP_TERRAIN` 交给画布 | 三维的地形（ADR 0170）：`none` 没有地形；`tianditu` 用天地图的三维地形服务，只在三维、不在漫游时显示，贴地按它的高度。`tianditu` 要求 `VITE_TIANDITU_ENABLED=true`，否则启动就报错。**现在关着**，留给用户自己测（2026-11-23）：在 `.env.local` 里写 `VITE_SCENE_TERRAIN=tianditu`。内网由 `.env.intranet` 固定为 `none`（内网 `dev:intranet`、`build:intranet` 时 `.env.intranet` 盖住 `.env.local`）。会多出天地图的地形瓦片请求，计入同一个 key 的每日次数 |
 | `VITE_RESOURCE_MIN_ZOOM_ENABLED` | `false` | `appConfig.resourceMinZoomEnabled`、`fetchResourceMinZooms`、`builtInMinZooms` | 资源的最小显示级别（ADR 0132、0137）。`true` 时按发布目录的 `resource-min-zooms.json` 限制（读不到时用构建带上的那份），没到层级不请求瓦片、提示放大到几级；`false` 时不读文件、不限制，各级都请求瓦片，低级别的瓦片可能有十几 MB。**现在暂时关着：** 用户 2026-11-04 确定先不打开（`88c4a99` 改成 `false`），层级表和部署的文件都不生效；层级表和实测的瓦片大小也还对不上（水域面层不在表里，永久基本农田图斑的 8 级偏低）。打开前按 [backlog](../backlog.md)"最小显示级别"两条重测层级，再在真实后端上换一次文件确认 |
+
+### 演示的 Mock（只在演示分支）
+
+| 变量 | 值 | 读取位置 | 说明 |
+|---|---|---|---|
+| `VITE_DEMO_MOCK` | `.env` 是 `false`，`.env.demo` 是 `true` | `appConfig.demoMock` | 产业空间演示的 Mock（[industry-space](../demo/industry-space.md)）。注入点有两个：`HttpHooks.mock` 的 `adapter`（接口请求换成它的 axios 适配器）和 `mapUrl`（地图发往后端的地址先问它）。`false` 时两个都不装，请求和没有这个开关以前完全一样。用 `--mode demo` 打开，代码不判断模式名；测试里固定为 `false`（`vite.config.ts` 的 `test.env`），要它的用例自己打开。写错时启动就报错 |
 
 三维引擎不再用变量选择：Cesium 引擎已移除，`VITE_MAP_3D_ENGINE` 跟着删掉，三维只有 MapLibre + Three.js（ADR 0153）。三维里显示资源图层、点/框选识别，由 app 注入的能力决定，没有开关（ADR 0157）。
 

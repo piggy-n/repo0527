@@ -95,6 +95,19 @@ describe('appConfig', () => {
     expect((await loadAppConfig()).sceneTerrain).toBe('none');
   });
 
+  it('演示的 Mock 跟随开关，测试里默认关着；开关只能是 true 或 false，不能漏写', async () => {
+    expect((await loadAppConfig()).demoMock).toBe(false);
+
+    vi.stubEnv('VITE_DEMO_MOCK', 'true');
+    expect((await loadAppConfig()).demoMock).toBe(true);
+
+    vi.stubEnv('VITE_DEMO_MOCK', 'yes');
+    await expect(loadAppConfig()).rejects.toThrow('VITE_DEMO_MOCK 只能是 true 或 false');
+
+    vi.stubEnv('VITE_DEMO_MOCK', '');
+    await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_DEMO_MOCK');
+  });
+
   it('资源的最小显示级别跟随开关；开关只能是 true 或 false（ADR 0132）', async () => {
     vi.stubEnv('VITE_RESOURCE_MIN_ZOOM_ENABLED', 'true');
     expect((await loadAppConfig()).resourceMinZoomEnabled).toBe(true);

@@ -36,5 +36,6 @@ declare global {
     readonly VITE_LAYERS_PER_DIMENSION?: string;
     readonly VITE_SCENE_GROUND_CLAMP?: string;
     readonly VITE_SCENE_TERRAIN?: string;
+    readonly VITE_DEMO_MOCK?: string;
   }
 }

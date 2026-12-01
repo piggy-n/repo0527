@@ -71,6 +71,40 @@ describe('backendTransformRequest', () => {
   });
 });
 
+describe('backendTransformRequest 和演示的 Mock（HttpHooks.mock）', () => {
+  const MOCKED = 'yzt-demo://tiles/a/1/1/1';
+  const mapUrl = vi.fn<(url: string) => string | null>();
+
+  beforeEach(() => {
+    mapUrl.mockReset();
+    mapUrl.mockImplementation(url => (url === TILE ? MOCKED : null));
+    configureHttp({ mock: { adapter: () => Promise.reject(new Error('不该请求接口')), mapUrl } });
+  });
+
+  afterEach(() => {
+    configureHttp({});
+  });
+
+  it('发往后端、Mock 接管的地址改用它给的地址，不带 token', () => {
+    signIn('abc');
+
+    expect(backendTransformRequest(TILE)).toEqual({ url: MOCKED });
+  });
+
+  it('Mock 不接管的后端地址照常带 token', () => {
+    signIn('abc');
+    const other = `${BACKEND}api/tiles/b/1/1/1.pbf`;
+
+    expect(backendTransformRequest(other)).toEqual({ url: other, headers: { token: 'abc' } });
+    expect(mapUrl).toHaveBeenCalledWith(other);
+  });
+
+  it('不是后端的地址不问 Mock', () => {
+    expect(backendTransformRequest(TIANDITU)).toEqual({ url: TIANDITU });
+    expect(mapUrl).not.toHaveBeenCalled();
+  });
+});
+
 describe('reportMapError', () => {
   const onUnauthorized = vi.fn<NonNullable<HttpHooks['onUnauthorized']>>();
   const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);

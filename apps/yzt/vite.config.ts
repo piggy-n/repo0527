@@ -134,7 +134,9 @@ export default defineConfig(({ mode }) => {
         VITE_LAYERS_PER_DIMENSION: 'false',
         // 地形会请求天地图：测试里一律没有（ADR 0170）
         VITE_SCENE_GROUND_CLAMP: 'true',
-        VITE_SCENE_TERRAIN: 'none'
+        VITE_SCENE_TERRAIN: 'none',
+        // 演示的 Mock：测试里一律关着，要它的用例自己打开
+        VITE_DEMO_MOCK: 'false'
       },
       // 两个项目继承上面的插件、别名和 Sass 配置（ADR 0040）
       projects: [

@@ -10,7 +10,7 @@
 | `client.ts` | 请求实例、响应解析、错误转换，对外只导出 `http` 和类型 |
 | `errors.ts` | `ApiError` 与 `ApiErrorKind` |
 | `messages.ts` | 状态码到中文提示的对照，文案沿用旧项目 |
-| `configure.ts` | `configureHttp` / `getHttpHooks`：app 注入的回调 |
+| `configure.ts` | `configureHttp` / `getHttpHooks`：app 注入的回调；演示分支另有 `mock`（`HttpMock`：接口请求换成它的 axios 适配器，地图发往后端的地址先问它的 `mapUrl`），只在 `VITE_DEMO_MOCK=true` 时由 app 注入，登录过期的判断在它之前（[industry-space](../demo/industry-space.md)） |
 | `client.test.ts` | 用 MSW 模拟接口的测试 |
 | `transfer.ts` | 业务无关的传输进度、可取消的小型 Blob 错误体读取 |
 | `client-transfer.test.ts`、`transfer.test.ts` | 文件响应、上传进度、鉴权与取消的回归测试 |

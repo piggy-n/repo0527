@@ -27,6 +27,11 @@ export function backendTransformRequest(url: string): MapRequest {
   if (!url.startsWith(backendBase())) {
     return { url };
   }
+  // 演示的 Mock 接管的地址（docs/demo/industry-space.md）：改用它给的地址，不带 token
+  const mocked = getHttpHooks().mock?.mapUrl(url) ?? null;
+  if (mocked !== null) {
+    return { url: mocked };
+  }
   lastSentToken = useSessionStore().token;
   return lastSentToken ? { url, headers: { token: lastSentToken } } : { url };
 }

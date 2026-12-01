@@ -30,6 +30,7 @@
 | 二维、三维的鼠标操作方式 | `VITE_MAP_MOUSE_2D`、`VITE_MAP_MOUSE_3D` | 0168 |
 | 现状底图的二维、三维各自维护已添加的资源 | `VITE_LAYERS_PER_DIMENSION` | 0169 |
 | 三维模型贴地、三维的地形（内网没有地形） | `VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN` | 0170 |
+| 演示的 Mock（只在演示分支，`.env.demo` 打开） | `VITE_DEMO_MOCK` | 不占编号，见 [industry-space](../demo/industry-space.md) |
 
 三维引擎不再用变量选择，只有 MapLibre + Three.js（ADR 0153）。
 

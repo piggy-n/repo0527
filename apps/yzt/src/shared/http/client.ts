@@ -239,7 +239,7 @@ async function request<Result>(
   if (signal?.aborted) {
     throw abortedError(signal.reason, config.url);
   }
-  const { getHeaders, isCredentialExpired } = getHttpHooks();
+  const { getHeaders, isCredentialExpired, mock } = getHttpHooks();
   const headers = getHeaders?.() ?? {};
   // 登录已过期时不发出请求，与收到 401 同样处理；放在创建定时器之前，提前结束时不用清理
   if (isCredentialExpired?.()) {
@@ -262,7 +262,9 @@ async function request<Result>(
       signal: controller.signal,
       headers,
       onUploadProgress: progressReporter(onUploadProgress, active),
-      onDownloadProgress: progressReporter(onDownloadProgress, active)
+      onDownloadProgress: progressReporter(onDownloadProgress, active),
+      // 演示的 Mock 只换掉适配器：取消、超时、进度和错误照常走 axios 和这里的流程
+      ...(mock ? { adapter: mock.adapter } : {})
     });
     const result = await parse(response, controller.signal);
     // 响应到达后、解析完成前被中止的，晚到的结果不交给调用方

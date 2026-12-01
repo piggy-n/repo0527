@@ -94,7 +94,7 @@ const { goToDefaultView } = useDefaultView(map);
 <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} />
 ```
 
-- `JIANGSU_MAP_OPTIONS` 的 `transformRequest` 每次请求时读取当前 token，只发给 `appConfig.apiBaseUrl` 下的地址，天地图和站内静态文件不带；MapLibre 在主线程转换请求，再连同请求头交给 Worker，所以 Worker 里发出的瓦片请求也带 token。token 放请求头、不拼进地址，避免进入日志和缓存的键。三维是同一个 MapLibre 视图，矢量瓦片同样经过它（ADR 0147、0157）
+- `JIANGSU_MAP_OPTIONS` 的 `transformRequest` 每次请求时读取当前 token，只发给 `appConfig.apiBaseUrl` 下的地址，天地图和站内静态文件不带；MapLibre 在主线程转换请求，再连同请求头交给 Worker，所以 Worker 里发出的瓦片请求也带 token。token 放请求头、不拼进地址，避免进入日志和缓存的键。三维是同一个 MapLibre 视图，矢量瓦片同样经过它（ADR 0147、0157）。演示分支注入了 `HttpHooks.mock` 时，发往后端的地址先问它的 `mapUrl`，有新地址就改用新地址、不带 token（企业点的瓦片走页面里的协议，[industry-space](../demo/industry-space.md)）
 - `reportMapError` 由 app 的 `withRuntimeLoader` 通过 `MAP_ERROR_REPORTER` 提供给所有地图页，页面不用传 `onError`。带 token 发往后端的瓦片返回 401 时，它调用 `onUnauthorized`，和接口的 401 同样结束会话、提示并回到登录页；第三方地址的 401、没带 token 发出的瓦片（如未登录时的 `/dev/resources`）和其他错误只打印到控制台。瓦片的错误只带状态码和地址，带不回请求头，所以交给 `onUnauthorized` 的是最后发给后端的 token。回到登录页后地图已卸载，不会再收到这批瓦片的错误；只有其他标签页同一账号重新登录、这个标签页又立刻发出了新瓦片时，旧瓦片晚到的 401 才分辨不出来（见 [auth.md](auth.md) 的"旧会话的 401"）
 - `JIANGSU_BOUNDS` 是省界数据的实际范围向外取整（`[116.35, 30.75, 121.98, 35.15]`），由测试检查它包含省界的全部范围、四边多出的不超过 0.05°。5A 时的 `[116.3, 30.7, 121.9, 35.2]` 东边界切掉了启东一角
 - `JIANGSU_ZOOM_RANGE` 是 5～18 级，与旧项目一致：5 级能看到江苏和周边，天地图只有 18 级以内的数据

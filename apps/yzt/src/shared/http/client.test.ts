@@ -1,3 +1,4 @@
+import { getAdapter } from 'axios';
 import { delay, HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from 'vitest';
@@ -309,5 +310,87 @@ describe('没有信封的接口（envelope: false）', () => {
     const error = await catchApiError(http.get('/page', { schema: pageSchema }));
 
     expect(error.kind).toBe('invalid-response');
+  });
+});
+
+type Adapter = NonNullable<HttpHooks['mock']>['adapter'];
+
+// 演示的 Mock 自己回答：返回体原样交给 axios
+const respond =
+  (body: unknown): Adapter =>
+  config =>
+    Promise.resolve({ data: body, status: 200, statusText: 'OK', headers: {}, config });
+
+function setupMock(adapter: Adapter) {
+  const hooks = { ...setupHooks(), getHeaders: () => ({ token: 'abc' }), mock: { adapter, mapUrl: () => null } };
+  configureHttp(hooks);
+  return hooks;
+}
+
+describe('演示的 Mock（HttpHooks.mock）', () => {
+  it('请求交给它的适配器，不发出真实请求；请求头、查询参数和取消信号照常带上，返回体照常解析', async () => {
+    // 没有注册任何接口：请求真的发出时 MSW 按 onUnhandledRequest: 'error' 报错
+    const adapter = vi.fn<Adapter>(respond({ code: 200, data: { name: '演示' } }));
+    setupMock(adapter);
+
+    const user = await http
+      .get('/user', { schema: userSchema, query: { year: 2026 } })
+      .catch((error: unknown) => error);
+
+    expect(adapter).toHaveBeenCalledOnce();
+    expect(user).toEqual({ name: '演示' });
+    const [config] = adapter.mock.calls[0] ?? [];
+    expect(config?.url).toBe('/user');
+    expect(config?.params).toEqual({ year: 2026 });
+    expect(config?.headers.get('token')).toBe('abc');
+    expect(config?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('登录已过期时照旧不发出请求：适配器不被调用，按 unauthorized 处理', async () => {
+    const adapter = vi.fn<Adapter>(respond({ code: 200, data: { name: '演示' } }));
+    const hooks = setupMock(adapter);
+    configureHttp({ ...hooks, isCredentialExpired: () => true });
+
+    const error = await catchApiError(http.get('/user', { schema: userSchema }));
+
+    expect(error.kind).toBe('unauthorized');
+    expect(adapter).not.toHaveBeenCalled();
+    expect(hooks.onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('适配器回的失败信封照常按业务错误处理和提示', async () => {
+    const hooks = setupMock(respond({ code: 500, msg: 'Mock 没有实现' }));
+
+    const error = await catchApiError(http.get('/page', { schema: z.unknown(), envelope: false }));
+
+    expect(error).toMatchObject({ kind: 'business', code: 500, message: 'Mock 没有实现' });
+    expect(hooks.onError).toHaveBeenCalledWith(error);
+  });
+
+  it('调用方取消时适配器拿到的信号随之中止，结果是 canceled，不提示', async () => {
+    let received: AbortSignal | undefined;
+    const hooks = setupMock(
+      config =>
+        new Promise((_, reject) => {
+          received = config.signal instanceof AbortSignal ? config.signal : undefined;
+          received?.addEventListener('abort', () => reject(new Error('已中止')), { once: true });
+        })
+    );
+    const controller = new AbortController();
+
+    const pending = catchApiError(http.get('/user', { schema: userSchema, signal: controller.signal }));
+    controller.abort();
+    const error = await pending;
+
+    expect(received?.aborted).toBe(true);
+    expect(error.kind).toBe('canceled');
+    expect(hooks.onError).not.toHaveBeenCalled();
+  });
+
+  it('适配器可以把请求交给默认的适配器：照常发出', async () => {
+    setupMock(config => getAdapter(['xhr', 'fetch'])(config));
+    server.use(mock.get('/backend/user', () => HttpResponse.json({ code: 200, data: { name: '张三' } })));
+
+    await expect(http.get('/user', { schema: userSchema })).resolves.toEqual({ name: '张三' });
   });
 });

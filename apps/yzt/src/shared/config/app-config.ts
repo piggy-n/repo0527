@@ -150,7 +150,9 @@ export const appConfig = {
    */
   sceneGroundClamp: flag('VITE_SCENE_GROUND_CLAMP', import.meta.env.VITE_SCENE_GROUND_CLAMP),
   /** 三维的地形（ADR 0170）：tianditu 要开着天地图；只在三维、不在漫游时显示 */
-  sceneTerrain: sceneTerrain(import.meta.env.VITE_SCENE_TERRAIN, tiandituConfig)
+  sceneTerrain: sceneTerrain(import.meta.env.VITE_SCENE_TERRAIN, tiandituConfig),
+  /** 演示的 Mock（只在演示分支，docs/demo/industry-space.md）：为 true 时企业点的接口和瓦片由页面里的 Mock 回答 */
+  demoMock: flag('VITE_DEMO_MOCK', import.meta.env.VITE_DEMO_MOCK)
 } as const;
 
 /** 偏好的名称：新增偏好先在 preferenceSwitches 登记开关，否则 usePreference 的 name 通不过类型检查 */
