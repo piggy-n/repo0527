@@ -72,7 +72,7 @@ export const OVERLAY_COLOR = '#D6004A';
 /** 默认的描边：XL 档（2.4 像素）虚线；用档位，样式设置里选中的是 XL，不显示成自定义 */
 export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, width: 'XL', dash: 'dashed' };
 
-// 按 code 登记：同一个属性的取值不重叠，一个要素最多命中一项，免得几个徽标叠在同一处。
+// 按 code 登记：同一个属性的取值不重叠，免得几个徽标叠在同一处；多值属性上取值不同的几项也会命中同一个要素，只登记一项
 // 产业面的空置（用户 2026-11-30：红色虚线外框加地块中间的徽标）：180 实测利用状态在用 873、空置 37、在建 25；
 // 产业点的 2 个空置先不标（点的徽标还没做）
 const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([

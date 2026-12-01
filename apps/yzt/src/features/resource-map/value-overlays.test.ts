@@ -229,7 +229,7 @@ describe('登记的叠加项', () => {
     expect(problems).toStrictEqual([]);
   });
 
-  it('取值不为空、不重复；同一属性上的几项取值不重叠，一个要素最多命中一项', () => {
+  it('取值不为空、不重复；同一属性上的几项取值不重复（只比较整个取值）', () => {
     const problems = registered.flatMap(([code, overlays]) => {
       const seen = new Map<string, string>();
       return overlays.flatMap(({ id, property, values }) => {
