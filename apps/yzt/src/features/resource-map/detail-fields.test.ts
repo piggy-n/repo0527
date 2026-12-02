@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
-import { detailCodes, detailSpecOf, type DetailSpec } from './detail-fields';
+import { detailCodes, detailSpecOf, type DetailSpec, type DetailSpecOf, type RelatedSpec } from './detail-fields';
 import type { FieldFormat } from './field-format';
 import {
   type FilterField,
@@ -90,7 +90,7 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
     }
   }
   const formats = spec.fields.flatMap(({ field, format }) => formatProblems(`${code}.${field}`, format));
-  return [...problems, ...formats, ...searchProblems(code, spec)];
+  return [...problems, ...formats, ...searchProblems(code, spec), ...relatedProblems(code, spec)];
 }
 
 // 数值和百分比的格式：小数位交给 Intl.NumberFormat，要是 0 到 20 的整数；单位前面空一格，不能为空、前后不能有空白
@@ -136,6 +136,58 @@ function searchProblems(code: string, spec: DetailSpec): string[] {
   return problems;
 }
 
+// 挂接汇总：挂接的字段是小写的属性名，插在本资源登记的字段后面；挂接的资源登记了详情，合计、比例的字段在它的字段里，
+// 比例的分母是本资源登记的字段；每行有叫法、不和别的行和字段的叫法重复，单位、格式同详情的字段
+function relatedProblems(code: string, spec: DetailSpec, specOf: DetailSpecOf = detailSpecOf): string[] {
+  const { related } = spec;
+  if (!related) {
+    return [];
+  }
+  const name = `${code} 挂接的 ${related.code}`;
+  const problems: string[] = [];
+  const own = new Set(spec.fields.map(({ field }) => field));
+  if (!PROPERTY_NAME.test(related.key)) {
+    problems.push(`${name}：挂接的字段 ${related.key} 不是小写的属性名`);
+  }
+  if (!own.has(related.after)) {
+    problems.push(`${name}：插在 ${related.after} 后面，它不在字段里`);
+  }
+  if (related.rows.length === 0) {
+    problems.push(`${name}：没有汇总的行`);
+  }
+  const linked = specOf(related.code);
+  if (!linked) {
+    problems.push(`${name}：挂接的资源没有登记详情字段`);
+  }
+  const theirs = new Set(linked?.fields.map(({ field }) => field));
+  const labels = spec.fields.flatMap(({ label }) => label ?? []);
+  for (const row of related.rows) {
+    const where = `${name}.${row.label}`;
+    if (row.label.trim() === '') {
+      problems.push(`${name}：有一行没有叫法`);
+    } else if (labels.includes(row.label)) {
+      problems.push(`${where} 的叫法重复`);
+    }
+    labels.push(row.label);
+    if (row.kind === 'count') {
+      problems.push(...formatProblems(where, { kind: 'number', unit: row.unit }));
+      continue;
+    }
+    if (linked && !theirs.has(row.field)) {
+      problems.push(`${where}：${row.field} 不在挂接资源的字段里`);
+    }
+    if (row.kind === 'sum') {
+      problems.push(...formatProblems(where, row.format));
+      continue;
+    }
+    if (!own.has(row.of)) {
+      problems.push(`${where}：分母 ${row.of} 不在字段里`);
+    }
+    problems.push(...formatProblems(where, { kind: 'percent', digits: row.digits }));
+  }
+  return problems;
+}
+
 // 警示条的取值不在同属性的过滤字段里：field 是这个属性能过滤时的过滤字段
 function alertFilterProblems(code: string, spec: DetailSpec, field: FilterField | undefined): string[] {
   if (!spec.alert || !field) {
@@ -164,6 +216,14 @@ function alertFieldProblems(
     ? []
     : [`${code}.${field}：警示条只认整个取值，不能登记在多值字段上`];
 }
+
+// 挂接汇总的父要素：两个字段（用地有叫法），挂接的登记由测试给出
+const parent = (related: RelatedSpec): DetailSpec => ({
+  title: [],
+  category: [],
+  fields: [{ field: 'land', label: '用地' }, { field: 'name' }],
+  related
+});
 
 // 测试的过滤登记：单值的状态、多值的标签、数值分档的人数
 const registrationsOf: FilterRegistrationsOf = () => [STATUS_FIELD, TAG_FIELD, STAFF_FIELD];
@@ -283,6 +343,52 @@ describe('detailSpecOf', () => {
     expect(problemsOf('test_wrong', { ...wrong, search: { name: "na'me" } })).toStrictEqual([
       "test_wrong.na'me 是搜索的字段，不是小写的属性名",
       "test_wrong.na'me 是搜索的字段，不在字段里"
+    ]);
+  });
+
+  // 真实登记里还没有挂接汇总时，上面的用例跑不到这几条
+  it('自洽的检查能查出写错的挂接汇总', () => {
+    const child: DetailSpec = { title: [], category: [], fields: [{ field: 'size' }, { field: 'power' }] };
+    const specOf: DetailSpecOf = code => (code === 'test_child' ? child : null);
+    const linked: RelatedSpec = {
+      code: 'test_child',
+      key: 'parent_guid',
+      after: 'land',
+      rows: [
+        { kind: 'count', label: '数量', unit: '个' },
+        { kind: 'sum', label: '合计功率', field: 'power', format: { kind: 'number', unit: '千瓦', digits: 1 } },
+        { kind: 'ratio', label: '占地比例', field: 'size', of: 'land', digits: 1 }
+      ]
+    };
+    const wrong = parent({
+      code: 'test_child',
+      key: 'Parent_guid',
+      after: 'remark',
+      rows: [
+        { kind: 'count', label: '用地', unit: ' 个' },
+        { kind: 'sum', label: '合计', field: 'height', format: { kind: 'percent', digits: 21 } },
+        { kind: 'ratio', label: '合计', field: 'size', of: 'area', digits: -1 },
+        { kind: 'count', label: ' ', unit: '个' }
+      ]
+    });
+
+    expect(relatedProblems('test_parent', parent(linked), specOf)).toStrictEqual([]);
+    expect(relatedProblems('test_parent', wrong, specOf)).toStrictEqual([
+      'test_parent 挂接的 test_child：挂接的字段 Parent_guid 不是小写的属性名',
+      'test_parent 挂接的 test_child：插在 remark 后面，它不在字段里',
+      'test_parent 挂接的 test_child.用地 的叫法重复',
+      'test_parent 挂接的 test_child.用地 的单位" 个"为空或前后有空白',
+      'test_parent 挂接的 test_child.合计：height 不在挂接资源的字段里',
+      'test_parent 挂接的 test_child.合计 的小数位 21 不是 0 到 20 的整数',
+      'test_parent 挂接的 test_child.合计 的叫法重复',
+      'test_parent 挂接的 test_child.合计：分母 area 不在字段里',
+      'test_parent 挂接的 test_child.合计 的小数位 -1 不是 0 到 20 的整数',
+      'test_parent 挂接的 test_child：有一行没有叫法'
+    ]);
+    const unregistered = parent({ ...linked, code: 'test_none', rows: [] });
+    expect(relatedProblems('test_parent', unregistered, specOf)).toStrictEqual([
+      'test_parent 挂接的 test_none：没有汇总的行',
+      'test_parent 挂接的 test_none：挂接的资源没有登记详情字段'
     ]);
   });
 

@@ -1,6 +1,7 @@
+import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
-import { ElTooltip } from 'element-plus';
+import { ElIcon, ElTooltip } from 'element-plus';
 import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
@@ -17,6 +18,8 @@ import {
   PICK_PAGE_SIZE
 } from '../feature-query';
 import { type CandidateList, type FeaturePick, hasMorePages, type MoreStatus } from '../composables/useFeaturePick';
+import type { RelatedSummary } from '../composables/useRelatedSummary';
+import { relatedRows } from '../related';
 import styles from './FeatureDetailPanel.module.scss';
 import { errorMessage, PanelNotice, PanelState } from './PanelNotice';
 
@@ -66,17 +69,28 @@ function renderTitle(title: string, meta: string, actions: VNode[] = [], hint?: 
   );
 }
 
-// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算（面积）或附注的下面再一行灰色的，数字不从中间断开
-const renderRow = ({ key, label, value, secondary }: FeatureRow) => (
+// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算（面积）或附注的下面再一行灰色的，数字不从中间断开；
+// 还在加载的值（挂接的汇总）不写 -，spinning 时转圈
+const renderRow = ({ key, label, value, secondary, pending }: FeatureRow, spinning: boolean) => (
   <div key={key} class={styles.row}>
     <dt title={label ?? key}>{label ?? <span class={styles.code}>{key}</span>}</dt>
-    <dd
-      class={[value === null && styles.dim, secondary !== undefined && styles.measured]}
-      data-empty={value === null || undefined}
-    >
-      {value ?? '-'}
-      {secondary !== undefined && <span class={styles.secondary}>{secondary}</span>}
-    </dd>
+    {pending ? (
+      <dd data-pending>
+        {spinning && (
+          <ElIcon class={['is-loading', styles.pending]} aria-label="正在加载">
+            <Loading />
+          </ElIcon>
+        )}
+      </dd>
+    ) : (
+      <dd
+        class={[value === null && styles.dim, secondary !== undefined && styles.measured]}
+        data-empty={value === null || undefined}
+      >
+        {value ?? '-'}
+        {secondary !== undefined && <span class={styles.secondary}>{secondary}</span>}
+      </dd>
+    )}
   </div>
 );
 
@@ -89,7 +103,9 @@ export const FeatureDetailPanel = defineComponent({
   props: {
     pick: { type: Object as PropType<FeaturePick>, required: true },
     /** 详情字段的登记，按 code；不传时用登记表，开发页的样例传自己的 */
-    specOf: { type: Function as PropType<DetailSpecOf>, default: detailSpecOf }
+    specOf: { type: Function as PropType<DetailSpecOf>, default: detailSpecOf },
+    /** 挂接的汇总（useRelatedSummary）；不传时登记了挂接的资源也不出这几行 */
+    related: { type: Object as PropType<RelatedSummary | null>, default: null }
   },
   setup(props) {
     // 很快结束的识别和加载不显示提示（.claude/rules/ui.md"加载状态"）
@@ -125,20 +141,37 @@ export const FeatureDetailPanel = defineComponent({
       }
     };
     const detailLoading = useDelayedFlag(() => props.pick.detail.value?.kind === 'loading');
+    const relatedLoading = useDelayedFlag(() => props.related?.status.value?.kind === 'loading');
     // 没有值的字段默认收起；展开后换了要素仍展开，面板关闭时恢复
     const showEmpty = ref(false);
 
+    // 挂接的汇总插在登记的字段后面；失败时值写"-"，字段下面一条出错的提示，可以重试
     const renderRows = (code: string, properties: Readonly<FeatureRecord>) => {
-      const { filled, empty } = featureRows(code, properties, props.specOf(code));
+      const spec = props.specOf(code);
+      const status = props.related?.status.value ?? null;
+      const related = spec?.related && status ? relatedRows(spec.related, properties, status) : [];
+      const { filled, empty } = featureRows(code, properties, spec, related);
       let summary = '';
       if (!showEmpty.value) {
         summary = filled.length > 0 ? `另有 ${empty.length} 个字段没有值` : `${empty.length} 个字段都没有值`;
       }
+      const shown = showEmpty.value ? [...filled, ...empty] : filled;
       return (
         <>
-          <dl class={styles.rows}>{(showEmpty.value ? [...filled, ...empty] : filled).map(renderRow)}</dl>
+          <dl key="rows" class={styles.rows}>
+            {shown.map(row => renderRow(row, relatedLoading.value))}
+          </dl>
+          {status?.kind === 'failed' && related.length > 0 && (
+            <PanelNotice
+              key="related-failed"
+              tone="error"
+              text={`${status.name}加载失败：${errorMessage(status.error)}`}
+              action="重试"
+              onAction={() => props.related?.retry()}
+            />
+          )}
           {empty.length > 0 && (
-            <div class={styles.empties}>
+            <div key="empties" class={styles.empties}>
               <span>{summary}</span>
               <button
                 type="button"

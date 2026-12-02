@@ -64,6 +64,12 @@ function numberOf(value: unknown): number {
   return typeof value === 'string' && value.trim() !== '' ? Number(value) : Number.NaN;
 }
 
+/** 能参与合计的数值：数字或数字字符串、不小于 0；没有值（null、空串、小于 0）和不是数字的为 null */
+export function amountValue(value: unknown): number | null {
+  const amount = numberOf(value);
+  return Number.isFinite(amount) && amount >= 0 ? amount : null;
+}
+
 // 几种格式共用的口径：没有值（null、空串、小于 0；zeroIsEmpty 时的 0）为 null，不是数字的原样显示，其余交给 show
 function formatAmount(
   value: unknown,

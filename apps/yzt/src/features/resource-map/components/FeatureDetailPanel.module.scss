@@ -134,6 +134,13 @@
   color: var(--color-text-secondary);
 }
 
+// 挂接的汇总还在加载：值的位置转圈，和值的文字一样大
+.pending {
+  font-size: var(--font-size-base);
+  color: var(--color-primary);
+  vertical-align: -2px;
+}
+
 // 字段名表里没有的字段编码
 .code {
   color: var(--color-text-placeholder);

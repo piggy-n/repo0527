@@ -41,6 +41,32 @@ export interface SearchSpec {
   readonly code?: string;
 }
 
+/** 挂接汇总的一行 */
+export type RelatedRow =
+  /** 挂接的记录有几条，空一格接单位（"12 栋"） */
+  | { readonly kind: 'count'; readonly label: string; readonly unit: string }
+  /** 挂接记录这个字段的合计，按格式显示 */
+  | { readonly kind: 'sum'; readonly label: string; readonly field: string; readonly format: FieldFormat }
+  /** 挂接记录 field 的合计除以本要素的 of，写成百分比；digits 同百分比格式 */
+  | {
+      readonly kind: 'ratio';
+      readonly label: string;
+      readonly field: string;
+      readonly of: string;
+      readonly digits?: number;
+    };
+
+/** 按编号汇总挂接的资源：另一个资源的记录里 key 字段写着本要素的 guid，详情里汇总成几行 */
+export interface RelatedSpec {
+  /** 挂接的资源 */
+  readonly code: string;
+  /** 挂接资源上写着本要素 guid 的字段，小写 */
+  readonly key: string;
+  /** 这几行插在本资源哪个字段后面，要在 fields 里 */
+  readonly after: string;
+  readonly rows: readonly RelatedRow[];
+}
+
 /** 一个资源的详情字段 */
 export interface DetailSpec {
   /** 名称（详情的标题、候选每行的名称）：按顺序取第一个有值的 */
@@ -55,6 +81,8 @@ export interface DetailSpec {
   readonly alert?: DetailAlert;
   /** 要素搜索（全省，不按区划）；不写时这个资源不能搜 */
   readonly search?: SearchSpec;
+  /** 按编号汇总挂接的资源；不写时没有 */
+  readonly related?: RelatedSpec;
 }
 
 /** 资源的详情字段，按 code：登记表的是 detailSpecOf，开发页的样例可以换成自己的登记 */

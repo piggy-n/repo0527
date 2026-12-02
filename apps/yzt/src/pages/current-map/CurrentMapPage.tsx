@@ -9,6 +9,7 @@ import { ResourceLegend } from '@/features/resource-map/components/ResourceLegen
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
 import { useFeatureSearch } from '@/features/resource-map/composables/useFeatureSearch';
+import { useRelatedSummary } from '@/features/resource-map/composables/useRelatedSummary';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
@@ -255,6 +256,8 @@ export const CurrentMapPage = defineComponent({
       overModels: code => layerList.overModels.value.includes(code),
       onIdentifyStart: openDetail
     });
+    // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份
+    const related = useRelatedSummary(pick, () => resources.state.value.catalog);
     // 取消勾选资源、切出点选工具等仍沿用拥有者的清理规则
     watch(
       () => pick.state.value.kind === 'idle',
@@ -594,6 +597,7 @@ export const CurrentMapPage = defineComponent({
                 {detailOpen.value && (
                   <FeatureDetailWindow
                     pick={pick}
+                    related={related}
                     visible={sides.right.value}
                     collapsed={stack.layout.value.collapsed.detail}
                     onActivate={() => stack.activate('detail')}

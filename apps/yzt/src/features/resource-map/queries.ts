@@ -6,6 +6,7 @@ import {
   fetchFeatureDetail,
   fetchResourceMinZooms,
   fetchResourceTree,
+  queryRelatedRecords,
   type SearchCondition,
   searchFeatures
 } from './api';
@@ -18,7 +19,9 @@ export const resourceMapKeys = {
   all: ['resource-map'] as const,
   tree: () => [...resourceMapKeys.all, 'tree'] as const,
   featureDetail: (layerCode: string, guid: string) => [...resourceMapKeys.all, 'feature', layerCode, guid] as const,
-  search: (layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
+  related: (layerCode: string, field: string, guid: string) =>
+    [...resourceMapKeys.all, 'related', layerCode, field, guid] as const,
+  search:(layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
 };
 
 interface CatalogSources {
@@ -71,6 +74,43 @@ export function useFeatureDetailQuery(feature: MaybeRefOrGetter<FeatureKey | nul
         queryFn,
         // 缓存里只存详情，读出时标上要素
         select: (detail: FeatureDetail): FeatureDetailEntry => ({ feature: key ?? { layerCode: '', guid: '' }, detail })
+      };
+    })
+  );
+}
+
+/** 要汇总的挂接记录：挂接资源的图层编码（"资源编码_年份"）、写着本要素 guid 的字段、本要素的 guid */
+export interface RelatedKey {
+  readonly layerCode: string;
+  readonly field: string;
+  readonly guid: string;
+}
+
+/** 挂接的记录带着它属于哪次查询 */
+export interface RelatedEntry {
+  readonly key: RelatedKey;
+  readonly records: readonly FeatureRecord[];
+}
+
+const NO_RELATED: RelatedKey = { layerCode: '', field: '', guid: '' };
+
+/**
+ * 详情里挂接的记录（按编号汇总）：按图层编码、字段和 guid 缓存，两个资源按不同字段挂同一个资源时不串；为 null 时不查询。
+ * 换了要素后结果要到下一轮调度才换过来，期间 data 仍是上一个的，用 key 区分（同 useFeatureDetailQuery）。
+ * 记录最多一千条，原样交给汇总，不做深层的响应式
+ */
+export function useRelatedRecordsQuery(related: MaybeRefOrGetter<RelatedKey | null>) {
+  return useQuery(
+    computed(() => {
+      const key = toValue(related);
+      const queryFn = key
+        ? ({ signal }: { signal: AbortSignal }) => queryRelatedRecords(key.layerCode, key.field, key.guid, signal)
+        : skipToken;
+      return {
+        queryKey: resourceMapKeys.related(key?.layerCode ?? '', key?.field ?? '', key?.guid ?? ''),
+        queryFn,
+        select: (records: FeatureRecord[]): RelatedEntry => ({ key: key ?? NO_RELATED, records }),
+        shallow: true
       };
     })
   );

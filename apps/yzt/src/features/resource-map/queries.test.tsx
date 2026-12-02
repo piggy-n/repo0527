@@ -10,10 +10,12 @@ import { builtInMinZooms } from './min-zooms';
 import {
   type FeatureKey,
   type FeatureSearchKey,
+  type RelatedKey,
   resourceMapKeys,
   SEARCH_PAGE_SIZE,
   useFeatureDetailQuery,
   useFeatureSearchQuery,
+  useRelatedRecordsQuery,
   useResourceCatalogQuery
 } from './queries';
 import { resourceTreeData, resourceTreeResponse } from './test-data';
@@ -204,6 +206,81 @@ describe('useFeatureDetailQuery', () => {
     expect(detail.data.value?.detail.properties).toStrictEqual({ guid: GUID_B, name: '要素 b' });
     const previous = queryClient.getQueryState(resourceMapKeys.featureDetail('bgdc_dltb_2022', GUID_A));
     expect(previous?.fetchStatus).toBe('idle');
+  });
+});
+
+// 挂接的记录：按条件里的字段和 guid 返回一条记录，记下每次请求的条件
+function mockRelated() {
+  const conditions: string[] = [];
+  server.use(
+    mock.get('/backend/api/query/attr/page', ({ request }) => {
+      const condition = new URL(request.url).searchParams.get('conditions') ?? '';
+      conditions.push(condition);
+      return HttpResponse.json(page([{ guid: 'd'.repeat(32), matched: condition }]));
+    })
+  );
+  return conditions;
+}
+
+describe('useRelatedRecordsQuery', () => {
+  const PARENT = 'c'.repeat(32);
+  const LAYER = 'test_child_2026';
+
+  let related: ReturnType<typeof useRelatedRecordsQuery>;
+  let queryClient: QueryClient;
+  const key = shallowRef<RelatedKey | null>(null);
+
+  const RelatedHost = defineComponent({
+    setup() {
+      related = useRelatedRecordsQuery(key);
+      return () => null;
+    }
+  });
+
+  function mountRelated(initial: RelatedKey | null) {
+    key.value = initial;
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(RelatedHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+  }
+
+  it('没有要查的时不查询', async () => {
+    const conditions = mockRelated();
+    mountRelated(null);
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    expect(related.fetchStatus.value).toBe('idle');
+    expect(related.data.value).toBeUndefined();
+    expect(conditions).toStrictEqual([]);
+  });
+
+  it('按图层编码、字段和 guid 查，结果标上它属于哪次查询', async () => {
+    mockRelated();
+    const first: RelatedKey = { layerCode: LAYER, field: 'parent_guid', guid: PARENT };
+    mountRelated(first);
+
+    await vi.waitFor(() => expect(related.data.value).toBeDefined());
+    expect(related.data.value).toStrictEqual({
+      key: first,
+      records: [{ guid: 'd'.repeat(32), matched: `"parent_guid" = '${PARENT}'` }]
+    });
+  });
+
+  // 两个资源按不同的字段挂在同一个资源上：同一个图层、同一个 guid，换了字段要重查，缓存不串
+  it('缓存按字段分开：同一个图层、同一个 guid，换了字段另查一次', async () => {
+    const conditions = mockRelated();
+    mountRelated({ layerCode: LAYER, field: 'parent_guid', guid: PARENT });
+    await vi.waitFor(() => expect(related.data.value).toBeDefined());
+
+    const other: RelatedKey = { layerCode: LAYER, field: 'owner_guid', guid: PARENT };
+    key.value = other;
+
+    await vi.waitFor(() => expect(related.data.value?.key).toStrictEqual(other));
+    const matched = `"owner_guid" = '${PARENT}'`;
+    expect(related.data.value?.records).toStrictEqual([{ guid: 'd'.repeat(32), matched }]);
+    expect(conditions).toStrictEqual([`"parent_guid" = '${PARENT}'`, `"owner_guid" = '${PARENT}'`]);
+    expect(resourceMapKeys.related(LAYER, 'parent_guid', PARENT)).not.toStrictEqual(
+      resourceMapKeys.related(LAYER, 'owner_guid', PARENT)
+    );
   });
 });
 
