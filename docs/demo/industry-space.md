@@ -39,6 +39,7 @@
 
 - 产业类型里有脏数据："制造业""专业设备制造业""纺织、服装服饰业""战略性新兴产业"，原样列出
 - 属性查询接口 `/api/query/attr/page` 的中文条件正常：按 UTF-8 编码（axios 的写法）`"status" = '在用'` 是 243 条、`"type" LIKE '%汽车%'` 是 40 条，直连 18010 和经 5173 的 nginx 一样；只有 GBK 编码是 0 条。2026-11-30 记的"中文条件一律查不到"是探查脚本的编码不对（2026-12-01 复测更正）
+- 2026-12-01 晚上起，不带 token 的请求都回 401"用户未登录"（瓦片、资源树、`attr/page`、`scope/geojson`），2026-12-02 复查仍是：企业点、单体建筑的生成工具重跑要等它恢复或改成带 token；第三批第 12 步起 demo 模式的预览拦下登录、资源树和产业面（见"单体建筑的登记"）
 
 ## 按推荐方案先做的决定
 
@@ -162,7 +163,7 @@
 
 1. 全用真实数据：详情字段配置、面积换算、空置描边和徽标、专题切换（产业阶段）、多行业过滤、产业图斑的过滤登记；全部已提交，界面待用户确认，见"第一批的进度"
 2. Mock 企业点：企业点资源、行业配色、异常置灰、默认过滤、警示条、名称搜索、人数和资本筛选、标签和小标、成立年限；全部已提交，界面待用户确认，见"第二批的进度"
-3. 建筑和统计：建筑分档配色、三维拉伸、建筑和图斑挂接、统计图表（交叉统计、构成、建筑密度）；第二批收尾后直接做（用户 2026-12-01 安排），24 项按推荐先做，做完统一审查、统一给用户看界面，见"第三批的进度"
+3. 建筑和统计：建筑分档配色、三维拉伸、建筑和图斑挂接、统计图表（交叉统计、构成、建筑密度）；第二批收尾后直接做（用户 2026-12-01 安排），24 项按推荐先做；2026-12-02 全部已提交，等统一审查、统一给用户看界面，见"第三批的进度"
 
 ## 第一批的进度
 
@@ -293,56 +294,155 @@
 
 ## 第三批的进度
 
-24 项按推荐先做（见"按推荐方案先做的决定"），分 16 步提交：先做二维看得见的，再做三维，再做挂接和统计。通用的提交只含通用能力和测试夹具，`demo:` 是 Mock、演示的登记、"统计"标签的接线和这份文档。
+24 项按推荐先做（见"按推荐方案先做的决定"），分 16 步提交：先做二维看得见的，再做三维，再做挂接和统计。通用的提交只含通用能力和测试夹具，`demo:` 是 Mock、演示的登记、"统计"标签的接线和这份文档。2026-12-02 全部提交，等统一审查、统一给用户看界面。
 
 ### 分步
 
 | 步 | 内容 | 类型 | 提交 |
 |---|---|---|---|
-| 1 | 第三批的决定、数据口径和这一节 | `demo` | |
-| 2 | 数值分档的表达式推广成 `rangeExpression`，按档算键的函数放进 `range-bands.ts` | `refactor` | |
-| 3 | 按数值分档配色：规则、分类过滤、登记检查、登记文档 | `feat` | |
-| 4 | 详情的数值和百分比格式 | `feat` | |
-| 5 | 单体建筑的生成工具和数据 | `demo` | |
-| 6 | Mock 改成演示资源表，加上单体建筑：资源树、瓦片、`attr/page`、`scope/geojson` | `demo` | |
-| 7 | 单体建筑的登记：层数四档、建筑高度专题、详情；`/dev/map-ui` 的样例目录 | `demo` | |
-| 8 | 三维里按登记的字段把面资源拉伸成同 ID 的 `fill-extrusion` | `feat` | |
-| 9 | 三维里拉伸的资源点选只取最前面一个，选中和框选画楼顶的顶盖 | `feat` | |
-| 10 | 单体建筑登记拉伸：高度优先，层高 3.5 米 | `demo` | |
-| 11 | 详情里按编号汇总挂接的资源（数量、合计、比例），现状底图接上 | `feat` | |
-| 12 | 产业面挂接单体建筑，Mock 认 `cya_guid` | `demo` | |
-| 13 | 产业统计的接口契约、查询和面板，`/dev/map-ui` 预览 | `feat` | |
-| 14 | Mock 的统计接口 | `demo` | |
-| 15 | 现状底图接上"统计"标签、工具栏按钮和图标 | `demo` | |
-| 16 | 进度、取舍、截图、待用户看的界面、要提给后端的，同步 `docs/backlog.md` | `demo` | |
+| 1 | 第三批的决定、数据口径和这一节 | `demo` | `c02d946b` |
+| 2 | 数值分档的表达式推广成 `rangeExpression`，按档算键的函数放进 `range-bands.ts` | `refactor` | `c52e9628` |
+| 3 | 按数值分档配色：规则、分类过滤、登记检查、登记文档 | `feat` | `92d0c07c` |
+| 4 | 详情的数值和百分比格式 | `feat` | `d1b1deb8` |
+| 5 | 单体建筑的生成工具和数据 | `demo` | `55def57e` |
+| 6 | Mock 改成演示资源表，加上单体建筑：资源树、瓦片、`attr/page`、`scope/geojson` | `demo` | `c7ee4ac6` |
+| 7 | 单体建筑的登记：层数四档、建筑高度专题、详情；`/dev/map-ui` 的样例目录 | `demo` | `ba27f4cd` |
+| 8 | 三维里按登记的字段把面资源拉伸成同 ID 的 `fill-extrusion` | `feat` | `ca619a12` |
+| 9 | 三维里拉伸的资源点选只取最前面一个，选中和框选画楼顶的顶盖 | `feat` | `73004530` |
+| 10 | 单体建筑登记拉伸：高度优先，层高 3.5 米 | `demo` | `70f38e3b` |
+| 11 | 详情里按编号汇总挂接的资源（数量、合计、比例），现状底图接上 | `feat` | `87785eaf` |
+| 12 | 产业面挂接单体建筑，Mock 认 `cya_guid` | `demo` | `bbbbe3b0` |
+| 13 | 产业统计的接口契约、查询和面板，`/dev/map-ui` 预览 | `feat` | `746d54c4` |
+| 14 | Mock 的统计接口 | `demo` | `84277ead` |
+| 15 | 现状底图接上"统计"标签、工具栏按钮和图标 | `demo` | `3d4a764a` |
+| 16 | 进度、取舍、截图、待用户看的界面、要提给后端的 | `demo` | 这一节所在的提交 |
+
+### 实现时的取舍
+
+设计没定、实现时定的（通用能力的写法见 [resource-registry](../config/resource-registry.md)、[industry-stats](../modules/industry-stats.md)）：
+
+| 项 | 做法 |
+|---|---|
+| 分档配色的键和兜底 | 档的键按上下限算（同过滤的数值分档），改了边界存下的颜色、勾选自然作废；没有数值的落进兜底，默认叫"没有值"、列进图例，规则可以用 `otherLabel` 改叫法 |
+| 分档配色的登记检查 | 至少两档，第一档不写下限、其余递增，档名、颜色不重复；同一属性有分档配色时不能再登记同名的数值分档过滤字段（基本专题和别的专题都查）；警示条不能登记在分档配色的属性上 |
+| 数值、百分比格式 | `digits` 不写时取整，最多 `digits` 位、去掉末尾的 0；0 有值（"0 栋""0%"），没有值的口径同面积（null、空串、小于 0）；百分比大于 1 照写；登记检查要求 `digits` 是 0～20 的整数、数值的单位不为空 |
+| 拉伸的高度 | 高度大于 0 用高度，否则层数大于 0 时乘层高，都没有时 0（贴地，只画顶面）；登记检查多查高度和层数不是同一个字段 |
+| 顶盖 | 颜色同选中的高亮红，闪烁时换浅红；有顶盖时选中、框选都不画地面的填充、描边和点图层；楼高没有值时顶盖贴地（0～1.5 米） |
+| 挂接汇总的合计 | 没有记录时合计是 0、交给登记的格式（面积开了 `zeroIsEmpty` 就写"-"）；有记录但都没有值时"-"；部分有值时只合计有值的 |
+| 挂接汇总的年份和条数 | 取挂接资源里不晚于要素年份的最近一年，挂接资源不在目录里时这几行不出现；一次取 1000 条，`total` 更多时报错、不算半份 |
+| 挂接汇总的显示 | 紧跟在 `after` 字段后面、在有值的一组（`after` 字段没有值、进了收起的一组时也是）；加载中先空着，300 毫秒后转圈；失败时三行写"-"，下面一条红色提示"{挂接资源名}加载失败：原因"和"重试" |
+| 统计的排行 | 按用地面积，同面积时按地块数、企业数、名称；只有企业的行业排在后面；字典里没有的空间类型原样、灰色、排在最后 |
+| 统计的构成 | 每类两行：色块、名称、占比，下面一行万平方米（一行在 264 宽放不下）；段之间留 2 像素，悬停写名称和数 |
+| 统计的状态 | 按数据回显的 `xzqdm` 判断是不是占位；换区划时留着旧数、延迟出遮罩；新区划失败时不显示旧数 |
+| "统计"标签的查询 | 标签打开期间（切到别的标签、隐藏着也算）跟着区划查，关掉以后不查 |
+| Mock 的统计 | 区划目录里没有的代码回失败信封；全省是全部数据、不按县界过滤；`industries`、`spaces` 按出现的先后（排序是前端的事）；汇总的模块第一次统计时才加载 |
 
 ### 和设计的不同
 
 - 第 7 项：设计写的是拉伸取各类的填充色、透明度被忽略；MapLibre 的拉伸其实按透明度把颜色压暗（统一样式默认 0.35 的填充会画成暗红），所以取去掉透明度的颜色
 - 第 9 项：设计在区划判断之后只留第一栋；区划外的高楼挡住区划里的矮楼时，会选中被挡住的那栋，所以改在区划判断之前取
 - 挂接汇总的页面接线放进第 11 步的通用提交，不放第 12 步：放在演示的提交里，挑到 `main` 就没人接
-- （其余待补）
+- 第 2 步：`rangeBandsOf` 的签名不改、不搬走（第二批演示的测试在用），按档算键的新函数 `bandKeysOf` 放 `range-bands.ts`；第 3 步把它改成泛型，档上的颜色原样带着
+- 第 3 步：`/dev/map-ui` 的样例目录只有登记表里的真实资源，分档的截图挪到第 7 步；测试夹具的边界用 5 / 20 / 60、属性叫 `score`（10 / 50 / 100 是企业点的人数分档）；登记检查多查别的专题和警示条
+- 第 4 步：多了格式的登记检查
+- 第 8 步：真实 MapLibre 的测试放 `src/app/`（`maplibre-gl` 只能在 map-core 和 app 里导入）；"最高那栋屋顶的投影点"改成两栋楼排在视线上、点在矮楼地面的中心；屋顶按色相和明暗比，不比精确值；12 级以下的地球段 MapLibre 6.12 查不到拉伸的面，只断言画得出、查询不报错；登记检查不查是不是面（登记表没有几何类型，单体建筑对着 Mock 的资源树查）；`.claude/rules/map-3d.md` 也改了一句，免得和新规则矛盾
+- 第 9 步：有顶盖时点图层也不画；"拉伸的资源不做后端范围识别"的登记检查放 `feature-query.test.ts`；模型层紧挨在楼下面（查漏一-13）没测：通用的测试没有三维渲染器；`docs/modules/map-three.md` 的三维点选也补了一句
+- 第 11 步：`sum` 的格式必填（不写时合计的浮点尾差没法显示），`ratio` 多一个 `digits`；`guidCondition` 推广成 `guidEquals(field, guid)`，字段名也校验；"挂接的资源能按条件查属性"的检查放 `feature-query.test.ts`；`CurrentMapPage.test` 没加接线的用例，由拥有者和详情窗口的测试覆盖
+- 第 13 步：契约和口径写进新的 `docs/modules/industry-stats.md`；构成每类两行；`fetchIndustryStats` 回显的区划不对时报错；`buildings` 为 null 时建筑密度一格也不出
+- 预览：第 11～15 步的截图脚本自己用 Vite 的 `createServer` 起 5291（`preview_start` 读的是主目录的 `.claude/launch.json`），worktree 的 `launch.json` 没改；demo 模式拦下登录、资源树和产业面（180 要 token 了）
+- 演示的几步（5、6、7、10、12、14、15）和设计的不同写在各自一节："单体建筑的数据""页面里的 Mock""单体建筑的登记""统计应得的数"和统计标签那一节
 
 ### 审查
 
 16 步做完后，和第二批停下的第 4 轮一起审（用户 2026-12-01 安排）。
 
+### 检查
+
+- 每一步按影响跑了级别 1，第 15 步级别 2（`build:intranet`，冒烟 `application`、`map-print`、`request-popover`）；单元测试跑 `--changed HEAD` 再显式列出相关的文件（`?url` 导入的数据、`app/demo` 的测试选不中），浏览器测试一个文件一个文件跑；每一步提交后在提交头上重跑 typecheck、lint；新的关键行为都做了改坏验证，确认是断言失败
+- 第 16 步：提交前后 `pnpm --filter yzt typecheck`、`pnpm lint` 通过；`vite build --mode demo` 通过、产物检查通过（见"页面里的 Mock"）
+- 没跑级别 3 的全量：这个分支的 `test:changed` 对着 `main` 比、会选中整个分支，全量放到审查的修正以后
+
 ### 待用户看的界面
 
 - 按推荐先做的 24 项和 6 条异议（见"按推荐方案先做的决定"）
-- （其余待补）
+- 单体建筑的两个专题：档名、颜色；"1 层"最浅的 `#C6DBEF` 在白底上很淡，三维里一样（第 5 项的异议）
+- 单体建筑的详情：标题和下面一行都是"单体建筑"（标题用资源名，第二行是"资源名 · 年份"）；过滤浮层只有一个字段时只有"按 地上层数"一个标签
+- 三维的楼：真实楼群的拉伸观感，顶盖 1.5 米的红色在楼群里显不显（只在软件渲染下截过）
+- 挂接汇总：三行的样子，加载中只有转圈，失败时三行"-"和红色提示"…加载失败：原因""重试"；产业面没有楼时"建筑总面积"写"-"，同一块的"0 栋""0%"写 0（第 12 项的异议）；建筑密度大于 1 照写（3 块，最大 121.7%），地块没有占地面积时写"-"
+- 统计面板：整体；构成每类两行；换区划时遮罩的转圈在整块内容的正中，内容长时可能在滚动区外（同要素搜索）；仓储的青色 `#16B3B3` 在白底上对比低（2.5，靠旁边的文字）；企业一格只有一行数、下面留空
+- "统计"的入口：手写的 `chart-bar` 图标，位置在显示辅助组最后，两列时单独一行的左边
+- 手机宽度：390 × 844 的业务组从一列变成两列，统计面板 222 宽；360 宽时 192，概况的数和单位折行、行业名称多数被省略
+- 内网产物（不开 Mock）也有"统计"标签，打开就是"统计失败"（第 23 项的异议）
+- demo 模式下二三维各一套图层，切到三维要再加入一次资源（`VITE_LAYERS_PER_DIMENSION`，ADR 0169），演示时要知道
+
+### 截图
+
+在 worktree 的 `local/demo-shots/`，`batch3-` 开头，共 97 张：
+
+- 二维分档（第 7 步）：协议瓦片画的 `batch3-buildings-{floors,height}-z{14,16}`；`/dev/map-ui` 的图例 `batch3-buildings-legend-{floors,height}-{320,294}`、样式设置 `-settings-`、过滤浮层 `-filter-`、详情 `-detail-`（各 320、294）
+- 拉伸和顶盖的通用能力（第 8、9 步，测试夹具的三栋楼）：`batch3-extrusion-{classified,uniform,flat-above,2d,top-down,bearing}`、`batch3-cap-{selected,batch,selected-top-down}`，改版前的地面轮廓 `batch3-cap-before-outline`（对照用）
+- 单体建筑的三维（第 10 步，协议瓦片）：`batch3-buildings-3d-{floors,height}-{z16,z15}`、`-floors-z14`、`-floors-top-down`、`-cap-selected`、`-cap-batch`
+- 挂接汇总：`/dev/map-ui` 的 `batch3-related-{ready,loading,failed}-{320,294}`（第 11 步）、`batch3-parcel-{buildings,empty}-{320,294}`（第 12 步）；demo 模式的 `batch3-mock-{parcel-page,parcel-detail,building-page,building-detail,building-3d}`（第 12 步）
+- 统计面板（第 13 步，`/dev/map-ui` 的样例数据）：`batch3-stats-{province,district,updating,loading,failed,empty,partial}-{320,294,264}`，滚到底的 `-province-bottom-*`、`-district-bottom-{320,264}`，展开的 `-province-expanded-*`，矮的 `-province-320-h520`
+- 现状底图（第 15 步，demo 模式）：`batch3-page-{buildings,legend,parcel-detail}`，统计 `batch3-page-stats-{province,wuxi,xinwu,suqian,nanjing}`（全省、宿迁另有整页的 `-page`），工具栏 `batch3-page-toolbar-{900,820}`，手机 `batch3-page-stats-phone-{390x844,390x900,360x780}` 和各自的 `-bottom`
+- 其余：`batch3-mock-buildings`（第 6 步，还没登记、统一样式）；`batch3-mock-failure` 是第 12 步的截图脚本一次失败时留下的，不用看
 
 ### 已知不足
 
-（待补）
+通用能力的：
+
+- 12 级以下的地球段 MapLibre 6.12 查不到拉伸的面：这一段点选没有结果，框选、打印的图例看不到楼
+- 顶盖在选中分组、模型层之后：拉伸排在模型层下面时（没有模型排在资源之上时都是）前面的楼挡不住顶盖，排在某个模型上面时照常被挡
+- 框选照旧取框里的全部，包括被挡住的楼；区划边上点楼顶看的是楼后面的地面，区划边上的高楼可能点不中（同模型）
+- 面板里排在楼上面的平面资源、标注、区划遮罩整块盖在楼上：第一个三维图层以后的二维图层不做深度测试（第 8 项的异议）
+- "盖住模型"的提示按填充色的透明度算：统一样式（0.35）的楼三维里不透明，却不提示
+- 样式设置里的花纹、描边对三维的楼不起作用；某一类的填充透明度调到 0 时颜色已经丢了（预乘），楼画成黑色
+- 候选列表在登记的标题为空时每行写"未命名"（第 11 项的异议）
+- 挂接汇总：换要素那一轮如果上一个是失败的，可能闪一下失败（同详情的写法）；一块地挂接超过 1000 条时只报错
+- 数值格式：`-0` 写成"-0 层"（同面积原来的"-0 平方米"）；四舍五入用 Intl 的 halfExpand，二进制不精确的值可能落到下面一位
+
+演示的：
+
+- `buildings.json` 1.27 MB（gzip 0.49 MB）在第一次查单体建筑、请求它的瓦片或第一次统计时下载；第一次统计还要下载企业点的数据和县界，本机约 0.3 秒
+- 楼的面积、高度照 180 原值，有浮点尾差（显示时格式取整）
+- 挂接按 180 原几何的不可达极点算、几何按 1e-6 度存：拿入库的几何重算，约 10 栋会落到别的地块或哪块都不在；Mock 只用存下的地块，不重算
+- Mock 的企业按占地面积分，各行业"企业家数 ÷ 公顷"都接近 1（无锡计算机电子 523 家 / 536.3 公顷），细看太整齐；要改得重新生成第二批的数据
+- 县界简化过，边界附近的企业可能判错区县；地块的区县由生成工具按同一份县界算好，两边一致
+- 浏览器测试写死了视角那栋楼的 guid，换了数据要重挑；屋顶颜色的期望值照 MapLibre 6.12 的着色器写，升级时改了光照要跟着改
 
 ### 没验证的
 
-（待补）
+- 显卡上的帧率、观感、和白膜同屏，顶盖在远处看不看得出（本机只有软件渲染）
+- 有地形时的拉伸（内网没有地形）；区划边上斜看时点楼顶点不中的频率
+- Mock 协议在主线程切瓦片，三维倾斜飞行时一次几十块的卡顿
+- 登录 180 后在真实页面里看：180 要 token 了（见"180 上的数据"），第 12、15 步的 demo 模式拦下登录，产业面用设计时取的 935 块
+- 真实后端：建筑的字段名大小写、`cya_guid` 的判法、`attr/page` 按非 guid 字段等值查和一页 1000 条、统计接口是否照契约做，统计按几何和后端按属性的差别
+- `vite build --mode demo` 的产物部署到 180:5173，数据的下载耗时
+- 统计面板的布局测试没有普惠体（用后备字体量，`/dev/map-ui` 的截图有）；没量 240、280 宽
+- Tabler 3.49.0 `chart-bar` 的原样路径没核对
+- 模型层紧挨在楼下面（查漏一-13）
 
 ### 挑到 `main` 时
 
-（待补）
+- 补 ADR：
+  - 第 8、9 步：登记了拉伸的面资源三维里画成同 ID 的 `fill-extrusion`，改了"资源图层在三维里照常显示"（ADR 0147、`map-3d.md`）的含义；三维里拉伸的资源点选只取最前面一个、在区划判断之前取，选中、框选画顶盖（ADR 0161、0051 一带）
+  - 第 13 步：产业统计的接口是前端定的契约（`docs/modules/industry-stats.md`），和后端确认后写；第 11 步要后端给楼写上所在地块的编号，可以并进这一份
+- 按先后一起挑：第三批的通用提交改的文件（`resource-registry.md`、`style-registry.ts`、`feature-query.ts`、`detail-fields.ts` 和它们的测试等）第一、二批的通用提交也改过，照"分支的约定"按原来的先后一起挑。代码上的依赖：
+  - 第 2 步 `c52e9628` 改的是第二批 `0c7acbc5`（过滤的数值分档）的代码，那部分不靠演示登记的测试在 `72d1bd66`
+  - 第 3 步 `92d0c07c` 在第 2 步之后：用它的 `range-bands.ts`、`rangeExpression`，又把 `bandKeysOf` 改成泛型
+  - 第 4 步 `d1b1deb8` 不依赖第 2、3 步
+  - 第 8 步 `ca619a12` 在第 2 步之后：用它导出的 `amountOf`
+  - 第 9 步 `73004530` 在第 8 步之后：用 `extrusionHeight`、`ResourceExtrusion`、`registeredStyleCodes`
+  - 第 11 步 `87785eaf` 在第 4 步（数值、百分比格式）和 `ca5c226d`（`PanelNotice`）之后，不依赖第 2、3、8、9 步
+  - 第 13 步 `746d54c4` 在 `ca5c226d`（`PanelNotice`、`_panel-link`）、`14ae5943`、第 11 步之后：`api.ts`、`queries.ts`、两个测试和 `current-map-reference.md` 的上下文挨着第 11 步加的代码
+- 通用提交改的行都不是演示提交写的、也不挨着（每步按 `git blame` 核对过），提交说明里不提演示（第 13 步说明里的"企业"是契约的字段）。演示提交写在通用文件里的行不挑，挑过去冲突时不取：
+  - 第 7 步 `ba27f4cd`：`style-registry.ts` 的 `BUILDING_*` 常量和单体建筑一行，`detail-fields.ts` 单体建筑一行，`detail-fields.test.ts` 的 `BUILDING_PROPERTIES`、`PROBED` 一行和用例标题，`style-registry.test.ts` 的 `RULE_CODES`、`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`、`tile-check.test.ts` 的 55，`/dev/map-ui` 的 `samples.ts`、`sample-details.ts`，`current-map-reference.md` 的样例说明
+  - 第 10 步 `70f38e3b`：`style-registry.ts` 的 `BUILDING_EXTRUSION` 和单体建筑一行的 `extrusion`
+  - 第 12 步 `bbbbe3b0`：`detail-fields.ts` 产业面一行的 `related` 和 `hidden` 行末的逗号，`sample-details.ts` 的产业面样例，`current-map-reference.md` 的样例说明
+  - 第 15 步 `3d4a764a` 整个不挑：`toolbar-items.ts`、`CurrentMapPage.tsx`、`map-page-layout.ts`、`MapPanelGroup.module.scss` 的注释、图标 `map-statistics.svg` 和 `icons.json`、它们的测试和冒烟，`.claude/rules/map.md`、`map-overview.md`、`shared-map.md`、`page-layout.md`、`ui-workflow.md`、`icons.md`；`main` 要"统计"标签时另做通用的接线，加开关（第 23 项的异议）
+  - 第 6 步 `c7ee4ac6` 改的 `docs/config/env.md`、`shared-map.md`、`map-runtime-provider.ts` 的注释，是第二批演示提交写过的行
+  - 以后通用的提交不接在这些行上
+- 上面"已知不足"里通用能力的几条，挑过去时写进 `docs/backlog.md`。这个分支不改 `backlog.md`：定期把 `main` 合进来，改了会冲突，演示的待办都在这份文档里
 
 ## Mock
 
@@ -354,7 +454,7 @@
 node tools/demo-enterprises/cli.ts [--base-url=http://192.168.1.180:18010] [--out=src/app/demo/enterprises.json]
 ```
 
-- 只读 180 不要 token 的两个查询接口：产业面（`csxhjctb_cya_2026`）的属性（`attr/page`，935 块）和几何（`scope/geojson`，范围全世界、条件 `"guid" LIKE '%'`），按 guid 对上；区县名和区划代码取 `shared/map/boundary/data/jiangsu-county.json`
+- 只读 180 不要 token 的两个查询接口（2026-12-01 晚上起要 token，见"180 上的数据"）：产业面（`csxhjctb_cya_2026`）的属性（`attr/page`，935 块）和几何（`scope/geojson`，范围全世界、条件 `"guid" LIKE '%'`），按 guid 对上；区县名和区划代码取 `shared/map/boundary/data/jiangsu-county.json`
 - 种子（20261201）、参照日期（2026-12-01）和家数（3500）写在 `cli.ts` 里，地块先按 guid 排：180 的数据不变时重跑得到同一个文件（2026-12-01 重跑过，逐字节相同）
 - 企业数按占地面积分（最大余数法）：无锡方向 2129 家、宿迁方向 1371 家；南通方向的 11 块没有占地面积，不放
 - 点用 `@turf/boolean-point-in-polygon` 撒在地块里；5% 放在地块外 300 米以内，其中一部分落进旁边的地块，最后不在任何产业面里的约 3%。所在地块按位置重新判断，只存它在 `parcels`（guid 列表）里的序号，第三批统计用，不存地块几何
@@ -376,7 +476,14 @@ pnpm --filter yzt dev --mode demo                  # 本机开发服务器，接
 pnpm --filter yzt exec vite build --mode demo      # 演示用的产物（公网的配置加上 Mock）
 ```
 
-2026-12-01（第二批）`vite build --mode demo` 构建通过、产物检查通过：Mock 的处理函数（`mock-backend`、`mock-tiles`）、数据（`enterprises-*.json`，约 520 KB）各是一个按需加载的分块，入口只多了 `install.ts` 和 `enterprise-resource.ts`；第三批起入口还有 `demo-resources.ts`，数据多一个 `buildings-*.json`，第 16 步重新核对；还没部署到 180:5173 试过。
+2026-12-01（第二批）`vite build --mode demo` 构建通过、产物检查通过：Mock 的处理函数（`mock-backend`、`mock-tiles`）、数据（`enterprises-*.json`，约 520 KB）各是一个按需加载的分块，入口只多了 `install.ts` 和 `enterprise-resource.ts`。2026-12-02（第三批第 16 步）重新构建，产物检查通过，按 `--manifest` 核对了入口的静态依赖：
+
+- 入口的静态依赖里演示的只有 `install.ts`（在入口分块里）和两个小分块 `demo-resources`（0.9 KB，资源表、企业点的常量和瓦片地址的改写）、`lazily`（0.1 KB）；入口分块 221.1 KB（第二批 219.8 KB）
+- 按需加载的：`mock-backend`（4.9 KB）、`mock-tiles`（36.8 KB）、`industry-stats-mock`（2.2 KB，第一次统计时由 `mock-backend` 加载）、`demo-features`、`buildings.ts`、`enterprises.ts`，统计用的县界走区划定位的 `region-geometry`
+- 数据是资源文件、不内联进 JS：`buildings-*.json` 1.27 MB（gzip 0.49 MB），只有 `buildings.ts` 的分块引用它；`enterprises-*.json` 0.52 MB；县界 `jiangsu-county-*.json` 0.2 MB
+- 这些资源文件在不开 Mock 的构建里同样产出，只是开关关着时不下载（`install.ts` 的动态导入在每种构建里都在）
+
+还没部署到 180:5173 试过。
 
 Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机 dev、`vite preview`、180:5173 的静态产物都能演示：
 
@@ -470,7 +577,7 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 | 属性 | `guid`（180 原值）、`dscs`、`height`、`gbarea`、`farea`（180 原值，不取整）、`cya_guid`（所在产业面的 guid）；没有值的字段不写（180 的 -9999 也算没有值），现在每栋楼这几项都有 |
 | 文件 | `apps/yzt/src/app/demo/buildings.json`，1.27 MB（gzip 0.49 MB）：`source` 记两个资源；`parcels` 是产业面 935 行，`guid`、`cc`、`type`、`farea` 和 `county`（地块的不可达极点落在 `shared/map/boundary/data/jiangsu-county.json` 的哪个县，代码去掉 `156` 前缀；新吴 557、滨湖 103、宿豫 264、如皋 11 块）；`buildings` 是楼，`guid`、`parcel`（产业面的序号）、`dscs`、`height`、`gbarea`、`farea`、`shape`。两张表都按列存、按 guid 排；坐标按 1e-6 度取整，环里存第一个点和后面各点的差、不存闭合点，楼的几何一栋一行 |
 | 校验和还原 | `apps/yzt/src/app/demo/building-data.ts`：校验格式，还原楼的几何（一个面是 Polygon），换成要素的属性 |
-| 生成 | `apps/yzt/tools/demo-buildings/`，照 `tools/demo-enterprises/`：只读 180 不要 token 的接口（同时最多 6 个请求，失败重试 3 次），按 guid 排序；不加 `package.json` 的脚本，在 `apps/yzt` 下运行 `node tools/demo-buildings/cli.ts [--base-url=http://192.168.1.180:18010] [--out=src/app/demo/buildings.json]`，约 5 秒；2026-12-01 重跑过，逐字节相同 |
+| 生成 | `apps/yzt/tools/demo-buildings/`，照 `tools/demo-enterprises/`：只读 180 不要 token 的接口（2026-12-01 晚上起要 token，见"180 上的数据"；同时最多 6 个请求，失败重试 3 次），按 guid 排序；不加 `package.json` 的脚本，在 `apps/yzt` 下运行 `node tools/demo-buildings/cli.ts [--base-url=http://192.168.1.180:18010] [--out=src/app/demo/buildings.json]`，约 5 秒；2026-12-01 重跑过，逐字节相同 |
 | 加载 | `apps/yzt/src/app/demo/buildings.ts`：`?url` 导入，第一次查单体建筑或请求它的瓦片时 `fetch`，同企业点（第 6 步，见"页面里的 Mock"） |
 
 - 高度正好 3.0 米的有 3,225 栋（37%），像是占位值；两层以上的楼每层高度的中位数是 3.50 米，拉伸的层高取 3.5 米。Mock 每栋都有高度，拉伸实际都按高度
@@ -526,10 +633,15 @@ Mock 的统计接口（第 14 步）按第 16、17 项的口径算，应得的�
 ## 要提给后端的
 
 - 瓦片里没有地块的标注点：徽标现在由前端在画面停下后合并各片求位置；有标注点字段或单独的点瓦片可以省掉这一步，资源标注也能每块地一个
-- 没有分组汇总的统计接口
+- 产业统计的汇总接口按 [industry-stats](../modules/industry-stats.md) 的契约做（`GET /api/statistics/industry-space?xzqdm=`，前端只算比例）：区划按几何、用和前端同一份县界（`shared/map/boundary/data/jiangsu-county.json`），地块看不可达极点、企业看点、建筑跟所在地块，不按属性里的 `xzqdm`（新吴区按几何 557 块、按 `xzqdm` 564 块）；认不出的区划代码怎么回、`industries`、`spaces` 的先后契约没写，Mock 回失败信封、按出现的先后
 - 企业点（QY_JY）没有发布到 180；字段名和宿迁、无锡现有的企业点不一致
+- 企业的行业类别 `hylb` 和产业面的产业类型 `type` 里的行业名要完全一样，统计的交叉（每个行业的地块、企业）靠它对上
 - 成立年数（`clnx`）由后端按当天算好给：前端不推算，Mock 按打开页面的这一天算
 - `attr/page` 返回的字段名大小写和瓦片一致：搜索结果在前端用瓦片的过滤表达式筛
 - 企业点要有 `guid`：打开详情、高亮都按它
 - 参保人数、注册资本另给数值字段（纯数字，字符串也行；不带单位和千分位，没有时不写或 null；外币先折成人民币万元）：只有"34人""2,000万(元)"这种原文时分档全部落进"没有值"
-- 建筑没有地上层数字段；建筑没有所在图斑的编号
+- 单体建筑（JDZ）在 180 发布，`dscs`（地上层数）、`height`、`gbarea`、`farea` 填全：180 的城区内房屋建筑面层没有地上层数；面积为 0 是没有值还是真的 0（15.111 的 `cydc_jza` 抽样 43% 是 0）；`height` 正好 3.0 米的占 37%，是不是占位值
+- 每栋楼写上所在产业图斑的 guid（建议 `cya_guid`），按楼的不可达极点落在哪块地判，压在两块地上的约 3%；`attr/page` 按它等值查要快（加索引），一页能取 1000 条（前端取不全时报错，不算半份）
+- `cydc_` 前缀的资源能不能用 `attr/page`、`scope/geojson` 按 guid 查：现在能查详情的前缀只有 `bgdc_`、`csxhjctb_`
+- 设计时有一次实测"城区内房屋建筑面层 2021 年在资源树里、`attr/page` 是 0 条"，没有复测
+- 2026-12-01 晚上起不带 token 的瓦片、资源树、`attr/page`、`scope/geojson` 都回 401，是不是有意收紧的（见"180 上的数据"）
