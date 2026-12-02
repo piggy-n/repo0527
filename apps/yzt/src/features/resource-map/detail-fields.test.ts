@@ -2,9 +2,16 @@
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
 import { detailCodes, detailSpecOf, type DetailSpec } from './detail-fields';
-import { type FilterField, filterFieldsOf, registeredFilterField } from './filter-fields';
+import {
+  type FilterField,
+  filterFieldsOf,
+  type FilterRegistrationsOf,
+  rangeFieldOf,
+  registeredFieldOf,
+  registeredFilterField
+} from './filter-fields';
 import { overlayFieldOf } from './legend';
-import { STATUS_FIELD } from './test-filter-fields';
+import { STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
 
 // 2026-11 探查到的属性（probe:resource-classes 的属性抽样，瓦片里也都有）
 const INDUSTRY_PROPERTIES = [
@@ -134,6 +141,31 @@ function alertFilterProblems(code: string, spec: DetailSpec, field: FilterField 
   return spec.alert.values.filter(value => !keys.has(value)).map(value => `${code}：警示条的取值 ${value} 不在过滤字段里`);
 }
 
+// 警示条只认整个取值相等的字符串：属性登记成多值字段（过滤、叠加按"包含"）或数值分档时，几处对不上
+function alertFieldProblems(code: string, spec: DetailSpec, registrationsOf?: FilterRegistrationsOf): string[] {
+  if (!spec.alert) {
+    return [];
+  }
+  const { field } = spec.alert;
+  if (rangeFieldOf(code, field, registrationsOf)) {
+    return [`${code}.${field}：警示条只认字符串，不能登记在数值分档的字段上`];
+  }
+  return registeredFieldOf(code, field, registrationsOf)?.separator === undefined
+    ? []
+    : [`${code}.${field}：警示条只认整个取值，不能登记在多值字段上`];
+}
+
+// 测试的过滤登记：单值的状态、多值的标签、数值分档的人数
+const registrationsOf: FilterRegistrationsOf = () => [STATUS_FIELD, TAG_FIELD, STAFF_FIELD];
+
+// 只有一个字段、警示条登记在它上面
+const alertOn = (field: string): DetailSpec => ({
+  title: [],
+  category: [],
+  fields: [{ field }],
+  alert: { field, values: ['甲'] }
+});
+
 describe('detailSpecOf', () => {
   it('没登记的资源为 null', () => {
     expect(detailSpecOf('bgdc_dltb')).toBeNull();
@@ -221,18 +253,31 @@ describe('detailSpecOf', () => {
     ]);
   });
 
-  // 警示条、过滤、置灰用同一组取值：属性能过滤时，警示条的取值都要是过滤字段的取值（属性到过滤字段的查法同叠加项）
-  it('警示条的字段能过滤时，取值都在过滤字段的取值里', () => {
+  // 警示条、过滤、置灰用同一组取值：属性能过滤时，警示条的取值都要是过滤字段的取值（属性到过滤字段的查法同叠加项），
+  // 字段不是多值字段、数值分档
+  it('警示条的字段能过滤时，取值都在过滤字段的取值里，字段是单值的取值字段', () => {
     const problems = detailCodes().flatMap(code => {
       const spec = required(detailSpecOf(code), `${code} 的登记`);
       if (!spec.alert) {
         return [];
       }
       const fieldId = overlayFieldOf(code, spec.alert.field);
-      return alertFilterProblems(code, spec, filterFieldsOf(code).find(({ id }) => id === fieldId));
+      const field = filterFieldsOf(code).find(({ id }) => id === fieldId);
+      return alertFilterProblems(code, spec, field).concat(alertFieldProblems(code, spec));
     });
 
     expect(problems).toStrictEqual([]);
+  });
+
+  it('和过滤字段对照的检查能查出登记在多值字段、数值分档上的警示条；单值字段、不能过滤的属性不报', () => {
+    expect(alertFieldProblems('test_wrong', alertOn('tags'), registrationsOf)).toStrictEqual([
+      'test_wrong.tags：警示条只认整个取值，不能登记在多值字段上'
+    ]);
+    expect(alertFieldProblems('test_wrong', alertOn('staff'), registrationsOf)).toStrictEqual([
+      'test_wrong.staff：警示条只认字符串，不能登记在数值分档的字段上'
+    ]);
+    expect(alertFieldProblems('test_wrong', alertOn('state'), registrationsOf)).toStrictEqual([]);
+    expect(alertFieldProblems('test_wrong', alertOn('name'), registrationsOf)).toStrictEqual([]);
   });
 
   it('和过滤字段对照的检查能查出不在里面的取值；属性不能过滤时不查', () => {

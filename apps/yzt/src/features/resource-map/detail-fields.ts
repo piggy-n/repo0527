@@ -30,7 +30,7 @@ export interface DetailField {
 export interface DetailAlert {
   /** 属性名，小写，要在 fields 里（叫法用登记的） */
   readonly field: string;
-  /** 命中的取值：整个取值相等的字符串才算，同叠加项 */
+  /** 命中的取值：整个取值相等的字符串才算，同不写分隔符的叠加项；字段不能是多值字段、数值分档 */
   readonly values: readonly string[];
 }
 
