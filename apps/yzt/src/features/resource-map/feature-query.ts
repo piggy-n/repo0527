@@ -274,7 +274,7 @@ const groundPicker =
  * 点击时就定下每个资源怎样识别（ADR 0047、0048 第 2 节）：屏幕上的查询、拾取都在这里同步做完，之后查后端只用地理范围，
  * 地图移动不影响结果。资源从上到下，遇到渲染要素的结果或范围太复杂时停下（下面的资源不会用到，同框选）；
  * 既没有渲染要素、又不能查后端或拾取不到范围的资源不在结果里。
- * 有区划范围时（ADR 0051 第 3 节）：点击位置不在区划里为 null，不识别；线、点的容差框先和区划求交。
+ * 有区划范围时（ADR 0051 第 3 节）：点击位置不在区划里为 null，不识别；线、点的容差框先和区划求交，点的渲染要素只看点本身在不在区划里。
  * 三维里点到模型上时（ADR 0157 的规则甲）：画在模型下面的资源查模型脚下，命中点正下方的地面投影回屏幕，渲染要素、容差框都围着
  * 这一点；画在模型上面的资源（ADR 0161）按鼠标下的地面识别，围着点击位置。四角都只打地面；模型本身永远不是结果。
  * 区划遮罩一直盖在模型上面（ADR 0161）：鼠标下的地面（只打地面的拾取）在区划外就是点在遮罩上，整次不识别；在区划里时，
@@ -339,7 +339,7 @@ export function planIdentify(
     const pixelSize = pixelSizes.get(anchor) ?? once(() => pixelSizeAt(anchor.at, pick));
     pixelSizes.set(anchor, pixelSize);
     const tolerance = PICK_TOLERANCES[type];
-    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集
+    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）
     const square = tolerance > 0 ? screenBoxPolygon(toleranceBox(anchor.at, tolerance), pick) : null;
     const area = scope && (tolerance === 0 ? scope : square && clipToScope(square, scope));
     const created: ClickArea = {
@@ -374,7 +374,9 @@ export function planIdentify(
     // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片；
     // 小标图层上的要素按到小标的距离算
     const mark = type === 'circle' ? markOf(target) : null;
-    const candidates = renderedCandidates(target, withinScope(features, area), feature =>
+    // 有区划时点只看点本身在不在区划里：点改大、小标离点远了，点本身可能在容差框外，离得多远由下面按画出的形状算
+    const shown = withinScope(features, type === 'circle' ? scope : area);
+    const candidates = renderedCandidates(target, shown, feature =>
       mark
         ? markScreenDistance(feature, mark, anchor, project, overlayIdOfLayer(code, feature.layerId))
         : screenDistance(feature.geometry, anchor, project)

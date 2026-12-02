@@ -557,6 +557,12 @@ const STARRED_XL_MARK: PointMarkOf = (_, overlay) =>
     ? { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [15.4, -15.4] }
     : { shape: 'circle', iconSize: 3.6, strokeWidth: 1 };
 
+// M 档的圆点在 16 级半径 6、描边 1；叠加项 starred 的小标同上，锚点在 [7, -7]
+const STARRED_M_MARK: PointMarkOf = (_, overlay) =>
+  overlay === 'starred'
+    ? { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [7, -7] }
+    : { shape: 'circle', iconSize: 1.5, strokeWidth: 1 };
+
 // 公用设施点：离点击位置 30 像素的点
 const POINTS = targetOf('csxhjctb_gyssp', 2025);
 const FAR: Point = { type: 'Point', coordinates: [30, 0] };
@@ -1576,6 +1582,26 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     expect(task?.kind === 'rendered' && task.candidates.map(({ guid: id, distance }) => [id, distance])).toStrictEqual([
       [guid('a'), 4]
     ]);
+  });
+
+  it('点只看点本身在不在区划里：画出的点、小标伸出了容差框照样选中；点在区划外时，点在伸进区划的部分上不算', () => {
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const at: Point = { type: 'Point', coordinates: [0.5, 0.5] };
+    const { view } = scopedView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]);
+    const pick = (mark: PointMarkOf, x: number, y: number) =>
+      candidateSummary(planIdentify([POINTS], { x, y }, 16, view, SCOPE, () => mark)?.[0]);
+
+    // 点在 (50, 50)：XL 小标的中心、XL 点离中心 12 像素的边、M 档小标的上尖，横向或竖向都离点超过 10 像素
+    expect(pick(STARRED_XL_MARK, 65.4, 34.6)).toStrictEqual([['a', 0]]);
+    expect(pick(STARRED_XL_MARK, 62, 50)).toStrictEqual([['a', 0]]);
+    expect(pick(STARRED_M_MARK, 57, 39)).toStrictEqual([['a', 0]]);
+
+    // 点在区划外的 (105, 50)，XL 的点伸进区划 9 像素
+    const outside: Point = { type: 'Point', coordinates: [1.05, 0.5] };
+    const beyond = scopedView([onPointLayer(POINTS.sourceId, 'b', outside)]).view;
+    expect(planIdentify([POINTS], { x: 95, y: 50 }, 16, beyond, SCOPE, () => STARRED_XL_MARK)).toStrictEqual([]);
+    expect(candidateSummary(planIdentify([POINTS], { x: 95, y: 50 }, 16, beyond, null, () => STARRED_XL_MARK)?.[0]))
+      .toStrictEqual([['b', 0]]);
   });
 
   it('查后端时：线用容差框和区划的交集（整理过的几何），面仍用点击位置', () => {
