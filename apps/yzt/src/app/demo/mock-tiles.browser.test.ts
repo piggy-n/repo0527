@@ -100,6 +100,7 @@ async function demoCatalog(): Promise<ResourceCatalog> {
   const adapter = createDemoAdapter({
     enterprises: loadDemoEnterprises,
     buildings: loadDemoBuildings,
+    districtCodeAt: () => Promise.reject(new Error('不该判断所在的区县')),
     fallback: treeOnly
   });
   configureHttp({ mock: { adapter, mapUrl: DEMO_HTTP_MOCK.mapUrl } });

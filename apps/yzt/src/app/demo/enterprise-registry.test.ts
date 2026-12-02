@@ -313,6 +313,7 @@ describe('企业点的搜索（经 Mock 的接口，真实的 Mock 数据）', (
     const adapter = createDemoAdapter({
       enterprises: () => Promise.resolve(enterprises),
       buildings: () => Promise.reject(new Error('不该读单体建筑的数据')),
+      districtCodeAt: () => Promise.reject(new Error('不该判断所在的区县')),
       fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
     });
     configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });

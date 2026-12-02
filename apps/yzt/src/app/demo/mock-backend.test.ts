@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { z } from 'zod';
 import {
   fetchFeatureDetail,
+  fetchIndustryStats,
   fetchResourceTree,
   queryFeatureAttributes,
   queryFeaturesAt,
@@ -21,6 +22,7 @@ import type { DemoBuildings } from './building-data';
 import { DEMO_BUILDING_RESOURCE, DEMO_ENTERPRISE_RESOURCE, demoTileUrl } from './demo-resources';
 import type { DemoEnterprise } from './enterprise-data';
 import { DEMO_ENTERPRISE_CODE } from './enterprise-resource';
+import type { DistrictCodeAt } from './industry-stats-mock';
 import {
   createDemoAdapter,
   DEMO_BUILDING_NODE,
@@ -61,6 +63,9 @@ const recordsOn = (parcel: string) =>
   queryRelatedRecords(BUILDING_LAYER, 'cya_guid', parcel).catch((error: unknown) =>
     error instanceof ApiError ? error.message : error
   );
+
+// 经接口函数取产业统计；失败时结果是错误，断言时看得到原因
+const statsOrError = (xzqdm: string) => fetchIndustryStats(xzqdm).catch((error: unknown) => error);
 
 const layersOf = (body: unknown) =>
   z
@@ -231,13 +236,17 @@ describe('pageOf', () => {
 describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）', () => {
   let enterprises: () => Promise<readonly DemoEnterprise[]>;
   let buildings: () => Promise<DemoBuildings>;
+  let districtCodeAt: DistrictCodeAt;
 
   beforeEach(() => {
     enterprises = () => Promise.resolve(TEST_ENTERPRISES);
     buildings = () => Promise.resolve(TEST_BUILDINGS);
+    // 测试数据里东经 119 度以东的是新吴区，以西的是宿豫区
+    districtCodeAt = vi.fn<DistrictCodeAt>(([lng]) => Promise.resolve(lng > 119 ? '320214' : '321311'));
     const adapter = createDemoAdapter({
       enterprises: () => enterprises(),
       buildings: () => buildings(),
+      districtCodeAt: lngLat => districtCodeAt(lngLat),
       fallback: getAdapter(['xhr', 'fetch'])
     });
     configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });
@@ -374,6 +383,65 @@ describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）'
     ]);
   });
 
+  it('产业统计经接口函数按区划汇总、回显区划代码：区县、市（按区县代码的前四位）、全省、没有产业用地的市', async () => {
+    const [district, city, province, empty] = await Promise.all(
+      ['320214', '320200', '320000', '320100'].map(statsOrError)
+    );
+
+    const wuxi = {
+      year: 2026,
+      parcels: { count: 1, area: 20_000 },
+      enterprises: 3,
+      buildings: { count: 2, floorArea: 22_000 },
+      industries: [{ name: '通用设备制造业', parcels: 1, area: 20_000, enterprises: 3 }],
+      spaces: [{ code: '060101', parcels: 1, area: 20_000, buildings: 2, floorArea: 22_000, footprint: 4000 }]
+    };
+
+    expect(district).toStrictEqual({ ...wuxi, xzqdm: '320214' });
+    expect(city).toStrictEqual({ ...wuxi, xzqdm: '320200' });
+    expect(province).toMatchObject({
+      xzqdm: '320000',
+      parcels: { count: 2, area: 40_000 },
+      enterprises: 4,
+      buildings: { count: 3, floorArea: 24_000 }
+    });
+    expect(empty).toStrictEqual({
+      year: 2026,
+      xzqdm: '320100',
+      parcels: { count: 0, area: 0 },
+      enterprises: 0,
+      buildings: { count: 0, floorArea: 0 },
+      industries: [],
+      spaces: []
+    });
+  });
+
+  it('企业所在的区县第一次统计时判断一次，之后共用', async () => {
+    const found = [await statsOrError('320214'), await statsOrError('321311')];
+
+    expect(found.map(stats => (stats instanceof Error ? stats.message : 'ok'))).toStrictEqual(['ok', 'ok']);
+    expect(districtCodeAt).toHaveBeenCalledTimes(TEST_ENTERPRISES.length);
+  });
+
+  it('区划目录里没有的代码回失败信封，不读数据', async () => {
+    enterprises = unread('企业点');
+    buildings = unread('单体建筑');
+
+    const failed = await Promise.all(
+      ['329999', '32021', ''].map(xzqdm =>
+        fetchIndustryStats(xzqdm).catch((error: unknown) =>
+          error instanceof ApiError ? [error.kind, error.message] : error
+        )
+      )
+    );
+
+    expect(failed).toStrictEqual([
+      ['business', 'Mock 不认识的区划代码：329999'],
+      ['business', 'Mock 不认识的区划代码：32021'],
+      ['business', 'Mock 不认识的区划代码：']
+    ]);
+  });
+
   it('别的资源、别的接口交给默认的适配器，照常请求后端', async () => {
     const seen: string[] = [];
     server.use(
@@ -420,12 +488,35 @@ describe('createDemoAdapter 的取消', () => {
         return Promise.resolve(TEST_ENTERPRISES);
       },
       buildings: unread('单体建筑'),
+      districtCodeAt: unread('区县'),
       fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
     });
     const config = {
       url: '/api/query/attr/page',
       method: 'get',
       params: { layerCode: LAYER },
+      signal: controller.signal,
+      headers: new AxiosHeaders()
+    };
+
+    await expect(adapter(config)).rejects.toBeInstanceOf(CanceledError);
+  });
+
+  it('产业统计算完时请求已经取消：同样以 CanceledError 结束', async () => {
+    const controller = new AbortController();
+    const adapter = createDemoAdapter({
+      enterprises: () => {
+        controller.abort();
+        return Promise.resolve(TEST_ENTERPRISES);
+      },
+      buildings: () => Promise.resolve(TEST_BUILDINGS),
+      districtCodeAt: () => Promise.resolve('320214'),
+      fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
+    });
+    const config = {
+      url: '/api/statistics/industry-space',
+      method: 'get',
+      params: { xzqdm: '320214' },
       signal: controller.signal,
       headers: new AxiosHeaders()
     };

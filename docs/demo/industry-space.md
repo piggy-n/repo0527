@@ -388,6 +388,7 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
   - `GET /resource-map/base/tree`：先用默认的适配器取真实的树，按表依次插入，插在"插在后面"一列第一个找到的资源最后一条的后面（后端按"图层 × 年份"逐条返回），都找不到的不插；树里已经有某个编码时只跳过它、在控制台警告，后面的照样插（真实的树里有了企业点，单体建筑仍插在它后面）
   - `GET /api/query/attr/page`，`layerCode` 是表里的瓦片集时：只认这个资源的字段（见下表）和 AND（单引号写两次），没有条件是全部；别的字段、别的写法回失败信封 `{ code: 500, msg }`；分页结构同 PageHelper（字段照 180 的 attr/page）
   - `GET /api/query/scope/geojson`：按同样的条件回 `[{ guid, geom }]`，`geom` 是点或面的 GeoJSON 字符串（楼是完整的几何，详情的定位、选中高亮用）；`scope/geojson/page` 回失败信封"Mock 没有实现企业点的范围查询"（单体建筑同样）：二维、三维的点选和框选都用渲染要素，不走它，误用时暴露出来
+  - `GET /api/statistics/industry-space?xzqdm=`（第三批第 14 步）：产业统计，带信封 `{ code: 200, msg, data }`，`data` 照 [industry-stats](../modules/industry-stats.md) 的契约，用产业面、单体建筑、企业点的数据当场汇总（见"统计应得的数"）；区划目录里没有的代码回失败信封"Mock 不认识的区划代码：…"。汇总的模块 `industry-stats-mock.ts` 在第一次统计时才加载（`lazily.ts`，从 `install.ts` 抽出来共用）
   - 其余请求交给 `getAdapter(['xhr', 'fetch'])`，进度和取消照常；数据读到时请求已经取消的，以 `CanceledError` 结束
 - `mock-tiles.ts`（MapLibre 的自定义协议 `yzt-demo://tiles/<瓦片集>/<z>/<x>/<y>`）：`mapUrl` 把表里各瓦片集的 `/api/tiles/<瓦片集>/{z}/{x}/{y}.pbf` 改成这个地址；协议在主线程用 `@maplibre/geojson-vt` 切、`@maplibre/vt-pbf` 编码（Worker 里的请求由 MapLibre 转回主线程），每个瓦片集一个索引，第一次请求它的瓦片时读自己的数据、建索引，读不到时下一块重读；图层名用 `sourceLayerOf`，z0～15（`SOURCE_MAXZOOM`），没有要素的瓦片是 0 字节，跟着瓦片的取消信号。单体建筑设计时用 node 实测：建索引约 30 毫秒，新吴区一带 z10 一块约 2,300 个面、11 毫秒，z12 约 5 毫秒，z7 只剩 8 个面（小的被丢掉）。协议由地图页的运行时（`map-runtime-provider.ts` 的 `withRuntimeLoader`）在创建地图之前注册，对整个页面生效
 - 数据：`enterprises.json`、`buildings.json` 各用 `?url` 导入、`fetch` 读（`enterprises.ts`、`buildings.ts`），接口和瓦片共用一份；成立年数按打开页面的这一天算；单体建筑约 1.27 MB（gzip 0.49 MB），第一次查单体建筑或请求它的瓦片时才下载
@@ -500,6 +501,14 @@ Mock 的统计接口（第 14 步）按第 16、17 项的口径算，应得的�
 - 全省的建筑面积构成：工业 2,539.3 万平方米（90.6%）、研发设计 178.7（6.4%）、仓储 84.5（3.0%）；宿迁没有研发设计空间
 - 行业 47 个，全额计入后相加是总面积的 112.7%；按用地面积的前三：计算机电子 132 块 669.0 公顷 620 家、通用设备 175 块 442.2 公顷 407 家、专用设备 134 块 369.8 公顷 320 家
 - 层数收回只改楼落在哪一档，不改这些数
+
+第 14 步（2026-12-02）按这些口径实现了 Mock 的统计接口，上面的数全部对上：
+
+- `apps/yzt/src/app/demo/industry-stats-mock.ts`：`industryStatsOf(xzqdm, 数据)` 汇总一个区划，`createIndustryStats` 是 Mock 后端用的、按区划代码取数的函数。地块的区县用 `buildings.json` 里存的 `county`；企业的区县第一次统计时对 3,500 个点各判断一次、之后共用（判断失败时下次重判），用的是区划定位那个加载器（`sharedRegionBoundaryLoader().districtCodeAt`），同一份县界、同一次解析；楼跟着所在的地块。全省是全部数据，市按区县代码的前四位，区县按代码相等；年份写 2026（演示资源表里的年份，产业面、企业点、单体建筑都是这一年）；`industries`、`spaces` 按出现的先后，排序是前端的事
+- Mock 后端：`createDemoAdapter` 多一个必填的 `districtCodeAt`，`install.ts` 交给它的函数在第一次判断时才动态导入 `shared/map/region/region-geometry`（不让登录页提前加载）；用不到统计的测试传一个"判断了就报错"的函数
+- 测试：`industry-stats-mock.test.ts` 先用手写的三块地、四栋楼、五家企业核对口径（"/"拆开、去空白、同一块地去重、全额计入，没有占地面积的地块不算面积和基底，只数正常经营的企业，只有企业的行业，不在任何区县里的企业只算进全省，市按前四位，没有数据的区划都是 0，区划目录里没有的代码为 null）；再用 Mock 的真实数据和县界对上面的表（按面板的写法比，10 个区划）、各区划不分登记状态的企业数（3,500 / 2,129 / 1,902 / 227 / 1,371 / 0 / 0）、全省的构成、行业 47 个和前三，以及每个市、区县的结果都合契约、市是它各区县的和、各市加起来是全省。`mock-backend.test.ts` 经 `fetchIndustryStats` 查区县、市、全省和没有产业用地的市，区县只判断一次，认不出的代码回失败信封、不读数据，算完时已经取消的以取消结束
+- 用一个临时的浏览器测试照生产的安装走过一遍（动态导入、下载 `buildings.json`、`enterprises.json` 和县界）：第一次统计约 0.33 秒，之后约 4 毫秒
+- 和设计的不同：县界不另外读文件，用区划定位的加载器；汇总的模块按需加载；认不出的区划代码回失败信封（设计没写）
 
 ## 要提给后端的
 

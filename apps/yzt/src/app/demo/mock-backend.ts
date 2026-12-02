@@ -13,15 +13,18 @@ import {
   type DemoResource,
   demoResourceOf
 } from './demo-resources';
+import type { DistrictCodeAt } from './industry-stats-mock';
+import { lazily } from './lazily';
 
-// 演示的 Mock 后端（docs/demo/industry-space.md）：axios 的适配器，只回答演示资源表里的资源的几个接口，其余交给默认的适配器。
-// 资源树先取真实的再按表插入；属性、几何查询只认前端会发的条件，认不出的回失败信封，误用时暴露出来
+// 演示的 Mock 后端（docs/demo/industry-space.md）：axios 的适配器，只回答演示资源表里的资源的几个接口和产业统计，
+// 其余交给默认的适配器。资源树先取真实的再按表插入；属性、几何查询只认前端会发的条件，认不出的回失败信封，误用时暴露出来
 
 const TREE_URL = '/resource-map/base/tree';
 const ATTRIBUTES_URL = '/api/query/attr/page';
 const GEOMETRIES_URL = '/api/query/scope/geojson';
 const PAGED_GEOMETRIES_URL = '/api/query/scope/geojson/page';
 const QUERY_URLS: ReadonlySet<string> = new Set([ATTRIBUTES_URL, GEOMETRIES_URL, PAGED_GEOMETRIES_URL]);
+const STATISTICS_URL = '/api/statistics/industry-space';
 
 // PageHelper 的默认页大小、导航页数
 const DEFAULT_PAGE_SIZE = 10;
@@ -237,14 +240,31 @@ function routeOf(config: InternalAxiosRequestConfig): string | null {
   return (config.method ?? 'get').toLowerCase() === 'get' && config.url?.startsWith('/') ? config.url : null;
 }
 
+const statisticsParamsSchema = z.looseObject({ xzqdm: z.string() });
+
 export interface DemoBackendOptions extends DemoData {
+  /** 产业统计判断企业在哪个区县 */
+  readonly districtCodeAt: DistrictCodeAt;
   /** 不归 Mock 的请求交给它，进度和取消照常 */
   readonly fallback: AxiosAdapter;
 }
 
-/** Mock 后端的适配器：各资源的数据在第一次查它时才读 */
-export function createDemoAdapter({ fallback, ...data }: DemoBackendOptions): AxiosAdapter {
+/** Mock 后端的适配器：各资源的数据在第一次查它时才读，产业统计的汇总在第一次统计时才加载 */
+export function createDemoAdapter({ fallback, districtCodeAt, ...data }: DemoBackendOptions): AxiosAdapter {
   const sources = demoFeatureSources(data);
+  const statistics = lazily(() =>
+    import('./industry-stats-mock').then(({ createIndustryStats }) => createIndustryStats({ ...data, districtCodeAt }))
+  );
+
+  // 带信封，同后端的统计接口；区划目录里没有的代码回失败信封
+  const answerStatistics = async (config: InternalAxiosRequestConfig): Promise<unknown> => {
+    const xzqdm = statisticsParamsSchema.safeParse(config.params ?? {}).data?.xzqdm ?? '';
+    const stats = await (await statistics())(xzqdm);
+    if (config.signal?.aborted) {
+      throw new CanceledError(undefined, undefined, config);
+    }
+    return stats ? { code: 200, msg: '操作成功', data: stats } : failure(`Mock 不认识的区划代码：${xzqdm}`);
+  };
 
   const answer = async (
     config: InternalAxiosRequestConfig,
@@ -281,6 +301,9 @@ export function createDemoAdapter({ fallback, ...data }: DemoBackendOptions): Ax
     if (route === TREE_URL) {
       const response = await fallback(config);
       return { ...response, data: withDemoResources(tryJson(response.data)) };
+    }
+    if (route === STATISTICS_URL) {
+      return respond(config, await answerStatistics(config));
     }
     const params = queryParamsSchema.safeParse(config.params ?? {});
     const resource = params.success ? demoResourceOf(params.data.layerCode ?? '') : undefined;

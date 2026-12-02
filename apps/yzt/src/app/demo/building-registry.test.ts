@@ -319,6 +319,7 @@ describe('产业面挂接单体建筑', () => {
     const adapter = createDemoAdapter({
       enterprises: () => Promise.reject(new Error('不该读企业点的数据')),
       buildings: () => Promise.resolve(data),
+      districtCodeAt: () => Promise.reject(new Error('不该判断所在的区县')),
       fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
     });
     configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });

@@ -3,27 +3,12 @@ import { appConfig } from '@/shared/config/app-config';
 import type { HttpHooks, HttpMock } from '@/shared/http/configure';
 import type { DemoData } from './demo-features';
 import { DEMO_TILE_PROTOCOL, demoTileUrl } from './demo-resources';
+import type { DistrictCodeAt } from './industry-stats-mock';
+import { lazily } from './lazily';
 import type { DemoTileProtocol } from './mock-tiles';
 
 // 演示的 Mock 的安装（docs/demo/industry-space.md）：开关 VITE_DEMO_MOCK 打开时由 app 调用。
 // 这里是一层薄壳，跟着 app/http.ts 进入口包；Mock 的处理函数、编码器和数据都在第一次用到时动态导入
-
-// 第一次调用时加载，之后共用；加载失败时下次重新加载
-function lazily<T>(load: () => Promise<T>): () => Promise<T> {
-  let loading: Promise<T> | undefined;
-  return () => {
-    if (!loading) {
-      const started = load();
-      loading = started;
-      started.catch(() => {
-        if (loading === started) {
-          loading = undefined;
-        }
-      });
-    }
-    return loading;
-  };
-}
 
 // 各资源的数据由用到它的接口或瓦片第一次读，接口和瓦片共用
 const DEMO_DATA: DemoData = {
@@ -31,10 +16,16 @@ const DEMO_DATA: DemoData = {
   buildings: () => import('./buildings').then(({ loadDemoBuildings }) => loadDemoBuildings())
 };
 
+// 产业统计判断企业在哪个区县：用区划定位的那份县界，第一次统计时才加载
+const districtCodeAt: DistrictCodeAt = lngLat =>
+  import('@/shared/map/region/region-geometry').then(({ sharedRegionBoundaryLoader }) =>
+    sharedRegionBoundaryLoader().districtCodeAt(lngLat)
+  );
+
 // 不归 Mock 的请求交给浏览器的默认适配器，进度和取消照常
 const backendAdapter = lazily(() =>
   import('./mock-backend').then(({ createDemoAdapter }) =>
-    createDemoAdapter({ ...DEMO_DATA, fallback: getAdapter(['xhr', 'fetch']) })
+    createDemoAdapter({ ...DEMO_DATA, districtCodeAt, fallback: getAdapter(['xhr', 'fetch']) })
   )
 );
 
