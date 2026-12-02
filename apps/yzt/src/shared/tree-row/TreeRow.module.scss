@@ -135,3 +135,8 @@
   background-color: var(--color-danger-bg-solid);
   color: var(--color-danger);
 }
+
+// 保存中的转圈用主色，和按钮悬停时一样
+.busy {
+  color: var(--color-primary);
+}

@@ -41,6 +41,10 @@ interface Backend {
   transferTrees: (string | null)[];
   transfers: { contentType: string | undefined; id: string | null; codes: string | null }[];
   holdTransfer?: Promise<void>;
+  // 整表保存（查询配置改字段名称）：收到的 query 和每个字段的名称、备注；成功后读取按它给名称
+  structs: { query: string; names: (string | null)[]; remark: unknown }[];
+  holdStruct?: Promise<void>;
+  renamed: Map<string, string | null>;
 }
 
 // 产物测试只使用本地接口样本，不导入源码，也不读写真实业务数据
@@ -49,7 +53,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], counts: [], imports: [], detailYear: 2025, imported: false,
-      empty: new Set(['三区三线', '永久基本农田']), transferTrees: [], transfers: [] };
+      empty: new Set(['三区三线', '永久基本农田']), transferTrees: [], transfers: [], structs: [], renamed: new Map() };
     const enabled = new Map<string, string>();
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
@@ -171,7 +175,9 @@ const test = base.extend<{ resourceBackend: Backend }>({
           year: backend.detailYear, submit_unit: '江苏省基础地理信息中心', layerName: 'DLTB', layerCode: 'LAYER',
           elementType: '其他', layerRecord: 29307, coordinate: 'Geodetic Coordinate System 2000 (EPSG:4490)',
           attributes: backend.emptyAttributes ? [] : Array.from({ length: 33 }, (_, index) => ({
-            attrId: index === 0 ? null : `attribute-${index}`, name: index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
+            attrId: index === 0 ? null : `attribute-${index}`, name: backend.renamed.has(`FIELD_${index}`)
+              ? backend.renamed.get(`FIELD_${index}`) ?? null
+              : index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
             code: `FIELD_${index}`, fieldType: index === 0 ? 'Long' : 'String', fieldLength: '100', year: 2025,
             remark: index === 0 ? '必须保留的备注' : null
           })) };
@@ -191,6 +197,15 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         backend.imported = !fail;
         data = { unknown: '测试响应，不解释数量或部分成功' };
+      } else if (endpoint === '/resource-management/layer/edit-struct' && request.method() === 'PUT') {
+        const attributes = request.postDataJSON() as { code: string; name: string | null; remark?: unknown }[];
+        backend.structs.push({ query: url.search, names: attributes.map(item => item.name), remark: attributes[0]?.remark });
+        await backend.holdStruct;
+        fail = backend.failWrite;
+        if (!fail) {
+          attributes.forEach(item => backend.renamed.set(item.code, item.name));
+        }
+        data = null;
       } else if (endpoint === '/resource-management/select/tree') {
         backend.transferTrees.push(url.searchParams.get('id'));
         data = transferTree();
@@ -783,53 +798,106 @@ test('查看只读：头部只有返回，没有编辑、导入和输入框；�
   expect(resourceBackend.statuses).toEqual([]);
 });
 
-test('查询配置编辑时头部原位换成取消编辑、保存，没有返回；未保存时切目录、取消编辑和路由离开都确认', async ({ page }) => {
+test('查询配置每行即时生效：头部只有返回；开关立即保存、切目录不确认；改成下拉先选字典，取消不变', async ({ page }) => {
   await enter(page);
   await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
   const panel = page.locator('[data-query-config]');
   const header = panel.locator('header');
   await expect(panel.locator('.el-table__row')).toHaveCount(33);
-  await expect(header.getByRole('button')).toHaveText(['返回', '编辑']);
-  const modify = await header.getByRole('button', { name: '编辑', exact: true }).boundingBox();
-  await header.getByRole('button', { name: '编辑', exact: true }).click();
-  // 保存占住「编辑」原来的位置（右边缘对齐），头部没有返回，焦点在取消编辑
-  await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
-  await expect(header.getByRole('button', { name: '取消编辑', exact: true })).toBeFocused();
-  const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
-  expect(Math.abs(save!.x + save!.width - modify!.x - modify!.width)).toBeLessThanOrEqual(1);
+  await expect(header.getByRole('button')).toHaveText(['返回']);
   await expect(panel.locator('footer')).toHaveCount(0);
   const firstSwitch = panel.locator('.el-table__row').first().getByRole('switch');
   await expect(firstSwitch).toBeChecked();
   await panel.locator('.el-table__row').first().locator('.el-switch').click();
-  const dialog = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
-  await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toContainText('土地资源');
-  await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
-  await header.getByRole('button', { name: '取消编辑', exact: true }).click();
-  await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
   await expect(firstSwitch).not.toBeChecked();
-  await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
-  await page.getByRole('link', { name: '文件管理', exact: true }).click();
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: '继续编辑', exact: true }).click();
-  await expect(page).toHaveURL(/\/resource-management$/);
-  // 放弃后退出编辑，焦点回到「编辑」，开关恢复
-  await header.getByRole('button', { name: '取消编辑', exact: true }).click();
-  await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
-  await expect(header.getByRole('button')).toHaveText(['返回', '编辑']);
-  await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
-  await expect(firstSwitch).toBeChecked();
-  // 再次编辑后切目录并放弃，回到水资源的列表
-  await header.getByRole('button', { name: '编辑', exact: true }).click();
-  await panel.locator('.el-table__row').first().locator('.el-switch').click();
+  // 没有草稿：切目录直接走，回来再打开仍是改过的
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
-  await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
   await expect(page.locator('h2').filter({ hasText: '水资源' })).toBeVisible();
   await expect(panel).toHaveCount(0);
+  await page.locator('.el-tree').getByText('土地资源', { exact: true }).click();
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  await expect(firstSwitch).not.toBeChecked();
+  // 改成下拉时先选字典；还没有字典，取消后仍是输入框
+  const second = panel.locator('.el-table__row').nth(1);
+  await second.locator('.el-select').click();
+  await page.getByRole('option', { name: '下拉单选', exact: true }).click();
+  const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
+  await expect(pick).toBeVisible();
+  await expect(pick.getByRole('button', { name: '解除关联', exact: true })).toHaveCount(0);
+  await expect(pick.getByRole('button', { name: '确定关联', exact: true })).toBeDisabled();
+  await pick.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(pick).toBeHidden();
+  await expect(second.locator('.el-select')).toContainText('输入框');
+  await expect(second.locator('.el-tag')).toHaveText('未关联');
 });
 
-test('详情加载、错误重试和空属性结构；查询配置加载中不能编辑、不显示导入', async ({ page, resourceBackend }) => {
+test('字段名称行内改：回车整表提交（只换名称、别的字段带回），保存中转圈、导入不能点；失败提示并恢复；Esc 不提交', async ({ page, resourceBackend }, testInfo) => {
+  await enter(page);
+  await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
+  const panel = page.locator('[data-query-config]');
+  await expect(panel.locator('.el-table__row')).toHaveCount(33);
+  const row = panel.locator('.el-table__row').nth(1);
+  // 编辑按钮平时藏着（透明度在按钮外面包的那层上），悬停这一行才出现
+  const edit = row.getByRole('button', { name: '编辑属性名称1的名称', exact: true });
+  const wrapper = edit.locator('xpath=../..');
+  await page.mouse.move(0, 0);
+  await expect(wrapper).toHaveCSS('opacity', '0');
+  await row.hover();
+  await expect(wrapper).toHaveCSS('opacity', '1');
+  await settleAnimations(page);
+  await row.screenshot({ path: testInfo.outputPath('query-config-name-hover.png') });
+
+  let release!: () => void;
+  resourceBackend.holdStruct = new Promise<void>(resolve => { release = resolve; });
+  await edit.click();
+  const input = row.getByRole('textbox', { name: 'FIELD_1的字段名称', exact: true });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('属性名称1');
+  await settleAnimations(page);
+  await row.screenshot({ path: testInfo.outputPath('query-config-name-editing.png') });
+  await input.fill(' 字段一 ');
+  try {
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
+    await expect(row.locator('td').first()).toHaveText('字段一');
+    const saving = row.getByRole('button', { name: '正在保存字段一的名称', exact: true });
+    await expect(saving).toBeFocused();
+    await expect(saving).toHaveAttribute('aria-disabled', 'true');
+    await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
+    await expect.poll(() => resourceBackend.structs.length).toBe(1);
+    await settleAnimations(page);
+    await row.screenshot({ path: testInfo.outputPath('query-config-name-saving.png') });
+  } finally { release(); }
+  await expect(row.getByRole('button', { name: '编辑字段一的名称', exact: true })).toBeVisible();
+  await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
+  expect(resourceBackend.structs[0]).toMatchObject({ query: '?id=row-0&resourceName=%E5%9C%9F%E5%9C%B0%E8%B5%84%E6%BA%90', remark: '必须保留的备注' });
+  expect(resourceBackend.structs[0].names.slice(0, 3)).toEqual([null, '字段一', '属性名称2']);
+  // 后台刷新读到的也是新名称
+  await expect.poll(() => resourceBackend.reads.filter(path => path === '/resource-management/layer/struct').length).toBe(2);
+  await expect(row.locator('td').first()).toHaveText('字段一');
+
+  // 失败：提示原因，名称回到原来的
+  resourceBackend.failWrite = true;
+  const third = panel.locator('.el-table__row').nth(2);
+  await third.hover();
+  await third.getByRole('button', { name: '编辑属性名称2的名称', exact: true }).click();
+  await third.getByRole('textbox').fill('改不了');
+  await third.getByRole('textbox').press('Enter');
+  await expect(page.locator('.el-message').filter({ hasText: '「属性名称2」的名称保存失败：模拟接口失败' })).toBeVisible();
+  await expect(third.locator('td').first()).toHaveText('属性名称2');
+  resourceBackend.failWrite = false;
+
+  // Esc 不提交
+  await third.hover();
+  await third.getByRole('button', { name: '编辑属性名称2的名称', exact: true }).click();
+  await third.getByRole('textbox').fill('不要了');
+  await third.getByRole('textbox').press('Escape');
+  await expect(third.locator('td').first()).toHaveText('属性名称2');
+  await expect(third.getByRole('button', { name: '编辑属性名称2的名称', exact: true })).toBeFocused();
+  expect(resourceBackend.structs).toHaveLength(2);
+});
+
+test('详情加载、错误重试和空属性结构；查询配置加载中不显示导入', async ({ page, resourceBackend }) => {
   await enter(page);
   let release!: () => void;
   resourceBackend.holdDetail = new Promise<void>(resolve => { release = resolve; });
@@ -848,11 +916,10 @@ test('详情加载、错误重试和空属性结构；查询配置加载中不�
   await page.getByRole('button', { name: '查询配置', exact: true }).nth(1).click();
   const panel = page.locator('[data-query-config]');
   await expect(panel.locator('.el-skeleton')).toBeVisible();
-  await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeDisabled();
+  await expect(panel.locator('header').getByRole('button')).toHaveText(['返回']);
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toHaveCount(0);
   release();
   await expect(panel.locator('.el-table__row')).toHaveCount(33);
-  await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeEnabled();
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
 });
 
@@ -886,7 +953,10 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
     expect(resourceBackend.imports[0].contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(resourceBackend.imports[0].token).toBeTruthy();
     await expect(upload).toBeDisabled();
-    await expect(panel.getByRole('button', { name: '编辑', exact: true })).toBeDisabled();
+    // 导入中行里都不能动
+    await expect(panel.getByRole('button', { name: '编辑属性名称1的名称', exact: true })).toBeDisabled();
+    await expect(panel.locator('.el-table__row').first().getByRole('switch')).toBeDisabled();
+    await expect(panel.getByRole('button', { name: '属性名称1关联字典', exact: true })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: '编辑土地资源', exact: true, includeHidden: true })).toBeDisabled();
     await page.getByRole('link', { name: '文件管理', exact: true }).click();
@@ -898,9 +968,17 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   await expect(page.getByRole('status')).toHaveText('导入成功');
   await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
   expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(2);
-  await panel.getByRole('button', { name: '编辑', exact: true }).click();
-  await expect(upload).toBeDisabled();
-  await panel.getByRole('button', { name: '取消编辑', exact: true }).click();
+  // 改名保存中不能导入
+  let releaseStruct!: () => void;
+  resourceBackend.holdStruct = new Promise<void>(resolve => { releaseStruct = resolve; });
+  const second = panel.locator('.el-table__row').nth(1);
+  await second.hover();
+  await second.getByRole('button', { name: '编辑属性名称1的名称', exact: true }).click();
+  await second.getByRole('textbox').fill('字段一');
+  await second.getByRole('textbox').press('Enter');
+  try {
+    await expect(upload).toBeDisabled();
+  } finally { releaseStruct(); }
   await expect(upload).toBeEnabled();
   await panel.getByRole('button', { name: '返回', exact: true }).click();
   await expect.poll(() => resourceBackend.pages.length).toBe(2);
@@ -1022,7 +1100,7 @@ test('查看多尺寸布局：长标题、元数据收起、只有属性表滚�
   }
 });
 
-test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位切换，未保存弹窗', async ({ page }, testInfo) => {
+test('查询配置多尺寸布局：头部只有返回，导入紧跟标题，只有表格滚动，行内改名的输入框不撑高行', async ({ page }, testInfo) => {
   await enter(page);
   await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
   const panel = page.locator('[data-query-config]');
@@ -1033,10 +1111,9 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
     await expect.poll(() => page.locator('html').evaluate(
       (element: { scrollWidth: number }, viewportWidth) => element.scrollWidth <= viewportWidth, width
     )).toBe(true);
+    await expect(header.getByRole('button')).toHaveText(['返回']);
     const back = await header.getByRole('button', { name: '返回', exact: true }).boundingBox();
-    const modify = await header.getByRole('button', { name: '编辑', exact: true }).boundingBox();
     expect(back!.height).toBe(32);
-    expect(modify!.height).toBe(32);
     const upload = await panel.getByRole('button', { name: '导入', exact: true }).boundingBox();
     const hint = await panel.getByText('（支持 .xlsx、.xls）', { exact: true }).boundingBox();
     expect(hint!.x).toBeGreaterThan(upload!.x + upload!.width);
@@ -1047,33 +1124,23 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
     await expect.poll(() => panel.locator('.el-table__body-wrapper .el-scrollbar__wrap').evaluate(
       (element: { scrollTop: number }) => element.scrollTop
     )).toBeGreaterThan(0);
-    await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeInViewport();
+    await expect(header.getByRole('button', { name: '返回', exact: true })).toBeInViewport();
     await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeInViewport();
+    await page.mouse.move(0, 0);
     await settleAnimations(page);
     await page.screenshot({ path: testInfo.outputPath(`query-config-${width}-${height}.png`) });
-    // 头部按钮单独截一张，看得清编辑的图标（同资源目录行尾的编辑）
-    await header.locator('[class*="_actions_"]').screenshot({ path: testInfo.outputPath(`query-config-actions-${width}.png`) });
-    await header.getByRole('button', { name: '编辑', exact: true }).click();
-    await expect(header.getByRole('button')).toHaveText(['取消编辑', '保存']);
-    const save = await header.getByRole('button', { name: '保存', exact: true }).boundingBox();
-    expect(Math.abs(save!.x + save!.width - modify!.x - modify!.width)).toBeLessThanOrEqual(1);
-    await panel.locator('.el-table__row').last().locator('.el-switch').click();
-    await expect(header.getByRole('button', { name: '保存', exact: true })).toBeEnabled();
-    await expect(header.getByRole('button', { name: '保存', exact: true })).toBeInViewport();
+    // 行内改名：输入框放在 48 的行里不撑高；改名时名称在输入框里，不能按文字找这一行
+    const row = panel.locator('.el-table__row').nth(32);
+    const before = await row.boundingBox();
+    await row.hover();
+    await row.getByRole('button', { name: '编辑属性名称32的名称', exact: true }).click();
+    const input = row.getByRole('textbox', { name: 'FIELD_32的字段名称', exact: true });
+    await expect(input).toBeFocused();
+    expect((await row.boundingBox())!.height).toBe(before!.height);
     await settleAnimations(page);
-    await page.screenshot({ path: testInfo.outputPath(`query-config-edit-${width}-${height}.png`) });
-    await header.getByRole('button', { name: '取消编辑', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '放弃未保存的修改？', exact: true });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('heading')).toHaveCSS('font-size', '16px');
-    await expect(dialog.getByRole('heading')).toHaveCSS('font-weight', '600');
-    await expect(dialog.locator('.el-dialog__header')).toHaveCSS('min-height', '48px');
-    await expect(dialog.getByRole('button', { name: '继续编辑', exact: true })).toBeInViewport();
-    await expect(dialog.getByRole('button', { name: '放弃修改', exact: true })).toBeInViewport();
-    await settleAnimations(page);
-    await page.screenshot({ path: testInfo.outputPath(`discard-${width}-${height}.png`) });
-    await dialog.getByRole('button', { name: '放弃修改', exact: true }).click();
-    await expect(header.getByRole('button', { name: '编辑', exact: true })).toBeFocused();
+    await page.screenshot({ path: testInfo.outputPath(`query-config-rename-${width}-${height}.png`) });
+    await input.press('Escape');
+    await expect(input).toHaveCount(0);
   };
   for (const [width, height] of [[1440, 900], [1200, 800], [1199, 800], [760, 640], [390, 844], [1440, 600]]) {
     // oxlint-disable-next-line no-await-in-loop -- 复用同一查询配置逐个验证尺寸，保存独立截图
@@ -1215,12 +1282,11 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('query-config.png') });
 
-  await panel.getByRole('button', { name: '编辑', exact: true }).click();
-  // 输入框上盖着显示选中项的层，点整个选择框
+  // 输入框上盖着显示选中项的层，点整个选择框；改成下拉时还没关联字典，自动弹出关联
   await panel.locator('.el-table__row').nth(1).locator('.el-select').click();
   await page.getByRole('option', { name: '下拉多选', exact: true }).click();
-  await panel.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
   const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
+  await expect(pick.getByRole('button', { name: '解除关联', exact: true })).toHaveCount(0);
   await pick.getByText('地类编码', { exact: true }).click();
   // 预览按级缩进、全部展开
   await expect(pick.locator('.el-table__row:visible')).toHaveCount(8);
@@ -1228,11 +1294,11 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await page.screenshot({ path: testInfo.outputPath('dictionary-pick.png') });
   await pick.getByRole('button', { name: '确定关联', exact: true }).click();
   await expect(pick).toBeHidden();
+  // 控件和字典一起生效，不用再保存
+  await expect(panel.locator('.el-table__row').nth(1).locator('.el-select')).toContainText('下拉多选');
   await expect(panel.locator('.el-table__row').nth(1)).toContainText('地类编码');
   await settleAnimations(page);
-  await page.screenshot({ path: testInfo.outputPath('query-config-edit.png') });
-  await panel.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(page.locator('.el-message').filter({ hasText: '查询配置已保存' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('query-config-linked.png') });
 
   await panel.locator('.el-table__row').nth(1).getByRole('button', { name: '配置字典项', exact: true }).click();
   await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=/);

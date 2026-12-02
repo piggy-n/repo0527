@@ -8,6 +8,7 @@ import { defineComponent } from 'vue';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
+import { required } from '@/shared/testing/required';
 import type { ResourceRecord } from '../api';
 import { resourceManagementKeys } from '../queries';
 import { resourceDetailResponse } from '../test-data';
@@ -84,7 +85,7 @@ async function host() {
   session.start({ token: createTestJwtExpiringAt(Date.now() + 3_600_000), user: { loginName: 'admin', role: Role.admin } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
-  // 导入在查询配置里：编辑、离开和导入互斥由它负责
+  // 导入在查询配置里：改名、离开和导入互斥由它负责
   let owner!: ReturnType<typeof useQueryConfig>;
   const wrapper = mount(
     defineComponent(() => {
@@ -127,20 +128,37 @@ describe('Excel 导入业务', () => {
     expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, false]);
   });
 
-  it('立即防重复，导入中不能编辑、返回或换资源；查询配置编辑中不能导入', async () => {
+  it('立即防重复，导入中不能改配置、改名、返回或换资源；改名保存中不能导入', async () => {
     const api = backend();
     const { importer, owner } = await host();
-    owner.beginEdit();
+    let renames = 0;
+    let releaseRename: (() => void) | undefined;
+    server.use(
+      mock.put('/backend/resource-management/layer/edit-struct', async () => {
+        renames++;
+        await new Promise<void>(resolve => {
+          releaseRename = resolve;
+          releases.add(resolve);
+        });
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+    const renamed = owner.renameField('BSM', '标识码');
+    await vi.waitFor(() => expect(releaseRename).toBeDefined());
     await expectBlocked(importer.upload(file()));
-    await owner.cancelEdit();
+    required(releaseRename, '改名的提交')();
+    expect(await renamed).toBeNull();
+
     api.state.hold = true;
     const pending = importer.upload(file());
     expect(importer.pending.value).toBe(true);
     await expectBlocked(importer.upload(file()));
-    await expectBlocked(owner.close());
-    await expectBlocked(owner.allowLeave());
-    owner.beginEdit();
-    expect(owner.editing.value).toBe(false);
+    expect(owner.close()).toBe(false);
+    expect(owner.allowLeave()).toBe(false);
+    owner.setEnabled('BSM', false);
+    expect(owner.rows.value[0]?.config.enabled).toBe(true);
+    expect(await owner.renameField('TBMC', '别的名称')).toBeNull();
+    expect(renames).toBe(1);
     owner.open({ ...row, id: 'other' });
     expect(owner.target.value?.id).toBe(row.id);
     await vi.waitFor(() => expect(api.writes).toHaveLength(1));

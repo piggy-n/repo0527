@@ -1,4 +1,5 @@
-import { ElTooltip } from 'element-plus';
+import { Loading } from '@element-plus/icons-vue';
+import { ElIcon, ElTooltip } from 'element-plus';
 import { defineComponent, type PropType, type SlotsType, type VNodeChild } from 'vue';
 import { type IconName, SvgIcon } from '../icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '../map/tooltip';
@@ -37,7 +38,8 @@ export const TreeRow = defineComponent({
 /**
  * 行尾的操作按钮：只有图标，悬停提示写操作名（label），读屏用 ariaLabel（带上节点名称）。
  * 提示同现状底图的图标（MAP_TOOLTIP_PROPS：不淡入，移出立即关闭，用户 2026-12-01）。
- * 点击不冒泡，不会同时选中或展开节点；提示不接回车、空格，键盘按下去就是点按钮
+ * 点击不冒泡，不会同时选中或展开节点；提示不接回车、空格，键盘按下去就是点按钮。
+ * busy 时图标换成转圈、点了不响应，但仍能拿到焦点（查询配置改名保存中，焦点留在这个按钮上）
  */
 export const TreeAction = defineComponent({
   name: 'TreeAction',
@@ -46,7 +48,8 @@ export const TreeAction = defineComponent({
     label: { type: String, required: true },
     ariaLabel: { type: String, required: true },
     danger: Boolean,
-    disabled: Boolean
+    disabled: Boolean,
+    busy: Boolean
   },
   emits: {
     click: () => true
@@ -60,12 +63,21 @@ export const TreeAction = defineComponent({
             class={[styles.action, props.danger && styles.danger]}
             disabled={props.disabled}
             aria-label={props.ariaLabel}
+            aria-disabled={props.busy || undefined}
             onClick={(event: MouseEvent) => {
               event.stopPropagation();
-              emit('click');
+              if (!props.busy) {
+                emit('click');
+              }
             }}
           >
-            <SvgIcon name={props.icon} size={16} />
+            {props.busy ? (
+              <ElIcon class={['is-loading', styles.busy]} size={14}>
+                <Loading />
+              </ElIcon>
+            ) : (
+              <SvgIcon name={props.icon} size={16} />
+            )}
           </button>
         </span>
       </ElTooltip>

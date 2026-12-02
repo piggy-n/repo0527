@@ -36,10 +36,10 @@ export const ResourceDirectoryPanel = defineComponent({
     selected: String,
     loading: Boolean,
     error: Boolean,
-    // 编辑查询配置、导入期间不能改目录
+    // 查询配置导入期间不能改目录
     maintenanceDisabled: Boolean,
-    // 切换前的确认（例如查询配置有未保存的修改、导入中），返回 false 时不切换
-    beforeSelect: Function as PropType<(id: string) => Promise<boolean>>,
+    // 切换前的检查（例如查询配置导入中），返回 false 时不切换
+    beforeSelect: Function as PropType<(id: string) => boolean | Promise<boolean>>,
     // 组件样例：不读资源条数（不请求接口）
     skipCounts: Boolean
   },

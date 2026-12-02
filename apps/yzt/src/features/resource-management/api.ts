@@ -192,6 +192,18 @@ export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   });
 }
 
+/**
+ * 保存属性结构（查询配置改字段名称用）：资源 ID 和数据分类在 query 里，全部属性是正文。后端没有单字段的接口，
+ * edit-attribute 靠 attrId 定位，而实测很多字段的 attrId 是 null，只能整表提交
+ */
+export function saveResourceStruct(id: string, resourceName: string, attributes: readonly ResourceAttribute[]) {
+  return http.put('/resource-management/layer/edit-struct', attributes, {
+    query: { id, resourceName },
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
 /** 启用或停用图层；后端按 RequestParam 读取，状态是 query 里的字符串布尔值，没有正文 */
 export function setResourceStatus(id: string, enabled: boolean) {
   return http.post('/resource-management/layer/status', undefined, {

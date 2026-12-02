@@ -16,7 +16,10 @@ interface PickNode {
   children?: PickNode[];
 }
 
-/** 给字段关联字典：左边单选字典，右边预览它的字典项；确认后写进查询配置的草稿（useQueryConfig 的 finishLink） */
+/**
+ * 给字段关联字典：左边单选字典，右边预览它的字典项；确认后立即生效（useQueryConfig 的 finishLink）。
+ * 下拉控件、或改成下拉时弹出的，没有"解除关联"（下拉必须有字典）
+ */
 export const DictionaryPickDialog = defineComponent({
   name: 'DictionaryPickDialog',
   props: {
@@ -48,8 +51,8 @@ export const DictionaryPickDialog = defineComponent({
     // 打开时选中当前关联的字典
     watch(
       () => props.owner.linking.value,
-      code => {
-        if (code !== null) {
+      linking => {
+        if (linking !== null) {
           chosen.value = row.value?.dictionary?.id ?? null;
         }
       }
@@ -139,7 +142,7 @@ export const DictionaryPickDialog = defineComponent({
       const { owner } = props;
       return (
         <div class={styles.footer}>
-          {row.value?.dictionary && (
+          {props.owner.canUnlink.value && (
             <ElButton class={styles.unlink} onClick={() => owner.finishLink(null)}>
               解除关联
             </ElButton>

@@ -12,11 +12,11 @@ import {
   ElTableColumn,
   ElTag
 } from 'element-plus';
-import { defineComponent, nextTick, type PropType, type Ref, ref } from 'vue';
+import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
-import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { QueryConfigRow, useQueryConfig } from '../composables/useQueryConfig';
-import { QUERY_CONTROL_LABELS, QUERY_CONTROLS, type QueryControl } from '../query-config';
+import { needsDictionary, QUERY_CONTROL_LABELS, QUERY_CONTROLS, type QueryControl } from '../query-config';
+import { FieldNameCell } from './FieldNameCell';
 import styles from './QueryConfigPanel.module.scss';
 
 type QueryConfigOwner = ReturnType<typeof useQueryConfig>;
@@ -26,14 +26,10 @@ function fieldLabel(row: QueryConfigRow) {
   return row.name || row.code;
 }
 
-// 等换上来的按钮渲染后再把焦点交给它
-function focusAction(action: Ref<HTMLElement | undefined>) {
-  void nextTick(() => action.value?.querySelector('button')?.focus());
-}
-
 /**
- * 资源的查询配置：在主区里替换列表显示。头部查看时是"返回""编辑"，编辑时原位换成"取消编辑""保存"，不显示"返回"；
- * 属性规范的导入紧跟"属性结构描述表"标题；草稿、保存和导入由拥有者（useQueryConfig）处理
+ * 资源的查询配置：在主区里替换列表显示，头部只有"返回"。没有全局的编辑和保存，每行即时生效：字段名称行内改
+ * （FieldNameCell），控件类型、启用、关联字典直接操作（用户 2026-12-02）；属性规范的导入紧跟"属性结构描述表"标题。
+ * 写入、排队和导入由拥有者（useQueryConfig）处理
  */
 export const QueryConfigPanel = defineComponent({
   name: 'QueryConfigPanel',
@@ -47,29 +43,12 @@ export const QueryConfigPanel = defineComponent({
   setup(props, { emit }) {
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
     const fileInput = ref<HTMLInputElement>();
-    // 进出编辑时头部的按钮整组换掉，焦点交给换上来的那个，不掉到页面上
-    const editAction = ref<HTMLElement>();
-    const cancelAction = ref<HTMLElement>();
 
-    function beginEdit() {
-      props.owner.beginEdit();
-      // 保存这时还不能点，焦点给取消编辑
-      if (props.owner.editing.value) {
-        focusAction(cancelAction);
-      }
-    }
-
-    async function cancelEdit() {
-      await props.owner.cancelEdit();
-      if (!props.owner.editing.value) {
-        focusAction(editAction);
-      }
-    }
-
-    function save() {
-      if (props.owner.save()) {
-        ElMessage.success('查询配置已保存');
-        focusAction(editAction);
+    // 名称马上显示新的，后台保存；失败时拥有者已恢复原名称，这里提示原因
+    async function rename(row: QueryConfigRow, value: string) {
+      const error = await props.owner.renameField(row.code, value);
+      if (error) {
+        ElMessage.error(error);
       }
     }
 
@@ -116,8 +95,8 @@ export const QueryConfigPanel = defineComponent({
 
     function renderImportEntry() {
       const { owner } = props;
-      // 编辑中、导入中和字段加载失败时不能导入
-      const disabled = owner.editing.value || owner.importer.pending.value || owner.query.isError.value;
+      // 改名保存中、导入中和字段加载失败时不能导入
+      const disabled = owner.savingNames.value || owner.importer.pending.value || owner.query.isError.value;
       return (
         <>
           <input
@@ -137,15 +116,26 @@ export const QueryConfigPanel = defineComponent({
       );
     }
 
+    function renderName({ row }: { row: QueryConfigRow }) {
+      return (
+        <FieldNameCell
+          name={row.name}
+          code={row.code}
+          saving={row.saving}
+          disabled={props.owner.importer.pending.value}
+          onCommit={(value: string) => void rename(row, value)}
+        />
+      );
+    }
+
+    // 改成下拉而还没关联字典时，拥有者先打开关联弹窗，选定字典才生效；这里显示的一直是生效的控件
     function renderControl({ row }: { row: QueryConfigRow }) {
       const { owner } = props;
-      if (!owner.editing.value) {
-        return <span>{QUERY_CONTROL_LABELS[row.config.control]}</span>;
-      }
       return (
         <ElSelect
           aria-label={`${fieldLabel(row)}控件类型`}
           modelValue={row.config.control}
+          disabled={owner.importer.pending.value}
           onUpdate:modelValue={(control: QueryControl) => owner.setControl(row.code, control)}
         >
           {QUERY_CONTROLS.map(control => (
@@ -160,13 +150,14 @@ export const QueryConfigPanel = defineComponent({
       return (
         <ElSwitch
           modelValue={row.config.enabled}
-          disabled={!owner.editing.value}
+          disabled={owner.importer.pending.value}
           aria-label={`${fieldLabel(row)}启用`}
           onUpdate:modelValue={(enabled: string | number | boolean) => owner.setEnabled(row.code, enabled === true)}
         />
       );
     }
 
+    // 下拉控件没有字典（旧数据、字典被删了）时"未关联"用警告色，提醒补上
     function renderDictionary({ row }: { row: QueryConfigRow }) {
       const { owner } = props;
       return (
@@ -176,19 +167,18 @@ export const QueryConfigPanel = defineComponent({
               <span title={row.dictionary.name}>{row.dictionary.name}</span>
             </ElTag>
           ) : (
-            <ElTag type="info">未关联</ElTag>
+            <ElTag type={needsDictionary(row.config.control) ? 'warning' : 'info'}>未关联</ElTag>
           )}
-          {owner.editing.value && (
-            <ElButton
-              class={styles.linkButton}
-              size="small"
-              type="primary"
-              plain
-              icon={Link}
-              aria-label={`${fieldLabel(row)}关联字典`}
-              onClick={() => owner.startLink(row.code)}
-            />
-          )}
+          <ElButton
+            class={styles.linkButton}
+            size="small"
+            type="primary"
+            plain
+            icon={Link}
+            disabled={owner.importer.pending.value}
+            aria-label={`${fieldLabel(row)}关联字典`}
+            onClick={() => owner.startLink(row.code)}
+          />
         </div>
       );
     }
@@ -212,9 +202,6 @@ export const QueryConfigPanel = defineComponent({
       const loaded = owner.detail.value !== undefined;
       return (
         <>
-          {owner.error.value && (
-            <ElAlert class={styles.notice} type="error" title={owner.error.value} closable={false} />
-          )}
           {owner.query.isError.value && (
             <ElAlert class={styles.notice} type="error" closable={false}>
               字段加载失败{loaded ? '，当前显示上次结果' : ''}
@@ -223,7 +210,7 @@ export const QueryConfigPanel = defineComponent({
               </ElButton>
             </ElAlert>
           )}
-          {loaded || owner.editing.value ? (
+          {loaded ? (
             <MxSection class={styles.attributes} title="属性结构描述表">
               {{
                 extra: renderImportEntry,
@@ -246,7 +233,9 @@ export const QueryConfigPanel = defineComponent({
       const { owner } = props;
       return (
         <ElTable class={styles.table} height="100%" data={owner.rows.value} rowKey="code" emptyText="暂无字段">
-          <ElTableColumn prop="name" label="字段名称" minWidth="160" showOverflowTooltip />
+          <ElTableColumn label="字段名称" minWidth="180">
+            {{ default: renderName }}
+          </ElTableColumn>
           <ElTableColumn prop="code" label="字段代码" minWidth="130" showOverflowTooltip />
           <ElTableColumn prop="fieldType" label="字段类型" width="100" align="center" />
           <ElTableColumn label="控件类型" width="150" align="center">
@@ -265,39 +254,13 @@ export const QueryConfigPanel = defineComponent({
       );
     }
 
-    // 按钮各包一层 span：间距只由 MxPanel 的头部决定，不叠加 Element 相邻按钮的外边距；整组换掉时各带 key，不复用按钮
+    // 导入中不能离开；改名还在保存的照样离开，结果记在原来的资源上
     function renderHeaderActions() {
       const { owner } = props;
-      if (owner.editing.value) {
-        return (
-          <>
-            <span key="cancel" ref={cancelAction}>
-              <ElButton onClick={() => void cancelEdit()}>取消编辑</ElButton>
-            </span>
-            <span key="save">
-              <ElButton type="primary" disabled={!owner.dirty.value} onClick={save}>
-                保存
-              </ElButton>
-            </span>
-          </>
-        );
-      }
-      // 导入中不能离开，也不能编辑
-      const importing = owner.importer.pending.value;
-      const loaded = owner.detail.value !== undefined && !owner.query.isError.value;
       return (
-        <>
-          <span key="back">
-            <ElButton icon={ArrowLeft} disabled={importing} onClick={() => void owner.close()}>
-              返回
-            </ElButton>
-          </span>
-          <span key="edit" ref={editAction}>
-            <ElButton type="primary" disabled={!loaded || importing} onClick={beginEdit}>
-              {{ icon: () => <SvgIcon name="tree-node-edit" />, default: () => '编辑' }}
-            </ElButton>
-          </span>
-        </>
+        <ElButton icon={ArrowLeft} disabled={owner.importer.pending.value} onClick={() => owner.close()}>
+          返回
+        </ElButton>
       );
     }
 

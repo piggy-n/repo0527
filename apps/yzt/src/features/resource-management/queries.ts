@@ -13,11 +13,13 @@ import {
   fetchResourceYears,
   fetchTransferTree,
   importResourceExcel,
+  type ResourceAttribute,
   type ResourceDetail,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
   type ResourcePage,
   type ResourcePageParams,
+  saveResourceStruct,
   setResourceStatus,
   type TransferDirectory,
   transferResources
@@ -191,6 +193,49 @@ interface StatusSubmission {
   id: string;
   enabled: boolean;
   token: string | undefined;
+}
+
+interface FieldNameSubmission {
+  id: string;
+  /** 这次改的字段名称，按字段代码；null 是清空 */
+  names: Readonly<Record<string, string | null>>;
+  token: string | undefined;
+}
+
+// 换掉一个属性的名称，其余字段（含没识别的扩展字段）原样带回
+function withName(attribute: ResourceAttribute, name: string | null): ResourceAttribute {
+  return { ...attribute, name };
+}
+
+/**
+ * 改字段名称：后端只有整表接口，按缓存里最新的详情整表提交、只换这几个字段的名称；成功后先把提交的属性写进缓存
+ * （名称不闪回旧的），再在后台刷新详情。同一资源一次只发一个，由调用方排队（useQueryConfig）
+ */
+export function useFieldNameMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
+      sessionGuard.assertCurrent(token);
+      const detail = queryClient.getQueryData<ResourceDetail>(resourceManagementKeys.detail(id));
+      if (!detail) {
+        throw new Error('资源详情不在缓存里');
+      }
+      const attributes = detail.attributes.map(attribute =>
+        Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
+      );
+      await saveResourceStruct(id, detail.resourceName, attributes);
+      return attributes;
+    },
+    onSuccess: (attributes, { id, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      const key = resourceManagementKeys.detail(id);
+      queryClient.setQueryData<ResourceDetail>(key, detail => detail && { ...detail, attributes });
+      void queryClient.invalidateQueries({ queryKey: key });
+    }
+  });
 }
 
 /** 启用或停用图层，不同图层可以同时进行；成功后重新读取后端的状态，不原地修改列表缓存 */

@@ -1,0 +1,45 @@
+// 查询配置表格里的字段名称（FieldNameCell）：名称放不下时省略，后面紧跟编辑按钮
+
+.view {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+// 没有名称时的"-"，同表格全局的空值
+.empty {
+  color: var(--color-text-placeholder);
+}
+
+// 编辑按钮：悬停这一行或键盘焦点时出现，保存中常显；用透明度藏，Tab 仍能进来
+.action {
+  display: inline-flex;
+  flex: none;
+  opacity: 0;
+}
+
+:global(.el-table__row:hover) .action,
+.action:has(:focus-visible),
+.saving {
+  opacity: 1;
+}
+
+// 触屏没有悬停，一直显示
+@media (hover: none) {
+  .action {
+    opacity: 1;
+  }
+}
+
+// 改名时整格换成输入框（高 32，放在 48 的行里不撑高）
+.input {
+  width: 100%;
+}

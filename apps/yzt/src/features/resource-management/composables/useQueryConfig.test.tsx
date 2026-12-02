@@ -17,8 +17,11 @@ import { useQueryConfig } from './useQueryConfig';
 
 const server = setupServer();
 const clients: QueryClient[] = [];
+const releases = new Set<() => void>();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
+  releases.forEach(release => release());
+  releases.clear();
   clients.splice(0).forEach(client => client.clear());
   server.resetHandlers();
   localStorage.clear();
@@ -26,22 +29,49 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-// 详情样本的两个字段（BSM 没有名称）再加一个日期字段
+interface StructWrite {
+  query: Record<string, string>;
+  body: Record<string, unknown>[];
+  release: () => void;
+}
+
+// 详情样本的两个字段（BSM 没有名称）再加一个日期字段；整表保存写回后端，之后的读取拿到新名称
 function backend() {
+  const { data } = resourceDetailResponse('layer-1');
+  const updated = {
+    ...required(data.attributes[1], '第二个字段'),
+    attrId: 'attr-3',
+    name: '更新时间',
+    code: 'GXSJ',
+    fieldType: 'Date'
+  };
+  let attributes: Record<string, unknown>[] = [...data.attributes, updated];
+  const state = { hold: false, fail: false };
+  const writes: StructWrite[] = [];
   server.use(
     mock.get('/backend/resource-management/layer/struct', ({ request }) => {
       const id = new URL(request.url).searchParams.get('id') ?? '';
-      const { data } = resourceDetailResponse(id);
-      const updated = {
-        ...required(data.attributes[1], '第二个字段'),
-        attrId: 'attr-3',
-        name: '更新时间',
-        code: 'GXSJ',
-        fieldType: 'Date'
-      };
-      return HttpResponse.json({ code: 200, data: { ...data, attributes: [...data.attributes, updated] } });
+      return HttpResponse.json({ code: 200, data: { ...data, id, attributes } });
+    }),
+    mock.put('/backend/resource-management/layer/edit-struct', async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>[];
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      releases.add(release);
+      writes.push({ query: Object.fromEntries(new URL(request.url).searchParams), body, release });
+      if (state.hold) {
+        await gate;
+      }
+      if (state.fail) {
+        return HttpResponse.json({ code: 500, msg: '名称不合法' });
+      }
+      attributes = body;
+      return HttpResponse.json({ code: 200, data: null });
     })
   );
+  return { state, writes };
 }
 
 function host() {
@@ -68,12 +98,6 @@ function host() {
   return { owner, session, wrapper, dictionaries, dictionaryId, store: useQueryConfigStore() };
 }
 
-// 应当立即得到 false 的离开：和下一轮事件赛跑，挂起时报断言失败而不是超时
-async function expectBlocked(result: Promise<boolean>) {
-  expect(await Promise.race([result, new Promise(resolve => setTimeout(() => resolve('unexpected-pending'), 0))]))
-    .toBe(false);
-}
-
 async function openLoaded(owner: ReturnType<typeof useQueryConfig>) {
   owner.open(resourceRow({ id: 'layer-1' }));
   await vi.waitFor(() => expect(owner.rows.value).toHaveLength(3));
@@ -87,6 +111,13 @@ const summary = (owner: ReturnType<typeof useQueryConfig>) =>
     dictionary?.name ?? null
   ]);
 
+// 应当已经有结果的改名：和下一轮事件赛跑，没结束时报断言失败而不是超时
+const settledNow = (result: Promise<string | null>) =>
+  Promise.race([result, new Promise(resolve => setTimeout(() => resolve('pending'), 0))]);
+
+const names = (owner: ReturnType<typeof useQueryConfig>) =>
+  owner.rows.value.map(({ name, saving }) => [name, saving]);
+
 describe('useQueryConfig', () => {
   it('没配置过的字段：日期类型用日期控件，其余用输入框；默认启用、未关联', async () => {
     backend();
@@ -99,163 +130,220 @@ describe('useQueryConfig', () => {
       ['TBMC', 'input', true, null],
       ['GXSJ', 'datetime', true, null]
     ]);
-    expect(owner.editing.value).toBe(false);
   });
 
-  it('下拉控件没关联字典时不保存并说明是哪些字段；关联后保存，再打开同一资源仍是保存的配置', async () => {
+  it('控件类型、启用改了立即写进 store，再打开同一资源仍在', async () => {
     backend();
-    const { owner, dictionaryId } = host();
+    const { owner, store } = host();
     await openLoaded(owner);
 
-    owner.beginEdit();
-    expect(owner.dirty.value).toBe(false);
-    owner.setControl('TBMC', 'multiple');
-    owner.setControl('BSM', 'single');
     owner.setEnabled('GXSJ', false);
-    expect(owner.dirty.value).toBe(true);
+    owner.setControl('BSM', 'datetime');
 
-    expect(owner.save()).toBe(false);
-    expect(owner.error.value).toBe('下拉控件要关联字典：BSM、图斑名称');
-
-    owner.startLink('TBMC');
-    expect(owner.linkingRow.value?.code).toBe('TBMC');
-    owner.finishLink(dictionaryId);
-    owner.setControl('BSM', 'input');
-    expect(owner.linking.value).toBeNull();
-    expect(owner.save()).toBe(true);
-    expect(owner.editing.value).toBe(false);
-
-    expect(await owner.close()).toBe(true);
+    expect(store.fields('layer-1')).toMatchObject({ GXSJ: { enabled: false }, BSM: { control: 'datetime' } });
+    expect(owner.close()).toBe(true);
     await openLoaded(owner);
     expect(summary(owner)).toEqual([
-      ['BSM', 'input', true, null],
-      ['TBMC', 'multiple', true, '地类编码'],
+      ['BSM', 'datetime', true, null],
+      ['TBMC', 'input', true, null],
       ['GXSJ', 'datetime', false, null]
     ]);
   });
 
-  it('改回原样不算修改；关联弹窗：取消不改、null 解除关联；不在编辑时打不开', async () => {
+  it('改成下拉而没有字典时先关联：取消不变，选定后控件和字典一起生效；有字典后再换下拉直接生效', async () => {
     backend();
     const { owner, dictionaryId } = host();
     await openLoaded(owner);
 
-    owner.startLink('TBMC');
-    expect(owner.linking.value).toBeNull();
-
-    owner.beginEdit();
-    owner.setEnabled('BSM', false);
-    owner.setEnabled('BSM', true);
-    expect(owner.dirty.value).toBe(false);
-
-    owner.startLink('TBMC');
-    owner.finishLink(dictionaryId);
-    owner.startLink('TBMC');
+    owner.setControl('TBMC', 'multiple');
+    expect(owner.linking.value).toEqual({ code: 'TBMC', control: 'multiple' });
+    expect(owner.canUnlink.value).toBe(false);
     owner.finishLink();
-    expect(owner.rows.value[1]?.dictionary?.id).toBe(dictionaryId);
-    owner.startLink('TBMC');
-    owner.finishLink(null);
-    expect(owner.rows.value[1]?.dictionary).toBeUndefined();
-    expect(owner.dirty.value).toBe(false);
+    expect(summary(owner)[1]).toEqual(['TBMC', 'input', true, null]);
+
+    owner.setControl('TBMC', 'multiple');
+    owner.finishLink(dictionaryId);
+    expect(summary(owner)[1]).toEqual(['TBMC', 'multiple', true, '地类编码']);
+
+    owner.setControl('TBMC', 'single');
+    expect(owner.linking.value).toBeNull();
+    expect(summary(owner)[1]).toEqual(['TBMC', 'single', true, '地类编码']);
   });
 
-  it('关联的字典被删除后按未关联显示和保存', async () => {
+  it('解除关联只给非下拉的行：下拉的点了不变；输入框的可以；取消不改', async () => {
     backend();
-    const { owner, dictionaries, dictionaryId, store } = host();
+    const { owner, dictionaryId } = host();
     await openLoaded(owner);
-    owner.beginEdit();
     owner.startLink('BSM');
     owner.finishLink(dictionaryId);
-    owner.save();
+    owner.setControl('TBMC', 'single');
+    owner.finishLink(dictionaryId);
+
+    owner.startLink('TBMC');
+    expect(owner.canUnlink.value).toBe(false);
+    owner.finishLink(null);
+    expect(owner.rows.value[1]?.dictionary?.id).toBe(dictionaryId);
+
+    owner.startLink('BSM');
+    expect(owner.canUnlink.value).toBe(true);
+    owner.finishLink();
+    expect(owner.rows.value[0]?.dictionary?.id).toBe(dictionaryId);
+    owner.startLink('BSM');
+    owner.finishLink(null);
+    expect(owner.rows.value[0]?.dictionary).toBeUndefined();
+  });
+
+  it('关联的字典被删除后按未关联显示；下拉行再换下拉要先选字典', async () => {
+    backend();
+    const { owner, dictionaries, dictionaryId } = host();
+    await openLoaded(owner);
+    owner.setControl('BSM', 'single');
+    owner.finishLink(dictionaryId);
 
     dictionaries.removeDictionary(dictionaryId);
 
-    expect(owner.rows.value[0]?.dictionary).toBeUndefined();
-    owner.beginEdit();
-    owner.setControl('BSM', 'single');
-    expect(owner.save()).toBe(false);
-    owner.setControl('BSM', 'input');
-    owner.setEnabled('TBMC', false);
-    expect(owner.save()).toBe(true);
-    expect(store.fields('layer-1')?.BSM?.dictionaryId).toBeNull();
+    expect(summary(owner)[0]).toEqual(['BSM', 'single', true, null]);
+    owner.setControl('BSM', 'multiple');
+    expect(owner.linking.value).toEqual({ code: 'BSM', control: 'multiple' });
   });
 
-  it('有未保存的修改时返回列表要确认：继续编辑留着草稿，放弃后关闭', async () => {
-    backend();
+  it('改名：马上显示、整表提交（只换这个名称，其余字段和扩展字段原样带回），成功后不闪回旧名称', async () => {
+    const api = backend();
     const { owner } = host();
     await openLoaded(owner);
-    owner.beginEdit();
-    owner.setControl('BSM', 'datetime');
 
-    const kept = owner.close();
-    expect(owner.confirming.value).toBe(true);
-    owner.answerDiscard(false);
-    expect(await kept).toBe(false);
-    expect(owner.editing.value).toBe(true);
+    const result = owner.renameField('BSM', '  标识码 ');
+    expect(names(owner)[0]).toEqual(['标识码', true]);
+    expect(owner.savingNames.value).toBe(true);
 
-    const left = owner.close();
-    owner.answerDiscard(true);
-    expect(await left).toBe(true);
-    expect(owner.target.value).toBeNull();
-    expect(owner.editing.value).toBe(false);
-  });
-
-  it('同一时间只有一个确认：确认中再离开立即不允许，不共用前一次的回答', async () => {
-    backend();
-    const { owner } = host();
-    await openLoaded(owner);
-    owner.beginEdit();
-    owner.setEnabled('BSM', false);
-
-    const first = owner.close();
-    expect(owner.confirming.value).toBe(true);
-    await expectBlocked(owner.close());
-    await expectBlocked(owner.allowLeave());
-    await expectBlocked(owner.cancelEdit().then(() => !owner.editing.value));
-    owner.answerDiscard(false);
-    expect(await first).toBe(false);
-    expect(owner.editing.value).toBe(true);
-    expect(owner.target.value?.id).toBe('layer-1');
-  });
-
-  it.each(['session', 'unmount'] as const)('确认期间 %s 变化：等着的离开得到 false，之后的回答不再关闭', async kind => {
-    backend();
-    const { owner, session, wrapper } = host();
-    await openLoaded(owner);
-    owner.beginEdit();
-    owner.setEnabled('BSM', false);
-
-    const leaving = owner.close();
-    expect(owner.confirming.value).toBe(true);
-    if (kind === 'session') {
-      session.start({ token: createTestJwtExpiringAt(Date.now() + 7_200_000), user: { loginName: 'new', role: Role.admin } });
-    } else {
-      wrapper.unmount();
-    }
-    await expectBlocked(leaving);
-    expect(owner.confirming.value).toBe(false);
-    const target = owner.target.value;
-    owner.answerDiscard(true);
+    expect(await result).toBeNull();
+    // 保存成功的这一刻详情还没换上来，名称也不回到旧的
+    expect(names(owner)[0]).toEqual(['标识码', false]);
+    expect(owner.savingNames.value).toBe(false);
+    const [write] = api.writes;
+    expect(write?.query).toEqual({ id: 'layer-1', resourceName: '土地资源' });
+    expect(write?.body.map(attribute => [attribute.code, attribute.name])).toEqual([
+      ['BSM', '标识码'],
+      ['TBMC', '图斑名称'],
+      ['GXSJ', '更新时间']
+    ]);
+    expect(write?.body[0]).toMatchObject({ attrId: null, extension: { keep: true } });
     await flushPromises();
-    expect(owner.target.value).toBe(target);
+    expect(names(owner)[0]).toEqual(['标识码', false]);
   });
 
-  it('换会话时清掉打开的资源、草稿和保存的配置', async () => {
-    backend();
+  it('和现在显示的一样不提交；清空提交成 null', async () => {
+    const api = backend();
+    const { owner } = host();
+    await openLoaded(owner);
+
+    expect(await owner.renameField('TBMC', ' 图斑名称 ')).toBeNull();
+    expect(await owner.renameField('BSM', '  ')).toBeNull();
+    expect(api.writes).toHaveLength(0);
+
+    expect(await owner.renameField('TBMC', '')).toBeNull();
+    expect(api.writes[0]?.body[1]).toMatchObject({ code: 'TBMC', name: null });
+    expect(names(owner)[1]).toEqual([null, false]);
+  });
+
+  it('同一资源一次只发一个：发送期间改的名字等它结束后一起发，带上前一次的结果', async () => {
+    const api = backend();
+    const { owner } = host();
+    await openLoaded(owner);
+    api.state.hold = true;
+
+    const first = owner.renameField('BSM', '标识码');
+    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+    const second = owner.renameField('TBMC', '图斑');
+    const third = owner.renameField('GXSJ', '时间');
+    await flushPromises();
+    expect(api.writes).toHaveLength(1);
+    expect(names(owner)).toEqual([
+      ['标识码', true],
+      ['图斑', true],
+      ['时间', true]
+    ]);
+
+    api.state.hold = false;
+    required(api.writes[0], '第一次提交').release();
+    expect(await first).toBeNull();
+    expect(await Promise.all([second, third])).toEqual([null, null]);
+    expect(api.writes).toHaveLength(2);
+    expect(api.writes[1]?.body.map(attribute => attribute.name)).toEqual(['标识码', '图斑', '时间']);
+  });
+
+  it('失败时恢复原来的名称，返回带原因的提示；之后还能再改', async () => {
+    const api = backend();
+    const { owner } = host();
+    await openLoaded(owner);
+    api.state.fail = true;
+
+    expect(await owner.renameField('TBMC', '新名称')).toBe('「图斑名称」的名称保存失败：名称不合法');
+    expect(names(owner)[1]).toEqual(['图斑名称', false]);
+    expect(owner.savingNames.value).toBe(false);
+
+    api.state.fail = false;
+    expect(await owner.renameField('TBMC', '新名称')).toBeNull();
+    expect(names(owner)[1]).toEqual(['新名称', false]);
+  });
+
+  it('改名发送中照样能离开；结果记在原来的资源上，回来时是新名称', async () => {
+    const api = backend();
+    const { owner } = host();
+    await openLoaded(owner);
+    api.state.hold = true;
+
+    const result = owner.renameField('BSM', '标识码');
+    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+    expect(owner.close()).toBe(true);
+    required(api.writes[0], '提交').release();
+    expect(await result).toBeNull();
+
+    await openLoaded(owner);
+    expect(names(owner)[0]).toEqual(['标识码', false]);
+  });
+
+  it('页面销毁：发送中的照样发完，不报告结果；等着的不再发', async () => {
+    const api = backend();
+    const { owner, wrapper } = host();
+    await openLoaded(owner);
+    api.state.hold = true;
+    const first = owner.renameField('BSM', '标识码');
+    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+    const second = owner.renameField('TBMC', '图斑');
+
+    wrapper.unmount();
+    api.state.fail = true;
+    required(api.writes[0], '提交').release();
+
+    expect(await first).toBeNull();
+    expect(await settledNow(second)).toBeNull();
+    expect(api.writes).toHaveLength(1);
+  });
+
+  it('换会话：发送中的改名不报告结果、不再发等着的；清掉打开的资源和保存的配置', async () => {
+    const api = backend();
     const { owner, session, store } = host();
     await openLoaded(owner);
-    owner.beginEdit();
     owner.setEnabled('BSM', false);
-    owner.save();
-    owner.beginEdit();
+    api.state.hold = true;
+    api.state.fail = true;
+    const first = owner.renameField('BSM', '标识码');
+    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+    const second = owner.renameField('TBMC', '图斑');
 
     session.start({
       token: createTestJwtExpiringAt(Date.now() + 7_200_000),
       user: { loginName: 'admin', role: Role.admin }
     });
-    await flushPromises();
+    // 等着的在换会话时就结束了，不等发送中的
+    expect(await settledNow(second)).toBeNull();
+    required(api.writes[0], '提交').release();
 
+    expect(await first).toBeNull();
+    expect(api.writes).toHaveLength(1);
     expect(owner.target.value).toBeNull();
-    expect(owner.editing.value).toBe(false);
+    expect(owner.savingNames.value).toBe(false);
     expect(store.fields('layer-1')).toBeUndefined();
   });
 });

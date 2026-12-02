@@ -7,7 +7,6 @@ import type { ResourceRecord } from '@/features/resource-management/api';
 import { DataApplicationDialog } from '@/features/resource-management/components/DataApplicationDialog';
 import { DataExtractionDialog } from '@/features/resource-management/components/DataExtractionDialog';
 import { DictionaryPickDialog } from '@/features/resource-management/components/DictionaryPickDialog';
-import { DiscardChangesDialog } from '@/features/resource-management/components/DiscardChangesDialog';
 import { QueryConfigPanel } from '@/features/resource-management/components/QueryConfigPanel';
 import { ResourceDetailPanel } from '@/features/resource-management/components/ResourceDetailPanel';
 import { ResourceDirectoryPanel } from '@/features/resource-management/components/ResourceDirectoryPanel';
@@ -29,7 +28,7 @@ import styles from './ResourceManagementPage.module.scss';
 
 /**
  * 资源管理（管理员）：左侧资源目录（维护和调入资源在行尾）；右侧是资源列表，查看时换成只读的详情，
- * 查询配置时换成字段的查询配置（编辑、导入都在这里）。写入成功后由查询缓存刷新数据
+ * 查询配置时换成字段的查询配置（每行即时生效，导入也在这里）。写入成功后由查询缓存刷新数据
  */
 export const ResourceManagementPage = defineComponent({
   name: 'ResourceManagementPage',
@@ -45,18 +44,18 @@ export const ResourceManagementPage = defineComponent({
     const extraction = useDataExtraction();
     const application = useDataApplication();
     const session = useSessionStore();
-    // 离开页面前确认查询配置未保存的修改，导入中不能离开；会话已结束（退出、过期）时直接放行，回到登录页
-    onBeforeRouteLeave(async () => !session.isActive() || (await queryConfig.allowLeave()));
+    // 查询配置导入中不能离开；会话已结束（退出、过期）时直接放行，回到登录页
+    onBeforeRouteLeave(() => !session.isActive() || queryConfig.allowLeave());
     // 当前资源节点的上级路径（如"基础库 / 土地资源"），作为标题的说明
     const parentPath = computed(() => {
       const id = list.directoryId.value;
       return id ? ancestorPath(findDirectory(directoryQuery.data.value ?? [], id)) : '';
     });
-    // 编辑查询配置、导入期间不能改目录
-    const maintenanceDisabled = computed(() => queryConfig.editing.value || queryConfig.importer.pending.value);
+    // 查询配置导入期间不能改目录
+    const maintenanceDisabled = computed(() => queryConfig.importer.pending.value);
 
-    // 切换目录时先关闭详情和查询配置；查询配置有未保存的修改时等用户确认。两者同一时间只开一个
-    async function beforeSelect(id: string): Promise<boolean> {
+    // 切换目录时先关闭详情和查询配置（导入中不切）。两者同一时间只开一个
+    function beforeSelect(id: string): boolean {
       if (id === list.directoryId.value) {
         return true;
       }
@@ -178,7 +177,6 @@ export const ResourceManagementPage = defineComponent({
             default: renderMain
           }}
         </MxSplitLayout>
-        <DiscardChangesDialog owner={queryConfig} message="离开后，本次对查询配置的修改将不会保存。" />
         <DictionaryPickDialog owner={queryConfig} />
         <ResourceServiceDialogs owner={services} />
         <DataExtractionDialog owner={extraction} />
