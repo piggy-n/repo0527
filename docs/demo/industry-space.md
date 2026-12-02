@@ -393,13 +393,13 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 - 数据：`enterprises.json`、`buildings.json` 各用 `?url` 导入、`fetch` 读（`enterprises.ts`、`buildings.ts`），接口和瓦片共用一份；成立年数按打开页面的这一天算；单体建筑约 1.27 MB（gzip 0.49 MB），第一次查单体建筑或请求它的瓦片时才下载
 - 浏览器测试 `app/demo/mock-tiles.browser.test.ts` 照生产的路走一遍：Mock 往资源树里插入企业点和单体建筑，资源图层推导出数据源，瓦片地址改成协议，画在真实 MapLibre 上，查得到带着属性的企业点；单体建筑加入后对着第一栋楼 15 级，画出来的都是面、带着楼的属性；不登录、不请求后端。默认样式下的截图在 worktree 的 `local/demo-shots/batch2-mock-points.png`（无锡方向 2129 家）、`batch3-mock-buildings.png`（单体建筑还没有登记，统一样式）
 - 和设计的不同：设计说在 `app/map-runtime.ts` 注册协议，但测量工具（`tools/measure-3d`）也导入它，它不能读 `appConfig`（`app/map-terrain.ts` 的注释），所以放在地图页的运行时 `map-runtime-provider.ts`；开关在 `install.ts` 里判断（`demoHttpHooks`、`installDemoTiles` 的 `enabled` 默认取 `appConfig.demoMock`），测试可以直接传
-- 第三批第 6 步和设计的不同：资源表是新文件 `demo-resources.ts`，地址改写（`demoTileUrl`、`parseDemoTile`、`DEMO_TILE_PROTOCOL`）一起搬过去，`enterprise-resource.test.ts` 改名 `demo-resources.test.ts`；`createDemoAdapter`、`createDemoTileProtocol` 都收 `{ enterprises, buildings }`（瓦片协议原来只收企业点的读取函数），`buildings` 必填，第二批的测试传一个"读了就报错"的函数；单体建筑按 `cya_guid` 查留给第 12 步（分步表），这一步只认 `guid`
-- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现；单体建筑在 demo 模式的页面里加入、点选、详情（第 7 步登记了，只在 `/dev/map-ui` 和浏览器测试里看过，第 12 步预览 demo 模式时一起看），倾斜飞行时主线程一次切几十块的卡顿
+- 第三批第 6 步和设计的不同：资源表是新文件 `demo-resources.ts`，地址改写（`demoTileUrl`、`parseDemoTile`、`DEMO_TILE_PROTOCOL`）一起搬过去，`enterprise-resource.test.ts` 改名 `demo-resources.test.ts`；`createDemoAdapter`、`createDemoTileProtocol` 都收 `{ enterprises, buildings }`（瓦片协议原来只收企业点的读取函数），`buildings` 必填，第二批的测试传一个"读了就报错"的函数；这一步单体建筑只认 `guid`，按 `cya_guid` 查是第 12 步加的（产业面详情的挂接汇总，见"单体建筑的登记"）
+- 没验证的：登录 180 后在真实页面里加入企业点、单体建筑、点选、详情（检查点 1，要用户做；第 12 步只在 demo 模式的开发服务器上拦下登录和后端接口看过，见"单体建筑的登记"）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现；倾斜飞行时主线程一次切几十块的卡顿
 
 | 资源 | 编码、名称、几何、年份 | 插在后面 | 属性、几何查询认的条件 |
 |---|---|---|---|
 | 企业点 | `csxhjctb_qyjy`，"企业点"，点，2026 | 产业点 `csxhjctb_cyp`，没有时产业面 `csxhjctb_cya` | `"guid" = '…'`、`"uscc" = '…'`、`"qymc" LIKE '%…%'` |
-| 单体建筑 | `csxhjctb_jdz`，"单体建筑"，面，2026 | 企业点，没有时产业点、产业面 | `"guid" = '…'` |
+| 单体建筑 | `csxhjctb_jdz`，"单体建筑"，面，2026 | 企业点，没有时产业点、产业面 | `"guid" = '…'`、`"cya_guid" = '…'`（所在产业面） |
 
 ### 企业点的登记
 
@@ -443,7 +443,18 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 - `app/demo/mock-tiles.browser.test.ts` 加三条，16 级、俯角 60°，对着二维那栋 11 层、35 米的楼：主图层是 `fill-extrusion`；按每栋楼的高度把屋顶投到画面上（乘 MapLibre 的投影矩阵，地面上和 `map.project` 差不到 0.01 像素），极点和周围 2 像素都查到这栋楼的（约 97 栋）读出的像素是它那一档颜色朝上一面的光照（照 MapLibre 拉伸默认的光算，每个通道差不超过 3），两个专题各四档都有；选中视角那栋、框选另外 5 栋时，顶盖的顶面是高亮红，别的屋顶颜色不变，`selection-cap`、`selection-batch-cap` 是 `fill-extrusion`，没有地面的填充
 - 截图在 worktree 的 `local/demo-shots/`（协议瓦片，临时浏览器测试）：`batch3-buildings-3d-floors-z16.png`、`-height-z16`，15 级转 -30° 的 `-floors-z15`、`-height-z15`，14 级俯角 50° 的 `-floors-z14`，俯视的 `-floors-top-down`，选中 `-cap-selected`、框选 `-cap-batch`
 - 和设计的不同：设计只要截图，浏览器测试另按光照公式逐栋比屋顶的颜色；看得见的屋顶要求极点周围 2 像素也查到这栋楼，前面那栋楼的边离极点不到一个像素时，查询认这栋、读出的像素却是前面那栋
-- 没验证的：观感、帧率、和白膜同屏只能在显卡机器上看；没在 demo 模式的开发服务器上看（第 12 步预览现状底图时一起看）
+- 没验证的：观感、帧率、和白膜同屏只能在显卡机器上看；demo 模式的开发服务器上只在第 12 步看过一次（见下面的挂接）
+
+产业面挂接单体建筑是第 12 步（2026-12-01），按推荐先做的第 4、12、13 项，待用户看：
+
+- 登记：`detail-fields.ts` 产业面一行的 `related`（[resource-registry](../config/resource-registry.md)"挂接汇总怎么登记"）：挂接单体建筑，楼上的 `cya_guid` 写着所在产业面的 guid，接在占地面积后面三行。"建筑数量"写"N 栋"；"建筑总面积"是楼的 `gbarea` 合计（面积格式，0 算没有值，没有楼时写"-"）；"建筑密度"是楼的 `farea`（基底占地面积）合计除以地块的 `farea`，一位小数，地块没有占地面积时写"-"，大于 1 照写（3 块，最大 121.7%）
+- Mock：单体建筑的 `attr/page`、`scope/geojson` 另认 `"cya_guid" = '…'`；一块地最多 93 栋，一次取 1000 条取得完
+- 测试：`mock-backend.test.ts` 加单体建筑认 `cya_guid`、不认它的 LIKE，企业点不认它，经接口函数按 `cya_guid` 查到的正是这块地上的楼；`building-registry.test.ts` 加两条：登记挂的是单体建筑的 `cya_guid`，每栋楼的 `cya_guid` 就是生成工具定的地块，一块地最多 93 栋；抽 20 块地（楼最多的、没有楼的、有楼但没有占地面积的、基底比地块大的各一块，再按 guid 的先后每隔 59 块取一块）走 Mock 的接口、按登记算出三行，等于按生成工具定的楼算的，楼最多的那块是"93 栋""170,123 平方米""62.1%"
+- `/dev/map-ui` 的资源详情加两种：产业面（六栋楼，属性是合成的）、产业面没有楼（"0 栋""-""0%"）；320、294 宽下不截断、没有横向溢出
+- demo 模式的开发服务器（2026-12-01）：180 这天晚上起不带 token 的请求都回 401，截图脚本拦下登录和资源树（只放产业面、产业点），产业面的瓦片和查询用设计时从 180 取的 935 块的属性和几何在浏览器外回答，天地图不请求（底图空白）。加入产业面和单体建筑，点楼最多的那块地，详情里"93 栋""170,123 平方米""62.1%"，和测试算的一样；点一栋楼是单体建筑的详情；切到三维、再加入这两个资源，俯角 60° 时楼立在地块上。页面没有别的报错
+- 截图在 worktree 的 `local/demo-shots/`：`/dev/map-ui` 的 `batch3-parcel-buildings-320.png`、`-buildings-294`、`-empty-320`、`-empty-294`；demo 模式的 `batch3-mock-parcel-page.png`、`-parcel-detail`、`batch3-mock-building-page.png`、`-building-detail`、`-building-3d`
+- 和设计的不同：设计没提 `/dev/map-ui`，加了产业面的两种详情，看三行在面积格式下的样子和没有楼时的写法；demo 模式的预览没登录 180，按上面的办法拦下接口
+- 待用户看：没有楼时"建筑总面积"写"-"，同一块的"0 栋""0%"写 0（第 12 项的异议）
 
 ### 单体建筑的数据
 

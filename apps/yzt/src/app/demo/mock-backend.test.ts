@@ -8,6 +8,7 @@ import {
   fetchResourceTree,
   queryFeatureAttributes,
   queryFeaturesAt,
+  queryRelatedRecords,
   searchCondition,
   searchFeatures
 } from '@/features/resource-map/api';
@@ -50,6 +51,16 @@ function treeWith(...layers: readonly object[]) {
     ]
   };
 }
+
+// 测试数据里这块地上的楼的属性
+const propertiesOn = (parcel: string) =>
+  TEST_BUILDINGS.buildings.filter(building => building.parcel === parcel).map(({ properties }) => properties);
+
+// 经接口函数按 cya_guid 查这块地上的楼；Mock 认不出的条件回失败信封，结果是失败的信息
+const recordsOn = (parcel: string) =>
+  queryRelatedRecords(BUILDING_LAYER, 'cya_guid', parcel).catch((error: unknown) =>
+    error instanceof ApiError ? error.message : error
+  );
 
 const layersOf = (body: unknown) =>
   z
@@ -161,17 +172,27 @@ describe('parseConditions', () => {
     `"hylb" = '汽车制造业'`,
     `"GUID" = 'a'`,
     `"guid" = 'a' OR "guid" = 'b'`,
-    `"guid" LIKE '%'`
+    `"guid" LIKE '%'`,
+    `"cya_guid" = '${'c'.repeat(32)}'`
   ])('企业点认不出的条件：%s', conditions => {
     expect(parseEnterprise(conditions)).toBeNull();
   });
 
-  it('单体建筑只认 guid', () => {
+  it('单体建筑认 guid 和所在产业面的 cya_guid', () => {
     expect(parseBuilding(`"guid" = '${'b'.repeat(32)}'`)).toStrictEqual([{ field: 'guid', equals: 'b'.repeat(32) }]);
+    expect(parseBuilding(`"cya_guid" = '${'a'.repeat(32)}'`)).toStrictEqual([
+      { field: 'cya_guid', equals: 'a'.repeat(32) }
+    ]);
     expect(parseBuilding('')).toStrictEqual([]);
   });
 
-  it.each([`"uscc" = '91320214MA1111111A'`, `"qymc" LIKE '%华科%'`, `"dscs" = '3'`, `"guid" LIKE '%b%'`])(
+  it.each([
+    `"uscc" = '91320214MA1111111A'`,
+    `"qymc" LIKE '%华科%'`,
+    `"dscs" = '3'`,
+    `"guid" LIKE '%b%'`,
+    `"cya_guid" LIKE '%a%'`
+  ])(
     '单体建筑认不出的条件：%s',
     conditions => {
       expect(parseBuilding(conditions)).toBeNull();
@@ -241,6 +262,15 @@ describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）'
 
     expect(detail).toStrictEqual({ properties: building.properties, geometry: building.geometry });
     expect(detail.properties).toMatchObject({ dscs: 8, cya_guid: building.parcel });
+  });
+
+  it('按所在产业面的 cya_guid 查挂接的楼（产业面详情的汇总）：只回这块地上的楼，条数对得上', async () => {
+    const parcels = [...TEST_BUILDINGS.parcels.map(parcel => parcel.guid), 'f'.repeat(32)];
+
+    const found = await Promise.all(parcels.map(recordsOn));
+
+    expect(found).toStrictEqual(parcels.map(propertiesOn));
+    expect(parcels.map(parcel => propertiesOn(parcel).length)).toStrictEqual([2, 1, 0]);
   });
 
   it('各资源的数据只在查它时才读：查企业点不读单体建筑的，查单体建筑不读企业点的', async () => {

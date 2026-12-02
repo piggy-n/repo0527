@@ -43,7 +43,8 @@ export const DEMO_BUILDING_RESOURCE: DemoResource = {
   year: 2026,
   tileset: 'csxhjctb_jdz_2026',
   after: [DEMO_ENTERPRISE_CODE, 'csxhjctb_cyp', 'csxhjctb_cya'],
-  equals: ['guid'],
+  // cya_guid：产业面详情里汇总挂接的楼
+  equals: ['guid', 'cya_guid'],
   contains: []
 };
 

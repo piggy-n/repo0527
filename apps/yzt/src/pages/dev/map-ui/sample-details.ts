@@ -212,5 +212,40 @@ const BUILDING_DETAIL = sample('building', '单体建筑', targetOf(SAMPLE_CATAL
   cya_guid: '9'.repeat(32)
 });
 
-/** 切换的几种详情：示例场所的四种，接着是企业点的三种、单体建筑 */
-export const DETAIL_SAMPLES: readonly DetailSample[] = [...SITE_DETAILS, ...ENTERPRISE_DETAILS, BUILDING_DETAIL];
+// 产业面挂接单体建筑（演示的 Mock）的两种，用登记表的登记：六栋楼（建筑总面积 52,201 平方米，基底合计 16,895.4 ÷
+// 52,360.5 = 32.3%）、没有楼；属性是合成的
+const PARCEL = sample('parcel', '产业面', targetOf(SAMPLE_CATALOG, 'csxhjctb_cya'), 0, {
+  ccn: '工业空间',
+  status: '在用',
+  stage: '传统产业',
+  type: '通用设备制造业',
+  farea: 52_360.5,
+  dlmc: '工业用地',
+  dlbm: '0601',
+  sjnf: 2026
+});
+const PARCEL_BUILDINGS: readonly FeatureRecord[] = [
+  [12_840.6, 4280.2],
+  [9630, 3210],
+  [21_500.8, 5375.2],
+  [4200, 2100],
+  [3150, 1050],
+  [880, 880]
+].map(([gbarea, farea], index) => ({
+  guid: String.fromCodePoint(0x61 + index).repeat(32),
+  gbarea,
+  farea,
+  cya_guid: PARCEL.candidate.guid
+}));
+const PARCEL_DETAILS: readonly DetailSample[] = [
+  { ...PARCEL, related: { kind: 'ready', name: '单体建筑', records: PARCEL_BUILDINGS } },
+  { ...PARCEL, id: 'parcel-empty', label: '产业面没有楼', related: { kind: 'ready', name: '单体建筑', records: [] } }
+];
+
+/** 切换的几种详情：示例场所的几种，接着是企业点的三种、单体建筑、产业面的两种 */
+export const DETAIL_SAMPLES: readonly DetailSample[] = [
+  ...SITE_DETAILS,
+  ...ENTERPRISE_DETAILS,
+  BUILDING_DETAIL,
+  ...PARCEL_DETAILS
+];

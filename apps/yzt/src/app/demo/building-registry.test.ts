@@ -5,26 +5,32 @@ import {
   latest,
   type StylePropertySpecification
 } from '@maplibre/maplibre-gl-style-spec';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { queryRelatedRecords, RELATED_PAGE_SIZE } from '@/features/resource-map/api';
 import { buildCatalog, type Resource } from '@/features/resource-map/catalog';
 import { classItems, OTHER_ITEM, type RangeColorRule } from '@/features/resource-map/classification';
 import { detailSpecOf } from '@/features/resource-map/detail-fields';
 import { filterExpression } from '@/features/resource-map/feature-filter';
 import { featureLabel, featureRows } from '@/features/resource-map/feature-query';
+import { formatFieldValue } from '@/features/resource-map/field-format';
 import { CLASS_FIELD, filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { bandKeysOf } from '@/features/resource-map/range-bands';
+import { relatedRows } from '@/features/resource-map/related';
 import {
   classKeyOf,
   resourceStyle,
   resourceStyleLayers,
   themeChoices,
-  themeStyle
+  themeStyle,
+  tilesetOf
 } from '@/features/resource-map/style-registry';
+import { configureHttp } from '@/shared/http/configure';
+import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
-import { decodeBuildings, type DemoBuilding } from './building-data';
-import { DEMO_BUILDING_RESOURCE } from './demo-resources';
-import { DEMO_BUILDING_NODE } from './mock-backend';
+import { decodeBuildings, type DemoBuilding, type DemoBuildings, type DemoParcel } from './building-data';
+import { DEMO_BUILDING_RESOURCE, demoTileUrl } from './demo-resources';
+import { createDemoAdapter, DEMO_BUILDING_NODE } from './mock-backend';
 
 // 单体建筑在 features/resource-map 几张登记表里的登记和 Mock 的数据对得上：属性名或档的写法不对时，
 // 地图上全画成"没有值"，单看登记表的检查查不出来
@@ -38,7 +44,8 @@ async function loadFile(): Promise<unknown> {
   return module.default;
 }
 
-const { buildings } = decodeBuildings(await loadFile());
+const data: DemoBuildings = decodeBuildings(await loadFile());
+const { parcels, buildings } = data;
 
 type Properties = DemoBuilding['properties'];
 
@@ -241,5 +248,98 @@ describe('单体建筑的登记和 Mock 的数据', () => {
 
     expect(perFloor.length).toBeGreaterThan(2000);
     expect(perFloor[Math.floor(perFloor.length / 2)]).toBeCloseTo(storey, 2);
+  });
+});
+
+// 几栋楼这个属性的合计
+const totalOf = (on: readonly DemoBuilding[], field: string) =>
+  on.reduce((sum, { properties }) => sum + Number(properties[field]), 0);
+
+// 产业面详情里汇总挂接的楼：登记、Mock 的条件和生成工具定的"楼在哪块地"三处对得上
+describe('产业面挂接单体建筑', () => {
+  const PARCEL_CODE = 'csxhjctb_cya';
+  const spec = required(detailSpecOf(PARCEL_CODE)?.related, '产业面挂接的资源');
+
+  // 生成工具定的每块地上的楼（buildings.json 的 parcel 列）
+  const onParcel = new Map<string, DemoBuilding[]>(parcels.map(({ guid }) => [guid, []]));
+  for (const building of buildings) {
+    onParcel.get(building.parcel)?.push(building);
+  }
+  const buildingsOn = (parcel: DemoParcel) => onParcel.get(parcel.guid) ?? [];
+  const countOn = (parcel: DemoParcel) => buildingsOn(parcel).length;
+  // 楼的基底合计除以地块的占地面积
+  const density = (parcel: DemoParcel) => totalOf(buildingsOn(parcel), 'farea') / parcel.farea;
+
+  // 一块地的三行（叫法、值、第二行），值按生成的数据算；没有值是 null
+  function expectedRows(parcel: DemoParcel) {
+    const on = buildingsOn(parcel);
+    const area = formatFieldValue({ kind: 'area', zeroIsEmpty: true }, totalOf(on, 'gbarea'));
+    const ratio = parcel.farea > 0 ? formatFieldValue({ kind: 'percent', digits: 1 }, density(parcel)) : null;
+    return [
+      ['建筑数量', `${on.length} 栋`, undefined],
+      ['建筑总面积', area?.text ?? null, area?.secondary],
+      ['建筑密度', ratio?.text ?? null, undefined]
+    ];
+  }
+
+  // 走 Mock 的接口取挂接的楼（同页面：挂接资源的瓦片集、登记的字段），按登记算出这块地的三行；
+  // Mock 认不出条件时回失败信封，结果是失败的信息，断言时看得到
+  async function rowsOf(parcel: DemoParcel) {
+    const layerCode = tilesetOf(spec.code, YEAR);
+    try {
+      const records = await queryRelatedRecords(layerCode, spec.key, parcel.guid);
+      const properties = { guid: parcel.guid, farea: parcel.farea };
+      const rows = relatedRows(spec, properties, { kind: 'ready', name: NAME, records });
+      return rows.map(({ label, value, secondary }) => [label, value, secondary]);
+    } catch (error) {
+      return error instanceof ApiError ? error.message : error;
+    }
+  }
+
+  afterEach(() => {
+    configureHttp({});
+  });
+
+  it('挂接单体建筑上的 cya_guid（Mock 认这个条件），接在占地面积后面三行；一块地最多 93 栋，一次取得完', () => {
+    const most = Math.max(...parcels.map(countOn));
+
+    expect([spec.code, spec.key, spec.after]).toStrictEqual([CODE, 'cya_guid', 'farea']);
+    expect(spec.rows.map(({ kind, label }) => [kind, label])).toStrictEqual([
+      ['count', '建筑数量'],
+      ['sum', '建筑总面积'],
+      ['ratio', '建筑密度']
+    ]);
+    expect(DEMO_BUILDING_RESOURCE.equals).toContain(spec.key);
+    expect(buildings.filter(({ parcel, properties }) => properties[spec.key] !== parcel)).toStrictEqual([]);
+    expect(most).toBe(93);
+    expect(most).toBeLessThan(RELATED_PAGE_SIZE);
+  });
+
+  it('抽 20 块地走 Mock 的接口：建筑数量、建筑总面积、建筑密度等于按生成工具定的楼算的', async () => {
+    const adapter = createDemoAdapter({
+      enterprises: () => Promise.reject(new Error('不该读企业点的数据')),
+      buildings: () => Promise.resolve(data),
+      fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
+    });
+    configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });
+    // 楼最多的、没有楼的、有楼但没有占地面积的、楼的基底比地块大的各一块，再按 guid 的先后每隔 59 块取一块
+    const special = [
+      parcels.reduce((best, parcel) => (countOn(parcel) > countOn(best) ? parcel : best)),
+      required(parcels.find(parcel => countOn(parcel) === 0 && parcel.farea > 0), '没有楼的地块'),
+      required(parcels.find(parcel => countOn(parcel) > 0 && parcel.farea <= 0), '没有占地面积的地块'),
+      required(parcels.find(parcel => parcel.farea > 0 && density(parcel) > 1), '基底比地块大的地块')
+    ];
+    const sample = [...new Set([...special, ...parcels.filter((_, index) => index % 59 === 0)])];
+
+    const actual = await Promise.all(sample.map(rowsOf));
+
+    expect(sample).toHaveLength(20);
+    expect(actual).toStrictEqual(sample.map(expectedRows));
+    expect(special.map(parcel => expectedRows(parcel).map(([, value]) => value))).toStrictEqual([
+      ['93 栋', '170,123 平方米', '62.1%'],
+      ['0 栋', null, '0%'],
+      ['5 栋', '12,801 平方米', null],
+      ['1 栋', '5,245 平方米', '103.8%']
+    ]);
   });
 });

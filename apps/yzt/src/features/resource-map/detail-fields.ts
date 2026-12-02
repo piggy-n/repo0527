@@ -111,7 +111,19 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
         { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
         ...INDUSTRY_TAIL
       ],
-      hidden: INDUSTRY_HIDDEN
+      hidden: INDUSTRY_HIDDEN,
+      // 挂接的单体建筑（演示的 Mock，楼上的 cya_guid 是所在产业面的 guid），接在占地面积后面；建筑密度是楼的基底占地面积
+      // 合计除以地块的占地面积；没有楼时建筑总面积写"-"（面积格式 0 算没有值）
+      related: {
+        code: 'csxhjctb_jdz',
+        key: 'cya_guid',
+        after: 'farea',
+        rows: [
+          { kind: 'count', label: '建筑数量', unit: '栋' },
+          { kind: 'sum', label: '建筑总面积', field: 'gbarea', format: { kind: 'area', zeroIsEmpty: true } },
+          { kind: 'ratio', label: '建筑密度', field: 'farea', of: 'farea', digits: 1 }
+        ]
+      }
     }
   ],
   // 点没有占地面积（全是 -9999），不登记，留在没有值的一组
