@@ -2,7 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { ElMessage, ElMessageBox, type MessageBoxData } from 'element-plus';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { h } from 'vue';
+import { h, render, type VNode } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
@@ -112,8 +112,8 @@ function seedLand(store: DictionaryStore) {
   store.addDictionary(land, '权属性质');
   store.addDictionary(land, '坐落类型');
   store.addDictionary(forest, '林种');
-  store.saveItem(landCode, { name: '耕地', code: '01', sort: 1, remark: '' });
-  store.saveItem(landCode, { name: '园地', code: '02', sort: 2, remark: '' });
+  store.addItem(landCode, { name: '耕地', code: '01', sort: 1, remark: '' });
+  store.addItem(landCode, { name: '园地', code: '02', sort: 2, remark: '' });
 }
 
 const dictionaryId = (store: DictionaryStore, name: string) =>
@@ -164,10 +164,26 @@ const counts = () =>
     .filter(row => row.querySelector('[class*="_count_"]'))
     .map(row => [row.querySelector('[title]')?.textContent, row.querySelector('[class*="_count_"]')?.textContent]);
 
+// 看得见的行（Element 把收起的下级行设成 display: none）
+const tableRows = () =>
+  [...document.querySelectorAll<HTMLElement>('.el-table__body tr')].filter(row => row.style.display !== 'none');
+
+// 名称是这个的表格行
+const tableRow = (name: string) =>
+  required(
+    [...document.querySelectorAll<HTMLElement>('.el-table__body tr')].find(
+      row => row.querySelectorAll('td .cell')[1]?.textContent?.trim() === name
+    ),
+    `字典项${name}的行`
+  );
+
 function rows() {
-  return [...document.querySelectorAll('.el-table__body tr')].map(row =>
+  return tableRows().map(row =>
     [...row.querySelectorAll('td .cell')].map(cell => cell.textContent?.trim() ?? ''));
 }
+
+// 看得见的行的字典项名称（第二列）
+const itemNames = () => rows().map(row => row[1]);
 
 // 面板（h2）和字典（h3）的标题；关闭的弹窗还留在 body 里，不算
 const headings = () =>
@@ -285,24 +301,137 @@ describe('字典项管理', () => {
     type(openDialog(), '备注', '一级类下的二级类');
     await click(openDialog(), '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    // 标题行的"新增字典项"加的是一级
     expect(rows()).toEqual([
-      ['耕地', '01', '1', '', '修改删除'],
-      ['园地', '02', '2', '', '修改删除'],
-      ['水田', '0101', '3', '一级类下的二级类', '修改删除']
+      ['一级', '耕地', '01', '1', '', '修改添加子项删除'],
+      ['一级', '园地', '02', '2', '', '修改添加子项删除'],
+      ['一级', '水田', '0101', '3', '一级类下的二级类', '修改添加子项删除']
     ]);
     expect(counts()[0]).toEqual(['地类编码', '3']);
 
-    const [firstRow] = document.querySelectorAll('.el-table__body tr');
-    await click(firstRow, '修改');
+    await click(tableRow('耕地'), '修改');
     type(openDialog(), '排序', '9');
     await click(openDialog(), '保存');
-    await vi.waitFor(() => expect(rows().map(row => row[0])).toEqual(['园地', '水田', '耕地']));
+    await vi.waitFor(() => expect(rows().map(row => row[1])).toEqual(['园地', '水田', '耕地']));
 
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
-    const [secondFirst] = document.querySelectorAll('.el-table__body tr');
-    await click(secondFirst, '删除');
+    await click(tableRow('园地'), '删除');
     expect(confirm).toHaveBeenCalledTimes(1);
-    expect(rows().map(row => row[0])).toEqual(['水田', '耕地']);
+    expect(rows().map(row => row[1])).toEqual(['水田', '耕地']);
+  });
+
+  it('字典项最多三级：层级列是标签，展开箭头在名称列；三级的"添加子项"置灰；添加子项写明上级、排在同级最后', async () => {
+    const { store } = await mountAt({}, seedLand);
+    const landCode = dictionaryId(store, '地类编码');
+    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
+    const irrigated = required(
+      store.addItem(landCode, { name: '水浇地', code: '0102', sort: 2, remark: '' }, farmland),
+      '水浇地'
+    );
+    store.addItem(landCode, { name: '渠灌地', code: '010201', sort: 1, remark: '末级' }, irrigated);
+    store.addItem(landCode, { name: '水田', code: '0101', sort: 1, remark: '' }, farmland);
+    await flushPromises();
+
+    // 默认全部展开，同级按排序
+    expect(rows().map(row => row.slice(0, 2))).toEqual([
+      ['一级', '耕地'],
+      ['二级', '水田'],
+      ['二级', '水浇地'],
+      ['三级', '渠灌地'],
+      ['一级', '园地']
+    ]);
+    // 展开箭头在名称列（层级列声明成 index 让开），不在层级列
+    const expandIcon = required(tableRow('耕地').querySelector('.el-table__expand-icon'), '耕地的展开箭头');
+    expect(expandIcon.closest('td')).toBe(tableRow('耕地').querySelectorAll('td')[1]);
+    // 名称按级区分：一级半粗，二级是正文，三级是辅助文字色
+    const nameClass = (name: string) =>
+      required(tableRow(name).querySelectorAll('td .cell')[1]?.querySelector('span:last-child'), `${name}的名称`)
+        .className;
+    expect(['耕地', '水浇地', '渠灌地'].map(name => nameClass(name).match(/_(\w+Name)_/)?.[1] ?? '')).toEqual([
+      'rootName',
+      '',
+      'lastLevelName'
+    ]);
+    const addChild = (name: string) => required(button(tableRow(name), '添加子项'), `${name}的添加子项`);
+    expect(['耕地', '水浇地', '渠灌地'].map(name => addChild(name).disabled)).toEqual([false, false, true]);
+
+    await click(tableRow('水田'), '添加子项');
+    expect(openDialog()?.querySelector('.el-dialog__header')?.textContent?.trim()).toBe('添加子项');
+    const parentField = [...(openDialog()?.querySelectorAll('.el-form-item') ?? [])].find(
+      field => field.querySelector('.el-form-item__label')?.textContent?.trim() === '上级'
+    );
+    expect(parentField?.querySelector('.el-form-item__content')?.textContent?.trim()).toBe('耕地 / 水田');
+    type(openDialog(), '名称', '望天田');
+    type(openDialog(), '代码', '010102');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    expect(rows().map(row => row.slice(0, 4))).toEqual([
+      ['一级', '耕地', '01', '1'],
+      ['二级', '水田', '0101', '1'],
+      ['三级', '望天田', '010102', '1'],
+      ['二级', '水浇地', '0102', '2'],
+      ['三级', '渠灌地', '010201', '1'],
+      ['一级', '园地', '02', '2']
+    ]);
+    expect(addChild('望天田').disabled).toBe(true);
+    // 项数含所有级
+    expect(counts()[0]).toEqual(['地类编码', '6']);
+  });
+
+  it('收起的字典项在增删改之后仍收起；在收起的行下添加子项时展开它；换字典再回来全部展开', async () => {
+    const { store, router } = await mountAt({}, seedLand);
+    const landCode = dictionaryId(store, '地类编码');
+    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
+    store.addItem(landCode, { name: '水田', code: '0101', sort: 1, remark: '' }, farmland);
+    await flushPromises();
+    const expandIcon = (name: string) =>
+      required(tableRow(name).querySelector<HTMLElement>('.el-table__expand-icon'), `${name}的展开箭头`);
+
+    expandIcon('耕地').click();
+    await flushPromises();
+    expect(itemNames()).toEqual(['耕地', '园地']);
+
+    // 别的增删改重建表格数据，收起的仍收起
+    store.addItem(landCode, { name: '林地', code: '03', sort: 3, remark: '' });
+    await flushPromises();
+    expect(itemNames()).toEqual(['耕地', '园地', '林地']);
+
+    await click(tableRow('耕地'), '添加子项');
+    type(openDialog(), '名称', '水浇地');
+    type(openDialog(), '代码', '0102');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地', '林地']);
+
+    expandIcon('耕地').click();
+    await flushPromises();
+    await router.replace({ query: { dict: dictionaryId(store, '权属性质') } });
+    await settle();
+    await router.replace({ query: { dict: landCode } });
+    await settle();
+    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地', '林地']);
+  });
+
+  it('删除有下级的字典项：确认框写明下级个数，连同下级一起删除', async () => {
+    const { store } = await mountAt({}, seedLand);
+    const landCode = dictionaryId(store, '地类编码');
+    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
+    const irrigated = required(
+      store.addItem(landCode, { name: '水浇地', code: '0102', sort: 1, remark: '' }, farmland),
+      '水浇地'
+    );
+    store.addItem(landCode, { name: '渠灌地', code: '010201', sort: 1, remark: '' }, irrigated);
+    await flushPromises();
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
+
+    await click(tableRow('耕地'), '删除');
+
+    const [message] = required(confirm.mock.calls[0], '确认框');
+    const container = document.createElement('div');
+    render(message as VNode, container);
+    expect(container.textContent?.trim()).toBe('确定删除字典项「耕地」及其 2 个下级吗？删除后不能恢复。');
+    expect(rows().map(row => row[1])).toEqual(['园地']);
+    expect(counts()[0]).toEqual(['地类编码', '1']);
   });
 
   it('收起的分类在增删改之后仍收起，新增的分类默认展开', async () => {
@@ -314,7 +443,7 @@ describe('字典项管理', () => {
     await flushPromises();
     expect(expanded()).toEqual([true, false, null]);
 
-    store.saveItem(dictionaryId(store, '地类编码'), { name: '林地', code: '03', sort: 3, remark: '' });
+    store.addItem(dictionaryId(store, '地类编码'), { name: '林地', code: '03', sort: 3, remark: '' });
     store.addCategory('草原');
     await flushPromises();
 

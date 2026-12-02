@@ -46,8 +46,8 @@ async function mountPanel() {
   const category = required(dictionaries.addCategory('国土调查'), '分类');
   const landClass = required(dictionaries.addDictionary(category, '地类编码'), '字典');
   dictionaries.addDictionary(category, '权属性质');
-  dictionaries.saveItem(landClass, { name: '耕地', code: '01', sort: 1, remark: '' });
-  dictionaries.saveItem(landClass, { name: '水田', code: '0101', sort: 2, remark: '' });
+  dictionaries.addItem(landClass, { name: '耕地', code: '01', sort: 1, remark: '' });
+  dictionaries.addItem(landClass, { name: '水田', code: '0101', sort: 2, remark: '' });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
   const configured: (string | null)[] = [];

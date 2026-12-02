@@ -82,6 +82,23 @@
   width: 100%;
 }
 
+// 一级字典项的名称半粗、用标题色，和下级分开
+.rootName {
+  color: var(--color-text-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+// 三级（末级）的名称用辅助文字色，和二级分开；设计图是灰色斜体，中文字体没有斜体，只取颜色
+.lastLevelName {
+  color: var(--color-text-secondary);
+}
+
+// 添加子项时表单里的上级路径（只读）
+.parentPath {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
 .confirmText {
   margin: 0;
   overflow-wrap: anywhere;

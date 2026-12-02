@@ -1,17 +1,20 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
 import { useSessionStore } from '../auth/session-store';
+import { DICTIONARY_ITEM_MAX_LEVEL, dictionaryItemBranch, dictionaryItemLevel } from './item-tree';
 
-/** 字典项：代码在同一个字典里唯一，按排序从小到大显示 */
+/** 字典项：最多三级，代码在同一个字典里（所有级）唯一，同级按排序从小到大显示 */
 export interface DictionaryItem {
   readonly id: string;
+  /** 上级字典项，一级是 null；新增时定下，修改不改 */
+  readonly parentId: string | null;
   readonly name: string;
   readonly code: string;
   readonly sort: number;
   readonly remark: string;
 }
 
-export type DictionaryItemDraft = Omit<DictionaryItem, 'id'>;
+export type DictionaryItemDraft = Omit<DictionaryItem, 'id' | 'parentId'>;
 
 /** 字典：属于一个分类，名称全局唯一（查询配置里只显示字典名称） */
 export interface Dictionary {
@@ -36,7 +39,7 @@ export const DICTIONARY_NAME_MAX_LENGTH = 30;
 export const DICTIONARY_CODE_MAX_LENGTH = 30;
 export const DICTIONARY_REMARK_MAX_LENGTH = 100;
 
-// 稳定排序：排序相同的字典项保持原来的先后，新增的排在同排序的最后
+// 稳定排序：排序相同的字典项保持原来的先后，新增的排在同排序的最后；同级的先后由此而来
 function sortItems(items: readonly DictionaryItem[]): DictionaryItem[] {
   return items.toSorted((a, b) => a.sort - b.sort);
 }
@@ -177,17 +180,12 @@ export const useDictionaryStore = defineStore('dictionaries', () => {
     return true;
   }
 
-  /**
-   * 新增（不传 id）或修改一个字典项：名称、代码去掉首尾空白后不能为空，代码在字典里不能重复，排序是非负整数；
-   * 已删除的字典项不能被编辑回来
-   */
-  function saveItem(dictionaryId: string, draft: DictionaryItemDraft, id?: string): boolean {
-    const dictionary = findDictionary(dictionaryId)?.dictionary;
+  // 去掉首尾空白后的输入；名称、代码为空或过长，代码在字典里重复，排序不是非负整数时返回 null
+  function normalizeDraft(dictionaryId: string, draft: DictionaryItemDraft, exceptId?: string) {
     const name = draft.name.trim();
     const code = draft.code.trim();
     const remark = draft.remark.trim();
     const valid =
-      dictionary !== undefined &&
       name.length > 0 &&
       name.length <= DICTIONARY_NAME_MAX_LENGTH &&
       code.length > 0 &&
@@ -195,23 +193,57 @@ export const useDictionaryStore = defineStore('dictionaries', () => {
       remark.length <= DICTIONARY_REMARK_MAX_LENGTH &&
       Number.isInteger(draft.sort) &&
       draft.sort >= 0 &&
-      !itemCodeTaken(dictionaryId, code, id);
-    if (!valid || (id !== undefined && !dictionary.items.some(item => item.id === id))) {
+      !itemCodeTaken(dictionaryId, code, exceptId);
+    return valid ? { name, code, sort: draft.sort, remark } : null;
+  }
+
+  /**
+   * 新增一个字典项，返回它的 ID；parentId 是上级（null 是一级）。
+   * 字典或上级不存在、上级已是三级、输入不合规则（见 normalizeDraft）时返回 null
+   */
+  function addItem(dictionaryId: string, draft: DictionaryItemDraft, parentId: string | null = null): string | null {
+    const dictionary = findDictionary(dictionaryId)?.dictionary;
+    const fields = normalizeDraft(dictionaryId, draft);
+    if (!dictionary || !fields) {
+      return null;
+    }
+    if (parentId !== null) {
+      const parentLevel = dictionaryItemLevel(dictionary.items, parentId);
+      if (parentLevel === 0 || parentLevel >= DICTIONARY_ITEM_MAX_LEVEL) {
+        return null;
+      }
+    }
+    const id = createId('dictionary-item');
+    const items = [...dictionary.items, { id, parentId, ...fields }];
+    updateDictionary(dictionaryId, current => ({ ...current, items: sortItems(items) }));
+    return id;
+  }
+
+  /** 修改名称、代码、排序、备注，上级不变；已删除的字典项不能被编辑回来 */
+  function updateItem(dictionaryId: string, id: string, draft: DictionaryItemDraft): boolean {
+    const dictionary = findDictionary(dictionaryId)?.dictionary;
+    const fields = normalizeDraft(dictionaryId, draft, id);
+    const old = dictionary?.items.find(item => item.id === id);
+    if (!dictionary || !fields || !old) {
       return false;
     }
-    const item: DictionaryItem = { id: id ?? createId('dictionary-item'), name, code, sort: draft.sort, remark };
-    const items =
-      id === undefined ? [...dictionary.items, item] : dictionary.items.map(old => (old.id === id ? item : old));
+    const updated: DictionaryItem = { ...old, ...fields };
+    const items = dictionary.items.map(item => (item.id === id ? updated : item));
     updateDictionary(dictionaryId, current => ({ ...current, items: sortItems(items) }));
     return true;
   }
 
+  /** 连同全部下级一起删除 */
   function removeItem(dictionaryId: string, id: string): boolean {
     const dictionary = findDictionary(dictionaryId)?.dictionary;
-    if (!dictionary?.items.some(item => item.id === id)) {
+    const branch = dictionaryItemBranch(dictionary?.items ?? [], id);
+    if (branch.size === 0) {
       return false;
     }
-    updateDictionary(dictionaryId, current => ({ ...current, items: current.items.filter(item => item.id !== id) }));
+    updateDictionary(dictionaryId, current => ({
+      ...current,
+      items: current.items.filter(item => !branch.has(item.id))
+    }));
     return true;
   }
 
@@ -229,7 +261,8 @@ export const useDictionaryStore = defineStore('dictionaries', () => {
     addDictionary,
     renameDictionary,
     removeDictionary,
-    saveItem,
+    addItem,
+    updateItem,
     removeItem
   };
 });

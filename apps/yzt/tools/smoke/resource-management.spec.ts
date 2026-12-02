@@ -1081,7 +1081,7 @@ test('查询配置多尺寸布局：导入紧跟标题，编辑时头部原位�
   }
 });
 
-test('字典项管理与查询配置：新增字典和字典项，关联到字段并保存，配置字典项回到选中的字典', async ({ page }, testInfo) => {
+test('字典项管理与查询配置：新增字典和三级字典项，关联到字段并保存，配置字典项回到选中的字典', async ({ page }, testInfo) => {
   await enter(page);
   // 字典和查询配置在前端内存里，打开字典项管理之后都用应用内导航，不重新加载页面
   await page.goto('/system-management/dictionary');
@@ -1107,18 +1107,61 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
     await itemDialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(itemDialog).toBeHidden();
   };
+  // 名称是这个的字典项行（名称列里只有名称）
+  const itemRow = (name: string) =>
+    page.locator('.el-table__row').filter({ has: page.getByText(name, { exact: true }) });
+  // shot：填好以后、保存之前截图的文件名
+  const addChild = async (parent: string, name: string, code: string, shot?: string) => {
+    await itemRow(parent).getByRole('button', { name: '添加子项', exact: true }).click();
+    const itemDialog = page.getByRole('dialog', { name: '添加子项', exact: true });
+    await itemDialog.getByLabel('名称', { exact: true }).fill(name);
+    await itemDialog.getByLabel('代码', { exact: true }).fill(code);
+    if (shot) {
+      // 第一行是上级的路径
+      await expect(itemDialog.locator('.el-form-item').first()).toHaveText(/^上级\s*耕地 \/ 水浇地$/);
+      await settleAnimations(page);
+      await page.screenshot({ path: testInfo.outputPath(shot) });
+    }
+    await itemDialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(itemDialog).toBeHidden();
+  };
+  // 设计稿的结构：耕地[水田、水浇地[渠灌地]、旱地]、林地[乔木林地]、草地
   await addItem('耕地', '01');
-  await addItem('水田', '0101');
-  await expect(page.locator('.el-table__row')).toHaveCount(2);
+  await addItem('林地', '03');
+  await addItem('草地', '04');
+  await addChild('耕地', '水田', '0101');
+  await addChild('耕地', '水浇地', '0102');
+  await addChild('水浇地', '渠灌地', '010201', 'dictionary-add-child.png');
+  await addChild('耕地', '旱地', '0103');
+  await addChild('林地', '乔木林地', '0301');
+  await expect(page.locator('.el-table__row')).toHaveCount(8);
+  // 层级列是标签，展开箭头在名称列；三级的"添加子项"置灰
+  await expect(itemRow('渠灌地').locator('td').first()).toHaveText('三级');
+  await expect(itemRow('耕地').locator('td').nth(1).locator('.el-table__expand-icon')).toBeVisible();
+  await expect(itemRow('渠灌地').getByRole('button', { name: '添加子项', exact: true })).toBeDisabled();
+  await expect(itemRow('水浇地').getByRole('button', { name: '添加子项', exact: true })).toBeEnabled();
+  // 操作列的三个按钮在同一行，不折行
+  const actionTops = await Promise.all(
+    ['修改', '添加子项', '删除'].map(async name =>
+      Math.round((await itemRow('耕地').getByRole('button', { name, exact: true }).boundingBox())?.y ?? -1))
+  );
+  expect(new Set(actionTops).size).toBe(1);
+  // 行高和普通表格一样（同资源列表的 48～50）：层级标签、缩进和箭头不撑高
+  const itemHeight = (await itemRow('渠灌地').boundingBox())?.height ?? 0;
+  expect(itemHeight).toBeGreaterThanOrEqual(48);
+  expect(itemHeight).toBeLessThanOrEqual(50);
+  // 收起林地，和设计稿一样展开、收起都有
+  await itemRow('林地').locator('.el-table__expand-icon').click();
+  await expect(itemRow('乔木林地')).toBeHidden();
   // 一张面板：标题栏写字典项管理，字典名在右栏
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['系统管理', '字典项管理']);
-  await expect(page.getByText('国土调查 · 2 项', { exact: true })).toBeVisible();
+  await expect(page.getByText('国土调查 · 8 项', { exact: true })).toBeVisible();
   // 字典行尾是项数，悬停换成重命名、删除
   const dictionaryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="地类编码"]') });
   const count = dictionaryRow.locator('[class*="_count_"]');
   await page.mouse.move(900, 600);
   await expect(count).toBeVisible();
-  await expect(count).toHaveText('2');
+  await expect(count).toHaveText('8');
   // 项数和分类行最后一个按钮（删除）在同一条竖线上：右边缘对齐
   const categoryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="国土调查"]') });
   await categoryRow.hover();
@@ -1155,7 +1198,7 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
   await expect(dictionaryRow.locator('xpath=..')).toBeFocused();
   await expect(page.locator('.el-table')).toHaveCount(0);
   await dictionaryRow.click();
-  await expect(page.locator('.el-table__row')).toHaveCount(2);
+  await expect(page.locator('.el-table__row')).toHaveCount(8);
   if (viewport) {
     await page.setViewportSize(viewport);
   }
@@ -1179,7 +1222,8 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
   await panel.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
   const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
   await pick.getByText('地类编码', { exact: true }).click();
-  await expect(pick.locator('.el-table__row')).toHaveCount(2);
+  // 预览按级缩进、全部展开
+  await expect(pick.locator('.el-table__row:visible')).toHaveCount(8);
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('dictionary-pick.png') });
   await pick.getByRole('button', { name: '确定关联', exact: true }).click();
@@ -1193,5 +1237,5 @@ test('字典项管理与查询配置：新增字典和字典项，关联到字�
   await panel.locator('.el-table__row').nth(1).getByRole('button', { name: '配置字典项', exact: true }).click();
   await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=/);
   await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
-  await expect(page.locator('.el-table__row')).toHaveCount(2);
+  await expect(page.locator('.el-table__row')).toHaveCount(8);
 });

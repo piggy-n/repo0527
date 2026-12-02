@@ -58,40 +58,78 @@ describe('useDictionaryStore', () => {
     expect(store.categories.map(category => category.name)).toEqual(['三调', '林业']);
   });
 
-  it('字典项按排序显示，排序相同时保持加入的先后；代码在字典里不能重复', () => {
+  it('字典项同级按排序显示，排序相同时保持加入的先后；代码在整个字典（所有级）里不能重复', () => {
     const { store, dictionaryId } = setup();
 
-    expect(store.saveItem(dictionaryId, item({ name: '水田', code: '0101', sort: 2 }))).toBe(true);
-    expect(store.saveItem(dictionaryId, item({ name: ' 耕地 ', code: ' 01 ', sort: 1, remark: ' 一级类 ' }))).toBe(true);
-    expect(store.saveItem(dictionaryId, item({ name: '水浇地', code: '0102', sort: 2 }))).toBe(true);
-    expect(store.saveItem(dictionaryId, item({ name: '重复', code: '01' }))).toBe(false);
+    const farmland = required(store.addItem(dictionaryId, item({ name: ' 耕地 ', code: ' 01 ', remark: ' 一级类 ' })), '耕地');
+    expect(store.addItem(dictionaryId, item({ name: '水浇地', code: '0102', sort: 2 }), farmland)).not.toBeNull();
+    expect(store.addItem(dictionaryId, item({ name: '水田', code: '0101', sort: 1 }), farmland)).not.toBeNull();
+    expect(store.addItem(dictionaryId, item({ name: '旱地', code: '0103', sort: 2 }), farmland)).not.toBeNull();
+    // 一级的代码在下级里也不能用
+    expect(store.addItem(dictionaryId, item({ name: '重复', code: '01' }), farmland)).toBeNull();
+    expect(store.addItem(dictionaryId, item({ name: '重复', code: '0101' }))).toBeNull();
 
     const items = store.findDictionary(dictionaryId)?.dictionary.items ?? [];
-    expect(items.map(({ name, code, remark }) => [name, code, remark])).toEqual([
-      ['耕地', '01', '一级类'],
-      ['水田', '0101', ''],
-      ['水浇地', '0102', '']
+    expect(items.map(({ name, code, remark, parentId }) => [name, code, remark, parentId])).toEqual([
+      ['耕地', '01', '一级类', null],
+      ['水田', '0101', '', farmland],
+      ['水浇地', '0102', '', farmland],
+      ['旱地', '0103', '', farmland]
     ]);
   });
 
-  it('修改字典项后重新排序；排序不是非负整数、名称或代码为空、已删除的项都不能保存', () => {
+  it('最多三级：三级下面、不存在的上级都不能添加', () => {
     const { store, dictionaryId } = setup();
-    store.saveItem(dictionaryId, item({ name: '耕地', code: '01', sort: 1 }));
-    store.saveItem(dictionaryId, item({ name: '园地', code: '02', sort: 2 }));
-    const [first] = store.findDictionary(dictionaryId)?.dictionary.items ?? [];
-    const id = required(first, '第一个字典项').id;
+    const first = required(store.addItem(dictionaryId, item({ code: '01' })), '一级');
+    const second = required(store.addItem(dictionaryId, item({ code: '0102' }), first), '二级');
+    const third = required(store.addItem(dictionaryId, item({ code: '010201' }), second), '三级');
 
-    expect(store.saveItem(dictionaryId, item({ sort: -1 }), id)).toBe(false);
-    expect(store.saveItem(dictionaryId, item({ sort: 1.5 }), id)).toBe(false);
-    expect(store.saveItem(dictionaryId, item({ name: ' ' }), id)).toBe(false);
-    expect(store.saveItem(dictionaryId, item({ code: '' }), id)).toBe(false);
+    expect(store.addItem(dictionaryId, item({ code: '01020101' }), third)).toBeNull();
+    expect(store.addItem(dictionaryId, item({ code: '09' }), 'missing')).toBeNull();
+    expect(store.findDictionary(dictionaryId)?.dictionary.items).toHaveLength(3);
+  });
+
+  it('修改字典项后重新排序、上级不变；排序不是非负整数、名称或代码为空、已删除的项都不能保存', () => {
+    const { store, dictionaryId } = setup();
+    const id = required(store.addItem(dictionaryId, item({ name: '耕地', code: '01', sort: 1 })), '耕地');
+    store.addItem(dictionaryId, item({ name: '园地', code: '02', sort: 2 }));
+    const child = required(store.addItem(dictionaryId, item({ name: '水田', code: '0101', sort: 1 }), id), '水田');
+
+    expect(store.updateItem(dictionaryId, id, item({ sort: -1 }))).toBe(false);
+    expect(store.updateItem(dictionaryId, id, item({ sort: 1.5 }))).toBe(false);
+    expect(store.updateItem(dictionaryId, id, item({ name: ' ' }))).toBe(false);
+    expect(store.updateItem(dictionaryId, id, item({ code: '' }))).toBe(false);
+    expect(store.updateItem(dictionaryId, id, item({ code: '0101' }))).toBe(false);
     // 改成自己原来的代码不算重复
-    expect(store.saveItem(dictionaryId, item({ sort: 3 }), id)).toBe(true);
-    expect(store.findDictionary(dictionaryId)?.dictionary.items.map(entry => entry.code)).toEqual(['02', '01']);
+    expect(store.updateItem(dictionaryId, id, item({ sort: 3 }))).toBe(true);
+    expect(store.updateItem(dictionaryId, child, item({ name: '水田', code: '0101', sort: 5 }))).toBe(true);
+    expect(store.findDictionary(dictionaryId)?.dictionary.items.map(entry => [entry.code, entry.parentId])).toEqual([
+      ['02', null],
+      ['01', null],
+      ['0101', id]
+    ]);
 
-    expect(store.removeItem(dictionaryId, id)).toBe(true);
-    expect(store.saveItem(dictionaryId, item(), id)).toBe(false);
-    expect(store.removeItem(dictionaryId, id)).toBe(false);
+    expect(store.removeItem(dictionaryId, child)).toBe(true);
+    expect(store.updateItem(dictionaryId, child, item({ code: '0101' }))).toBe(false);
+    expect(store.removeItem(dictionaryId, child)).toBe(false);
+  });
+
+  it('删除字典项时连同全部下级一起删除，别的不动', () => {
+    const { store, dictionaryId } = setup();
+    const farmland = required(store.addItem(dictionaryId, item({ name: '耕地', code: '01' })), '耕地');
+    const irrigated = required(store.addItem(dictionaryId, item({ name: '水浇地', code: '0102' }), farmland), '水浇地');
+    store.addItem(dictionaryId, item({ name: '渠灌地', code: '010201' }), irrigated);
+    store.addItem(dictionaryId, item({ name: '旱地', code: '0103', sort: 2 }), farmland);
+    store.addItem(dictionaryId, item({ name: '林地', code: '03', sort: 2 }));
+
+    expect(store.removeItem(dictionaryId, irrigated)).toBe(true);
+    expect(store.findDictionary(dictionaryId)?.dictionary.items.map(entry => entry.name)).toEqual([
+      '耕地',
+      '旱地',
+      '林地'
+    ]);
+    expect(store.removeItem(dictionaryId, farmland)).toBe(true);
+    expect(store.findDictionary(dictionaryId)?.dictionary.items.map(entry => entry.name)).toEqual(['林地']);
   });
 
   it('删除分类时连同下面的字典一起删除', () => {

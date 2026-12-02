@@ -1,6 +1,7 @@
 import { MxSection, MxTitle } from '@mx/ui';
 import { ElButton, ElDialog, ElRadio, ElTable, ElTableColumn, ElTree, type TreeInstance } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { dictionaryItemTree } from '@/shared/dictionary/item-tree';
 import { useDictionaryStore } from '@/shared/dictionary/store';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
@@ -40,6 +41,8 @@ export const DictionaryPickDialog = defineComponent({
       }))
     );
     const preview = computed(() => (chosen.value ? store.findDictionary(chosen.value)?.dictionary : undefined));
+    // 预览按级缩进、全部展开（只读，不记收起）
+    const previewRows = computed(() => dictionaryItemTree(preview.value?.items ?? []));
     const title = computed(() => `${row.value?.name || row.value?.code || ''}关联字典`);
 
     // 打开时选中当前关联的字典
@@ -117,7 +120,10 @@ export const DictionaryPickDialog = defineComponent({
             <ElTable
               class={styles.table}
               height="100%"
-              data={[...(preview.value?.items ?? [])]}
+              data={previewRows.value}
+              rowKey="id"
+              indent={24}
+              defaultExpandAll
               emptyText={preview.value ? '暂无字典项' : '请选择字典'}
             >
               <ElTableColumn prop="name" label="字典项名称" minWidth="140" showOverflowTooltip />
