@@ -12,6 +12,8 @@ import type { DetailSpec, DetailSpecOf } from '../detail-fields';
 import { NO_FILTER } from '../feature-filter';
 import type { PickCandidate, PickResource } from '../feature-query';
 import type { CandidateList, FeatureDetailStatus, FeaturePick, FeaturePickState } from '../composables/useFeaturePick';
+import type { RelatedSummary } from '../composables/useRelatedSummary';
+import type { RelatedStatus } from '../related';
 import { FeatureDetailPanel } from './FeatureDetailPanel';
 import styles from './FeatureDetailPanel.module.scss';
 import { FeatureDetailWindow } from './FeatureDetailWindow';
@@ -99,12 +101,19 @@ function fakePick(initial: FeaturePickState, initialDetail: FeatureDetailStatus 
 }
 
 /** 页面创建地图，渲染面板（面板登记为悬浮元素，要在 provideMap 下面）；不传登记时用默认的登记表 */
-function mountPanel(pick: FeaturePick, specOf?: DetailSpecOf) {
+function mountPanel(pick: FeaturePick, specOf?: DetailSpecOf, related?: RelatedSummary) {
   const Page = defineComponent(() => {
     provideMap({ groups: ['selection'], camera: CAMERA });
-    return () => <FeatureDetailPanel pick={pick} specOf={specOf} />;
+    return () => <FeatureDetailPanel pick={pick} specOf={specOf} related={related} />;
   });
   return mount(Page);
+}
+
+/** 只记调用的挂接汇总：状态由测试设置 */
+function fakeRelated(initial: RelatedStatus | null) {
+  const status = shallowRef(initial);
+  const related: RelatedSummary = { status, retry: vi.fn<RelatedSummary['retry']>() };
+  return { related, status };
 }
 
 // 传入的登记：产业地块换成标题取名称、运行状态是停用时有警示条的登记（同一个资源，和 PARCEL_SPEC 分得开）
@@ -164,6 +173,9 @@ const candidateRows = (wrapper: VueWrapper) =>
 const titleOf = (wrapper: VueWrapper) => wrapper.get('h3').text();
 
 const notice = (wrapper: VueWrapper, tone: string) => wrapper.find(`[data-notice="${tone}"]`);
+
+// 还在加载的值（挂接的汇总）
+const pendingCells = (wrapper: VueWrapper) => wrapper.findAll('dd[data-pending]');
 
 describe('FeatureDetailPanel', () => {
   it('候选列表：标题是资源名，下面是年份和个数；每行是序号、名称和分类，没有名称的写"未命名"；点一行选中它', async () => {
@@ -570,5 +582,120 @@ describe('FeatureDetailPanel', () => {
     expect(titleOf(wrapper)).toBe('东区泵站');
     expect(notice(wrapper, 'warning').exists()).toBe(true);
     expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+  });
+});
+
+describe('FeatureDetailPanel：挂接的汇总', () => {
+  // 产业地块的登记加上挂接：子要素的数量、子要素占地之和占地块占地面积的比例，接在占地面积后面
+  const LINKED_SPEC: DetailSpec = {
+    ...PARCEL_SPEC,
+    related: {
+      code: 'test_child',
+      key: 'parent_guid',
+      after: 'farea',
+      rows: [
+        { kind: 'count', label: '子要素数量', unit: '个' },
+        { kind: 'ratio', label: '占地比例', field: 'size', of: 'farea', digits: 1 }
+      ]
+    }
+  };
+  const linkedSpecOf: DetailSpecOf = code => (code === 'test_parcel' ? LINKED_SPEC : null);
+  const properties = { guid: '7'.repeat(32), kind: '工业空间', status: '在用', farea: '1000' };
+  const records = [120, 80].map((size, index) => ({
+    guid: String(index).repeat(32),
+    parent_guid: '7'.repeat(32),
+    size
+  }));
+  const READY: RelatedStatus = { kind: 'ready', name: '子要素', records };
+
+  function mountLinked(status: RelatedStatus | null) {
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const fake = fakeRelated(status);
+    return { ...fake, wrapper: mountPanel(pick, linkedSpecOf, fake.related) };
+  }
+
+  it('到了：几行紧跟在登记的字段后面，写条数和比例', () => {
+    const { wrapper } = mountLinked(READY);
+
+    expect(rows(wrapper)).toStrictEqual([
+      ['空间类型', '工业空间'],
+      ['利用状态', '在用'],
+      ['占地面积', '1,000 平方米0.1 公顷 · 1.5 亩'],
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl']);
+  });
+
+  it('加载中：值的位置先空着，超过 300 毫秒才转圈，不写"-"；到了换成值', async () => {
+    vi.useFakeTimers();
+    const { wrapper, status } = mountLinked({ kind: 'loading', name: '子要素' });
+
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', ''],
+      ['占地比例', '']
+    ]);
+    expect(pendingCells(wrapper)).toHaveLength(2);
+    expect(wrapper.findAll('dd .is-loading')).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(pendingCells(wrapper).map(cell => cell.findAll('.is-loading').length)).toStrictEqual([1, 1]);
+    expect(pendingCells(wrapper)[0]?.get('.is-loading').attributes('aria-label')).toBe('正在加载');
+
+    status.value = READY;
+    await nextTick();
+    expect(pendingCells(wrapper)).toHaveLength(0);
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
+  });
+
+  it('失败：几行的值写灰色的"-"，字段下面一条出错的提示写挂接资源的名称和原因，可以重试', async () => {
+    const { wrapper, related } = mountLinked({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', '-'],
+      ['占地比例', '-']
+    ]);
+    expect(wrapper.findAll('dd[data-empty]')).toHaveLength(2);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl', 'error']);
+    expect(notice(wrapper, 'error').text()).toBe('子要素加载失败：系统异常重试');
+
+    await button(wrapper, '重试').trigger('click');
+    expect(related.retry).toHaveBeenCalledOnce();
+  });
+
+  it('没有状态（挂接的资源不在目录里）或没登记挂接时不出这几行，也没有提示', () => {
+    expect(rows(mountLinked(null).wrapper).map(([label]) => label)).toStrictEqual(['空间类型', '利用状态', '占地面积']);
+
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const failed = fakeRelated({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+    const plain = mountPanel(pick, undefined, failed.related);
+    expect(rows(plain).map(([label]) => label)).toStrictEqual(['空间类型', '利用状态', '占地面积']);
+    expect(notice(plain, 'error').exists()).toBe(false);
+  });
+
+  it('详情窗口把挂接的汇总交给面板', () => {
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, geometry: POINT } }
+    );
+    const { related } = fakeRelated(READY);
+    const Page = defineComponent(() => {
+      provideMap({ groups: ['selection'], camera: CAMERA });
+      return () => <FeatureDetailWindow pick={pick} specOf={linkedSpecOf} related={related} />;
+    });
+
+    expect(rows(mount(Page)).slice(3)).toStrictEqual([
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
   });
 });

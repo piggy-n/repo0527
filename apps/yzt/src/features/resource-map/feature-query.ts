@@ -781,6 +781,8 @@ export interface FeatureRow {
   readonly value: string | null;
   /** 值下面灰色的第二行（面积的换算、登记的附注） */
   readonly secondary?: string;
+  /** 值还在加载（挂接的汇总）：值的位置转圈，不写"-" */
+  readonly pending?: boolean;
 }
 
 /** 详情的字段：有值的和没有值的分开；必显的字段没有值时也在有值的一组 */
@@ -840,12 +842,14 @@ export function featureAlert(
 
 /**
  * 详情的字段行，没有值的另放一组。没登记的资源按接口返回的顺序；登记了的，登记的字段按登记的顺序排在前面，
- * 没列出的按接口返回的顺序接在后面，隐藏的不列
+ * 没列出的按接口返回的顺序接在后面，隐藏的不列。挂接的汇总（related.ts 的 relatedRows）放在有值的一组，
+ * 紧跟在登记的 after 字段后面
  */
 export function featureRows(
   code: string,
   properties: Readonly<FeatureRecord>,
-  spec: DetailSpec | null = detailSpecOf(code)
+  spec: DetailSpec | null = detailSpecOf(code),
+  related: readonly FeatureRow[] = []
 ): FeatureRows {
   const filled: FeatureRow[] = [];
   const empty: FeatureRow[] = [];
@@ -866,6 +870,9 @@ export function featureRows(
         add(registeredRow(field, entry.key, entry.value, entries), field.always);
       } else if (field.always) {
         add(registeredRow(field, field.field, null, entries), true);
+      }
+      if (field.field === spec.related?.after) {
+        filled.push(...related);
       }
     }
   }

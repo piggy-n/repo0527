@@ -280,7 +280,7 @@ const MapUiSamples = defineComponent({
           </section>
           <section class={styles.sample} data-sample-detail>
             <MxTitle level="panel">资源详情</MxTitle>
-            <p class={styles.note}>固定的点选结果，不查接口；示例场所登记了警示条和附注。</p>
+            <p class={styles.note}>固定的点选结果，不查接口；示例场所登记了警示条、附注和挂接的水泵。</p>
             <div class={styles.controls}>
               <ElRadioGroup
                 modelValue={detailSample.value}
@@ -298,6 +298,7 @@ const MapUiSamples = defineComponent({
               <div class={styles.panelColumn}>
                 <FeatureDetailWindow
                   pick={detailPick.pick}
+                  related={detailPick.related}
                   specOf={sampleSpecOf}
                   collapsed={detailCollapsed.value}
                   onUpdate:collapsed={value => (detailCollapsed.value = value)}

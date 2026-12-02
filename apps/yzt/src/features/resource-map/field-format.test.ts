@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { type FieldFormat, formatArea, formatFieldValue } from './field-format';
+import { amountValue, type FieldFormat, formatArea, formatFieldValue } from './field-format';
 
 // 一组值按格式显示的文字，没有值的为 null
 const texts = (format: FieldFormat, values: readonly unknown[]) =>
@@ -78,5 +78,14 @@ describe('formatFieldValue', () => {
     }
     expect(texts(floors, [0, '0.0'])).toStrictEqual(['0 层', '0 层']);
     expect(texts(percent, [0, '0.0'])).toStrictEqual(['0%', '0%']);
+  });
+});
+
+describe('amountValue', () => {
+  it('数字和数字字符串、不小于 0 的是数值；null、空串、负数（占位值）和不是数字的为 null', () => {
+    expect([0, 12.5, '80', '19990.0', ' 3 '].map(amountValue)).toStrictEqual([0, 12.5, 80, 19990, 3]);
+    expect([null, undefined, '', '  ', -1, -9999, '-9999', '五十', '3层', true, {}].map(amountValue)).toStrictEqual(
+      Array.from({ length: 11 }, () => null)
+    );
   });
 });

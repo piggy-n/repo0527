@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
-import { detailCodes, type DetailSpec, detailSpecOf } from './detail-fields';
+import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
@@ -118,6 +118,21 @@ const pickedCodes = (state: ResourceLayersState, zoom: number) =>
 const identifiedExtrusions = (codes: readonly string[], styleOf: (code: string) => ResourceStyle) =>
   codes.filter(code => styleOf(code).extrusion !== undefined && queryCapabilityOf(code).identify);
 
+// 挂接汇总的资源要能按条件查属性：查不了的写成"资源 → 挂接的资源"
+const unqueryableLinks = (codes: readonly string[], specOf: DetailSpecOf) =>
+  codes.flatMap(code => {
+    const linked = specOf(code)?.related?.code;
+    return linked !== undefined && !queryCapabilityOf(linked).detail ? [`${code} → ${linked}`] : [];
+  });
+
+// 只有一个字段、挂着给定资源的登记
+const linkedTo = (code: string): DetailSpec => ({
+  title: [],
+  category: [],
+  fields: [{ field: 'land' }],
+  related: { code, key: 'parent_guid', after: 'land', rows: [{ kind: 'count', label: '数量', unit: '个' }] }
+});
+
 describe('queryCapabilityOf', () => {
   it('后端范围识别逐个数据集登记，查详情按前缀，两者各自判断', () => {
     for (const code of ['bgdc_dltb', 'bgdc_dltb_czc', 'bgdc_czcdyd', 'csxhjctb_hydl', 'csxhjctb_lvll']) {
@@ -135,6 +150,12 @@ describe('queryCapabilityOf', () => {
   it('登记了三维拉伸的资源都不做后端范围识别（登记表里的全部资源）；自检：能后端识别的地类图斑登记了拉伸时查得出', () => {
     expect(identifiedExtrusions(registeredStyleCodes(), resourceStyle)).toStrictEqual([]);
     expect(identifiedExtrusions(['bgdc_dltb', 'szy_kt'], () => EXTRUDED_STYLE)).toStrictEqual(['bgdc_dltb']);
+  });
+
+  it('登记了挂接汇总的资源，挂接的资源能按条件查属性（attr/page，同查详情的前缀）；自检：挂在坑塘上时查得出', () => {
+    expect(unqueryableLinks(detailCodes(), detailSpecOf)).toStrictEqual([]);
+    const specs: Readonly<Record<string, DetailSpec>> = { test_a: linkedTo('szy_kt'), test_b: linkedTo('bgdc_dltb') };
+    expect(unqueryableLinks(Object.keys(specs), code => specs[code] ?? null)).toStrictEqual(['test_a → szy_kt']);
   });
 });
 
@@ -1284,6 +1305,8 @@ describe('featureAlert', () => {
 // 详情行的字段编码、叫法和值
 const cells = (rows: readonly FeatureRow[]) => rows.map(({ key, label, value }) => [key, label, value]);
 
+const keysOf = (rows: readonly FeatureRow[]) => rows.map(({ key }) => key);
+
 describe('featureRows', () => {
   const properties = {
     guid: guid('a'),
@@ -1503,6 +1526,50 @@ describe('featureRows', () => {
     const opened = building({ opened: '2020-01-01', age: 6 }).filled.find(({ key }) => key === 'opened');
 
     expect(opened?.secondary).toBe('6');
+  });
+
+  // 测试用的登记：子要素挂在用地后面（用地不必显）
+  const LINKED: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'land', label: '用地', format: { kind: 'area' } },
+      { field: 'remark', label: '备注', always: true }
+    ],
+    related: {
+      code: 'test_child',
+      key: 'parent_guid',
+      after: 'land',
+      rows: [{ kind: 'count', label: '数量', unit: '个' }]
+    }
+  };
+  const linkedRows: FeatureRow[] = [
+    { key: 'related:0', label: '数量', value: '2 个' },
+    { key: 'related:1', label: '合计', value: null, pending: true }
+  ];
+
+  it('挂接的汇总紧跟在登记的字段后面，在有值的一组；那个字段没有值、进了没有值的一组时照样在它的位置', () => {
+    const { filled, empty } = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, linkedRows);
+    expect(keysOf(filled)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark', 'extra']);
+    expect(filled.slice(2, 4)).toStrictEqual(linkedRows);
+    expect(empty).toStrictEqual([]);
+
+    const blank = featureRows('test_linked', { name: '乙', land: -9999 }, LINKED, linkedRows);
+    expect(keysOf(blank.filled)).toStrictEqual(['name', 'related:0', 'related:1', 'remark']);
+    expect(keysOf(blank.empty)).toStrictEqual(['land']);
+  });
+
+  it('没登记挂接时不插；不传汇总的行时同原来', () => {
+    const plain: DetailSpec = { ...LINKED, related: undefined };
+    const record = { name: '甲', land: 1200 };
+
+    expect(keysOf(featureRows('test_linked', record, plain, linkedRows).filled)).toStrictEqual([
+      'name',
+      'land',
+      'remark'
+    ]);
+    expect(featureRows('test_linked', record, LINKED)).toStrictEqual(featureRows('test_linked', record, plain));
   });
 });
 

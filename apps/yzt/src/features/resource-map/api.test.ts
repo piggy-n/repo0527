@@ -10,7 +10,10 @@ import {
   fetchResourceMinZooms,
   fetchResourceTree,
   guidCondition,
+  guidEquals,
   queryFeaturesAt,
+  queryRelatedRecords,
+  RELATED_PAGE_SIZE,
   searchCondition,
   searchFeatures
 } from './api';
@@ -258,6 +261,62 @@ describe('要素查询（ADR 0047）', () => {
   it('guid 格式不对时不发请求，直接抛错', async () => {
     expect(() => guidCondition("a' OR '1'='1")).toThrow('要素主键格式不对');
     await expect(fetchFeatureDetail('bgdc_dltb_2022', 'ABC')).rejects.toThrow('要素主键格式不对');
+  });
+});
+
+describe('挂接的记录（详情里按编号汇总）', () => {
+  const LAYER = 'test_child_2026';
+  const children = [
+    { guid: 'a'.repeat(32), parent_guid: GUID, size: 120 },
+    { guid: 'b'.repeat(32), parent_guid: GUID, size: 80 }
+  ];
+
+  it('按字段等于 guid 查属性：全省、一页取 1000 条，返回没有信封', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    const records = await queryRelatedRecords(LAYER, 'parent_guid', GUID);
+
+    expect(records).toStrictEqual(children);
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: LAYER,
+      xzqdm: '320000',
+      conditions: `"parent_guid" = '${GUID}'`,
+      pageNum: '1',
+      pageSize: String(RELATED_PAGE_SIZE)
+    });
+  });
+
+  it('总数比取到的多时抛错，不算半份；正好取全时照常', async () => {
+    mockQuery('/api/query/attr/page', { total: 1001, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow(
+      '共 1001 条，超过一次能取的 1000 条'
+    );
+
+    mockQuery('/api/query/attr/page', { total: 2, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).resolves.toHaveLength(2);
+  });
+
+  it('字段不是小写的属性名、guid 格式不对时不发请求，直接抛错', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    expect(guidEquals('parent_guid', GUID)).toBe(`"parent_guid" = '${GUID}'`);
+    for (const field of ['Parent_guid', 'parent guid', 'a" OR "1', '']) {
+      expect(() => guidEquals(field, GUID)).toThrow(`字段名不对：${field}`);
+    }
+    await expect(queryRelatedRecords(LAYER, 'Parent_guid', GUID)).rejects.toThrow('字段名不对');
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', "a' OR '1'='1")).rejects.toThrow('要素主键格式不对');
+    expect(received).toStrictEqual([]);
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await queryRelatedRecords(LAYER, 'parent_guid', GUID).catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
   });
 });
 

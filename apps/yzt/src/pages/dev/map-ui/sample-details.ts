@@ -5,6 +5,7 @@ import type { FeatureDetailStatus } from '@/features/resource-map/composables/us
 import { type DetailSpec, type DetailSpecOf, detailSpecOf } from '@/features/resource-map/detail-fields';
 import { NO_FILTER } from '@/features/resource-map/feature-filter';
 import type { PickCandidate, PickResource } from '@/features/resource-map/feature-query';
+import type { RelatedStatus } from '@/features/resource-map/related';
 import { resourceSourceId } from '@/features/resource-map/resource-layers';
 import { tilesetOf } from '@/features/resource-map/style-registry';
 import { SAMPLE_CATALOG } from './samples';
@@ -31,7 +32,18 @@ const SITE_SPEC: DetailSpec = {
     { field: 'opened', label: '启用日期', always: true, note: { field: 'age', prefix: '启用 ', suffix: ' 年' } }
   ],
   hidden: ['age'],
-  alert: { field: 'state', values: ['停用', '暂停使用：设备检修，恢复时间另行通知'] }
+  alert: { field: 'state', values: ['停用', '暂停使用：设备检修，恢复时间另行通知'] },
+  // 挂在场所上的水泵：数量、装机功率、设备占地比例（水泵的占地合计 ÷ 场所的占地面积），接在占地面积后面
+  related: {
+    code: 'sample_pump',
+    key: 'site_guid',
+    after: 'area',
+    rows: [
+      { kind: 'count', label: '水泵数量', unit: '台' },
+      { kind: 'sum', label: '装机功率', field: 'power', format: { kind: 'number', unit: '千瓦', digits: 1 } },
+      { kind: 'ratio', label: '设备占地比例', field: 'footprint', of: 'area', digits: 1 }
+    ]
+  }
 };
 
 /** 样例页的登记：示例场所用本页的，别的按登记表 */
@@ -43,6 +55,8 @@ export interface DetailSample {
   readonly label: string;
   readonly candidate: PickCandidate;
   readonly detail: FeatureDetailStatus;
+  /** 挂接的汇总；不写时没有这几行 */
+  readonly related?: RelatedStatus;
 }
 
 const POINT: Point = { type: 'Point', coordinates: [119.4, 32.9] };
@@ -84,6 +98,37 @@ function sample(
 
 const SITE = targetOf(SITE_CATALOG, SAMPLE_SITE_CODE);
 
+// 挂接汇总的三种：同一个场所，四台水泵（装机功率 1,250.5 千瓦，占地合计 200 平方米 ÷ 3,200）、加载中、失败
+const PUMPED_SITE = sample('related', '汇总', SITE, 9, {
+  name: '中心泵站',
+  kind: '泵站',
+  state: '在用',
+  area: 3200,
+  opened: '2015-09-01',
+  age: 11
+});
+const PUMPS: readonly FeatureRecord[] = [
+  ['a', 315, 48],
+  ['b', 315, 48],
+  ['c', 250, 40],
+  ['d', 370.5, 64]
+].map(([digit, power, footprint]) => ({
+  guid: String(digit).repeat(32),
+  site_guid: PUMPED_SITE.candidate.guid,
+  power,
+  footprint
+}));
+const RELATED_DETAILS: readonly DetailSample[] = [
+  { ...PUMPED_SITE, related: { kind: 'ready', name: '水泵', records: PUMPS } },
+  { ...PUMPED_SITE, id: 'related-loading', label: '汇总加载中', related: { kind: 'loading', name: '水泵' } },
+  {
+    ...PUMPED_SITE,
+    id: 'related-failed',
+    label: '汇总失败',
+    related: { kind: 'failed', name: '水泵', error: new Error('系统异常') }
+  }
+];
+
 /** 第一种：命中警示条的详情，启用日期下面有附注 */
 export const DEFAULT_DETAIL_SAMPLE = sample('alert', '警示条', SITE, 1, {
   name: '东区泵站',
@@ -113,7 +158,8 @@ const SITE_DETAILS: readonly DetailSample[] = [
     4,
     { name: '北区泵站', kind: '泵站', state: '停用', area: 1180, opened: '2020-01-01' },
     true
-  )
+  ),
+  ...RELATED_DETAILS
 ];
 
 // 企业点（演示的 Mock）的三种详情，用登记表的登记：异常的有警示条，成立 10 年、0 年和没有成立日期；属性是合成的

@@ -136,12 +136,23 @@ export function isFeatureGuid(value: unknown): value is string {
   return typeof value === 'string' && GUID_PATTERN.test(value);
 }
 
-/** guid 拼成查询条件；格式不对时抛错，不发请求 */
-export function guidCondition(guid: string): string {
+// 写进条件双引号里的字段：小写的属性名
+const FIELD_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+/** 这个字段等于 guid 的查询条件；guid 格式不对、字段不是小写的属性名时抛错，不发请求 */
+export function guidEquals(field: string, guid: string): string {
   if (!GUID_PATTERN.test(guid)) {
     throw new Error(`要素主键格式不对：${guid}`);
   }
-  return `"guid" = '${guid}'`;
+  if (!FIELD_PATTERN.test(field)) {
+    throw new Error(`字段名不对：${field}`);
+  }
+  return `"${field}" = '${guid}'`;
+}
+
+/** guid 拼成查询条件；格式不对时抛错，不发请求 */
+export function guidCondition(guid: string): string {
+  return guidEquals('guid', guid);
 }
 
 /** 和这个点或范围相交的要素（只有属性），分页；图层编码是"资源编码_年份" */
@@ -165,6 +176,34 @@ export function queryFeaturesAt(
 export function queryFeatureAttributes(layerCode: string, guid: string, signal?: AbortSignal) {
   const query = { layerCode, xzqdm: PROVINCE_CODE, conditions: guidCondition(guid), pageNum: 1, pageSize: 2 };
   return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
+}
+
+/** 挂接汇总一次取的条数：挂接的记录比它多时不汇总，不算半份 */
+export const RELATED_PAGE_SIZE = 1000;
+
+/**
+ * 挂接在要素上的记录（详情里按编号汇总）：field 等于这个 guid 的全部记录，查全省；
+ * 比 RELATED_PAGE_SIZE 多时抛错，字段名、guid 不对时抛错、不发请求
+ */
+export async function queryRelatedRecords(
+  layerCode: string,
+  field: string,
+  guid: string,
+  signal?: AbortSignal
+): Promise<FeatureRecord[]> {
+  const conditions = guidEquals(field, guid);
+  const query = { layerCode, xzqdm: PROVINCE_CODE, conditions, pageNum: 1, pageSize: RELATED_PAGE_SIZE };
+  const page = await http.get('/api/query/attr/page', {
+    schema: featurePageSchema,
+    envelope: false,
+    silent: true,
+    query,
+    signal
+  });
+  if (page.total > page.list.length) {
+    throw new Error(`共 ${page.total} 条，超过一次能取的 ${RELATED_PAGE_SIZE} 条`);
+  }
+  return page.list;
 }
 
 // 统一社会信用代码（GB 32100）：18 位，数字和除 I、O、S、V、Z 以外的大写字母；不验校验位
