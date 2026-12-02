@@ -27,6 +27,14 @@ import {
   registeredFilterField
 } from './filter-fields';
 import { RANGE_CODE, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { RANGED_CODE } from './test-ranges';
+
+// 按数值分档配色用测试的登记（test-ranges.ts）：分类字段是各档
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const ranges = await import('./test-ranges');
+  return { ...actual, resourceStyle: (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code) };
+});
 
 // 测试里登记的数值分档：test_ranges 的"人数"（test-filter-fields.ts），别的资源照登记表
 vi.mock('./filter-fields', async importOriginal => {
@@ -357,6 +365,39 @@ describe('数值分档（瓦片里的数值常是字符串）', () => {
   it('条件的文字写档的叫法', () => {
     expect(filterText(RANGE_CODE, { staff: ['10-50', '50-100'] })).toBe('人数：10～49、50～99');
     expect(filterText(RANGE_CODE, { staff: [OTHER_ITEM] })).toBe('人数：没有值');
+  });
+});
+
+describe('按数值分档配色的分类字段', () => {
+  const SCORE_KEYS = ['0-5', '5-20', '20-60', '60-', OTHER_ITEM];
+
+  // 属性落进的档：每次只勾一项求值，和配色同一个匹配结构，正好一项
+  const bandsOf = (score: unknown): string[] =>
+    SCORE_KEYS.filter(key => featurePasses(RANGED_CODE, { [CLASS_FIELD]: [key] }, { score }));
+
+  it('按档过滤：和配色一样换成数值再分档，没有数值的（null、空串、-9999、转不成数字的）只落进"没有值"', () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [0, '0-5'],
+      ['3.0', '0-5'],
+      [5, '5-20'],
+      [59, '20-60'],
+      ['60', '60-'],
+      [null, OTHER_ITEM],
+      ['', OTHER_ITEM],
+      [-9999, OTHER_ITEM],
+      ['3层', OTHER_ITEM]
+    ];
+    expect(keysOf(fieldOf(RANGED_CODE, CLASS_FIELD))).toStrictEqual(SCORE_KEYS);
+    expect(cases.map(([score]) => bandsOf(score))).toStrictEqual(cases.map(([, key]) => [key]));
+  });
+
+  it('勾几档时表达式能被 MapLibre 解析；全勾时不过滤；条件的文字写档的叫法', () => {
+    const filter = { [CLASS_FIELD]: ['0-5', OTHER_ITEM] };
+    const passes = filterMatcher(RANGED_CODE, filter);
+
+    expect([passes({ score: 2 }), passes({ score: 30 }), passes({})]).toStrictEqual([true, false, true]);
+    expect(normalizedFilter(filterFieldsOf(RANGED_CODE), { [CLASS_FIELD]: SCORE_KEYS })).toBe(NO_FILTER);
+    expect(filterText(RANGED_CODE, filter)).toBe('得分：5 以下、没有值');
   });
 });
 

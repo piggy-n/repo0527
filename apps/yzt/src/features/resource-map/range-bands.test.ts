@@ -21,4 +21,15 @@ describe('bandKeysOf：分档的键', () => {
     const moved = bandKeysOf([{ label: '低' }, { min: 8, label: '中' }, { min: 20, label: '高' }]);
     expect(moved.map(({ key }) => key)).toStrictEqual(['0-8', '8-20', '20-']);
   });
+
+  it('档上别的字段原样带着（配色的颜色）', () => {
+    const colored = bandKeysOf([
+      { label: '低', color: '#111111' },
+      { min: 5, label: '高', color: '#222222' }
+    ]);
+    expect(colored).toStrictEqual([
+      { key: '0-5', label: '低', min: 0, color: '#111111' },
+      { key: '5-', label: '高', min: 5, color: '#222222' }
+    ]);
+  });
 });
