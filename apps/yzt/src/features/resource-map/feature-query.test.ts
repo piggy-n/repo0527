@@ -46,7 +46,8 @@ import {
 import { NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { resourceBadgeSourceId, type ResourceDisplay, type ResourceLayersState } from './resource-layers';
-import type { PointMarkOf } from './style-registry';
+import { type PointMarkOf, registeredStyleCodes, type ResourceStyle, resourceStyle } from './style-registry';
+import { EXTRUDED_STYLE } from './test-extrusion';
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType'], ...yearList: [number, ...number[]]) {
   return { code, name: `${code} 的名称`, geoType, yearList };
@@ -112,6 +113,11 @@ const guid = (digit: string) => digit.repeat(32);
 const pickedCodes = (state: ResourceLayersState, zoom: number) =>
   pickResources(state, new Map(), zoom).map(target => target.resource.code);
 
+// 登记了三维拉伸、又能后端识别的资源：三维里能后端识别的一律查后端，用的是楼后面的地面点，会查到别的楼；
+// 拉伸的面只用渲染要素，只取最前面一个
+const identifiedExtrusions = (codes: readonly string[], styleOf: (code: string) => ResourceStyle) =>
+  codes.filter(code => styleOf(code).extrusion !== undefined && queryCapabilityOf(code).identify);
+
 describe('queryCapabilityOf', () => {
   it('后端范围识别逐个数据集登记，查详情按前缀，两者各自判断', () => {
     for (const code of ['bgdc_dltb', 'bgdc_dltb_czc', 'bgdc_czcdyd', 'csxhjctb_hydl', 'csxhjctb_lvll']) {
@@ -124,6 +130,11 @@ describe('queryCapabilityOf', () => {
     for (const code of ['szy_kt', 'lcsh_lcshfbtb', 'gtkjgh_czkfbj', 'xbgdc_dltb']) {
       expect(queryCapabilityOf(code)).toStrictEqual({ identify: false, detail: false });
     }
+  });
+
+  it('登记了三维拉伸的资源都不做后端范围识别（登记表里的全部资源）；自检：能后端识别的地类图斑登记了拉伸时查得出', () => {
+    expect(identifiedExtrusions(registeredStyleCodes(), resourceStyle)).toStrictEqual([]);
+    expect(identifiedExtrusions(['bgdc_dltb', 'szy_kt'], () => EXTRUDED_STYLE)).toStrictEqual(['bgdc_dltb']);
   });
 });
 
@@ -859,6 +870,23 @@ describe('planIdentify', () => {
     const square = { from: { x: 42, y: 47 }, to: { x: 58, y: 63 } };
     expect(queries.map(([area]) => area)).toStrictEqual([square]);
     expect(tasks).toStrictEqual([{ kind: 'server', target: HYDL, geometry: groundBox(square) }]);
+  });
+
+  it('三维里拉伸的面只取最前面一个：渲染要素按深度从近到远，后面被挡住的不出候选；没认可的资源照旧全列', () => {
+    // 坑塘当作拉伸的面：点击位置上前面一栋 a、后面一栋 b，还有 a 被瓦片切开的另一段
+    const { view } = fakeView([
+      rendered(SZY.sourceId, { guid: guid('a') }),
+      rendered(SZY.sourceId, { guid: guid('b') }),
+      rendered(SZY.sourceId, { guid: guid('a') })
+    ]);
+    const front = (target: PickResource) => target === SZY;
+    const plan = (frontOnly: (target: PickResource) => boolean) => {
+      const [task] = planIdentify([SZY], ORIGIN, 16, view, null, () => null, () => false, () => false, frontOnly) ?? [];
+      return candidateSummary(task).map(([id]) => id);
+    };
+
+    expect(plan(front)).toStrictEqual(['a']);
+    expect(plan(() => false)).toStrictEqual(['a', 'b']);
   });
 });
 
@@ -1668,6 +1696,25 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
       { kind: 'too-complex', target: HYDL }
     ]);
     expect(queries.map(([, { sources }]) => sources)).toStrictEqual([[HYDL.sourceId]]);
+  });
+
+  it('三维里拉伸的面先取最前面一个再看区划：区划外的高楼挡住区划里的矮楼时这个资源没有结果，接着看下面的资源', () => {
+    // 坑塘当作拉伸的面：点在区划边上 (98, 50)，前面是区划外的高楼 a，被它挡住的是区划里的矮楼 b；下面的地类图斑在区划里
+    const { view } = scopedView([
+      shaped(SZY, 'a', rect(1.02, 0.4, 1.2, 0.6)),
+      shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6)),
+      shaped(DLTB, 'c', rect(0.9, 0.4, 0.99, 0.6))
+    ]);
+    const plan = (targets: readonly PickResource[], frontOnly: (target: PickResource) => boolean) =>
+      planIdentify(targets, { x: 98, y: 50 }, 16, view, SCOPE, () => null, () => false, () => false, frontOnly) ?? [];
+    const front = (target: PickResource) => target === SZY;
+
+    expect(plan([SZY], front)).toStrictEqual([]);
+    const [task] = plan([SZY, DLTB], front);
+    expect(task?.target).toBe(DLTB);
+    expect(candidateSummary(task)).toStrictEqual([['c', 0]]);
+    // 不按拉伸取时，被挡住的矮楼留在区划里
+    expect(candidateSummary(plan([SZY, DLTB], () => false)[0])).toStrictEqual([['b', 0]]);
   });
 
   it('同一几何类型的资源共用容差框、求交范围和整理过的几何：一次点选里只拾取、求交一次', () => {
