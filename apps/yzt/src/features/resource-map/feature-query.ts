@@ -820,7 +820,7 @@ export function featureAlert(
     return null;
   }
   const { field, values } = spec.alert;
-  // 只认整个取值相等的字符串，同叠加项的 match
+  // 只认整个取值相等的字符串，同不写分隔符的叠加项的 match
   const value = fieldEntries(properties).get(field)?.value;
   if (typeof value !== 'string' || !values.includes(value)) {
     return null;
