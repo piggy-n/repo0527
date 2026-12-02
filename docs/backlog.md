@@ -15,7 +15,8 @@
 - 数据查询：三种导出未登录时报"系统异常"，已登录的文件流没有实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；城镇村等用地换成 `bgdc_czcdyd_2025` 后条件字段、结果列沿用 2022 年的，待核对；查询页去掉 `sourceLayer` 后待真实后端验收
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
-- 字典项管理、资源的查询配置：后端没有接口，前端先放在内存里（刷新丢失）；接口就绪后换成查询和写操作，再定数据查询的属性条件是否改由查询配置驱动，见 [dictionary](modules/dictionary.md)"待办"
+- 字典项管理、资源的查询配置：后端没有接口，前端先放在内存里（刷新丢失）；接口就绪后换成查询和写操作，再定数据查询的属性条件是否改由查询配置驱动，见 [dictionary](modules/dictionary.md)"待办"。查询配置 2026-12-02 起每行即时生效，向后端要接口时按单个字段保存（资源 ID、字段代码、控件类型、是否启用、字典 ID），不要整表
+- 查询配置改字段名称走整表的 `PUT layer/edit-struct`：没对真实后端提交过，要确认 attrId 为 null 的字段是按字段代码更新、不会新增，名称传 null 是清空；最好请后端出单字段改名的接口（资源 ID、字段代码、名称），见 [resource-management](modules/resource-management.md) 文末
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"
