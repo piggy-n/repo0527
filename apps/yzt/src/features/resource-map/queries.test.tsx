@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { defineComponent, shallowRef } from 'vue';
+import { defineComponent, nextTick, shallowRef } from 'vue';
 import type { FeatureRecord } from './api';
 import { FILTER_SCAN_PAGES } from './feature-query';
 import { builtInMinZooms } from './min-zooms';
@@ -15,6 +15,7 @@ import {
   SEARCH_PAGE_SIZE,
   useFeatureDetailQuery,
   useFeatureSearchQuery,
+  useIndustryStatsQuery,
   useRelatedRecordsQuery,
   useResourceCatalogQuery
 } from './queries';
@@ -281,6 +282,82 @@ describe('useRelatedRecordsQuery', () => {
     expect(resourceMapKeys.related(LAYER, 'parent_guid', PARENT)).not.toStrictEqual(
       resourceMapKeys.related(LAYER, 'owner_guid', PARENT)
     );
+  });
+});
+
+// 按区划回显一份统计，记下每次查的区划；held 里的区划等到放行才返回
+function mockStats(held = new Set<string>()) {
+  const requested: string[] = [];
+  let release: (() => void) | undefined;
+  const released = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  server.use(
+    mock.get('/backend/api/statistics/industry-space', async ({ request }) => {
+      const xzqdm = new URL(request.url).searchParams.get('xzqdm') ?? '';
+      requested.push(xzqdm);
+      if (held.has(xzqdm)) {
+        await released;
+      }
+      const data = {
+        year: 2025,
+        xzqdm,
+        parcels: { count: 1, area: 100 },
+        enterprises: null,
+        buildings: null,
+        industries: [],
+        spaces: []
+      };
+      return HttpResponse.json({ code: 200, msg: '操作成功', success: true, data });
+    })
+  );
+  return { requested, release: () => release?.() };
+}
+
+describe('useIndustryStatsQuery', () => {
+  let stats: ReturnType<typeof useIndustryStatsQuery>;
+  const region = shallowRef('320102');
+
+  const StatsHost = defineComponent({
+    setup() {
+      stats = useIndustryStatsQuery(region);
+      return () => null;
+    }
+  });
+
+  function mountStats(initial: string) {
+    region.value = initial;
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mount(StatsHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+  }
+
+  it('挂载就按区划代码查', async () => {
+    const { requested } = mockStats();
+    mountStats('320102');
+
+    await vi.waitFor(() => expect(stats.data.value?.xzqdm).toBe('320102'));
+    expect(requested).toStrictEqual(['320102']);
+    expect(resourceMapKeys.industryStats('320102')).toStrictEqual(['resource-map', 'industry-stats', '320102']);
+  });
+
+  it('换区划时新的回来以前，占位的是上一个区划的（回显着它的代码）；回到查过的区划直接是缓存', async () => {
+    const { requested, release } = mockStats(new Set(['320100']));
+    mountStats('320102');
+    await vi.waitFor(() => expect(stats.data.value?.xzqdm).toBe('320102'));
+
+    region.value = '320100';
+    await vi.waitFor(() => expect(requested).toContain('320100'));
+    expect(stats.isPlaceholderData.value).toBe(true);
+    expect(stats.data.value?.xzqdm).toBe('320102');
+
+    release();
+    await vi.waitFor(() => expect(stats.data.value?.xzqdm).toBe('320100'));
+    expect(stats.isPlaceholderData.value).toBe(false);
+
+    region.value = '320102';
+    await nextTick();
+    expect(stats.data.value?.xzqdm).toBe('320102');
+    expect(stats.isPlaceholderData.value).toBe(false);
   });
 });
 

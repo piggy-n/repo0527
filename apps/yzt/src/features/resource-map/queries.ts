@@ -1,9 +1,17 @@
-import { type InfiniteData, type Query, skipToken, useInfiniteQuery, useQuery } from '@tanstack/vue-query';
+import {
+  type InfiniteData,
+  keepPreviousData,
+  type Query,
+  skipToken,
+  useInfiniteQuery,
+  useQuery
+} from '@tanstack/vue-query';
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import {
   type FeatureDetail,
   type FeatureRecord,
   fetchFeatureDetail,
+  fetchIndustryStats,
   fetchResourceMinZooms,
   fetchResourceTree,
   queryRelatedRecords,
@@ -21,6 +29,7 @@ export const resourceMapKeys = {
   featureDetail: (layerCode: string, guid: string) => [...resourceMapKeys.all, 'feature', layerCode, guid] as const,
   related: (layerCode: string, field: string, guid: string) =>
     [...resourceMapKeys.all, 'related', layerCode, field, guid] as const,
+  industryStats: (xzqdm: string) => [...resourceMapKeys.all, 'industry-stats', xzqdm] as const,
   search:(layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
 };
 
@@ -111,6 +120,23 @@ export function useRelatedRecordsQuery(related: MaybeRefOrGetter<RelatedKey | nu
         queryFn,
         select: (records: FeatureRecord[]): RelatedEntry => ({ key: key ?? NO_RELATED, records }),
         shallow: true
+      };
+    })
+  );
+}
+
+/**
+ * 产业统计：按区划代码缓存，查询从挂载起（统计标签打开时）。换区划时上一个区划的结果留作占位；
+ * 数据里回显的 xzqdm 就是它属于哪个区划（fetchIndustryStats 核对过），面板按它分辨，不另外标 key
+ */
+export function useIndustryStatsQuery(xzqdm: MaybeRefOrGetter<string>) {
+  return useQuery(
+    computed(() => {
+      const code = toValue(xzqdm);
+      return {
+        queryKey: resourceMapKeys.industryStats(code),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchIndustryStats(code, signal),
+        placeholderData: keepPreviousData
       };
     })
   );
