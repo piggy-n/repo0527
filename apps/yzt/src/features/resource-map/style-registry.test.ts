@@ -19,6 +19,7 @@ import {
   pointMarkOf,
   pointTints,
   rangeRule,
+  registeredStyleCodes,
   resourceHighlightStyle,
   type ResourceStyle,
   resourceStyle,
@@ -32,7 +33,8 @@ import {
 } from './style-registry';
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
-import { overlayCondition, type ValueOverlay } from './value-overlays';
+import { overlayCondition, type ValueOverlay, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
+import { EXTRUDED_CODE, EXTRUDED_COLORS, EXTRUDED_STOREY, EXTRUDED_STYLE } from './test-extrusion';
 import { bandProblems, RANGED_CODE, RANGED_STYLE } from './test-ranges';
 import { NAMED_STYLE, THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
@@ -1122,5 +1124,141 @@ describe('点的小标', () => {
     expect(iconColorOf(overlayStyleLayers(school, STARRED, undefined, published))).toBe('#808080');
     const override = { overlays: { starred: { badge: { fillColor: '#FF00FF' } } } };
     expect(iconColorOf(overlayStyleLayers(school, STARRED, override, published))).toBe('#FF00FF');
+  });
+});
+
+// 一个资源登记的拉伸哪里不合要求：字段是瓦片里的属性（小写），高度和层数不是同一个字段；层高是大于 0 的有限数；
+// 不登记叠加项（地面上的描边、徽标没有深度测试，会整块盖在楼上）。是不是面由目录决定，登记表里查不到
+function extrusionProblems(code: string, style: ResourceStyle, overlaysOf: ValueOverlaysOf): string[] {
+  const { extrusion } = style;
+  if (!extrusion) {
+    return [];
+  }
+  const { height, floors, storey } = extrusion;
+  const fields = floors === undefined ? [height] : [height, floors];
+  const problems = fields
+    .filter(field => !/^[a-z][a-z0-9_]*$/.test(field))
+    .map(field => `${code}：拉伸的字段 ${field} 不是小写的属性名`);
+  if (floors === height) {
+    problems.push(`${code}：高度和层数是同一个字段`);
+  }
+  if (!(Number.isFinite(storey) && storey > 0)) {
+    problems.push(`${code}：层高 ${storey} 要大于 0`);
+  }
+  if (overlaysOf(code).length > 0) {
+    problems.push(`${code}：登记了拉伸，不能再登记叠加项`);
+  }
+  return problems;
+}
+
+// 测试的登记换掉拉伸
+const spec = (extrusion: ResourceStyle['extrusion']): ResourceStyle => ({ ...EXTRUDED_STYLE, extrusion });
+
+// 拉伸图层的一个 paint 属性在一个要素上求出的值；颜色统一成 Color 的字符串形式
+function extrudedValue(layer: ReturnType<typeof mainLayer>, property: string, properties: Record<string, unknown>) {
+  if (layer?.type !== 'fill-extrusion') {
+    return undefined;
+  }
+  const paint: Readonly<Record<string, unknown>> = layer.paint;
+  const value = paintValueOf('fill-extrusion', property, paint[property], properties, 16);
+  return typeof value === 'number' ? value : String(value);
+}
+
+describe('三维拉伸', () => {
+  const building = resource(EXTRUDED_CODE, 'fill', 2);
+
+  it('extruded 时登记了拉伸的面只有一个同 ID 的 fill-extrusion 主图层：颜色按取值，高度按登记的字段；不传时照旧是平面', () => {
+    const flat = resourceStyleLayers(building, EXTRUDED_STYLE);
+    const extruded = resourceStyleLayers(building, EXTRUDED_STYLE, undefined, [], true);
+    const [layer] = extruded.parts;
+
+    expect(flat.parts.map(part => part.type)).toStrictEqual(['fill']);
+    expect(extruded.parts.map(part => [part.type, part.suffix])).toStrictEqual([['fill-extrusion', undefined]]);
+    expect(extrudedValue(layer, 'fill-extrusion-color', { kind: 'b' })).toBe(color(EXTRUDED_COLORS.b));
+    expect(extrudedValue(layer, 'fill-extrusion-color', { kind: 'x' })).toBe(color(EXTRUDED_COLORS.other));
+    expect(extrudedValue(layer, 'fill-extrusion-height', { top: '18.5', levels: 3 })).toBe(18.5);
+    expect(extrudedValue(layer, 'fill-extrusion-height', { levels: 3 })).toBe(3 * EXTRUDED_STOREY);
+    expect(extrudedValue(layer, 'fill-extrusion-base', {})).toBe(0);
+  });
+
+  it('统一样式：颜色是不透明的主色（统一样式的面默认 0.35 的填充，拉伸照样画成主色）', () => {
+    const [layer] = resourceStyleLayers(building, EXTRUDED_STYLE, { mode: 'uniform' }, [], true).parts;
+
+    expect(extrudedValue(layer, 'fill-extrusion-color', { kind: 'a' })).toBe(color(paletteColor(2)));
+  });
+
+  it('颜色跟着专题和用户改的颜色；改了花纹、描边也只有一个图层', () => {
+    const withThemes: ResourceStyle = { ...THEMED_STYLE, extrusion: EXTRUDED_STYLE.extrusion };
+    const emerging = { fillColor: 'rgba(0, 0, 255, 0.5)', fillStyle: 'cross', outlineWidth: 'XL' } as const;
+    const override: ResourceSymbolOverride = { theme: 'stage', themes: { stage: { items: { 新兴: emerging } } } };
+    const { parts } = resourceStyleLayers(resource(THEMED_CODE, 'fill'), withThemes, override, [], true);
+    const [layer] = parts;
+
+    expect(parts).toHaveLength(1);
+    expect(extrudedValue(layer, 'fill-extrusion-color', { kind: 'a', stage: '新兴' })).toBe(color('#0000FF'));
+    expect(extrudedValue(layer, 'fill-extrusion-color', { kind: 'a', stage: '传统' })).toBe(color('#2278BE'));
+  });
+
+  it('没登记拉伸的面、登记了拉伸的线和点：extruded 时照旧，不抛错', () => {
+    const plain = resource(THEMED_CODE, 'fill');
+
+    expect(resourceStyleLayers(plain, THEMED_STYLE, undefined, [], true)).toStrictEqual(
+      resourceStyleLayers(plain, THEMED_STYLE)
+    );
+    for (const geometry of ['line', 'circle'] as const) {
+      const other = resource(EXTRUDED_CODE, geometry);
+      const extruded = () => resourceStyleLayers(other, EXTRUDED_STYLE, undefined, [], true);
+      expect(extruded).not.toThrow();
+      expect(extruded()).toStrictEqual(resourceStyleLayers(other, EXTRUDED_STYLE));
+    }
+  });
+
+  it('登记的检查查得出：字段不是小写的属性名、高度和层数同字段、层高不大于 0、同时登记了叠加项', () => {
+    const noOverlays = testOverlaysOf({});
+
+    expect(extrusionProblems(EXTRUDED_CODE, EXTRUDED_STYLE, noOverlays)).toStrictEqual([]);
+    expect(extrusionProblems('x', spec({ height: 'Top', floors: '层数', storey: 4 }), noOverlays)).toStrictEqual([
+      'x：拉伸的字段 Top 不是小写的属性名',
+      'x：拉伸的字段 层数 不是小写的属性名'
+    ]);
+    expect(extrusionProblems('x', spec({ height: 'top', floors: 'top', storey: 0 }), noOverlays)).toStrictEqual([
+      'x：高度和层数是同一个字段',
+      'x：层高 0 要大于 0'
+    ]);
+    expect(extrusionProblems('x', spec({ height: 'top', storey: Number.NaN }), noOverlays)).toStrictEqual([
+      'x：层高 NaN 要大于 0'
+    ]);
+    expect(extrusionProblems('x', EXTRUDED_STYLE, testOverlaysOf({ x: [VACANT] }))).toStrictEqual([
+      'x：登记了拉伸，不能再登记叠加项'
+    ]);
+  });
+
+  it('登记的拉伸都合要求（登记表里的全部资源）', () => {
+    const codes = registeredStyleCodes();
+    const problems = codes.flatMap(code => extrusionProblems(code, resourceStyle(code), valueOverlaysOf));
+
+    expect(codes).toEqual(expect.arrayContaining(RULE_CODES));
+    expect(problems).toStrictEqual([]);
+  });
+
+  it('拉伸的图层能通过 MapLibre 的校验：按类别、统一样式，改了颜色、花纹、描边', () => {
+    const overrides: readonly (ResourceSymbolOverride | undefined)[] = [
+      undefined,
+      { mode: 'uniform', uniform: { fillColor: 'rgba(0, 0, 0, 0)', fillStyle: 'none' } },
+      { items: { a: { fillStyle: 'dot', outlineDash: 'dashed', outlineWidth: 'L' }, b: { fillColor: '#123456' } } }
+    ];
+    const layers = overrides.flatMap((override, index) =>
+      resourceStyleLayers(building, EXTRUDED_STYLE, override, [], true).parts.map(part =>
+        Object.assign({ id: `extruded-${index}`, source: 'tiles', 'source-layer': EXTRUDED_CODE }, part)
+      )
+    );
+    const style: StyleSpecification = {
+      version: 8,
+      sources: { tiles: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}.pbf'] } },
+      layers
+    };
+
+    expect(layers).toHaveLength(3);
+    expect(validateStyleMin(style)).toStrictEqual([]);
   });
 });

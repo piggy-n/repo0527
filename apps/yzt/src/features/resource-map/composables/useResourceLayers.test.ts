@@ -12,6 +12,7 @@ import { EMPTY_RESOURCE_LAYERS, validateCatalog } from '../resource-layers';
 import type { ResourceSymbolOverride } from '../resource-symbols';
 import type { SymbolOverride } from '../symbols';
 import { normalizeColor, paintValueOf } from '../test-expression';
+import { EXTRUDED_CODE } from '../test-extrusion';
 import { STATUS_CODE } from '../test-filter-fields';
 import { type ResourceLayersOptions, useResourceLayers } from './useResourceLayers';
 
@@ -31,6 +32,13 @@ vi.mock('../value-overlays', async importOriginal => {
   const actual = await importOriginal<typeof import('../value-overlays')>();
   const { GREYED, STARRED, testOverlaysOf } = await import('../test-overlays');
   return { ...actual, valueOverlaysOf: testOverlaysOf({ test_overlaid_point: [GREYED, STARRED] }) };
+});
+
+// 测试里登记的拉伸：test_extruded（test-extrusion.ts），别的资源照登记表
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const { testExtrudedStyle } = await import('../test-extrusion');
+  return { ...actual, resourceStyle: (code: string) => testExtrudedStyle(code) ?? actual.resourceStyle(code) };
 });
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
@@ -624,5 +632,55 @@ describe('useResourceLayers：点的叠加项接进点选和选中高亮', () =>
 
     expect(iconColor({ status: '停用' })).toBe(normalizeColor('#9AA0A6'));
     expect(iconColor({ status: '正常' })).not.toBe(normalizeColor('#9AA0A6'));
+  });
+});
+
+const EXTRUDED_ID = `resources-${EXTRUDED_CODE}`;
+
+// 登记了拉伸的面（文件开头的 vi.mock）加入地图，叠在地类图斑上面；三维引擎画样式图层
+async function extruded(options: Partial<ResourceLayersOptions> = {}) {
+  const ctx = setup(options, MAPLIBRE_LIKE);
+  ctx.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Polygon', 2026));
+  await nextTick();
+  ctx.owner.add([EXTRUDED_CODE]);
+  return ctx;
+}
+
+describe('useResourceLayers：三维拉伸', () => {
+  it('三维里登记了拉伸的面换成同 ID 的 fill-extrusion，切回二维变回 fill；别的资源、插槽二三维一样', async () => {
+    using ctx = await extruded();
+    // 和页面的 bindStyle 一样在响应式的推导里读，维度变化时要重新推导
+    const group = computed(() => ctx.owner.deriveGroup());
+    const typeOf = (id: string) => group.value.layers.find(item => item.id === id)?.type;
+    const landuse = group.value.layers.find(item => item.id === 'resources-bgdc_dltb');
+
+    expect([typeOf(EXTRUDED_ID), typeOf('resources-bgdc_dltb')]).toStrictEqual(['fill', 'fill']);
+
+    ctx.dimension.value = '3d';
+
+    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb', EXTRUDED_ID]);
+    expect(typeOf(EXTRUDED_ID)).toBe('fill-extrusion');
+    expect(group.value.layers.find(item => item.id === 'resources-bgdc_dltb')).toStrictEqual(landuse);
+    expect(ctx.owner.sceneSlot([EXTRUDED_CODE])).toBe(EXTRUDED_ID);
+
+    ctx.dimension.value = '2d';
+
+    expect(typeOf(EXTRUDED_ID)).toBe('fill');
+  });
+
+  it('二维、三维各一套时（ADR 0169）按当前维度拉伸', async () => {
+    using ctx = await extruded({ perDimension: true });
+    ctx.dimension.value = '3d';
+    ctx.owner.add([EXTRUDED_CODE]);
+
+    expect(ctx.owner.deriveGroup().layers.find(item => item.id === EXTRUDED_ID)?.type).toBe('fill-extrusion');
+    expect(ctx.owner.forSet('2d').state.value.displays.get(EXTRUDED_CODE)?.added).toBe(true);
+  });
+
+  it('默认校验也按拉伸校验登记了拉伸的面：测试的登记合法', async () => {
+    using ctx = await extruded();
+
+    expect(ctx.owner.configErrors.value).toStrictEqual(new Map());
+    expect(ctx.errors).toStrictEqual([]);
   });
 });

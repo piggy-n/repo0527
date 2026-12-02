@@ -130,6 +130,7 @@ export interface ResourceLayers {
    * 条件同 pointHighlight
    */
   readonly pointMark: (code: string, zoom: number) => PointMarkOf | null;
+  /** resources 分组；三维里登记了拉伸的面资源画成同 ID 的 fill-extrusion */
   readonly deriveGroup: () => StyleGroup;
   /**
    * 三维模型层的插槽（ADR 0161）：给出的资源（从上到下）里画在地图上的、最下面那个的最下面一层；都没画、三维里不显示资源图层时
@@ -425,7 +426,8 @@ export function useResourceLayers(
             state: state.value,
             invalid: configErrors.value,
             tileBase,
-            overrideOf: options.symbols?.overrideOf
+            overrideOf: options.symbols?.overrideOf,
+            extruded: map.dimension.value === '3d'
           }),
     sceneSlot: codes =>
       hiddenInScene.value

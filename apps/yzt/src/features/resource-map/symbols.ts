@@ -1,6 +1,7 @@
 import {
   Color,
   type ExpressionSpecification,
+  type FillExtrusionLayerSpecification,
   type FillLayerSpecification,
   type LineLayerSpecification,
   type SymbolLayerSpecification
@@ -349,7 +350,8 @@ export type ResourceLayerStyle =
       readonly type: 'symbol';
       readonly layout: NonNullable<SymbolLayerSpecification['layout']>;
       readonly paint: NonNullable<SymbolLayerSpecification['paint']>;
-    };
+    }
+  | { readonly type: 'fill-extrusion'; readonly paint: NonNullable<FillExtrusionLayerSpecification['paint']> };
 
 // 其他线型的图层后缀（ADR 0046 第 2 节）；实线如果用到，总在主图层
 const DASH_SUFFIXES = { dashed: 'dashed', dotted: 'dotted', dashDot: 'dash-dot' } as const;
@@ -723,4 +725,42 @@ export function symbolLayers(
   tints: readonly PointTint[] = []
 ): ResourceStyleLayers {
   return classifiedLayers(UNIFORM, () => symbol, highlight, tints);
+}
+
+/**
+ * 三维里拉伸的面：只有一个没有后缀的 fill-extrusion 图层，高度是给出的表达式、从地面起；颜色是各取值的填充色去掉透明度
+ * （MapLibre 的颜色预乘透明度，拉伸的着色器不除回来，半透明画成暗色、透明画成黑色），无填充的取值同样用它；
+ * 花纹、描边不画，不带图片
+ */
+export function extrudedLayers(
+  classes: SymbolClasses,
+  symbolOf: (item: ClassItem) => ResourceSymbol,
+  height: ExpressionSpecification
+): ResourceStyleLayers {
+  const { items, combine } = classes;
+  // 按键找符号：combine 交回来的取值不一定是同一个对象
+  const symbols = new Map(items.map(item => [item.key, symbolOf(item)]));
+  const opaqueFill = (item: ClassItem) => {
+    const symbol = symbols.get(item.key);
+    if (!symbol || !hasGeometry(symbol, 'fill')) {
+      throw new Error(`取值 ${item.key} 的符号不是面`);
+    }
+    return withAlpha(symbol.fillColor, 1);
+  };
+  const colors = items.map(opaqueFill);
+  const [first] = colors;
+  if (first === undefined) {
+    throw new Error('分类样式至少要有一个取值');
+  }
+  const paint = {
+    'fill-extrusion-color': same(colors) ? first : combine(opaqueFill),
+    'fill-extrusion-height': height,
+    'fill-extrusion-base': 0
+  };
+  return { parts: [{ type: 'fill-extrusion', paint }], images: NO_IMAGES };
+}
+
+/** 统一样式拉伸的面：同 extrudedLayers，只有一个取值 */
+export function extrudedSymbolLayers(symbol: ResourceSymbol, height: ExpressionSpecification): ResourceStyleLayers {
+  return extrudedLayers(UNIFORM, () => symbol, height);
 }
