@@ -275,7 +275,9 @@ const groundPicker =
  * 区划遮罩一直盖在模型上面（ADR 0161）：鼠标下的地面（只打地面的拾取）在区划外就是点在遮罩上，整次不识别；在区划里时，
  * 画在模型下面的资源再看模型脚下在不在区划里（区划外的楼伸进来时跳过它们）。
  * 标注的文字画在所有资源和模型上面（ADR 0160）：先在点击位置查 labeled 认可的资源，点在文字上时结果就是最上面那条文字的要素；
- * 不在文字上时逐个资源识别，不算标注图层（容差框碰到的文字不是点到了它）
+ * 不在文字上时逐个资源识别，不算标注图层（容差框碰到的文字不是点到了它）。
+ * 三维里拉伸的面（frontOnly 认可的）只取渲染要素里最前面的一个：渲染要素按深度从近到远，第一个是看得见的那栋，后面的被它挡住；
+ * 先取再看区划，区划外的楼挡在前面时这个资源没有结果，不换成被它挡住的楼
  */
 export function planIdentify(
   targets: readonly PickResource[],
@@ -291,7 +293,8 @@ export function planIdentify(
   scope: RegionScope | null,
   markOf?: (target: PickResource) => PointMarkOf | null,
   overModels?: (target: PickResource) => boolean,
-  labeled?: (target: PickResource) => boolean
+  labeled?: (target: PickResource) => boolean,
+  frontOnly?: (target: PickResource) => boolean
 ): IdentifyTask[] | null;
 export function planIdentify(
   targets: readonly PickResource[],
@@ -301,7 +304,8 @@ export function planIdentify(
   scope: RegionScope | null = null,
   markOf: (target: PickResource) => PointMarkOf | null = () => null,
   overModels: (target: PickResource) => boolean = () => false,
-  labeled: (target: PickResource) => boolean = () => false
+  labeled: (target: PickResource) => boolean = () => false,
+  frontOnly: (target: PickResource) => boolean = () => false
 ): IdentifyTask[] | null {
   const pick = groundPicker(view);
   const clicked = view.pick(point);
@@ -371,8 +375,10 @@ export function planIdentify(
     // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片；
     // 小标图层上的要素按到小标的距离算
     const mark = type === 'circle' ? markOf(target) : null;
+    // 三维里拉伸的面只留最前面的一个（看得见的那栋），在区划判断之前取
+    const front = frontOnly(target) ? features.slice(0, 1) : features;
     // 有区划时点只看点本身在不在区划里：点改大、小标离点远了，点本身可能在容差框外，离得多远由下面按画出的形状算
-    const shown = withinScope(features, type === 'circle' ? scope : area);
+    const shown = withinScope(front, type === 'circle' ? scope : area);
     const candidates = renderedCandidates(target, shown, feature =>
       mark
         ? markScreenDistance(feature, mark, anchor, project, overlayIdOfLayer(code, feature.layerId))

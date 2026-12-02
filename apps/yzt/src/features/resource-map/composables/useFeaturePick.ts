@@ -290,7 +290,14 @@ export function useFeaturePick(
   >,
   resources: Pick<
     ResourceLayers,
-    'state' | 'configErrors' | 'hiddenInScene' | 'pointHighlight' | 'pointMark' | 'labelTarget'
+    | 'state'
+    | 'configErrors'
+    | 'hiddenInScene'
+    | 'pointHighlight'
+    | 'pointMark'
+    | 'labelTarget'
+    | 'extrudedInScene'
+    | 'extrusionCap'
   >,
   options: FeaturePickOptions = {}
 ): FeaturePick {
@@ -579,7 +586,8 @@ export function useFeaturePick(
         area,
         target => resources.pointMark(target.resource.code, zoom),
         target => overModels(target.resource.code),
-        target => resources.labelTarget(target.resource.code) !== null
+        target => resources.labelTarget(target.resource.code) !== null,
+        target => resources.extrudedInScene(target.resource.code)
       );
       return tasks && { tasks, how };
     });
@@ -754,7 +762,7 @@ export function useFeaturePick(
   );
 
   // 三维里照常识别（ADR 0157）：登记的数据集查后端（identifyStep），点到模型上时画在模型下面的查模型脚下、
-  // 画在上面的按鼠标下的地面（planIdentify，ADR 0161）
+  // 画在上面的按鼠标下的地面（planIdentify，ADR 0161）；拉伸的面只取最前面一个（extrudedInScene）
   const handleInput = (event: MapInputEvent, view: ToolView): boolean => {
     // 引擎不能在三维里识别（能力 identify 为 false）时三维期间单击、框选什么也不做，Esc 照样清除二维的结果（ADR 0080 第 5 节）；
     // app 注入的引擎是 true（ADR 0157），这个分支留给别的引擎
@@ -846,7 +854,8 @@ export function useFeaturePick(
       sourceLayer: sourceLayerOf(code, target.year),
       minzoom: target.resource.minzoom,
       guids: candidates.map(({ guid }) => guid),
-      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code) : null
+      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code) : null,
+      cap: target.resource.geometry === 'fill' ? resources.extrusionCap(code) : null
     };
   };
 
@@ -880,12 +889,11 @@ export function useFeaturePick(
     deriveGroup: () => {
       const feature = selectedFeature.value;
       const candidate = selected.value;
-      // 只有点资源的高亮读资源的状态和符号：面、线的高亮不随透明度、取色预览重新推导
-      const point =
-        feature && candidate?.target.resource.geometry === 'circle'
-          ? resources.pointHighlight(candidate.target.resource.code)
-          : null;
-      return selectionGroup(feature && { feature, point }, flashing.value, batchHighlight());
+      // 只有点资源、面资源的高亮读资源的状态：点读符号，面读三维里拉伸的楼高（顶盖）；线的高亮不随透明度、取色预览重新推导
+      const resource = feature ? candidate?.target.resource : undefined;
+      const point = resource?.geometry === 'circle' ? resources.pointHighlight(resource.code) : null;
+      const cap = resource?.geometry === 'fill' ? resources.extrusionCap(resource.code) : null;
+      return selectionGroup(feature && { feature, point, cap }, flashing.value, batchHighlight());
     },
     labelEmphasis: computed(() => {
       const current = emphasis.value;

@@ -1,3 +1,4 @@
+import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
 import { safeReporter } from '@mx/utils';
@@ -16,6 +17,7 @@ import { appConfig } from '@/shared/config/app-config';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
 import type { Resource, ResourceCatalog } from '../catalog';
+import { extrusionHeight, type ResourceExtrusion } from '../extrusion';
 import { type FeatureFilter, isFiltering, normalizedFilter, sameFilter } from '../feature-filter';
 import { filterFieldsOf } from '../filter-fields';
 import { labelFieldsOf } from '../label-fields';
@@ -47,7 +49,7 @@ import {
   toStoredResourceLayers
 } from '../resource-layers-preference';
 import type { PointHighlightOf } from '../selection-style';
-import { type PointMarkOf, pointMarkOf, resourceHighlightStyle } from '../style-registry';
+import { type PointMarkOf, pointMarkOf, resourceHighlightStyle, resourceStyle } from '../style-registry';
 import type { ResourceSymbols } from './useResourceSymbols';
 
 /**
@@ -130,6 +132,12 @@ export interface ResourceLayers {
    * 条件同 pointHighlight
    */
   readonly pointMark: (code: string, zoom: number) => PointMarkOf | null;
+  /**
+   * 三维里画成拉伸的面：三维、登记了拉伸的面、画在地图上（三维里分组不为空、校验通过）；点选只取最前面一个（看得见的那栋）
+   */
+  readonly extrudedInScene: (code: string) => boolean;
+  /** 三维里拉伸的面的楼高表达式，选中、框选按它在楼顶画顶盖；条件同 extrudedInScene，不是时为 null */
+  readonly extrusionCap: (code: string) => ExpressionSpecification | null;
   /** resources 分组；三维里登记了拉伸的面资源画成同 ID 的 fill-extrusion */
   readonly deriveGroup: () => StyleGroup;
   /**
@@ -374,6 +382,20 @@ export function useResourceLayers(
     return drawn ? resource : null;
   };
 
+  // 三维里画成拉伸的面的登记：选中高亮按楼高画顶盖，点选只取最前面一个
+  const extrusionInScene = (code: string): ResourceExtrusion | null => {
+    const current = state.value;
+    const { extrusion } = resourceStyle(code);
+    const drawn =
+      extrusion !== undefined &&
+      map.dimension.value === '3d' &&
+      current.catalog?.resources.get(code)?.geometry === 'fill' &&
+      !hiddenInScene.value &&
+      isDrawn(current.displays.get(code)) &&
+      !configErrors.value.has(code);
+    return drawn ? extrusion : null;
+  };
+
   const batchYear = computed(() => {
     const last = currentSlot.value.batchYear.value;
     return last !== null && batchYears.value.includes(last) ? last : null;
@@ -418,6 +440,11 @@ export function useResourceLayers(
     pointMark: (code, zoom) => {
       const resource = drawnPoint(code);
       return resource && pointMarkOf(resource, zoom, options.symbols?.overrideOf(code));
+    },
+    extrudedInScene: code => extrusionInScene(code) !== null,
+    extrusionCap: code => {
+      const extrusion = extrusionInScene(code);
+      return extrusion && extrusionHeight(extrusion);
     },
     deriveGroup: () =>
       hiddenInScene.value

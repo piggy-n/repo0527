@@ -683,4 +683,60 @@ describe('useResourceLayers：三维拉伸', () => {
     expect(ctx.owner.configErrors.value).toStrictEqual(new Map());
     expect(ctx.errors).toStrictEqual([]);
   });
+
+  it('三维里画成拉伸的面才给点选的"只取最前面一个"和顶盖的楼高：二维、没登记、隐藏、校验不通过、三维里不画样式图层时都没有', async () => {
+    const invalid = shallowRef(false);
+    using ctx = await extruded({
+      validate: catalog => new Map(invalid.value && catalog ? [[EXTRUDED_CODE, ['不合法']]] : [])
+    });
+    const read = () => [ctx.owner.extrudedInScene(EXTRUDED_CODE), ctx.owner.extrusionCap(EXTRUDED_CODE) !== null];
+    // 和页面的推导一样在响应式里读，维度、显示状态变了要重新推导
+    const capOf = computed(() => ctx.owner.extrusionCap(EXTRUDED_CODE));
+
+    expect(read()).toStrictEqual([false, false]);
+
+    ctx.dimension.value = '3d';
+
+    expect(read()).toStrictEqual([true, true]);
+    // 楼高按登记的字段：top（米），没有时层数 levels 乘 4 米
+    const height = (properties: Record<string, unknown>) =>
+      paintValueOf('fill-extrusion', 'fill-extrusion-height', capOf.value, properties, 16);
+    expect([height({ top: 60 }), height({ top: -9999, levels: 2 }), height({})]).toStrictEqual([60, 8, 0]);
+    expect([ctx.owner.extrudedInScene('bgdc_dltb'), ctx.owner.extrusionCap('bgdc_dltb')]).toStrictEqual([false, null]);
+
+    ctx.owner.setVisible(EXTRUDED_CODE, false);
+    expect(capOf.value).toBeNull();
+    ctx.owner.setVisible(EXTRUDED_CODE, true);
+    expect(read()).toStrictEqual([true, true]);
+
+    invalid.value = true;
+    expect(read()).toStrictEqual([false, false]);
+
+    ctx.dimension.value = '2d';
+    expect(read()).toStrictEqual([false, false]);
+  });
+
+  it('三维引擎不画样式图层时（hiddenInScene）没有；登记了拉伸的线照旧不算', async () => {
+    using hidden = setup();
+    hidden.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Polygon', 2026));
+    await nextTick();
+    hidden.owner.add([EXTRUDED_CODE]);
+    hidden.dimension.value = '3d';
+
+    expect([hidden.owner.extrudedInScene(EXTRUDED_CODE), hidden.owner.extrusionCap(EXTRUDED_CODE)]).toStrictEqual([
+      false,
+      null
+    ]);
+
+    using line = setup({}, MAPLIBRE_LIKE);
+    line.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Line', 2026));
+    await nextTick();
+    line.owner.add([EXTRUDED_CODE]);
+    line.dimension.value = '3d';
+
+    expect([line.owner.extrudedInScene(EXTRUDED_CODE), line.owner.extrusionCap(EXTRUDED_CODE)]).toStrictEqual([
+      false,
+      null
+    ]);
+  });
 });

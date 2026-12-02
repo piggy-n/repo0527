@@ -4,6 +4,8 @@ import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { buildCatalog } from '@/features/resource-map/catalog';
+import { extrusionHeight } from '@/features/resource-map/extrusion';
+import { drawnResource, type IdentifyTask, planIdentify } from '@/features/resource-map/feature-query';
 import { paletteColor } from '@/features/resource-map/palette';
 import {
   EMPTY_RESOURCE_LAYERS,
@@ -13,7 +15,9 @@ import {
   resourcesGroup
 } from '@/features/resource-map/resource-layers';
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
-import { EXTRUDED_CODE, EXTRUDED_COLORS } from '@/features/resource-map/test-extrusion';
+import { selectionGroup } from '@/features/resource-map/selection-style';
+import { EXTRUDED_CODE, EXTRUDED_COLORS, EXTRUDED_STYLE } from '@/features/resource-map/test-extrusion';
+import type { RegionScope } from '@/shared/map/region/region-scope';
 import { required } from '@/shared/testing/required';
 
 // 三维里拉伸的面画在真实 MapLibre 上（SwiftShader）：用推导出的分组，数据换成内联 GeoJSON。放在 app 里：
@@ -61,9 +65,10 @@ const lngLatOf = (east: number, north: number): [number, number] => [
 
 // 视线上的两栋（相机在南边往北看）：前面的高楼 60 米（甲类）挡住后面的矮楼 6 米（乙类）；
 // 东边一栋又大又矮的（8 米、边长 120 米，甲类）：它中心的地面点看上去正是屋顶
-const TALL = { guid: 'tall', east: 0, north: -40 };
-const SHORT = { guid: 'short', east: 0, north: 20 };
-const ROOF = { guid: 'roof', east: 200, north: 0 };
+// guid 是 32 位十六进制，点选才认
+const TALL = { guid: '1'.repeat(32), east: 0, north: -40 };
+const SHORT = { guid: '2'.repeat(32), east: 0, north: 20 };
+const ROOF = { guid: '3'.repeat(32), east: 200, north: 0 };
 
 const building = (guid: string, geometry: Feature['geometry'], properties: Record<string, unknown>): Feature => ({
   type: 'Feature',
@@ -118,6 +123,12 @@ const FLAT_GREEN: ResourceSymbolOverride = {
   uniform: { fillColor: GREEN, outlineColor: GREEN }
 };
 
+// GeoJSON 数据源的图层不能有瓦片图层名
+const withoutSourceLayers = (layers: readonly LayerSpecification[]) =>
+  layers.map(
+    layer => Object.fromEntries(Object.entries(layer).filter(([key]) => key !== 'source-layer')) as LayerSpecification
+  );
+
 // 推导出的分组，矢量数据源换成内联 GeoJSON，图层去掉瓦片图层名
 function groupOf(
   extruded: boolean,
@@ -139,11 +150,7 @@ function groupOf(
       { type: 'geojson', data: required(DATA.get(id), `数据源 ${id} 的数据`) }
     ])
   );
-  // GeoJSON 数据源的图层不能有瓦片图层名
-  const layers = derived.layers.map(
-    layer => Object.fromEntries(Object.entries(layer).filter(([key]) => key !== 'source-layer')) as LayerSpecification
-  );
-  return { ...derived, sources, layers };
+  return { ...derived, sources, layers: withoutSourceLayers(derived.layers) };
 }
 
 function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
@@ -175,7 +182,7 @@ function setup(group: StyleGroup, camera: CameraState = TILTED) {
   const container = document.body.appendChild(document.createElement('div'));
   container.style.width = '800px';
   container.style.height = '600px';
-  const session = new MapSession({ groups: ['resources'], camera });
+  const session = new MapSession({ groups: ['resources', 'selection'], camera });
   session.style.setGroup('resources', group);
   // 渲染中途抛出的错误没有经过视图，只能在窗口上收集
   const uncaught: string[] = [];
@@ -214,9 +221,9 @@ function setup(group: StyleGroup, camera: CameraState = TILTED) {
 type Context = ReturnType<typeof setup>;
 
 // 换一个分组，等画完
-async function render(ctx: Context, group: StyleGroup): Promise<void> {
+async function render(ctx: Context, group: StyleGroup, name: 'resources' | 'selection' = 'resources'): Promise<void> {
   const done = nextIdle(ctx.map, '换分组后渲染完成');
-  ctx.session.style.setGroup('resources', group);
+  ctx.session.style.setGroup(name, group);
   await done;
 }
 
@@ -278,6 +285,48 @@ function expectRoof(actual: readonly number[], hex: string): void {
   expect(value, `${actual.join(',')} 和 ${hex} 的明度之比`).toBeLessThanOrEqual(1.4);
 }
 
+// 点选里拉伸的资源（画在地图上的那一份）
+const TARGET = required(drawnResource(stateOf(), new Map(), EXTRUDED_CODE), '拉伸的资源');
+
+// 只包住矮楼、不包住高楼的区划：往北 0～100 米
+const SHORT_ONLY: RegionScope = square(0, 50, 100);
+
+// 点选拉伸的资源，front 时只取最前面一个
+const identify = (ctx: Context, point: ScreenPoint, scope: RegionScope | null, front: boolean) =>
+  planIdentify([TARGET], point, 16, ctx.view, scope, () => null, () => false, () => false, () => front);
+
+// 渲染要素任务的候选 guid
+const guidsOf = (tasks: readonly IdentifyTask[] | null) =>
+  (tasks ?? []).flatMap(task => (task.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : []));
+
+const HIGHLIGHT = '#F5222D';
+const BLUE = '#2278BE';
+const BLUE_A: ResourceSymbolOverride = { items: { a: { fillColor: BLUE } } };
+// 顶盖的楼高同拉伸
+const CAP = extrusionHeight(required(EXTRUDED_STYLE.extrusion, '测试登记的拉伸'));
+
+// 选中一栋楼的 selection 分组：完整几何和属性同楼的数据
+function selectedGroup(guid: string): StyleGroup {
+  const feature = required(
+    BUILDINGS.features.find(({ properties }) => properties?.guid === guid),
+    `楼 ${guid}`
+  );
+  return selectionGroup({ feature, point: null, cap: CAP }, false);
+}
+
+// 框选几栋楼的 selection 分组：画在资源的数据源上
+function batchGroup(guids: readonly string[]): StyleGroup {
+  const group = selectionGroup(null, false, {
+    sourceId: MAIN,
+    sourceLayer: EXTRUDED_CODE,
+    minzoom: undefined,
+    guids,
+    point: null,
+    cap: CAP
+  });
+  return { ...group, layers: withoutSourceLayers(group.layers) };
+}
+
 describe('三维里拉伸的面（fill-extrusion）', () => {
   it('同 ID 换成 fill-extrusion：屋顶是这一类的颜色；切回二维变回 fill，画在地面上', async () => {
     using ctx = setup(groupOf(true));
@@ -330,6 +379,45 @@ describe('三维里拉伸的面（fill-extrusion）', () => {
     expect(required(above, '平面在上时的像素')).toStrictEqual(channels(GREEN));
     expectRoof(required(below, '平面在下时的像素'), EXTRUDED_COLORS.a);
     expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('点选只取最前面一个：点在矮楼地面的中心，候选只有挡在前面的高楼；不按拉伸取时两栋都在', async () => {
+    using ctx = setup(groupOf(true));
+    await ctx.loaded;
+    const point = screenOf(ctx.map, SHORT);
+
+    expect(guidsOf(identify(ctx, point, null, true))).toStrictEqual([TALL.guid]);
+    expect(guidsOf(identify(ctx, point, null, false))).toStrictEqual([TALL.guid, SHORT.guid]);
+  });
+
+  it('区划只包住矮楼时：先取最前面的高楼再看区划，高楼在区划外，这一次没有结果，不换成被挡住的矮楼', async () => {
+    using ctx = setup(groupOf(true));
+    await ctx.loaded;
+    const point = screenOf(ctx.map, SHORT);
+
+    expect(identify(ctx, point, SHORT_ONLY, true)).toStrictEqual([]);
+    expect(guidsOf(identify(ctx, point, SHORT_ONLY, false))).toStrictEqual([SHORT.guid]);
+  });
+
+  it('选中、框选的楼顶画红色顶盖：屋顶从这一类的颜色变成高亮色；顶盖是 fill-extrusion', async () => {
+    // 甲类涂成蓝色，和红色的顶盖分得开
+    using ctx = setup(groupOf(true, { overrides: { [EXTRUDED_CODE]: BLUE_A } }));
+    await ctx.loaded;
+    const point = screenOf(ctx.map, ROOF);
+    const [before] = await pixelsAt(ctx.map, [point]);
+
+    await render(ctx, selectedGroup(ROOF.guid), 'selection');
+    const [selected] = await pixelsAt(ctx.map, [point]);
+    await render(ctx, batchGroup([ROOF.guid, TALL.guid]), 'selection');
+    const [batched] = await pixelsAt(ctx.map, [point]);
+
+    expectRoof(required(before, '没选中时屋顶的像素'), BLUE);
+    expectRoof(required(selected, '选中时屋顶的像素'), HIGHLIGHT);
+    expectRoof(required(batched, '框选时屋顶的像素'), HIGHLIGHT);
+    expect(ctx.map.getLayer('selection-batch-cap')?.type).toBe('fill-extrusion');
+    expect(ctx.map.getLayer('selection-batch-fill')).toBeUndefined();
+    expect(ctx.errors).toStrictEqual([]);
+    expect(ctx.uncaught).toStrictEqual([]);
   });
 
   // MapLibre 6.12 在地球段（12 级以下）查拉伸的渲染要素什么也查不到（实测整个画面都是空的，12.5 级起照常），

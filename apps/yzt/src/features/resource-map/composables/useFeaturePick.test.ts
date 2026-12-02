@@ -1,3 +1,4 @@
+import type { ExpressionSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { bbox } from '@turf/bbox';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -260,7 +261,10 @@ function setup(
     // 点画出的样子：默认没有，点选照旧按到点的距离
     pointMark: vi.fn<(code: string, zoom: number) => PointMarkOf | null>(() => null),
     // 标注图层要用的（ADR 0160）：默认没开标注，用例换成给定的
-    labelTarget: vi.fn<(code: string) => LabelTarget | null>(() => null)
+    labelTarget: vi.fn<(code: string) => LabelTarget | null>(() => null),
+    // 三维里画成拉伸的面：默认没有，用例换成给定的
+    extrudedInScene: vi.fn<(code: string) => boolean>(() => false),
+    extrusionCap: vi.fn<(code: string) => ExpressionSpecification | null>(() => null)
   };
   let owner: FeaturePick | undefined;
   const Host = defineComponent({
@@ -2134,6 +2138,83 @@ describe('useFeaturePick：点资源（ADR 0159）', () => {
     expect(candidates.map(({ guid: id }) => id)).toStrictEqual([guid(1), guid(2)]);
     expect(candidates[0]?.distance).toBe(0);
     expect(candidates[1]?.distance).toBeCloseTo(2, 6);
+  });
+});
+
+describe('useFeaturePick：三维里拉伸的面', () => {
+  // 只有村级调查区画在地图上，当作三维里拉伸的面：能查详情、不做后端范围识别
+  const BUILDINGS: ResourceLayersState = {
+    catalog: buildCatalog([{ code: null, name: '测试', children: [layer('bgdc_cjdcq', 'Polygon', 2023)] }]),
+    displays: new Map([['bgdc_cjdcq', display(2023)]]),
+    order: ['bgdc_cjdcq']
+  };
+  const CJDCQ = 'resources-bgdc_cjdcq';
+  // 拥有者给的楼高
+  const CAP: ExpressionSpecification = ['to-number', ['get', 'top'], 0];
+
+  it('点选只取最前面一个：按渲染要素的先后（深度从近到远）直接进入前面那栋的详情；拥有者不认可时照旧列出候选', () => {
+    const { owner, send, resources } = setup(16, BUILDINGS);
+    const front = shallowRef(true);
+    resources.extrudedInScene.mockImplementation(code => front.value && code === 'bgdc_cjdcq');
+
+    send(click(), [rendered(CJDCQ, 1), rendered(CJDCQ, 2)], '3d');
+
+    expect(resources.extrudedInScene).toHaveBeenCalledWith('bgdc_cjdcq');
+    expect(selectedGuid(owner)).toBe(guid(1));
+
+    front.value = false;
+    send(click(), [rendered(CJDCQ, 1), rendered(CJDCQ, 2)], '3d');
+
+    expect(candidatesOf(owner).map(({ guid: id }) => id)).toStrictEqual([guid(1), guid(2)]);
+  });
+
+  it('选中的楼画楼顶的顶盖（楼高来自拥有者），不画地面的填充和描边；拥有者不给楼高时（二维）照旧', async () => {
+    mockDetail();
+    const { owner, send, resources } = setup(16, BUILDINGS);
+    const cap = shallowRef<ExpressionSpecification | null>(CAP);
+    resources.extrusionCap.mockImplementation(code => (code === 'bgdc_cjdcq' ? cap.value : null));
+
+    send(click(), [rendered(CJDCQ, 1)], '3d');
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+
+    expect(owner.deriveGroup().layers).toMatchObject([
+      { id: 'selection-cap', type: 'fill-extrusion', source: 'selection', paint: { 'fill-extrusion-base': CAP } }
+    ]);
+    expect(resources.extrusionCap).toHaveBeenCalledWith('bgdc_cjdcq');
+
+    cap.value = null;
+
+    expect(layerIds(owner)).toStrictEqual(['selection-fill', 'selection-line', 'selection-circle']);
+  });
+
+  it('框选的楼画楼顶的顶盖：画在资源的瓦片上、按 guid 过滤，不画地面的填充和描边', () => {
+    const { owner, send, resources } = setup(16, BUILDINGS);
+    resources.extrusionCap.mockImplementation(code => (code === 'bgdc_cjdcq' ? CAP : null));
+
+    dragBox(send, [rendered(CJDCQ, 1), rendered(CJDCQ, 2)], '3d');
+
+    expect(owner.deriveGroup().layers).toMatchObject([
+      {
+        id: 'selection-batch-cap',
+        type: 'fill-extrusion',
+        source: CJDCQ,
+        'source-layer': 'bgdc_cjdcq_2023',
+        filter: ['all', expect.anything(), ['match', ['get', 'guid'], [guid(1), guid(2)], true, false]]
+      }
+    ]);
+  });
+
+  it('线的选中、框选不读楼高', async () => {
+    mockDetail();
+    const { owner, send, resources } = setup(15);
+
+    send(click(), [rendered('resources-csxhjctb_lctl', 3)]);
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    owner.deriveGroup();
+    dragBox(send, [rendered('resources-csxhjctb_lctl', 1), rendered('resources-csxhjctb_lctl', 2)]);
+    expect(layerIds(owner)).toHaveLength(3);
+
+    expect(resources.extrusionCap).not.toHaveBeenCalled();
   });
 });
 
