@@ -873,7 +873,7 @@ describe('点的改色', () => {
     expect(pointTints(school, undefined, undefined, testOverlaysOf({ csxhjctb_xxp: [VACANT] }))).toStrictEqual([]);
   });
 
-  it('选中高亮：命中改色的点仍是改过的颜色，描边换成高亮色；不传登记时用登记表', () => {
+  it('选中高亮：命中改色的点仍是改过的颜色，描边换成高亮色', () => {
     const plain = resourceHighlightStyle(school, '#f5222d', undefined, undefined, testOverlaysOf({}));
     const highlight = resourceHighlightStyle(school, '#f5222d', undefined, undefined, overlaysOf);
 
@@ -882,7 +882,7 @@ describe('点的改色', () => {
     expect(iconColor(highlight, { cc: '08H213' })).toBe(iconColor(plain, { cc: '08H213' }));
     expect(highlight?.paint['icon-halo-color']).toBe('#f5222d');
     expect(highlight?.layout).toStrictEqual(plain?.layout);
-    // 登记表里学校点没有叠加项，和不改色时一样
+    // 登记表里学校点没有叠加项，和不改色时一样；不传登记时接登记表，由 useResourceLayers.test 的点选和高亮测
     expect(resourceHighlightStyle(school, '#f5222d')).toStrictEqual(plain);
   });
 });
