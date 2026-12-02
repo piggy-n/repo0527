@@ -1,5 +1,6 @@
 import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { LANDUSE_GROUPS } from './landuse';
+import { bandKeysOf, type RangeBand, type RangeBandKey } from './range-bands';
 import { listedClassItems, resourceStyle } from './style-registry';
 
 // 要素过滤能用的字段（ADR 0173）：分类字段由样式登记表的配色规则推出，取值、名称和图例一样；别的字段按 code 登记在这里，
@@ -53,12 +54,6 @@ export interface RegisteredField {
   readonly otherLabel?: string;
 }
 
-/** 数值分档的一档：从下限（含）到下一档的下限（不含），第一档不写下限、从 0 起，最后一档没有上限 */
-export interface RangeBand {
-  readonly label: string;
-  readonly min?: number;
-}
-
 /** 登记的数值分档字段：不会小于 0 的量（人数、金额），按档过滤；空、null、没有这个属性、转不成数字、小于 0 的算兜底一项 */
 export interface RangeField {
   readonly property: string;
@@ -67,13 +62,6 @@ export interface RangeField {
   readonly ranges: readonly RangeBand[];
   /** 兜底一项的叫法，不写时是"没有值" */
   readonly otherLabel?: string;
-}
-
-/** 分档的一档存进条件的样子：键按上下限写 */
-export interface RangeBandKey {
-  readonly key: string;
-  readonly label: string;
-  readonly min: number;
 }
 
 // 兜底一项默认的叫法
@@ -355,12 +343,9 @@ export function registeredFilterFields(
   );
 }
 
-/** 分档的各档：下限（第一档是 0）、叫法和存进条件的键；键按上下限写，改了边界的档存下的勾选不再认 */
+/** 分档字段的各档：下限、叫法和存进条件的键（bandKeysOf） */
 export function rangeBandsOf({ ranges }: RangeField): readonly RangeBandKey[] {
-  return ranges.map((band, index) => {
-    const min = band.min ?? 0;
-    return { key: `${min}-${ranges[index + 1]?.min ?? ''}`, label: band.label, min };
-  });
+  return bandKeysOf(ranges);
 }
 
 /** 登记了过滤字段的资源（检查登记用） */
