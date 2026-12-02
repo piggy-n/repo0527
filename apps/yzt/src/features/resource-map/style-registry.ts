@@ -161,6 +161,39 @@ const INDUSTRY_THEMES: ResourceThemes = {
   others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', INDUSTRY_STAGES) }]
 };
 
+// 单体建筑（演示的 Mock）：基本专题按地上层数（dscs）四档、蓝色浅到深，另有建筑高度（height）专题四档、黄到棕；
+// 没有值的灰色也列进图例
+const BUILDING_NO_VALUE = '#BFBFBF';
+const BUILDING_FLOORS = rangeRule(
+  'dscs',
+  [
+    { label: '1 层', color: '#C6DBEF' },
+    { min: 2, label: '2～3 层', color: '#6BAED6' },
+    { min: 4, label: '4～6 层', color: '#2171B5' },
+    { min: 7, label: '7 层及以上', color: '#08306B' }
+  ],
+  BUILDING_NO_VALUE
+);
+const BUILDING_THEMES: ResourceThemes = {
+  label: '地上层数',
+  others: [
+    {
+      id: 'height',
+      label: '建筑高度',
+      color: rangeRule(
+        'height',
+        [
+          { label: '6 米以下', color: '#FEE391' },
+          { min: 6, label: '6～12 米', color: '#FE9929' },
+          { min: 12, label: '12～24 米', color: '#CC4C02' },
+          { min: 24, label: '24 米及以上', color: '#662506' }
+        ],
+        BUILDING_NO_VALUE
+      )
+    }
+  ]
+};
+
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
 // 图例摘要的代表取值（summary，ADR 0159）：用户 2026-11-16 确认。地类按 2026-11-01 探查的抽样次数取最常见的、各大类一个，
 // 颜色分不开的换掉（湿地的河流水面和内陆滩涂同是浅蓝，河流水面换成沼泽草地）；界线、道路取常见的几级，学校按中小学、幼托、
@@ -208,6 +241,7 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
       summary: ['计算机、通信和其他电子设备制造业', '通用设备制造业', '橡胶和塑料制品业']
     }
   ],
+  ['csxhjctb_jdz', { color: BUILDING_FLOORS, themes: BUILDING_THEMES }],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],

@@ -1,12 +1,16 @@
 import { type CameraState, MapLibreView, MapSession } from '@mx/map-core';
 import type { AxiosAdapter } from 'axios';
+import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { addProtocol, type MapGeoJSONFeature, Map as MapLibreMap } from 'maplibre-gl';
 import { createPinia, setActivePinia } from 'pinia';
+import polylabel from 'polylabel';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fetchResourceTree } from '@/features/resource-map/api';
 import { buildCatalog, type ResourceCatalog } from '@/features/resource-map/catalog';
 import { ENTERPRISE_NORMAL } from '@/features/resource-map/class-dictionaries';
+import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { type FeatureFilter, featurePasses } from '@/features/resource-map/feature-filter';
+import { bandKeysOf } from '@/features/resource-map/range-bands';
 import {
   EMPTY_RESOURCE_LAYERS,
   isResourceBodyLayer,
@@ -16,6 +20,8 @@ import {
   resourcesGroup,
   resourceTileBase
 } from '@/features/resource-map/resource-layers';
+import type { SymbolOverrideOf } from '@/features/resource-map/resource-symbols';
+import { resourceStyle, themeStyle } from '@/features/resource-map/style-registry';
 import { overlaySuffix } from '@/features/resource-map/value-overlays';
 import { appConfig } from '@/shared/config/app-config';
 import { configureHttp } from '@/shared/http/configure';
@@ -30,7 +36,8 @@ import { DEMO_HTTP_MOCK, installDemoTiles } from './install';
 import { createDemoAdapter } from './mock-backend';
 
 // 演示资源经自定义协议画在真实 MapLibre 上：Mock 往资源树里插入企业点和单体建筑、资源图层的推导、后端瓦片地址的改写、
-// 协议在主线程编码、Worker 解码和画出来，照生产的路走一遍；不登录、不请求后端，数据是入库的 enterprises.json、buildings.json
+// 协议在主线程编码、Worker 解码和画出来，照生产的路走一遍；不登录、不请求后端，数据是入库的 enterprises.json、buildings.json。
+// 单体建筑按登记的分档上色，用读出的像素核对
 
 const WAIT_TIMEOUT = 20_000;
 
@@ -135,11 +142,12 @@ function inner(map: MapLibreMap, features: readonly MapGeoJSONFeature[]): MapGeo
   });
 }
 
-function setup(state: ResourceLayersState, camera: CameraState) {
+function setup(state: ResourceLayersState, camera: CameraState, overrideOf?: SymbolOverrideOf) {
   const resources = resourcesGroup({
     state,
     invalid: new Map(),
-    tileBase: resourceTileBase(appConfig.apiBaseUrl, window.location.origin)
+    tileBase: resourceTileBase(appConfig.apiBaseUrl, window.location.origin),
+    overrideOf
   });
   const container = document.body.appendChild(document.createElement('div'));
   container.style.width = '800px';
@@ -265,6 +273,93 @@ describe('演示的企业点瓦片（yzt-demo 协议）', () => {
   });
 });
 
+// 单体建筑的视角：对着这栋 11 层、35 米的楼 16 级，四档层数、四档高度都有楼在画面里（重新生成数据后要重挑）
+const BUILDING_VIEW_GUID = '16a91147c7e447f6bb035f585fe85a8e';
+
+// 楼的各环（几个面时取第一个面），每个点换成 toPoint 给的坐标
+function ringsOf(geometry: Polygon | MultiPolygon, toPoint: (position: Position) => [number, number]) {
+  const rings = geometry.type === 'Polygon' ? geometry.coordinates : (geometry.coordinates[0] ?? []);
+  return rings.map(ring => ring.map(toPoint));
+}
+
+const lngLatOf = ([lng = 0, lat = 0]: Position): [number, number] => [lng, lat];
+
+// 整个画布的像素（设备像素，从下往上），在下一次 render 事件里读
+function framePixels(map: MapLibreMap): Promise<{ pixels: Uint8Array; width: number; height: number }> {
+  const gl = map.getCanvas().getContext('webgl2');
+  if (!gl) {
+    throw new Error('地图没有 WebGL2 上下文');
+  }
+  const read = new Promise<{ pixels: Uint8Array; width: number; height: number }>(resolve => {
+    map.once('render', () => {
+      const { drawingBufferWidth: width, drawingBufferHeight: height } = gl;
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      resolve({ pixels, width, height });
+    });
+  });
+  map.triggerRepaint();
+  return withTimeout(read, '读出像素');
+}
+
+// "#RRGGBB" 的三个通道
+const channels = (hex: string) => [1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16));
+
+// 极点离楼的边至少这么多 CSS 像素才看：边上有抗锯齿和描边
+const MIN_INNER = 4;
+
+/**
+ * 单体建筑加入地图、按专题（undefined 是地上层数）画出来以后，画面里内部够宽的每栋楼在不可达极点处的像素：
+ * 和它按数值该落的那一档的颜色差得多的列进 wrong，看过几栋（checked）、落在哪几档（bands）
+ */
+async function bandColors(theme: string | undefined) {
+  const { code } = DEMO_BUILDING_RESOURCE;
+  const style = required(themeStyle(resourceStyle(code), theme), '专题');
+  const rule = style.color;
+  if (rule?.kind !== 'ranges') {
+    throw new Error('单体建筑不是按数值分档配色');
+  }
+  const bands = bandKeysOf(rule.bands);
+  const { buildings } = await loadDemoBuildings();
+  const center = required(buildings.find(({ guid }) => guid === BUILDING_VIEW_GUID), '视角对着的楼');
+  const [lng = 0, lat = 0] = polylabel(ringsOf(center.geometry, lngLatOf), 1e-6);
+  const state = resourceShown(await demoCatalog(), code);
+  const overrideOf: SymbolOverrideOf = target => (target === code && theme !== undefined ? { theme } : undefined);
+  using page = setup(state, { center: [lng, lat], zoom: 16, bearing: 0, pitch: 0 }, overrideOf);
+
+  await rendered(page.map, code);
+  const frame = await framePixels(page.map);
+  const { clientWidth, clientHeight } = page.map.getCanvas();
+  const ratio = frame.width / clientWidth;
+  const wrong: string[] = [];
+  const seen = new Set<string>();
+  let checked = 0;
+  for (const { guid, geometry, properties } of buildings) {
+    const rings = ringsOf(geometry, position => {
+      const point = page.map.project(lngLatOf(position));
+      return [point.x, point.y];
+    });
+    const pole = polylabel(rings, 0.5);
+    const [x = 0, y = 0] = pole;
+    const inside = x >= MIN_INNER && y >= MIN_INNER && x <= clientWidth - MIN_INNER && y <= clientHeight - MIN_INNER;
+    if (!inside || pole.distance < MIN_INNER) {
+      continue;
+    }
+    const value = properties[rule.property];
+    const band = typeof value === 'number' && value >= 0 ? bands.findLast(({ min }) => value >= min) : undefined;
+    const expected = channels(band?.color ?? rule.fallback);
+    const offset = ((frame.height - 1 - Math.floor(y * ratio)) * frame.width + Math.floor(x * ratio)) * 4;
+    const actual = [...frame.pixels.subarray(offset, offset + 3)];
+    seen.add(band?.key ?? OTHER_ITEM);
+    checked += 1;
+    if (actual.some((channel, index) => Math.abs(channel - (expected[index] ?? 0)) > 2)) {
+      wrong.push(`${guid} ${String(value)}：${actual.join(',')}，应为 ${expected.join(',')}`);
+    }
+  }
+  const keys = [...bands.map(({ key }) => key), OTHER_ITEM].filter(key => seen.has(key));
+  return { errors: page.errors, wrong, checked, bands: keys };
+}
+
 describe('演示的单体建筑瓦片（yzt-demo 协议）', () => {
   it('画出单体建筑：资源树里有它，瓦片地址改成协议、不请求后端，画出来的是面、带着楼的属性', async () => {
     const { code, tileset } = DEMO_BUILDING_RESOURCE;
@@ -290,5 +385,23 @@ describe('演示的单体建筑瓦片（yzt-demo 协议）', () => {
     expect(features.every(feature => feature.geometry.type === 'Polygon')).toBe(true);
     expect(features.length).toBeGreaterThan(5);
     expect(drawn?.properties).toEqual(target.properties);
+  });
+
+  it('二维按地上层数分档上色：画面里每栋内部够宽的楼，不可达极点处的像素是它那一档的颜色，四档都有', async () => {
+    const result = await bandColors(undefined);
+
+    expect(result.errors).toStrictEqual([]);
+    expect(result.wrong).toStrictEqual([]);
+    expect(result.checked).toBeGreaterThan(50);
+    expect(result.bands).toStrictEqual(['0-2', '2-4', '4-7', '7-']);
+  });
+
+  it('换到建筑高度专题：按高度分档上色，四档都有', async () => {
+    const result = await bandColors('height');
+
+    expect(result.errors).toStrictEqual([]);
+    expect(result.wrong).toStrictEqual([]);
+    expect(result.checked).toBeGreaterThan(50);
+    expect(result.bands).toStrictEqual(['0-6', '6-12', '12-24', '24-']);
   });
 });

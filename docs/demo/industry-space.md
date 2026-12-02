@@ -394,7 +394,7 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 - 浏览器测试 `app/demo/mock-tiles.browser.test.ts` 照生产的路走一遍：Mock 往资源树里插入企业点和单体建筑，资源图层推导出数据源，瓦片地址改成协议，画在真实 MapLibre 上，查得到带着属性的企业点；单体建筑加入后对着第一栋楼 15 级，画出来的都是面、带着楼的属性；不登录、不请求后端。默认样式下的截图在 worktree 的 `local/demo-shots/batch2-mock-points.png`（无锡方向 2129 家）、`batch3-mock-buildings.png`（单体建筑还没有登记，统一样式）
 - 和设计的不同：设计说在 `app/map-runtime.ts` 注册协议，但测量工具（`tools/measure-3d`）也导入它，它不能读 `appConfig`（`app/map-terrain.ts` 的注释），所以放在地图页的运行时 `map-runtime-provider.ts`；开关在 `install.ts` 里判断（`demoHttpHooks`、`installDemoTiles` 的 `enabled` 默认取 `appConfig.demoMock`），测试可以直接传
 - 第三批第 6 步和设计的不同：资源表是新文件 `demo-resources.ts`，地址改写（`demoTileUrl`、`parseDemoTile`、`DEMO_TILE_PROTOCOL`）一起搬过去，`enterprise-resource.test.ts` 改名 `demo-resources.test.ts`；`createDemoAdapter`、`createDemoTileProtocol` 都收 `{ enterprises, buildings }`（瓦片协议原来只收企业点的读取函数），`buildings` 必填，第二批的测试传一个"读了就报错"的函数；单体建筑按 `cya_guid` 查留给第 12 步（分步表），这一步只认 `guid`
-- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现；单体建筑在 demo 模式的页面里加入、点选、详情（第 7 步登记以后一起看），倾斜飞行时主线程一次切几十块的卡顿
+- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现；单体建筑在 demo 模式的页面里加入、点选、详情（第 7 步登记了，只在 `/dev/map-ui` 和浏览器测试里看过，第 12 步预览 demo 模式时一起看），倾斜飞行时主线程一次切几十块的卡顿
 
 | 资源 | 编码、名称、几何、年份 | 插在后面 | 属性、几何查询认的条件 |
 |---|---|---|---|
@@ -418,6 +418,22 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 - 搜索：`search: { name: 'qymc', code: 'uscc' }`，名称包含查，18 位统一社会信用代码精确查；全省、不按区划，结果跟着过滤（默认搜不到异常企业），企业点没加入地图时不列出（用户 2026-12-01 按推荐定）。`enterprise-registry.test` 用 3500 家走 Mock 接口核对：每家用小写的代码只搜到它自己；"众峰"命中 10 家，默认过滤下列出 7 家正常经营的，只勾"异常"一组时列出那 2 家异常的
 - 截图在 worktree 的 `local/demo-shots/`：`batch2-legend.png`（`/dev/map-ui` 的图例）、`batch2-filter-industry.png`、`batch2-filter-status.png`（过滤浮层）、`batch2-industry-colors.png`（协议瓦片画的无锡方向，默认过滤下 2035 家）、`batch2-industry-colors-z15.png`；第 12 步（2026-12-01）：资源详情 `batch2b-detail-enterprise-abnormal-320.png`、`-abnormal-294`、`-normal-320`、`-undated-320`，过滤浮层 `batch2b-filter-headcount-320.png`（勾掉"没有值"以后）、`batch2b-filter-capital-294.png`、`batch2b-filter-tags-320.png`，图例和样式设置 `batch2b-overlays-legend-320.png`、`-legend-294`、`-settings-320`、`-settings-294`、`-settings-quality-320`、`batch2b-overlays-filter-abnormal.png`（勾上异常以后），协议瓦片画的地图 `batch2b-enterprise-default-z13.png`（默认过滤：没有灰点、有金星）、`-abnormal-z14`、`-abnormal-pitch60`（勾上异常一组）、`-labels-z15`（开着企业名称标注）、`-selected-z15`（选中一家有星的企业）；要素搜索：`/dev/map-ui` 的样例 `batch2b-search-*`（十个场景、四种宽度）、工具栏 `batch2b-search-toolbar-*`，现状底图 `batch2b-search-page-*`（拦掉接口、空目录），Mock 的开发服务器 `batch2b-search-mock-{name,abnormal-code,detail,page}.png`
 - 待用户看的界面见"第二批的进度"
+
+### 单体建筑的登记
+
+第三批第 7 步（2026-12-01），按推荐先做的第 2、5、6、11、13、14 项，待用户看。单体建筑（`csxhjctb_jdz`）在 `features/resource-map` 的几张登记表里，写法同真实资源（[resource-registry](../config/resource-registry.md)"按数值分档配色怎么登记"）：
+
+- 配色：`style-registry.ts` 的 `rangeRule('dscs', …)`，基本专题叫"地上层数"，四档"1 层""2～3 层""4～6 层""7 层及以上"（下限 2、4、7 层），蓝色浅到深 `#C6DBEF`、`#6BAED6`、`#2171B5`、`#08306B`；另有专题"建筑高度"（`height`），四档"6 米以下""6～12 米""12～24 米""24 米及以上"（下限 6、12、24 米），黄到棕 `#FEE391`、`#FE9929`、`#CC4C02`、`#662506`。两个专题没有数值的都叫"没有值"、灰色 `#BFBFBF`，列进图例。规则清单三处一起改（55 个规则）
+- 各档的栋数：层数 6,222 / 1,716 / 676 / 123，高度 4,735 / 2,786 / 1,028 / 188；Mock 每栋都有层数和高度，"没有值"一栋也没有
+- 过滤：只有分类字段"地上层数"，就是四档加"没有值"（分档配色自带，不另在 `filter-fields.ts` 登记分档字段）；建筑高度专题没有过滤字段，换到它时图例不淡显
+- 详情：不登记标题和分类字段，详情的标题是资源名"单体建筑"，框选、点到几个时的候选列表每行是"未命名"（第 11 项的异议）；地上层数"5 层"、建筑高度"18.6 米"（最多一位小数）、建筑总面积、基底占地面积（面积格式，0 算没有值），四项都必显；`cya_guid` 不列
+- 不登记标注（楼没有名称，层数、高度这类数值不做标注）、最小显示级别（第 14 项）
+- `/dev/map-ui` 的样例目录在企业点后面加了单体建筑，看两个专题的图例、样式设置、过滤浮层；资源详情一块多一种"单体建筑"（属性是合成的）
+- `app/demo/building-registry.test.ts` 检查登记和 Mock 的数据对得上：两个专题的档、名称、颜色和"没有值"；过滤只有分类字段，就是这几档；每栋楼按地图的表达式落在的档和按数值算的一样，各档的栋数；只勾一档时每栋楼只在它那一档显示；详情的字段都是 Mock 给出的属性、依次列出、`cya_guid` 不列，每栋楼的层数、高度、两个面积都写得出来。`detail-fields.test.ts` 的 `PROBED` 加上 Mock 给出的属性
+- `app/demo/mock-tiles.browser.test.ts` 在协议瓦片上按地上层数、换到建筑高度专题各画一次：对着一栋 11 层、35 米的楼 16 级，画面里内部够宽的楼（约 100 栋）在不可达极点处读出的像素都是它那一档的颜色，四档都有
+- 截图在 worktree 的 `local/demo-shots/`：协议瓦片画的 `batch3-buildings-floors-z16.png`、`-height-z16`、`-floors-z14`、`-height-z14`；`/dev/map-ui` 的图例 `batch3-buildings-legend-floors-320.png`、`-floors-294`、`-height-320`、`-height-294`，样式设置 `batch3-buildings-settings-320.png`、`-294`（点"4～6 层"），过滤浮层 `batch3-buildings-filter-320.png`、`-294`，详情 `batch3-buildings-detail-320.png`、`-294`；两种宽度都没有横向溢出、截断
+- 和设计的不同：资源详情的样例多加了单体建筑（设计只说样例目录）；`label-fields.ts` 不用改（不登记标注），叫法检查照常把单体建筑的详情、过滤、专题算进去
+- 待用户看：详情的标题和下面一行都是"单体建筑"（标题用资源名，下面一行是"资源名 · 年份"）；"1 层"的浅蓝在浅色底上不显眼（第 5 项的异议）
 
 ### 单体建筑的数据
 

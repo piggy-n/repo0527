@@ -32,7 +32,10 @@ export const SAMPLE_MODELS = buildModelCatalog(
   'http://localhost/3dt/manifest.json'
 );
 
-/** 固定目录：涵盖单年份、多年份、点线面、两种复杂图例、登记了专题的资源（产业面）和 33 个行业的企业点，不读取后台 */
+/**
+ * 固定目录：涵盖单年份、多年份、点线面、两种复杂图例、登记了专题的资源（产业面）、33 个行业的企业点和按数值分档的
+ * 单体建筑，不读取后台
+ */
 export const SAMPLE_CATALOG = buildCatalog([{
   code: null,
   name: '基础库',
@@ -67,7 +70,9 @@ export const SAMPLE_CATALOG = buildCatalog([{
       children: [
         { code: 'csxhjctb_cya', name: '产业面', geoType: 'Polygon', yearList: [2026] },
         // 演示的 Mock：33 个行业的图例
-        { code: 'csxhjctb_qyjy', name: '企业点', geoType: 'Point', yearList: [2026] }
+        { code: 'csxhjctb_qyjy', name: '企业点', geoType: 'Point', yearList: [2026] },
+        // 演示的 Mock：地上层数、建筑高度的分档图例
+        { code: 'csxhjctb_jdz', name: '单体建筑', geoType: 'Polygon', yearList: [2026] }
       ]
     }
   ]

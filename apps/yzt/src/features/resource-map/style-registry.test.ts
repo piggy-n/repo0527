@@ -78,6 +78,7 @@ const RULE_CODES = [
   'csxhjctb_cya',
   'csxhjctb_cyp',
   'csxhjctb_qyjy',
+  'csxhjctb_jdz',
   'csxhjctb_xzcsgxgzyda',
   'csxhjctb_yjbna',
   'csxhjctb_hydl',

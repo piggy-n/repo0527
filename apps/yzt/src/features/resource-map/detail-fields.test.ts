@@ -46,10 +46,13 @@ const ENTERPRISE_PROPERTIES = [
   'zczb_num',
   'clnx'
 ];
+// 单体建筑同样是演示的 Mock（app/demo/building-data.ts）
+const BUILDING_PROPERTIES = ['guid', 'dscs', 'height', 'gbarea', 'farea', 'cya_guid'];
 const PROBED: Readonly<Record<string, readonly string[]>> = {
   csxhjctb_cya: INDUSTRY_PROPERTIES,
   csxhjctb_cyp: INDUSTRY_PROPERTIES,
-  csxhjctb_qyjy: ENTERPRISE_PROPERTIES
+  csxhjctb_qyjy: ENTERPRISE_PROPERTIES,
+  csxhjctb_jdz: BUILDING_PROPERTIES
 };
 
 // 一个登记里写错的地方
@@ -351,7 +354,7 @@ describe('detailSpecOf', () => {
     expect(alertFilterProblems('test_status', spec, undefined)).toStrictEqual([]);
   });
 
-  it('产业面、产业点、企业点登记的字段和隐藏的字段都是探查到的属性（企业点是 Mock 给出的）', () => {
+  it('产业面、产业点、企业点、单体建筑登记的字段和隐藏的字段都是探查到的属性（企业点、单体建筑是 Mock 给出的）', () => {
     const unknown = Object.entries(PROBED).flatMap(([code, probed]) => {
       const spec = required(detailSpecOf(code), `${code} 的登记`);
       const fields = [...spec.fields.map(({ field }) => field), ...(spec.hidden ?? [])];

@@ -157,5 +157,14 @@ const ENTERPRISE_DETAILS: readonly DetailSample[] = [
   })
 ];
 
-/** 切换的几种详情：示例场所的四种，接着是企业点的三种 */
-export const DETAIL_SAMPLES: readonly DetailSample[] = [...SITE_DETAILS, ...ENTERPRISE_DETAILS];
+// 单体建筑（演示的 Mock）的详情，用登记表的登记：楼没有名称，标题是资源名；属性是合成的
+const BUILDING_DETAIL = sample('building', '单体建筑', targetOf(SAMPLE_CATALOG, 'csxhjctb_jdz'), 8, {
+  dscs: 5,
+  height: 18.6,
+  gbarea: 6420.5,
+  farea: 1284.1,
+  cya_guid: '9'.repeat(32)
+});
+
+/** 切换的几种详情：示例场所的四种，接着是企业点的三种、单体建筑 */
+export const DETAIL_SAMPLES: readonly DetailSample[] = [...SITE_DETAILS, ...ENTERPRISE_DETAILS, BUILDING_DETAIL];

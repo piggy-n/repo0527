@@ -114,6 +114,21 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
       alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL },
       search: { name: 'qymc', code: 'uscc' }
     }
+  ],
+  // 单体建筑（演示的 Mock）：楼没有名称，标题用资源名；四项都必显，两个面积 0 算没有值；所在产业面的 guid 不列
+  [
+    'csxhjctb_jdz',
+    {
+      title: [],
+      category: [],
+      fields: [
+        { field: 'dscs', label: '地上层数', always: true, format: { kind: 'number', unit: '层' } },
+        { field: 'height', label: '建筑高度', always: true, format: { kind: 'number', unit: '米', digits: 1 } },
+        { field: 'gbarea', label: '建筑总面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+        { field: 'farea', label: '基底占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
+      ],
+      hidden: ['cya_guid']
+    }
   ]
 ];
 
