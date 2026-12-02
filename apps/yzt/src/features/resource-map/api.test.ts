@@ -7,6 +7,7 @@ import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
 import {
   fetchFeatureDetail,
+  fetchIndustryStats,
   fetchResourceMinZooms,
   fetchResourceTree,
   guidCondition,
@@ -314,6 +315,49 @@ describe('挂接的记录（详情里按编号汇总）', () => {
     mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
 
     const failed = await queryRelatedRecords(LAYER, 'parent_guid', GUID).catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+const STATS_PATH = '/api/statistics/industry-space';
+
+// 一个区划的统计；没有企业数据
+const stats = (xzqdm: string) => ({
+  year: 2025,
+  xzqdm,
+  parcels: { count: 3, area: 12_000 },
+  enterprises: null,
+  buildings: { count: 5, floorArea: 20_000 },
+  industries: [{ name: '纺织业', parcels: 3, area: 12_000, enterprises: 0 }],
+  spaces: [{ code: '060101', parcels: 3, area: 12_000, buildings: 5, floorArea: 20_000, footprint: 4_800 }]
+});
+
+const envelope = (data: unknown) => ({ code: 200, msg: '操作成功', success: true, data });
+
+describe('产业统计', () => {
+  it('按区划代码查，返回带信封；没有企业数据时为 null', async () => {
+    const received = mockQuery(STATS_PATH, envelope(stats('320102')));
+
+    await expect(fetchIndustryStats('320102')).resolves.toStrictEqual(stats('320102'));
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({ xzqdm: '320102' });
+  });
+
+  it('回显的区划和查的不一样时抛错', async () => {
+    mockQuery(STATS_PATH, envelope(stats('320000')));
+
+    await expect(fetchIndustryStats('320102')).rejects.toThrow('返回的是 320000 的统计，不是 320102 的');
+  });
+
+  it('结构不符时是 invalid-response；出错的信封抛 business 的 ApiError；都不弹全局提示（失败由面板显示）', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery(STATS_PATH, envelope({ ...stats('320102'), parcels: { count: -1, area: 0 } }));
+    await expect(fetchIndustryStats('320102')).rejects.toMatchObject({ kind: 'invalid-response' });
+
+    mockQuery(STATS_PATH, { success: false, code: 500, data: null, msg: '系统异常' });
+    const failed = await fetchIndustryStats('320102').catch((error: unknown) => error);
 
     expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
     expect(onError).not.toHaveBeenCalled();

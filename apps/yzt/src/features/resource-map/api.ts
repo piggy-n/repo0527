@@ -4,6 +4,7 @@ import { appConfig } from '@/shared/config/app-config';
 import { http } from '@/shared/http/client';
 import { geometryTextSchema } from '@/shared/map/geometry-schema';
 import type { SearchSpec } from './detail-fields';
+import { type IndustryStats, industryStatsSchema } from './industry-stats';
 import { builtInMinZooms, type ResourceMinZooms, resourceMinZoomsSchema } from './min-zooms';
 
 // 结构按 2026-10-09、10-11 实测的返回确定（docs/archive/migration.md）；resource（所属分类名）与分类路径重复，不声明
@@ -282,4 +283,21 @@ export async function fetchFeatureDetail(
     throw new Error('主键对应多条记录，无法确定要素');
   }
   return { properties, geometry: shape.geom };
+}
+
+/**
+ * 产业统计（契约见 docs/modules/industry-stats.md）：xzqdm 是 6 位区划代码，全省是 320000；
+ * 回显的区划和查的不一样时抛错（面板按它认数据是哪个区划的）。失败由统计面板显示并重试，不弹全局提示
+ */
+export async function fetchIndustryStats(xzqdm: string, signal?: AbortSignal): Promise<IndustryStats> {
+  const stats = await http.get('/api/statistics/industry-space', {
+    schema: industryStatsSchema,
+    silent: true,
+    query: { xzqdm },
+    signal
+  });
+  if (stats.xzqdm !== xzqdm) {
+    throw new Error(`返回的是 ${stats.xzqdm} 的统计，不是 ${xzqdm} 的`);
+  }
+  return stats;
 }

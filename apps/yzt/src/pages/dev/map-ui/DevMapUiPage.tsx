@@ -31,6 +31,7 @@ import { CurrentMapLayerPanel } from '../../current-map/layer-panel/CurrentMapLa
 import { useCurrentLayers } from '../../current-map/layer-panel/useCurrentLayers';
 import styles from './DevMapUiPage.module.scss';
 import { FeatureSearchSample } from './FeatureSearchSample';
+import { IndustryStatsSample } from './IndustryStatsSample';
 import { DEFAULT_DETAIL_SAMPLE, DETAIL_SAMPLES, sampleSpecOf } from './sample-details';
 import { samplePick } from './sample-pick';
 import { SAMPLE_CATALOG, SAMPLE_MODELS, SAMPLE_REQUESTS, SAMPLE_THUMBNAILS } from './samples';
@@ -246,6 +247,7 @@ const MapUiSamples = defineComponent({
             </div>
           </section>
           <FeatureSearchSample />
+          <IndustryStatsSample />
           <section class={[styles.sample, styles.wide]}>
             <MxTitle level="panel">数据加载</MxTitle>
             <p class={styles.note}>
@@ -360,7 +362,7 @@ export const DevMapUiPage = defineComponent({
             onUpdate:modelValue={value => (width.value = Number(value))}
             size="small"
           >
-            {[320, 294, 280, 240].map(value => (
+            {[320, 294, 280, 264, 240].map(value => (
               <ElRadioButton key={value} value={value}>
                 {value}px
               </ElRadioButton>

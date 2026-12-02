@@ -1,0 +1,211 @@
+// 产业统计：外观、内边距和滚动由功能组的外壳负责；条和比例都是 HTML，颜色用令牌，空间类型用字典里的数据色
+
+@use './panel-link';
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+// 显示上一个区划时的遮罩（z-index 2000）关在这里
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  isolation: isolate;
+}
+
+// 概况和第一个区块之间同区块之间（16），区块之间的间距由 MxSection 负责
+.sections {
+  margin-top: var(--space-sm);
+}
+
+.scope {
+  margin: 0;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
+}
+
+// 概况两列：每格名称、大的数和单位、灰色的第二行
+.overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+
+  dd {
+    margin: 0;
+  }
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--space-sm);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg-light);
+
+  dt {
+    font-size: var(--font-size-xs);
+    line-height: var(--line-height-compact);
+    color: var(--color-text-secondary);
+  }
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  line-height: 26px;
+  color: var(--color-text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.value {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+}
+
+.unit {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.secondary {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+// 数和单位之间可以折行，各自不断开
+.measure > span {
+  white-space: nowrap;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+// 名称在左、数在右；名称放不下时省略（悬停看全），数不换行
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.amount {
+  flex: none;
+  color: var(--color-text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.meta {
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+// 和色块后面的名称对齐（色块 10 + 间距 8）
+.indented {
+  padding-left: 18px;
+}
+
+// 行业的条：从左边长出来，右端圆，按本列最长的；有面积时至少 2 像素
+.bar {
+  height: 6px;
+
+  > span {
+    display: block;
+    min-width: 2px;
+    height: 100%;
+    border-radius: 0 3px 3px 0;
+    background-color: var(--color-primary);
+  }
+}
+
+.composition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+// 构成：一根两端圆的条，各段之间 2 像素的空隙露出底色
+.stack {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+
+  > span {
+    flex-basis: 0;
+    min-width: 2px;
+  }
+}
+
+.swatch {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+
+// 密度：浅灰的底是 100%，大于 100% 时画满
+.meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: var(--color-neutral-bg);
+
+  > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+  }
+}
+
+.total {
+  background-color: var(--color-primary);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: var(--space-sm);
+}
+
+.link {
+  @include panel-link.text-link;
+}
