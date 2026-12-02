@@ -198,6 +198,8 @@ const BUILDING_THEMES: ResourceThemes = {
     }
   ]
 };
+// 三维里拉伸：有高度用高度，没有时地上层数乘 3.5 米（两层以上的楼每层高度的中位数）
+const BUILDING_EXTRUSION: ResourceExtrusion = { height: 'height', floors: 'dscs', storey: 3.5 };
 
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
 // 图例摘要的代表取值（summary，ADR 0159）：用户 2026-11-16 确认。地类按 2026-11-01 探查的抽样次数取最常见的、各大类一个，
@@ -246,7 +248,7 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
       summary: ['计算机、通信和其他电子设备制造业', '通用设备制造业', '橡胶和塑料制品业']
     }
   ],
-  ['csxhjctb_jdz', { color: BUILDING_FLOORS, themes: BUILDING_THEMES }],
+  ['csxhjctb_jdz', { color: BUILDING_FLOORS, themes: BUILDING_THEMES, extrusion: BUILDING_EXTRUSION }],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],

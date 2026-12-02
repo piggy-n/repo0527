@@ -1,7 +1,12 @@
 // 不写 node 环境：经 feature-query 导入 @mx/map-tools（连着 TSX），node 环境加载不了（testing.md）
-import { featureFilter } from '@maplibre/maplibre-gl-style-spec';
+import {
+  createPropertyExpression,
+  featureFilter,
+  latest,
+  type StylePropertySpecification
+} from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
-import type { Resource } from '@/features/resource-map/catalog';
+import { buildCatalog, type Resource } from '@/features/resource-map/catalog';
 import { classItems, OTHER_ITEM, type RangeColorRule } from '@/features/resource-map/classification';
 import { detailSpecOf } from '@/features/resource-map/detail-fields';
 import { filterExpression } from '@/features/resource-map/feature-filter';
@@ -9,10 +14,17 @@ import { featureLabel, featureRows } from '@/features/resource-map/feature-query
 import { CLASS_FIELD, filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { bandKeysOf } from '@/features/resource-map/range-bands';
-import { classKeyOf, resourceStyle, themeChoices, themeStyle } from '@/features/resource-map/style-registry';
+import {
+  classKeyOf,
+  resourceStyle,
+  resourceStyleLayers,
+  themeChoices,
+  themeStyle
+} from '@/features/resource-map/style-registry';
 import { required } from '@/shared/testing/required';
 import { decodeBuildings, type DemoBuilding } from './building-data';
 import { DEMO_BUILDING_RESOURCE } from './demo-resources';
+import { DEMO_BUILDING_NODE } from './mock-backend';
 
 // 单体建筑在 features/resource-map 几张登记表里的登记和 Mock 的数据对得上：属性名或档的写法不对时，
 // 地图上全画成"没有值"，单看登记表的检查查不出来
@@ -81,6 +93,26 @@ function passesWith(key: string): (properties: Properties) => boolean {
   const filter = { [CLASS_FIELD]: [key] };
   const compiled = featureFilter(required(filterExpression(CODE, filter), '过滤条件'), 'filter');
   return properties => compiled.filter({ zoom: 0 }, { type: 3, properties: { ...properties } });
+}
+
+// 三维里拉伸图层的高度：按 MapLibre 的语义编译一次，对楼的属性求值；theme 是专题（undefined 是地上层数）
+function extrudedHeightOf(resource: Resource, theme?: string): (properties: Properties) => unknown {
+  const override = theme === undefined ? undefined : { theme };
+  const [layer, ...rest] = resourceStyleLayers(resource, resourceStyle(CODE), override, [], true).parts;
+  if (layer?.type !== 'fill-extrusion' || rest.length > 0) {
+    throw new Error('单体建筑在三维里不是一个 fill-extrusion 图层');
+  }
+  // latest 的类型由 JSON 推断，按 MapLibre 内部的用法当作属性规范
+  const spec = latest['paint_fill-extrusion']['fill-extrusion-height'] as StylePropertySpecification;
+  const parsed = createPropertyExpression(layer.paint['fill-extrusion-height'], 'fill-extrusion-height', spec);
+  if (parsed.result !== 'success') {
+    throw new Error(parsed.value.map(({ message }) => message).join('；'));
+  }
+  const { value } = parsed;
+  return properties => {
+    const height: unknown = value.evaluate({ zoom: 16 }, { type: 'Polygon', properties: { ...properties } });
+    return height;
+  };
 }
 
 describe('单体建筑的登记和 Mock 的数据', () => {
@@ -169,5 +201,45 @@ describe('单体建筑的登记和 Mock 的数据', () => {
     });
 
     expect(wrong).toStrictEqual([]);
+  });
+
+  it('三维拉伸：Mock 的资源树里是面、三维里只有一个 fill-extrusion；高度优先，没有时层数乘 3.5 米，都没有时贴地；每栋楼都有高度、按高度立起来', () => {
+    const catalog = buildCatalog([{ code: null, name: '测试', children: [DEMO_BUILDING_NODE] }]);
+    const resource = required(catalog.resources.get(CODE), '目录里的单体建筑');
+    const types = resourceStyleLayers(resource, resourceStyle(CODE), undefined, [], true).parts.map(({ type }) => type);
+
+    expect(resource.geometry).toBe('fill');
+    expect(types).toStrictEqual(['fill-extrusion']);
+
+    const heightOf = extrudedHeightOf(resource);
+    const byTheme = extrudedHeightOf(resource, 'height');
+    const wrong = buildings.flatMap(({ guid, properties }) => {
+      const [height, themed] = [heightOf(properties), byTheme(properties)];
+      return height === properties.height && themed === height ? [] : [`${guid}：${String(height)}、${String(themed)}`];
+    });
+    const probes: Properties[] = [
+      { dscs: 4 },
+      { height: 0, dscs: 4 },
+      { height: -9999, dscs: 2 },
+      { height: 12.5 },
+      {}
+    ];
+
+    expect(resourceStyle(CODE).extrusion).toStrictEqual({ height: 'height', floors: 'dscs', storey: 3.5 });
+    expect(probes.map(heightOf)).toStrictEqual([14, 14, 7, 12.5, 0]);
+    expect(buildings.filter(({ properties }) => !(Number(properties.height) > 0))).toStrictEqual([]);
+    expect(wrong).toStrictEqual([]);
+  });
+
+  it('层高 3.5 米是两层以上的楼每层高度的中位数', () => {
+    const { storey } = required(resourceStyle(CODE).extrusion, '单体建筑的拉伸');
+    const perFloor = buildings
+      .flatMap(({ properties: { dscs, height } }) =>
+        typeof dscs === 'number' && dscs >= 2 && typeof height === 'number' ? [height / dscs] : []
+      )
+      .toSorted((a, b) => a - b);
+
+    expect(perFloor.length).toBeGreaterThan(2000);
+    expect(perFloor[Math.floor(perFloor.length / 2)]).toBeCloseTo(storey, 2);
   });
 });
