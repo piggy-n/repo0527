@@ -1377,6 +1377,46 @@ describe('featureRows', () => {
     expect(empty).toStrictEqual([]);
   });
 
+  // 测试用的登记：数值（必显、取整）、数值（一位小数）、百分比
+  const MEASURED: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'floors', label: '层数', always: true, format: { kind: 'number', unit: '层' } },
+      { field: 'depth', label: '深度', format: { kind: 'number', unit: '米', digits: 1 } },
+      { field: 'share', label: '占比', format: { kind: 'percent', digits: 1 } }
+    ]
+  };
+  const measured = (record: Readonly<Record<string, unknown>>) => featureRows('test_measured', record, MEASURED);
+
+  it('数值和百分比：按登记的单位和小数位，没有第二行；0 有值', () => {
+    const { filled, empty } = measured({ name: '甲', FLOORS: '4.0', depth: 18.44, share: '0.375' });
+
+    expect(filled).toStrictEqual([
+      { key: 'name', label: '名称', value: '甲' },
+      { key: 'FLOORS', label: '层数', value: '4 层' },
+      { key: 'depth', label: '深度', value: '18.4 米' },
+      { key: 'share', label: '占比', value: '37.5%' }
+    ]);
+    expect(empty).toStrictEqual([]);
+    const zeros = measured({ name: '乙', floors: 0, depth: 0, share: 0 }).filled;
+    expect(zeros.map(row => row.value)).toStrictEqual(['乙', '0 层', '0 米', '0%']);
+  });
+
+  it('数值和百分比没有值（占位值、空串、负数）时：必显的留在有值的一组，其余进没有值的一组', () => {
+    const { filled, empty } = measured({ name: '丙', floors: -9999, depth: '', share: -0.2 });
+
+    expect(cells(filled)).toStrictEqual([
+      ['name', '名称', '丙'],
+      ['floors', '层数', null]
+    ]);
+    expect(cells(empty)).toStrictEqual([
+      ['depth', '深度', null],
+      ['share', '占比', null]
+    ]);
+  });
+
   // 测试用的登记：建成日期带附注（前后有字、必显），启用日期的附注不加字、不必显
   const BUILDING: DetailSpec = {
     title: ['name'],

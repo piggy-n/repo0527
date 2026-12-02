@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
 import { detailCodes, detailSpecOf, type DetailSpec } from './detail-fields';
+import type { FieldFormat } from './field-format';
 import {
   type FilterField,
   filterFieldsOf,
@@ -104,7 +105,24 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
       problems.push(`${code}.${field} 有格式又有附注`);
     }
   }
-  return [...problems, ...searchProblems(code, spec)];
+  const formats = spec.fields.flatMap(({ field, format }) => formatProblems(`${code}.${field}`, format));
+  return [...problems, ...formats, ...searchProblems(code, spec)];
+}
+
+// 数值和百分比的格式：小数位交给 Intl.NumberFormat，要是 0 到 20 的整数；单位前面空一格，不能为空、前后不能有空白
+function formatProblems(name: string, format: FieldFormat | undefined): string[] {
+  if (!format || format.kind === 'area') {
+    return [];
+  }
+  const problems: string[] = [];
+  const { digits } = format;
+  if (digits !== undefined && !(Number.isInteger(digits) && digits >= 0 && digits <= 20)) {
+    problems.push(`${name} 的小数位 ${digits} 不是 0 到 20 的整数`);
+  }
+  if (format.kind === 'number' && (format.unit === '' || format.unit.trim() !== format.unit)) {
+    problems.push(`${name} 的单位"${format.unit}"为空或前后有空白`);
+  }
+  return problems;
 }
 
 // 搜索的字段写进条件的双引号里，只能是小写的属性名
@@ -179,7 +197,7 @@ describe('detailSpecOf', () => {
     expect(detailSpecOf('bgdc_dltb')).toBeNull();
   });
 
-  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复，附注字段小写、在隐藏的字段里，搜索的字段是写了叫法的字段', () => {
+  it('每个登记自洽：字段名小写、不重复，隐藏的不在字段里，标题、分类和警示条的字段在字段里，警示条的取值不空不重复，附注字段小写、在隐藏的字段里，数值格式的小数位和单位写对，搜索的字段是写了叫法的字段', () => {
     const problems = detailCodes().flatMap(code => {
       const spec = detailSpecOf(code);
       return spec ? problemsOf(code, spec) : [`${code} 没有登记`];
@@ -236,6 +254,29 @@ describe('detailSpecOf', () => {
       'test_wrong.jcrq 的附注 Jcnx 不是小写',
       'test_wrong.jcrq 的附注 Jcnx 不在隐藏的字段里',
       'test_wrong.jcrq 有格式又有附注'
+    ]);
+  });
+
+  it('自洽的检查能查出写错的数值和百分比格式', () => {
+    const wrong: DetailSpec = {
+      title: [],
+      category: [],
+      fields: [
+        { field: 'floors', format: { kind: 'number', unit: '' } },
+        { field: 'depth', format: { kind: 'number', unit: ' 米', digits: 1.5 } },
+        { field: 'share', format: { kind: 'percent', digits: 21 } },
+        { field: 'ratio', format: { kind: 'percent', digits: -1 } },
+        { field: 'area', format: { kind: 'area' } },
+        { field: 'height', format: { kind: 'number', unit: '米', digits: 0 } }
+      ]
+    };
+
+    expect(problemsOf('test_wrong', wrong)).toStrictEqual([
+      'test_wrong.floors 的单位""为空或前后有空白',
+      'test_wrong.depth 的小数位 1.5 不是 0 到 20 的整数',
+      'test_wrong.depth 的单位" 米"为空或前后有空白',
+      'test_wrong.share 的小数位 21 不是 0 到 20 的整数',
+      'test_wrong.ratio 的小数位 -1 不是 0 到 20 的整数'
     ]);
   });
 
