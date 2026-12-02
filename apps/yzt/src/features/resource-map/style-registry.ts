@@ -48,6 +48,7 @@ import {
   classItems,
   type ColorRule,
   OTHER_ITEM,
+  type RangeColorBand,
   symbolClasses
 } from './classification';
 import {
@@ -146,6 +147,11 @@ export interface ThemeChoice {
 // 按取值配色的规则：字段加字典（ADR 0123）
 function valueRule(property: string, entries: readonly ClassEntry[], fallback = LANDUSE_FALLBACK_COLOR): ColorRule {
   return { kind: 'values', property, entries, fallback };
+}
+
+/** 按数值分档配色的规则：数值字段加各档（从低到高，至少两档），没有数值的用 fallback，叫"没有值" */
+export function rangeRule(property: string, bands: readonly RangeColorBand[], fallback: string): ColorRule {
+  return { kind: 'ranges', property, bands, fallback };
 }
 
 // 水域的兜底色和类别同是蓝色系

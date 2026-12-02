@@ -1,9 +1,17 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { detailCodes, detailSpecOf } from './detail-fields';
 import { CLASS_FIELD, filterFieldsOf } from './filter-fields';
 import { labeledCodes, labelFieldsOf } from './label-fields';
 import { resourceStyle } from './style-registry';
+import { RANGED_CODE } from './test-ranges';
+
+// 分档配色用测试的登记（test-ranges.ts），别的资源照登记表
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const ranges = await import('./test-ranges');
+  return { ...actual, resourceStyle: (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code) };
+});
 
 // 一个属性在某处的叫法
 interface Naming {
@@ -25,10 +33,10 @@ function namingsOf(code: string): Naming[] {
       return [{ property: id, label, where: '过滤' }];
     }
     const rule = style.color;
-    return style.themes && rule?.kind === 'values' ? [{ property: rule.property, label, where: '过滤' }] : [];
+    return style.themes && rule && 'property' in rule ? [{ property: rule.property, label, where: '过滤' }] : [];
   });
   const themes = (style.themes?.others ?? []).flatMap(({ label, color }) =>
-    color.kind === 'values' ? [{ property: color.property, label, where: '专题' }] : []
+    'property' in color ? [{ property: color.property, label, where: '专题' }] : []
   );
   return [...labels, ...details, ...filters, ...themes];
 }
@@ -52,5 +60,12 @@ describe('labelFieldsOf', () => {
       );
     });
     expect(mismatches).toStrictEqual([]);
+  });
+
+  it('按数值分档配色的分类字段和专题，同样按规则的属性比叫法', () => {
+    expect(namingsOf(RANGED_CODE)).toStrictEqual([
+      { property: 'score', label: '得分', where: '过滤' },
+      { property: 'depth', label: '深度', where: '专题' }
+    ]);
   });
 });

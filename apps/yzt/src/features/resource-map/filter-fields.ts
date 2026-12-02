@@ -1,6 +1,6 @@
 import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { LANDUSE_GROUPS } from './landuse';
-import { bandKeysOf, type RangeBand, type RangeBandKey } from './range-bands';
+import { bandKeysOf, NO_VALUE_LABEL, type RangeBand, type RangeBandKey } from './range-bands';
 import { listedClassItems, resourceStyle } from './style-registry';
 
 // 要素过滤能用的字段（ADR 0173）：分类字段由样式登记表的配色规则推出，取值、名称和图例一样；别的字段按 code 登记在这里，
@@ -66,9 +66,6 @@ export interface RangeField {
 
 // 兜底一项默认的叫法
 const OTHER_LABEL = '未列出的取值';
-
-// 分档字段兜底一项默认的叫法
-const NO_VALUE_LABEL = '没有值';
 
 // 学校的办学类型（type）：2026-11-02 探查的全部取值（学校面层 2025 年），按学段从低到高排；名称就是取值
 const SCHOOL_KINDS: readonly string[] = [
@@ -395,7 +392,8 @@ function landuseGroups(items: readonly ClassItem[]): FilterGroup[] {
   ];
 }
 
-// 分类字段：按基本专题的配色规则的取值，不随当前专题变；地类写编码、按一级类分组。登记了专题的资源用基本专题的名称
+// 分类字段：按基本专题的配色规则的取值，不随当前专题变；按取值、按数值分档的平铺，地类写编码、按一级类分组。
+// 登记了专题的资源用基本专题的名称
 function classField(code: string): FilterField | null {
   const style = resourceStyle(code);
   const { color: rule, themes } = style;
@@ -403,7 +401,7 @@ function classField(code: string): FilterField | null {
     return null;
   }
   const items = listedClassItems(style, rule);
-  if (rule.kind === 'values') {
+  if (rule.kind === 'values' || rule.kind === 'ranges') {
     const label = themes?.label ?? '分类';
     return { id: CLASS_FIELD, label, values: items.map(({ key, label: name }) => ({ key, label: name })) };
   }

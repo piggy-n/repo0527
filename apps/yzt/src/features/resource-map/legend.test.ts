@@ -34,16 +34,19 @@ import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
+import { RANGED_CODE } from './test-ranges';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
 import { OVERLAY_COLOR, type ValueOverlay } from './value-overlays';
 
-// 专题用测试的登记（test-themes.ts）：样式和过滤字段，不依赖真实资源登记的专题
+// 专题、分档配色用测试的登记（test-themes.ts、test-ranges.ts）：样式和过滤字段，不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
   const actual = await importOriginal<typeof import('./style-registry')>();
   const themes = await import('./test-themes');
+  const ranges = await import('./test-ranges');
   return {
     ...actual,
-    resourceStyle: (code: string) => themes.testThemedStyle(code) ?? actual.resourceStyle(code)
+    resourceStyle: (code: string) =>
+      themes.testThemedStyle(code) ?? ranges.testRangedStyle(code) ?? actual.resourceStyle(code)
   };
 });
 vi.mock('./filter-fields', async importOriginal => {
@@ -699,6 +702,62 @@ describe('专题的图例', () => {
     expect(themeFieldOf(THEMED_CODE, 'gone')).toBeNull();
     const tagged = legendEntry(themed, 2022, { theme: 'tag' }, { tags: ['甲'] });
     expect(marks(tagged).every(([, excluded]) => !excluded)).toBe(true);
+  });
+});
+
+describe('按数值分档配色的图例', () => {
+  const RANGED = buildCatalog([{ code: null, name: '测试', children: [layer(RANGED_CODE, '分档', 'Polygon')] }]);
+  const ranged = required(RANGED.resources.get(RANGED_CODE), '按数值分档配色的资源');
+
+  it('同按取值配色的条目：各档和"没有值"按登记的先后，颜色是档的颜色，摘要取前四档（不含兜底）', () => {
+    const entry = valuesOf(legendEntry(ranged, 2022, undefined));
+
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['0-5', '5 以下'],
+      ['5-20', '5～19'],
+      ['20-60', '20～59'],
+      ['60-', '60 以上'],
+      ['$other', '没有值']
+    ]);
+    expect(fills(entry.values.map(value => value.swatch))).toStrictEqual([
+      '#C8E6C9',
+      '#81C784',
+      '#388E3C',
+      '#1B5E20',
+      '#BDBDBD'
+    ]);
+    expect(fills(entry.summary)).toStrictEqual(['#C8E6C9', '#81C784', '#388E3C', '#1B5E20']);
+  });
+
+  it('按分类字段过滤时淡显过滤掉的档，摘要只用画的；用户改了一档的颜色时图例跟着变', () => {
+    const filter = { [CLASS_FIELD]: ['20-60', '60-'] };
+    const entry = legendEntry(ranged, 2022, { items: { '60-': { fillColor: '#000000' } } }, filter);
+
+    expect(marks(entry)).toStrictEqual([
+      ['0-5', true],
+      ['5-20', true],
+      ['20-60', false],
+      ['60-', false],
+      ['$other', true]
+    ]);
+    expect(fills(valuesOf(entry).summary)).toStrictEqual(['#388E3C', '#000000']);
+  });
+
+  it('分档的专题：类别和兜底的叫法按这个专题；没有对应的过滤字段，按分类字段过滤时不淡显', () => {
+    const entry = legendEntry(ranged, 2022, { theme: 'depth' }, { [CLASS_FIELD]: ['0-5'] });
+
+    expect(valuesOf(entry).values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['0-3', '浅'],
+      ['3-', '深'],
+      ['$other', '未测']
+    ]);
+    expect(themeFieldOf(RANGED_CODE, undefined)).toBe(CLASS_FIELD);
+    expect(themeFieldOf(RANGED_CODE, 'depth')).toBeNull();
+    expect(marks(entry).every(([, excluded]) => !excluded)).toBe(true);
+  });
+
+  it('叠加项的属性对不上分档的分类字段：取值是属性原值，分类字段的键是档', () => {
+    expect(overlayFieldOf(RANGED_CODE, 'score')).toBeNull();
   });
 });
 

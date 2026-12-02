@@ -16,18 +16,21 @@ import {
   registeredFilterFields
 } from './filter-fields';
 import { RANGE_CODE, STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { bandProblems, RANGED_CODE } from './test-ranges';
 import { NAMED_CODE, THEMED_CODE } from './test-themes';
 
 // 测试的登记：一个资源上一个取值字段、一个分档字段，别的资源没登记
 const mixedRegistrations = (code: string) => (code === RANGE_CODE ? [STATUS_FIELD, STAFF_FIELD] : []);
 
-// 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
+// 专题、分档配色用测试的登记（test-themes.ts、test-ranges.ts），不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
   const actual = await importOriginal<typeof import('./style-registry')>();
   const themes = await import('./test-themes');
+  const ranges = await import('./test-ranges');
   return {
     ...actual,
-    resourceStyle: (code: string) => themes.testThemedStyle(code) ?? actual.resourceStyle(code)
+    resourceStyle: (code: string) =>
+      themes.testThemedStyle(code) ?? ranges.testRangedStyle(code) ?? actual.resourceStyle(code)
   };
 });
 
@@ -53,6 +56,22 @@ describe('分类字段的叫法', () => {
   it('没登记专题的资源仍叫"分类""地类"', () => {
     expect(filterFieldsOf('csxhjctb_hydl')[0]?.label).toBe('分类');
     expect(filterFieldsOf('bgdc_dltb')[0]?.label).toBe('地类');
+  });
+
+  it('按数值分档配色的资源：取值是各档（键按上下限写）加"没有值"，平铺、没有分组，别的专题不另成过滤字段', () => {
+    expect(filterFieldsOf(RANGED_CODE)).toStrictEqual([
+      {
+        id: CLASS_FIELD,
+        label: '得分',
+        values: [
+          { key: '0-5', label: '5 以下' },
+          { key: '5-20', label: '5～19' },
+          { key: '20-60', label: '20～59' },
+          { key: '60-', label: '60 以上' },
+          { key: OTHER_ITEM, label: '没有值' }
+        ]
+      }
+    ]);
   });
 });
 
@@ -169,27 +188,9 @@ function fieldProblems(code: string, { id, values, groups, initial }: FilterFiel
   return problems;
 }
 
-// 分档字段哪里不合要求：至少两档，第一档不写下限，后面的档都有下限、大于 0、比上一档大（档连续、不重叠）；
-// 名称重复、兜底和某档重名交给 fieldProblems
+// 分档字段哪里不合要求：档的下限同分档配色（bandProblems）；名称重复、兜底和某档重名交给 fieldProblems
 function rangeProblems(code: string, { property, ranges }: RangeField): string[] {
-  const where = `${code}.${property}`;
-  const problems = ranges.length < 2 ? [`${where}：至少要两档`] : [];
-  for (const [index, { min }] of ranges.entries()) {
-    const nth = `第 ${index + 1} 档`;
-    const previous = ranges[index - 1]?.min ?? 0;
-    if (index === 0) {
-      if (min !== undefined) {
-        problems.push(`${where}：第一档不写下限`);
-      }
-    } else if (min === undefined) {
-      problems.push(`${where}：${nth}没有下限`);
-    } else if (!Number.isFinite(min) || min <= 0) {
-      problems.push(`${where}：${nth}的下限 ${min} 要大于 0`);
-    } else if (min <= previous) {
-      problems.push(`${where}：${nth}的下限 ${min} 不大于上一档的 ${previous}`);
-    }
-  }
-  return problems;
+  return bandProblems(`${code}.${property}`, ranges);
 }
 
 // 一个资源里字段的 id（属性名）不重复：取值字段和分档字段登记在同一个属性上时，条件的键会撞

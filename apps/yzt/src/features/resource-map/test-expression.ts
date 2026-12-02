@@ -15,8 +15,8 @@ export function parsesAsColor(expression: unknown): boolean {
   return createExpression(expression, 'fill-color', FILL_COLOR).result === 'success';
 }
 
-/** 按 MapLibre 的语义对一个面要素求颜色，结果统一成 Color 的字符串形式 */
-export function colorOf(expression: unknown, properties: Record<string, string>): string {
+/** 按 MapLibre 的语义对一个面要素求颜色，结果统一成 Color 的字符串形式；属性可以是数字、null（瓦片里的数值） */
+export function colorOf(expression: unknown, properties: Record<string, unknown>): string {
   const parsed = createExpression(expression, 'fill-color', FILL_COLOR);
   if (parsed.result !== 'success') {
     throw new Error(parsed.value.map(({ message }) => message).join('；'));

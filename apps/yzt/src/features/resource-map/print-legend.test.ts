@@ -23,6 +23,7 @@ import {
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
+import { RANGED_CODE } from './test-ranges';
 import type { ValueOverlay } from './value-overlays';
 
 // 每次求交时区划有几个顶点、裁了几次区划：区划边界上万个坐标，每个要素都对着整个边界求交要几秒，
@@ -40,6 +41,19 @@ vi.mock('@/shared/map/region/region-scope', async importOriginal => {
       calls.clips += 1;
       return actual.clipToScope(...args);
     }
+  };
+});
+
+// 按数值分档配色用测试的登记（test-ranges.ts），别的资源照登记表；classKeyOf 不传样式时取登记表内部的，一起换掉
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const ranges = await import('./test-ranges');
+  const styleOf = (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code);
+  return {
+    ...actual,
+    resourceStyle: styleOf,
+    classKeyOf: (...[resource, zoom, override, style]: Parameters<typeof actual.classKeyOf>) =>
+      actual.classKeyOf(resource, zoom, override, style ?? styleOf(resource.code))
   };
 });
 
@@ -582,5 +596,39 @@ describe('resourcePrintBlocks', () => {
 
   it('没有资源时没有组', () => {
     expect(resourcePrintBlocks([] as PrintEntry[])).toStrictEqual([]);
+  });
+});
+
+describe('按数值分档配色的打印图例', () => {
+  const catalog = buildCatalog([
+    { code: null, name: '测试', children: [{ code: RANGED_CODE, name: '分档', geoType: 'Polygon', yearList: [2025] }] }
+  ]);
+  const merged = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog);
+  const state: ResourceLayersState = {
+    ...merged,
+    displays: new Map([...merged.displays].map(([code, display]) => [code, { ...display, added: true, checked: true }]))
+  };
+  const source = `resources-${RANGED_CODE}`;
+
+  it('画面里的要素按档求出取值（数值串照数值，没有数值的是兜底），只列出现的档，次序同登记', () => {
+    const { view } = fakeView({
+      [source]: [
+        feature(source, { score: '60.0' }),
+        feature(source, { score: 7 }),
+        feature(source, { score: null }),
+        feature(source, { score: '8' })
+      ]
+    });
+    const input = { view, state, invalid: NONE, overrideOf: noOverride, zoom: 13, size: SIZE, scope: null };
+
+    const rendered = renderedClasses(input);
+    const [entry] = printEntries(input, rendered);
+
+    expect(rendered).toStrictEqual(new Map([[RANGED_CODE, new Set(['60-', '5-20', OTHER_ITEM])]]));
+    expect(entry?.kind === 'classes' && entry.items.map(item => item.label)).toStrictEqual([
+      '5～19',
+      '60 以上',
+      '没有值'
+    ]);
   });
 });

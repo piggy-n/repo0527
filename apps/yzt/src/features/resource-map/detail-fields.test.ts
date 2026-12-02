@@ -11,7 +11,9 @@ import {
   registeredFilterField
 } from './filter-fields';
 import { overlayFieldOf } from './legend';
+import { type ResourceStyle, resourceStyle } from './style-registry';
 import { STAFF_FIELD, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { RANGED_CODE, RANGED_STYLE } from './test-ranges';
 
 // 2026-11 探查到的属性（probe:resource-classes 的属性抽样，瓦片里也都有）
 const INDUSTRY_PROPERTIES = [
@@ -125,13 +127,19 @@ function alertFilterProblems(code: string, spec: DetailSpec, field: FilterField 
   return spec.alert.values.filter(value => !keys.has(value)).map(value => `${code}：警示条的取值 ${value} 不在过滤字段里`);
 }
 
-// 警示条只认整个取值相等的字符串：属性登记成多值字段（过滤、叠加按"包含"）或数值分档时，几处对不上
-function alertFieldProblems(code: string, spec: DetailSpec, registrationsOf?: FilterRegistrationsOf): string[] {
+// 警示条只认整个取值相等的字符串：属性登记成多值字段（过滤、叠加按"包含"）、数值分档或按数值分档配色时，几处对不上
+function alertFieldProblems(
+  code: string,
+  spec: DetailSpec,
+  registrationsOf?: FilterRegistrationsOf,
+  style: ResourceStyle = resourceStyle(code)
+): string[] {
   if (!spec.alert) {
     return [];
   }
   const { field } = spec.alert;
-  if (rangeFieldOf(code, field, registrationsOf)) {
+  const ranged = style.color?.kind === 'ranges' && style.color.property === field;
+  if (ranged || rangeFieldOf(code, field, registrationsOf)) {
     return [`${code}.${field}：警示条只认字符串，不能登记在数值分档的字段上`];
   }
   return registeredFieldOf(code, field, registrationsOf)?.separator === undefined
@@ -262,6 +270,13 @@ describe('detailSpecOf', () => {
     ]);
     expect(alertFieldProblems('test_wrong', alertOn('state'), registrationsOf)).toStrictEqual([]);
     expect(alertFieldProblems('test_wrong', alertOn('name'), registrationsOf)).toStrictEqual([]);
+  });
+
+  it('按数值分档配色的属性上也不能登记警示条（分类字段按档过滤，和原值对不上）；只是别的专题分档的属性不报', () => {
+    expect(alertFieldProblems(RANGED_CODE, alertOn('score'), registrationsOf, RANGED_STYLE)).toStrictEqual([
+      `${RANGED_CODE}.score：警示条只认字符串，不能登记在数值分档的字段上`
+    ]);
+    expect(alertFieldProblems(RANGED_CODE, alertOn('depth'), registrationsOf, RANGED_STYLE)).toStrictEqual([]);
   });
 
   it('和过滤字段对照的检查能查出不在里面的取值；属性不能过滤时不查', () => {

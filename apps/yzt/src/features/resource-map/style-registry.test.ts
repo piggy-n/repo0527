@@ -1,10 +1,10 @@
 // @vitest-environment node
-import { type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
+import { Color, type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
 import type { Resource, ResourceGeometry } from './catalog';
-import { classItems, OTHER_ITEM } from './classification';
-import { registeredFieldOf } from './filter-fields';
+import { classItems, type ColorRule, OTHER_ITEM } from './classification';
+import { rangeFieldOf, registeredFieldOf } from './filter-fields';
 import { pointReach } from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor, RESOURCE_PALETTE } from './palette';
@@ -18,6 +18,7 @@ import {
   pointLooks,
   pointMarkOf,
   pointTints,
+  rangeRule,
   resourceHighlightStyle,
   type ResourceStyle,
   resourceStyle,
@@ -32,6 +33,7 @@ import {
 import { type ResourceSymbol, sizeCurve, sizePixels, symbolLayers } from './symbols';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import { overlayCondition, type ValueOverlay } from './value-overlays';
+import { bandProblems, RANGED_CODE, RANGED_STYLE } from './test-ranges';
 import { NAMED_STYLE, THEMED_CODE, THEMED_STYLE } from './test-themes';
 import {
   colorOf,
@@ -772,6 +774,151 @@ describe('专题', () => {
       layers
     };
 
+    expect(validateStyleMin(style)).toStrictEqual([]);
+  });
+});
+
+// 重复出现的项（第二次起）
+const repeatedItems = <T>(items: readonly T[]) => items.filter((item, index) => items.indexOf(item) !== index);
+
+// 一条分档配色的规则哪里不合要求：档的下限同过滤的分档字段（bandProblems）；名称（含兜底）不重复，颜色（含兜底）能解析、
+// 不重复（写法不同、颜色相同也算）；属性没有另外登记分档的过滤字段（分类字段已经按这些档过滤，两套档会对不上）
+function rangeRuleProblems(where: string, rule: ColorRule, rangeFieldOn: (property: string) => unknown): string[] {
+  if (rule.kind !== 'ranges') {
+    return [];
+  }
+  const items = classItems(rule);
+  const parsed = items.map(item => Color.parse(item.color));
+  const normalized = parsed.map(value => String(value));
+  const problems = [
+    ...bandProblems(where, rule.bands),
+    ...repeatedItems(items.map(item => item.label)).map(label => `${where}：名称 ${label} 重复`),
+    ...items.filter((_, index) => parsed[index] === undefined).map(item => `${where}：颜色 ${item.color} 解析不了`),
+    ...items
+      .filter((_, index) => parsed[index] !== undefined && normalized.indexOf(normalized[index]) !== index)
+      .map(item => `${where}：颜色 ${item.color} 重复`)
+  ];
+  if (rangeFieldOn(rule.property)) {
+    problems.push(`${where}：${rule.property} 另外登记了分档的过滤字段`);
+  }
+  return problems;
+}
+
+// 资源的配色规则：基本专题按 code，别的专题按 code.专题
+function rulesOf(code: string, style: ResourceStyle): (readonly [string, ColorRule])[] {
+  const base = style.color ? [[code, style.color] as const] : [];
+  return [...base, ...(style.themes?.others ?? []).map(theme => [`${code}.${theme.id}`, theme.color] as const)];
+}
+
+// 没有登记分档的过滤字段；score 登记了分档的过滤字段
+const noRangeField = () => undefined;
+const scoreRangeField = (property: string) => (property === 'score' ? {} : undefined);
+
+// 一条规则的问题，写在 x 下面
+const rangeCheck = (rule: ColorRule, rangeFieldOn: (property: string) => unknown = noRangeField) =>
+  rangeRuleProblems('x', rule, rangeFieldOn);
+
+describe('按数值分档配色', () => {
+  const fill = resource(RANGED_CODE, 'fill', 1);
+  const BANDS = [
+    { label: '低', color: '#C8E6C9' },
+    { min: 5, label: '中', color: '#81C784' },
+    { min: 20, label: '高', color: '#1B5E20' }
+  ];
+
+  it('rangeRule 给出分档规则；测试的登记合要求', () => {
+    expect(rangeRule('score', BANDS, '#BDBDBD')).toStrictEqual({
+      kind: 'ranges',
+      property: 'score',
+      bands: BANDS,
+      fallback: '#BDBDBD'
+    });
+    const problems = rulesOf(RANGED_CODE, RANGED_STYLE).flatMap(([where, rule]) =>
+      rangeRuleProblems(where, rule, noRangeField)
+    );
+    expect(problems).toStrictEqual([]);
+    expect(themeProblems(RANGED_CODE, RANGED_STYLE, () => undefined)).toStrictEqual([]);
+  });
+
+  it('登记检查查得出：档少于两档、下限不合要求，名称（含兜底）重复，颜色解析不了、重复（含兜底），属性另外登记了分档过滤', () => {
+    const [low, middle, high] = BANDS;
+    if (!low || !middle || !high) {
+      throw new Error('测试的档少了');
+    }
+
+    expect(rangeCheck(rangeRule('score', [low], '#BDBDBD'))).toStrictEqual(['x：至少要两档']);
+    expect(rangeCheck(rangeRule('score', [{ ...low, min: 0 }, middle, { ...high, min: 5 }], '#BDBDBD'))).toStrictEqual([
+      'x：第一档不写下限',
+      'x：第 3 档的下限 5 不大于上一档的 5'
+    ]);
+    expect(rangeCheck(rangeRule('score', [low, middle, { ...high, label: '没有值' }], '#BDBDBD'))).toStrictEqual([
+      'x：名称 没有值 重复'
+    ]);
+    expect(rangeCheck(rangeRule('score', [low, { ...middle, color: '偏绿' }, high], 'rgb(27, 94, 32)'))).toStrictEqual([
+      'x：颜色 偏绿 解析不了',
+      'x：颜色 rgb(27, 94, 32) 重复'
+    ]);
+    expect(rangeCheck(rangeRule('score', BANDS, '#BDBDBD'), scoreRangeField)).toStrictEqual([
+      'x：score 另外登记了分档的过滤字段'
+    ]);
+  });
+
+  it('登记的分档配色都合要求（基本专题和别的专题）', () => {
+    const problems = RULE_CODES.flatMap(code =>
+      rulesOf(code, resourceStyle(code)).flatMap(([where, rule]) =>
+        rangeRuleProblems(where, rule, property => rangeFieldOf(code, property))
+      )
+    );
+    expect(problems).toStrictEqual([]);
+  });
+
+  it('图层按档上色，用户改的一档叠加上去；没有数值的用兜底色；别的专题按专题的属性分档', () => {
+    const override = { items: { '60-': { fillColor: '#000000' } } };
+    const layer = mainLayer(fill, RANGED_STYLE, override);
+
+    expect(fillColorOf(layer, { score: '7' })).toBe(color('#81C784'));
+    expect(fillColorOf(layer, { score: '60' })).toBe(color('#000000'));
+    expect(fillColorOf(layer, { score: '' })).toBe(color('#BDBDBD'));
+    expect(fillColorOf(mainLayer(fill, RANGED_STYLE, { theme: 'depth' }), { score: '7', depth: '3' })).toBe(
+      color('#1565C0')
+    );
+  });
+
+  it('取值的键按档（打印的图例、点选用），和图层同一个匹配结构；没有数值的是兜底，专题换成专题的档', () => {
+    const keyOf = required(classKeyOf(fill, 12, undefined, RANGED_STYLE), '分档的取值的键');
+
+    expect([keyOf({ score: 7 }), keyOf({ score: '60.0' }), keyOf({ score: null }), keyOf({})]).toStrictEqual([
+      '5-20',
+      '60-',
+      OTHER_ITEM,
+      OTHER_ITEM
+    ]);
+    expect(classKeyOf(fill, 12, { theme: 'depth' }, RANGED_STYLE)?.({ depth: 4, score: 7 })).toBe('3-');
+  });
+
+  it('一档用花纹、一档用虚线描边，点、线改了形状和线型时，全部图层仍能通过 MapLibre 的校验', () => {
+    const override: ResourceSymbolOverride = {
+      items: {
+        '5-20': { fillStyle: 'diagonal', dash: 'dashed', shape: 'star' },
+        '20-60': { outlineWidth: 'L', outlineDash: 'dashed', width: 'XL', size: 'L' },
+        '60-': { fillColor: '#000000', color: '#000000' }
+      }
+    };
+    const geometries: readonly ResourceGeometry[] = ['fill', 'line', 'circle'];
+    const layers = geometries.flatMap(geometry =>
+      resourceStyleLayers(resource(RANGED_CODE, geometry), RANGED_STYLE, override).parts.map(({ suffix, ...part }) =>
+        Object.assign({ id: `${geometry}-${suffix ?? 'main'}`, source: 'tiles', 'source-layer': RANGED_CODE }, part)
+      )
+    );
+    const style: StyleSpecification = {
+      version: 8,
+      sources: { tiles: { type: 'vector', tiles: ['https://example.test/{z}/{x}/{y}.pbf'] } },
+      layers
+    };
+
+    expect(layers.map(layer => layer.id)).toEqual(
+      expect.arrayContaining(['fill-pattern', 'fill-outline-dashed', 'line-dashed', 'circle-main'])
+    );
     expect(validateStyleMin(style)).toStrictEqual([]);
   });
 });
