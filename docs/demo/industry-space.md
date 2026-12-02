@@ -413,21 +413,28 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 
 ### 单体建筑的数据
 
-第三批按推荐先做的口径（第 1、3、4 项），第 5 步生成，下面的数在生成后核对：
+第三批按推荐先做的口径（第 1、3、4 项），第 5 步（2026-12-01）生成，下面的数是生成后核对过的：
 
 | 项 | 内容 |
 |---|---|
-| 来源 | 180 的城区内房屋建筑面层 `csxhjctb_cqnfwjza_2026` |
-| 挑楼 | 每块产业面的外包框查 `scope/geojson/page`（只拿属性），再按 `"guid" IN (…)`、范围全世界取完整几何（带范围查会沿地块边裁掉）；楼的不可达极点（`polylabel`）落在哪块地就挂哪块 |
-| 结果 | 10,299 栋候选，8,737 栋挂上；880 块地有楼、55 块没有；81,539 个顶点，没有多面 |
-| 层数 | `dscs = max(1, round(gbarea / farea))`，`farea` 没有值或不大于 0 时不写；层数 × 2.4 米超过高度的 8 栋收回成 `max(1, floor(height / 2.4))`；四档 6,222 / 1,716 / 676 / 123 栋，最高 31 层 |
-| 属性 | `guid`（180 原值）、`dscs`、`height`、`gbarea`、`farea`、`cya_guid`（所在产业面的 guid）；没有值的字段不写 |
-| 文件 | `apps/yzt/src/app/demo/buildings.json`：楼按列存，坐标按 1e-6 度取整、环内存差值，约 1.1 MB（gzip 约 0.45 MB）；另有地块表 935 行：`guid`、`cc`、`type`、`farea` 和区县码（地块的不可达极点落在 `shared/map/boundary/data/jiangsu-county.json` 的哪个县，代码去掉 `156` 前缀） |
-| 生成 | `apps/yzt/tools/demo-buildings/`，照 `tools/demo-enterprises/`：只读 180 不要 token 的接口，按 guid 排序，重跑逐字节相同，不加 `package.json` 的脚本 |
-| 加载 | `?url` 导入，第一次用到时 `fetch`，同企业点 |
+| 来源 | 180 的城区内房屋建筑面层 `csxhjctb_cqnfwjza_2026`，产业面 `csxhjctb_cya_2026` |
+| 挑楼 | 每块产业面的外包框（外扩约 30 米）查 `scope/geojson/page`（只拿属性），再按 `"guid" IN (…)`（一次 40 栋）、范围全世界取完整几何（带范围查会沿地块边裁掉）；楼的不可达极点（`polylabel`，精度 1e-6 度，按 180 的原几何算）落在哪块地就挂哪块 |
+| 结果 | 10,299 栋候选，8,737 栋挂上；880 块地有楼、55 块没有；71,698 个顶点（不含闭合点，取整后重合的相邻点只留一个），没有多面。和设计复核用的数据逐栋比过：挂上的楼和所在地块完全一样 |
+| 层数 | `dscs = max(1, round(gbarea / farea))`，`gbarea`、`farea` 没有值或不大于 0 时不写；层数 × 2.4 米超过高度的 8 栋收回成 `max(1, floor(height / 2.4))`（其中 1 栋推算就是 1 层、高度不到 2.4 米，收回后仍是 1 层）；四档 6,222 / 1,716 / 676 / 123 栋，最高 31 层 |
+| 属性 | `guid`（180 原值）、`dscs`、`height`、`gbarea`、`farea`（180 原值，不取整）、`cya_guid`（所在产业面的 guid）；没有值的字段不写（180 的 -9999 也算没有值），现在每栋楼这几项都有 |
+| 文件 | `apps/yzt/src/app/demo/buildings.json`，1.27 MB（gzip 0.49 MB）：`source` 记两个资源；`parcels` 是产业面 935 行，`guid`、`cc`、`type`、`farea` 和 `county`（地块的不可达极点落在 `shared/map/boundary/data/jiangsu-county.json` 的哪个县，代码去掉 `156` 前缀；新吴 557、滨湖 103、宿豫 264、如皋 11 块）；`buildings` 是楼，`guid`、`parcel`（产业面的序号）、`dscs`、`height`、`gbarea`、`farea`、`shape`。两张表都按列存、按 guid 排；坐标按 1e-6 度取整，环里存第一个点和后面各点的差、不存闭合点，楼的几何一栋一行 |
+| 校验和还原 | `apps/yzt/src/app/demo/building-data.ts`：校验格式，还原楼的几何（一个面是 Polygon），换成要素的属性 |
+| 生成 | `apps/yzt/tools/demo-buildings/`，照 `tools/demo-enterprises/`：只读 180 不要 token 的接口（同时最多 6 个请求，失败重试 3 次），按 guid 排序；不加 `package.json` 的脚本，在 `apps/yzt` 下运行 `node tools/demo-buildings/cli.ts [--base-url=http://192.168.1.180:18010] [--out=src/app/demo/buildings.json]`，约 5 秒；2026-12-01 重跑过，逐字节相同 |
+| 加载 | `?url` 导入，第一次用到时 `fetch`，同企业点（第 6 步） |
 
 - 高度正好 3.0 米的有 3,225 栋（37%），像是占位值；两层以上的楼每层高度的中位数是 3.50 米，拉伸的层高取 3.5 米。Mock 每栋都有高度，拉伸实际都按高度
 - 180 的建筑面没有地上层数、没有所在图斑的编号，这两项是 Mock 补的；产业面的块数和面积都是 180 原值
+- 测试：`tools/demo-buildings/generate.test.ts`（L 形的楼按不可达极点挂、不看外包框的中心，层数和收回，没有值的不写，编码和还原，和输入的先后无关）、`buildings.test.ts`（入库的文件：数量、四档、各区县的地块和楼）、`src/app/demo/building-data.test.ts`（格式和还原）
+- 和设计的不同：
+  - 挂接的不可达极点按 180 的原几何算，不按取整后的：长方形的楼沿长边的中线一样宽，极点不唯一，坐标取整 0.1 米就会让它沿长边挪几米。按取整后的几何算，压在地块边上的楼多挂上 4 栋、掉了 2 栋、换了地块 4 栋（共 8,739 栋）
+  - 文件比设计估的 1.1 MB 大：楼的几何一栋一行（看得清 diff），面积和高度照 180 的原值、不取整
+  - 校验和还原（`building-data.ts`）放在这一步，同企业点的 `enterprise-data.ts`；Mock 的加载放第 6 步
+  - 设计的顶点数 81,539 含闭合点；这里不含闭合点，取整后重合的相邻点也去掉了
 
 ### 统计应得的数
 
