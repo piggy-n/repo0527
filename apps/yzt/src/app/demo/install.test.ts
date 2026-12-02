@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
-import { demoTileUrl } from './enterprise-resource';
+import { demoTileUrl } from './demo-resources';
 import { DEMO_HTTP_MOCK, demoHttpHooks, demoTileProtocol, installDemoTiles } from './install';
 import type { DemoTileProtocol } from './mock-tiles';
 
@@ -16,7 +16,7 @@ describe('演示的 Mock 的安装', () => {
     expect(addProtocol).not.toHaveBeenCalled();
   });
 
-  it('开关打开时 configureHttp 拿到 mock，地图页注册企业点瓦片的协议', () => {
+  it('开关打开时 configureHttp 拿到 mock，地图页注册演示资源瓦片的协议', () => {
     const addProtocol = vi.fn<AddProtocol>();
 
     installDemoTiles(addProtocol, true);

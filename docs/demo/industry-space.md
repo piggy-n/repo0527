@@ -376,22 +376,30 @@ pnpm --filter yzt dev --mode demo                  # 本机开发服务器，接
 pnpm --filter yzt exec vite build --mode demo      # 演示用的产物（公网的配置加上 Mock）
 ```
 
-2026-12-01 `vite build --mode demo` 构建通过、产物检查通过：Mock 的处理函数（`mock-backend`、`mock-tiles`）、数据（`enterprises-*.json`，约 520 KB）各是一个按需加载的分块，入口只多了 `install.ts` 和 `enterprise-resource.ts`；还没部署到 180:5173 试过。
+2026-12-01（第二批）`vite build --mode demo` 构建通过、产物检查通过：Mock 的处理函数（`mock-backend`、`mock-tiles`）、数据（`enterprises-*.json`，约 520 KB）各是一个按需加载的分块，入口只多了 `install.ts` 和 `enterprise-resource.ts`；第三批起入口还有 `demo-resources.ts`，数据多一个 `buildings-*.json`，第 16 步重新核对；还没部署到 180:5173 试过。
 
 Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机 dev、`vite preview`、180:5173 的静态产物都能演示：
 
 - 两个注入点在 shared 里：`HttpHooks.mock` 的 `adapter`（`shared/http/client.ts` 把它交给 axios，登录过期的判断在它之前）和 `mapUrl`（`shared/map/backend-request.ts` 的 `backendTransformRequest` 先问它，有新地址时不带 token）。开关关着时都不装
 - `install.ts` 是一层薄壳，跟着 `app/http.ts` 进入口包；处理函数、编码器和数据都在第一次用到时动态导入，失败时下次重新加载
+- 演示资源表 `demo-resources.ts`：Mock 回答的资源各一行（编码、名称、几何类型、年份、瓦片集、资源树里插在谁后面、属性和几何查询认的字段），资源树、接口和瓦片都按它认；它也跟着 `install.ts` 进入口包，只放常量和瓦片地址的改写。`enterprise-resource.ts` 只留企业点的四个常量。现在两行（见下表）
+- `demo-features.ts`：各资源的数据换成同一种要素（guid、几何、属性），按瓦片集取；接口和瓦片共用，各资源的数据只在用到它时才读（查企业点不下载 `buildings.json`）
 - `mock-backend.ts`（axios 的适配器）：
-  - `GET /resource-map/base/tree`：先用默认的适配器取真实的树，在 `csxhjctb_cyp` 最后一条的后面插入企业点（`csxhjctb_qyjy`，"企业点"，点，2026 年）；没有产业点时插在产业面后面，都没有就不插；树里已经有这个编码时不插，在控制台警告
-  - `GET /api/query/attr/page`，`layerCode` 是 `csxhjctb_qyjy_2026` 时：只认 `"guid" = '…'`、`"uscc" = '…'`、`"qymc" LIKE '%…%'` 和 AND（单引号写两次），没有条件是全部；认不出的回失败信封 `{ code: 500, msg }`；分页结构同 PageHelper（字段照 180 的 attr/page）
-  - `GET /api/query/scope/geojson`：按同样的条件回 `[{ guid, geom }]`，`geom` 是点的 GeoJSON 字符串；`scope/geojson/page` 回失败信封"Mock 没有实现"（二维、三维的点选和框选都用渲染要素，不走它，误用时暴露出来）
+  - `GET /resource-map/base/tree`：先用默认的适配器取真实的树，按表依次插入，插在"插在后面"一列第一个找到的资源最后一条的后面（后端按"图层 × 年份"逐条返回），都找不到的不插；树里已经有某个编码时只跳过它、在控制台警告，后面的照样插（真实的树里有了企业点，单体建筑仍插在它后面）
+  - `GET /api/query/attr/page`，`layerCode` 是表里的瓦片集时：只认这个资源的字段（见下表）和 AND（单引号写两次），没有条件是全部；别的字段、别的写法回失败信封 `{ code: 500, msg }`；分页结构同 PageHelper（字段照 180 的 attr/page）
+  - `GET /api/query/scope/geojson`：按同样的条件回 `[{ guid, geom }]`，`geom` 是点或面的 GeoJSON 字符串（楼是完整的几何，详情的定位、选中高亮用）；`scope/geojson/page` 回失败信封"Mock 没有实现企业点的范围查询"（单体建筑同样）：二维、三维的点选和框选都用渲染要素，不走它，误用时暴露出来
   - 其余请求交给 `getAdapter(['xhr', 'fetch'])`，进度和取消照常；数据读到时请求已经取消的，以 `CanceledError` 结束
-- `mock-tiles.ts`（MapLibre 的自定义协议 `yzt-demo://tiles/<瓦片集>/<z>/<x>/<y>`）：`mapUrl` 把 `/api/tiles/csxhjctb_qyjy_2026/{z}/{x}/{y}.pbf` 改成这个地址；协议在主线程用 `@maplibre/geojson-vt` 切、`@maplibre/vt-pbf` 编码（Worker 里的请求由 MapLibre 转回主线程），图层名用 `sourceLayerOf`，z0～15（`SOURCE_MAXZOOM`），没有企业的瓦片是 0 字节，跟着瓦片的取消信号。协议由地图页的运行时（`map-runtime-provider.ts` 的 `withRuntimeLoader`）在创建地图之前注册，对整个页面生效
-- 数据 `enterprises.json` 用 `?url` 导入、`fetch` 读，接口和瓦片共用一份；成立年数按打开页面的这一天算
-- 浏览器测试 `app/demo/mock-tiles.browser.test.ts` 照生产的路走一遍：Mock 往资源树里插入企业点，资源图层推导出数据源，瓦片地址改成协议，画在真实 MapLibre 上，查得到带着属性的企业点；不登录、不请求后端。默认样式下的截图在 worktree 的 `local/demo-shots/batch2-mock-points.png`（无锡方向 2129 家）
+- `mock-tiles.ts`（MapLibre 的自定义协议 `yzt-demo://tiles/<瓦片集>/<z>/<x>/<y>`）：`mapUrl` 把表里各瓦片集的 `/api/tiles/<瓦片集>/{z}/{x}/{y}.pbf` 改成这个地址；协议在主线程用 `@maplibre/geojson-vt` 切、`@maplibre/vt-pbf` 编码（Worker 里的请求由 MapLibre 转回主线程），每个瓦片集一个索引，第一次请求它的瓦片时读自己的数据、建索引，读不到时下一块重读；图层名用 `sourceLayerOf`，z0～15（`SOURCE_MAXZOOM`），没有要素的瓦片是 0 字节，跟着瓦片的取消信号。单体建筑设计时用 node 实测：建索引约 30 毫秒，新吴区一带 z10 一块约 2,300 个面、11 毫秒，z12 约 5 毫秒，z7 只剩 8 个面（小的被丢掉）。协议由地图页的运行时（`map-runtime-provider.ts` 的 `withRuntimeLoader`）在创建地图之前注册，对整个页面生效
+- 数据：`enterprises.json`、`buildings.json` 各用 `?url` 导入、`fetch` 读（`enterprises.ts`、`buildings.ts`），接口和瓦片共用一份；成立年数按打开页面的这一天算；单体建筑约 1.27 MB（gzip 0.49 MB），第一次查单体建筑或请求它的瓦片时才下载
+- 浏览器测试 `app/demo/mock-tiles.browser.test.ts` 照生产的路走一遍：Mock 往资源树里插入企业点和单体建筑，资源图层推导出数据源，瓦片地址改成协议，画在真实 MapLibre 上，查得到带着属性的企业点；单体建筑加入后对着第一栋楼 15 级，画出来的都是面、带着楼的属性；不登录、不请求后端。默认样式下的截图在 worktree 的 `local/demo-shots/batch2-mock-points.png`（无锡方向 2129 家）、`batch3-mock-buildings.png`（单体建筑还没有登记，统一样式）
 - 和设计的不同：设计说在 `app/map-runtime.ts` 注册协议，但测量工具（`tools/measure-3d`）也导入它，它不能读 `appConfig`（`app/map-terrain.ts` 的注释），所以放在地图页的运行时 `map-runtime-provider.ts`；开关在 `install.ts` 里判断（`demoHttpHooks`、`installDemoTiles` 的 `enabled` 默认取 `appConfig.demoMock`），测试可以直接传
-- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现
+- 第三批第 6 步和设计的不同：资源表是新文件 `demo-resources.ts`，地址改写（`demoTileUrl`、`parseDemoTile`、`DEMO_TILE_PROTOCOL`）一起搬过去，`enterprise-resource.test.ts` 改名 `demo-resources.test.ts`；`createDemoAdapter`、`createDemoTileProtocol` 都收 `{ enterprises, buildings }`（瓦片协议原来只收企业点的读取函数），`buildings` 必填，第二批的测试传一个"读了就报错"的函数；单体建筑按 `cya_guid` 查留给第 12 步（分步表），这一步只认 `guid`
+- 没验证的：登录 180 后在真实页面里加入企业点、点选、详情（检查点 1，要用户做）；协议瓦片在请求状态（`sourceActivity`）、失败提示、打印前的 `whenComplete` 里的表现；单体建筑在 demo 模式的页面里加入、点选、详情（第 7 步登记以后一起看），倾斜飞行时主线程一次切几十块的卡顿
+
+| 资源 | 编码、名称、几何、年份 | 插在后面 | 属性、几何查询认的条件 |
+|---|---|---|---|
+| 企业点 | `csxhjctb_qyjy`，"企业点"，点，2026 | 产业点 `csxhjctb_cyp`，没有时产业面 `csxhjctb_cya` | `"guid" = '…'`、`"uscc" = '…'`、`"qymc" LIKE '%…%'` |
+| 单体建筑 | `csxhjctb_jdz`，"单体建筑"，面，2026 | 企业点，没有时产业点、产业面 | `"guid" = '…'` |
 
 ### 企业点的登记
 
@@ -425,7 +433,7 @@ Mock 在页面里（`apps/yzt/src/app/demo/`），不需要另起服务，本机
 | 文件 | `apps/yzt/src/app/demo/buildings.json`，1.27 MB（gzip 0.49 MB）：`source` 记两个资源；`parcels` 是产业面 935 行，`guid`、`cc`、`type`、`farea` 和 `county`（地块的不可达极点落在 `shared/map/boundary/data/jiangsu-county.json` 的哪个县，代码去掉 `156` 前缀；新吴 557、滨湖 103、宿豫 264、如皋 11 块）；`buildings` 是楼，`guid`、`parcel`（产业面的序号）、`dscs`、`height`、`gbarea`、`farea`、`shape`。两张表都按列存、按 guid 排；坐标按 1e-6 度取整，环里存第一个点和后面各点的差、不存闭合点，楼的几何一栋一行 |
 | 校验和还原 | `apps/yzt/src/app/demo/building-data.ts`：校验格式，还原楼的几何（一个面是 Polygon），换成要素的属性 |
 | 生成 | `apps/yzt/tools/demo-buildings/`，照 `tools/demo-enterprises/`：只读 180 不要 token 的接口（同时最多 6 个请求，失败重试 3 次），按 guid 排序；不加 `package.json` 的脚本，在 `apps/yzt` 下运行 `node tools/demo-buildings/cli.ts [--base-url=http://192.168.1.180:18010] [--out=src/app/demo/buildings.json]`，约 5 秒；2026-12-01 重跑过，逐字节相同 |
-| 加载 | `?url` 导入，第一次用到时 `fetch`，同企业点（第 6 步） |
+| 加载 | `apps/yzt/src/app/demo/buildings.ts`：`?url` 导入，第一次查单体建筑或请求它的瓦片时 `fetch`，同企业点（第 6 步，见"页面里的 Mock"） |
 
 - 高度正好 3.0 米的有 3,225 栋（37%），像是占位值；两层以上的楼每层高度的中位数是 3.50 米，拉伸的层高取 3.5 米。Mock 每栋都有高度，拉伸实际都按高度
 - 180 的建筑面没有地上层数、没有所在图斑的编号，这两项是 Mock 补的；产业面的块数和面积都是 180 原值

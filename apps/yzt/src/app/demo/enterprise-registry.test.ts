@@ -30,13 +30,13 @@ import { resourceStyle, themeChoices } from '@/features/resource-map/style-regis
 import { overlayMatcher, valueOverlaysOf } from '@/features/resource-map/value-overlays';
 import { configureHttp } from '@/shared/http/configure';
 import { required } from '@/shared/testing/required';
+import { demoTileUrl } from './demo-resources';
 import { decodeEnterprises, type DemoEnterprise, enterpriseFileSchema } from './enterprise-data';
 import {
   DEMO_ENTERPRISE_CODE as CODE,
   DEMO_ENTERPRISE_NAME,
   DEMO_ENTERPRISE_TILESET,
-  DEMO_ENTERPRISE_YEAR,
-  demoTileUrl
+  DEMO_ENTERPRISE_YEAR
 } from './enterprise-resource';
 import { createDemoAdapter } from './mock-backend';
 
@@ -312,6 +312,7 @@ describe('企业点的搜索（经 Mock 的接口，真实的 Mock 数据）', (
   beforeAll(() => {
     const adapter = createDemoAdapter({
       enterprises: () => Promise.resolve(enterprises),
+      buildings: () => Promise.reject(new Error('不该读单体建筑的数据')),
       fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
     });
     configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });

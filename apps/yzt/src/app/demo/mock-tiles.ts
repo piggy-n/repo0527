@@ -1,17 +1,12 @@
 import { GeoJSONVT } from '@maplibre/geojson-vt';
 import { fromGeojsonVt } from '@maplibre/vt-pbf';
-import type { FeatureCollection, Point } from 'geojson';
+import type { FeatureCollection } from 'geojson';
 import { SOURCE_MAXZOOM, sourceLayerOf } from '@/features/resource-map/style-registry';
-import type { DemoEnterprise } from './enterprise-data';
-import {
-  DEMO_ENTERPRISE_CODE,
-  DEMO_ENTERPRISE_TILESET,
-  DEMO_ENTERPRISE_YEAR,
-  parseDemoTile
-} from './enterprise-resource';
+import { type DemoData, type DemoFeature, demoFeatureSources } from './demo-features';
+import { demoResourceOf, parseDemoTile } from './demo-resources';
 
-// 演示的企业点瓦片（docs/demo/industry-space.md）：MapLibre 的自定义协议，在主线程按要的瓦片现切现编码。
-// 第一次请求时读数据、建索引（3500 个点），之后每块瓦片约几毫秒
+// 演示资源的瓦片（docs/demo/industry-space.md）：MapLibre 的自定义协议，在主线程按要的瓦片现切现编码。
+// 每个瓦片集第一次请求时读自己的数据、建索引（企业点 3500 个点约几毫秒，单体建筑 8737 个面约 30 毫秒），之后每块瓦片约几毫秒
 
 /** 瓦片的范围，同后端的矢量瓦片 */
 const EXTENT = 4096;
@@ -24,29 +19,25 @@ export type DemoTileProtocol = (
 
 const EMPTY = () => ({ data: new ArrayBuffer(0) });
 
-function indexOf(enterprises: readonly DemoEnterprise[]): GeoJSONVT {
-  const collection: FeatureCollection<Point> = {
+function indexOf(features: readonly DemoFeature[]): GeoJSONVT {
+  const collection: FeatureCollection = {
     type: 'FeatureCollection',
-    features: enterprises.map(({ lngLat: [lng, lat], properties }) => ({
+    features: features.map(({ geometry, properties }) => ({
       type: 'Feature',
-      geometry: { type: 'Point', coordinates: [lng, lat] },
+      geometry,
       properties: { ...properties }
     }))
   };
   return new GeoJSONVT(collection, { maxZoom: SOURCE_MAXZOOM, indexMaxZoom: 5, extent: EXTENT, buffer: 64 });
 }
 
-/**
- * 企业点瓦片的协议：z0～15 照常切，更高的级别不请求（数据源的 maxzoom）；没有要素的瓦片是 0 字节，
- * 不是企业点的地址以错误结束；跟着瓦片的取消信号，取消后不再编码
- */
-export function createDemoTileProtocol(load: () => Promise<readonly DemoEnterprise[]>): DemoTileProtocol {
+// 第一次调用时读数据、建索引，之后共用；读不到数据时下一块瓦片重新读
+function indexOnce(load: () => Promise<readonly DemoFeature[]>): () => Promise<GeoJSONVT> {
   let index: Promise<GeoJSONVT> | undefined;
-  const indexOnce = () => {
+  return () => {
     if (!index) {
       const started = load().then(indexOf);
       index = started;
-      // 读不到数据时下一块瓦片重新读
       started.catch(() => {
         if (index === started) {
           index = undefined;
@@ -55,14 +46,23 @@ export function createDemoTileProtocol(load: () => Promise<readonly DemoEnterpri
     }
     return index;
   };
-  const sourceLayer = sourceLayerOf(DEMO_ENTERPRISE_CODE, DEMO_ENTERPRISE_YEAR);
+}
+
+/**
+ * 演示资源瓦片的协议：z0～15 照常切，更高的级别不请求（数据源的 maxzoom）；没有要素的瓦片是 0 字节，
+ * 不是演示资源的地址以错误结束；跟着瓦片的取消信号，取消后不再编码
+ */
+export function createDemoTileProtocol(data: DemoData): DemoTileProtocol {
+  const indexes = new Map([...demoFeatureSources(data)].map(([tileset, load]) => [tileset, indexOnce(load)]));
 
   return async ({ url }, abortController) => {
     const tile = parseDemoTile(url);
-    if (tile?.tileset !== DEMO_ENTERPRISE_TILESET) {
-      throw new Error(`不是演示的企业点瓦片：${url}`);
+    const resource = tile ? demoResourceOf(tile.tileset) : undefined;
+    const index = tile ? indexes.get(tile.tileset) : undefined;
+    if (!tile || !resource || !index) {
+      throw new Error(`不是演示资源的瓦片：${url}`);
     }
-    const built = await indexOnce();
+    const built = await index();
     abortController.signal.throwIfAborted();
     if (tile.z > SOURCE_MAXZOOM) {
       return EMPTY();
@@ -71,6 +71,7 @@ export function createDemoTileProtocol(load: () => Promise<readonly DemoEnterpri
     if (!found || found.features.length === 0) {
       return EMPTY();
     }
+    const sourceLayer = sourceLayerOf(resource.code, resource.year);
     const bytes = fromGeojsonVt({ [sourceLayer]: found }, { version: 2, extent: EXTENT });
     return { data: bytes.slice().buffer };
   };

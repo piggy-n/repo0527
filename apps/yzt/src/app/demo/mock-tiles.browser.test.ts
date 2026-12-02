@@ -21,14 +21,16 @@ import { appConfig } from '@/shared/config/app-config';
 import { configureHttp } from '@/shared/http/configure';
 import { backendTransformRequest } from '@/shared/map/backend-request';
 import { required } from '@/shared/testing/required';
+import { loadDemoBuildings } from './buildings';
+import { DEMO_BUILDING_RESOURCE } from './demo-resources';
 import type { DemoEnterprise } from './enterprise-data';
 import { DEMO_ENTERPRISE_CODE, DEMO_ENTERPRISE_TILESET } from './enterprise-resource';
 import { loadDemoEnterprises } from './enterprises';
 import { DEMO_HTTP_MOCK, installDemoTiles } from './install';
 import { createDemoAdapter } from './mock-backend';
 
-// 企业点经自定义协议画在真实 MapLibre 上：Mock 往资源树里插入企业点、资源图层的推导、后端瓦片地址的改写、
-// 协议在主线程编码、Worker 解码和画出来，照生产的路走一遍；不登录、不请求后端，数据是入库的 enterprises.json
+// 演示资源经自定义协议画在真实 MapLibre 上：Mock 往资源树里插入企业点和单体建筑、资源图层的推导、后端瓦片地址的改写、
+// 协议在主线程编码、Worker 解码和画出来，照生产的路走一遍；不登录、不请求后端，数据是入库的 enterprises.json、buildings.json
 
 const WAIT_TIMEOUT = 20_000;
 
@@ -66,23 +68,30 @@ function withTimeout<T>(promise: Promise<T>, label: string): Promise<T> {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
-// 企业点加入地图并显示，过滤照第一次出现时的默认条件（给了 filter 时换成它），其余资源照默认
-function enterpriseShown(catalog: ResourceCatalog, filter?: FeatureFilter): ResourceLayersState {
+// 这个资源加入地图并显示，过滤照第一次出现时的默认条件（给了 filter 时换成它），其余资源照默认
+function resourceShown(catalog: ResourceCatalog, code: string, filter?: FeatureFilter): ResourceLayersState {
   const merged = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog);
   const shown = { added: true, checked: true, ...(filter ? { filter } : {}) };
   const displays = new Map(
-    [...merged.displays].map(([code, display]) => [
-      code,
-      code === DEMO_ENTERPRISE_CODE ? { ...display, ...shown } : display
+    [...merged.displays].map(([key, display]) => [
+      key,
+      key === code ? { ...display, ...shown } : display
     ])
   );
   return { ...merged, displays };
 }
 
+const enterpriseShown = (catalog: ResourceCatalog, filter?: FeatureFilter) =>
+  resourceShown(catalog, DEMO_ENTERPRISE_CODE, filter);
+
 // 装上 Mock 的接口和瓦片协议，取到插入了企业点的目录
 async function demoCatalog(): Promise<ResourceCatalog> {
   setActivePinia(createPinia());
-  const adapter = createDemoAdapter({ enterprises: loadDemoEnterprises, fallback: treeOnly });
+  const adapter = createDemoAdapter({
+    enterprises: loadDemoEnterprises,
+    buildings: loadDemoBuildings,
+    fallback: treeOnly
+  });
   configureHttp({ mock: { adapter, mapUrl: DEMO_HTTP_MOCK.mapUrl } });
   installDemoTiles(addProtocol, true);
   return buildCatalog(await fetchResourceTree());
@@ -169,9 +178,9 @@ function setup(state: ResourceLayersState, camera: CameraState) {
   };
 }
 
-// 渲染完成、企业点的瓦片都到了；在创建地图之后马上登记
-function rendered(map: MapLibreMap): Promise<void> {
-  const sourceId = resourceSourceId(DEMO_ENTERPRISE_CODE);
+// 渲染完成、这个资源（默认企业点）的瓦片都到了；在创建地图之后马上登记
+function rendered(map: MapLibreMap, code = DEMO_ENTERPRISE_CODE): Promise<void> {
+  const sourceId = resourceSourceId(code);
   let check: (() => void) | undefined;
   const loaded = new Promise<void>(resolve => {
     check = () => {
@@ -181,7 +190,7 @@ function rendered(map: MapLibreMap): Promise<void> {
     };
     map.on('idle', check);
   });
-  return withTimeout(loaded, '企业点画完').finally(() => {
+  return withTimeout(loaded, `${code} 画完`).finally(() => {
     if (check) {
       map.off('idle', check);
     }
@@ -253,5 +262,33 @@ describe('演示的企业点瓦片（yzt-demo 协议）', () => {
     expect(page.errors).toStrictEqual([]);
     expect(guidsOf(drawn)).toContain(first.guid);
     expect(outside.map(({ properties }) => String(properties.cbrs_num))).toStrictEqual([]);
+  });
+});
+
+describe('演示的单体建筑瓦片（yzt-demo 协议）', () => {
+  it('画出单体建筑：资源树里有它，瓦片地址改成协议、不请求后端，画出来的是面、带着楼的属性', async () => {
+    const { code, tileset } = DEMO_BUILDING_RESOURCE;
+    const catalog = await demoCatalog();
+    const state = resourceShown(catalog, code);
+    // 视图对着第一栋楼的外环第一个点，15 级
+    const [first] = (await loadDemoBuildings()).buildings;
+    const target = required(first, '第一栋楼');
+    const { geometry } = target;
+    const ring = geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates[0]?.[0];
+    const [lng = 0, lat = 0] = required(ring?.[0], '第一栋楼的第一个点');
+    using page = setup(state, { center: [lng, lat], zoom: 15, bearing: 0, pitch: 0 });
+
+    await rendered(page.map, code);
+    const features = page.map.queryRenderedFeatures().filter(feature => feature.sourceLayer === tileset);
+    const drawn = features.find(feature => feature.properties.guid === target.guid);
+    const building = catalog.resources.get(code);
+
+    expect([building?.name, building?.geometry, building?.years]).toStrictEqual(['单体建筑', 'fill', [2026]]);
+    expect(page.errors).toStrictEqual([]);
+    expect(page.requested.some(url => url.startsWith(`yzt-demo://tiles/${tileset}/15/`))).toBe(true);
+    expect(page.requested.filter(url => url.includes(`${appConfig.apiBaseUrl}/`))).toStrictEqual([]);
+    expect(features.every(feature => feature.geometry.type === 'Polygon')).toBe(true);
+    expect(features.length).toBeGreaterThan(5);
+    expect(drawn?.properties).toEqual(target.properties);
   });
 });

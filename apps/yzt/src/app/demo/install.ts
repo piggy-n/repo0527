@@ -1,7 +1,8 @@
 import { getAdapter } from 'axios';
 import { appConfig } from '@/shared/config/app-config';
 import type { HttpHooks, HttpMock } from '@/shared/http/configure';
-import { DEMO_TILE_PROTOCOL, demoTileUrl } from './enterprise-resource';
+import type { DemoData } from './demo-features';
+import { DEMO_TILE_PROTOCOL, demoTileUrl } from './demo-resources';
 import type { DemoTileProtocol } from './mock-tiles';
 
 // 演示的 Mock 的安装（docs/demo/industry-space.md）：开关 VITE_DEMO_MOCK 打开时由 app 调用。
@@ -24,20 +25,24 @@ function lazily<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
-const loadEnterprises = () => import('./enterprises').then(({ loadDemoEnterprises }) => loadDemoEnterprises());
+// 各资源的数据由用到它的接口或瓦片第一次读，接口和瓦片共用
+const DEMO_DATA: DemoData = {
+  enterprises: () => import('./enterprises').then(({ loadDemoEnterprises }) => loadDemoEnterprises()),
+  buildings: () => import('./buildings').then(({ loadDemoBuildings }) => loadDemoBuildings())
+};
 
 // 不归 Mock 的请求交给浏览器的默认适配器，进度和取消照常
 const backendAdapter = lazily(() =>
   import('./mock-backend').then(({ createDemoAdapter }) =>
-    createDemoAdapter({ enterprises: loadEnterprises, fallback: getAdapter(['xhr', 'fetch']) })
+    createDemoAdapter({ ...DEMO_DATA, fallback: getAdapter(['xhr', 'fetch']) })
   )
 );
 
 const tileProtocol = lazily(() =>
-  import('./mock-tiles').then(({ createDemoTileProtocol }) => createDemoTileProtocol(loadEnterprises))
+  import('./mock-tiles').then(({ createDemoTileProtocol }) => createDemoTileProtocol(DEMO_DATA))
 );
 
-/** 接口请求先给 Mock 后端，企业点的瓦片地址改成自定义协议 */
+/** 接口请求先给 Mock 后端，演示资源的瓦片地址改成自定义协议 */
 export const DEMO_HTTP_MOCK = Object.freeze<HttpMock>({
   adapter: async config => (await backendAdapter())(config),
   mapUrl: demoTileUrl
@@ -48,12 +53,12 @@ export function demoHttpHooks(enabled = appConfig.demoMock): Pick<HttpHooks, 'mo
   return enabled ? { mock: DEMO_HTTP_MOCK } : {};
 }
 
-/** 企业点瓦片的协议处理函数：结构上和 maplibre-gl 的 AddProtocolAction 兼容 */
+/** 演示资源瓦片的协议处理函数：结构上和 maplibre-gl 的 AddProtocolAction 兼容 */
 export const demoTileProtocol: DemoTileProtocol = async (request, abortController) =>
   (await tileProtocol())(request, abortController);
 
 /**
- * 开关打开时注册企业点瓦片的协议，关着时什么都不做。addProtocol 由地图页的运行时传入，maplibre-gl 不进入口包；
+ * 开关打开时注册演示资源瓦片的协议，关着时什么都不做。addProtocol 由地图页的运行时传入，maplibre-gl 不进入口包；
  * 协议对整个页面生效，重复注册是同一个处理函数
  */
 export function installDemoTiles(

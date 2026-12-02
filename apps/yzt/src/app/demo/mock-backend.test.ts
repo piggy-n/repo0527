@@ -16,18 +16,24 @@ import { http } from '@/shared/http/client';
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
+import type { DemoBuildings } from './building-data';
+import { DEMO_BUILDING_RESOURCE, DEMO_ENTERPRISE_RESOURCE, demoTileUrl } from './demo-resources';
 import type { DemoEnterprise } from './enterprise-data';
-import { DEMO_ENTERPRISE_CODE, demoTileUrl } from './enterprise-resource';
+import { DEMO_ENTERPRISE_CODE } from './enterprise-resource';
 import {
   createDemoAdapter,
+  DEMO_BUILDING_NODE,
   DEMO_ENTERPRISE_NODE,
   pageOf,
   parseConditions,
   withDemoResources
 } from './mock-backend';
+import { TEST_BUILDINGS } from './test-buildings';
 import { TEST_ENTERPRISES } from './test-enterprises';
 
 const LAYER = 'csxhjctb_qyjy_2026';
+const BUILDING_LAYER = 'csxhjctb_jdz_2026';
+const unread = (what: string) => () => Promise.reject(new Error(`不该读${what}的数据`));
 const server = setupServer();
 
 const layer = (code: string, name: string) => ({ code, name, geoType: 'Point', yearList: [2026] });
@@ -65,7 +71,7 @@ afterAll(() => {
 });
 
 describe('withDemoResources', () => {
-  it('企业点插在产业点后面；产业点有几条时插在最后一条后面', () => {
+  it('企业点插在产业点后面、单体建筑插在企业点后面；产业点有几条时插在最后一条后面', () => {
     const cya = area('csxhjctb_cya', '产业面');
     const cyp = layer('csxhjctb_cyp', '产业点');
     const cypOld = { ...cyp, yearList: [2025] };
@@ -73,11 +79,17 @@ describe('withDemoResources', () => {
 
     const body = withDemoResources(treeWith(cya, cyp, cypOld, other));
 
-    expect(layersOf(body)).toStrictEqual([cya, cyp, cypOld, DEMO_ENTERPRISE_NODE, other]);
+    expect(layersOf(body)).toStrictEqual([cya, cyp, cypOld, DEMO_ENTERPRISE_NODE, DEMO_BUILDING_NODE, other]);
     expect(DEMO_ENTERPRISE_NODE).toStrictEqual({
       code: 'csxhjctb_qyjy',
       name: '企业点',
       geoType: 'Point',
+      yearList: [2026]
+    });
+    expect(DEMO_BUILDING_NODE).toStrictEqual({
+      code: 'csxhjctb_jdz',
+      name: '单体建筑',
+      geoType: 'Polygon',
       yearList: [2026]
     });
   });
@@ -86,7 +98,12 @@ describe('withDemoResources', () => {
     const cya = area('csxhjctb_cya', '产业面');
     const other = area('csxhjctb_xxa', '学校面');
 
-    expect(layersOf(withDemoResources(treeWith(cya, other)))).toStrictEqual([cya, DEMO_ENTERPRISE_NODE, other]);
+    expect(layersOf(withDemoResources(treeWith(cya, other)))).toStrictEqual([
+      cya,
+      DEMO_ENTERPRISE_NODE,
+      DEMO_BUILDING_NODE,
+      other
+    ]);
   });
 
   it('都没有时、不是成功的返回体时原样返回', () => {
@@ -98,26 +115,42 @@ describe('withDemoResources', () => {
     expect(withDemoResources({ code: 200, data: [] })).toStrictEqual({ code: 200, data: [] });
   });
 
-  it('树里已经有企业点时不插，在控制台警告', () => {
+  it('树里已经有企业点时不插企业点、在控制台警告，单体建筑照样插在它后面', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const tree = treeWith(layer('csxhjctb_cyp', '产业点'), layer('csxhjctb_qyjy', '企业点'));
+    const cyp = layer('csxhjctb_cyp', '产业点');
+    const qyjy = layer('csxhjctb_qyjy', '企业点');
+    const other = area('csxhjctb_xxa', '学校面');
+
+    expect(layersOf(withDemoResources(treeWith(cyp, qyjy, other)))).toStrictEqual([
+      cyp,
+      qyjy,
+      DEMO_BUILDING_NODE,
+      other
+    ]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith('[demo] 资源树里已经有 csxhjctb_qyjy，不再插入演示的企业点');
+  });
+
+  it('两个都有时原样返回，各警告一次', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const tree = treeWith(layer('csxhjctb_cyp', '产业点'), layer('csxhjctb_qyjy', '企业点'), area('csxhjctb_jdz', '楼'));
 
     expect(withDemoResources(tree)).toBe(tree);
-    expect(warn).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledTimes(2);
   });
 });
 
+const parseEnterprise = (conditions: string) => parseConditions(conditions, DEMO_ENTERPRISE_RESOURCE);
+const parseBuilding = (conditions: string) => parseConditions(conditions, DEMO_BUILDING_RESOURCE);
+
 describe('parseConditions', () => {
-  it('认得前端会发的三种条件和 AND；单引号写两次', () => {
-    expect(parseConditions(`"guid" = '${'a'.repeat(32)}'`)).toStrictEqual([{ field: 'guid', equals: 'a'.repeat(32) }]);
-    expect(parseConditions(`"qymc" like '%华科%' AND "uscc" = '91320214MA1111111A'`)).toStrictEqual([
+  it('企业点认得前端会发的三种条件和 AND；单引号写两次', () => {
+    expect(parseEnterprise(`"guid" = '${'a'.repeat(32)}'`)).toStrictEqual([{ field: 'guid', equals: 'a'.repeat(32) }]);
+    expect(parseEnterprise(`"qymc" like '%华科%' AND "uscc" = '91320214MA1111111A'`)).toStrictEqual([
       { field: 'qymc', contains: '华科' },
       { field: 'uscc', equals: '91320214MA1111111A' }
     ]);
-    expect(parseConditions(`"qymc" LIKE '%奥''利 AND 新%'`)).toStrictEqual([
-      { field: 'qymc', contains: "奥'利 AND 新" }
-    ]);
-    expect(parseConditions('')).toStrictEqual([]);
+    expect(parseEnterprise(`"qymc" LIKE '%奥''利 AND 新%'`)).toStrictEqual([{ field: 'qymc', contains: "奥'利 AND 新" }]);
+    expect(parseEnterprise('')).toStrictEqual([]);
   });
 
   it.each([
@@ -126,11 +159,24 @@ describe('parseConditions', () => {
     `"qymc" LIKE '华科%'`,
     `"qymc" LIKE '%华_科%'`,
     `"hylb" = '汽车制造业'`,
+    `"GUID" = 'a'`,
     `"guid" = 'a' OR "guid" = 'b'`,
     `"guid" LIKE '%'`
-  ])('认不出的条件：%s', conditions => {
-    expect(parseConditions(conditions)).toBeNull();
+  ])('企业点认不出的条件：%s', conditions => {
+    expect(parseEnterprise(conditions)).toBeNull();
   });
+
+  it('单体建筑只认 guid', () => {
+    expect(parseBuilding(`"guid" = '${'b'.repeat(32)}'`)).toStrictEqual([{ field: 'guid', equals: 'b'.repeat(32) }]);
+    expect(parseBuilding('')).toStrictEqual([]);
+  });
+
+  it.each([`"uscc" = '91320214MA1111111A'`, `"qymc" LIKE '%华科%'`, `"dscs" = '3'`, `"guid" LIKE '%b%'`])(
+    '单体建筑认不出的条件：%s',
+    conditions => {
+      expect(parseBuilding(conditions)).toBeNull();
+    }
+  );
 });
 
 describe('pageOf', () => {
@@ -163,22 +209,72 @@ describe('pageOf', () => {
 
 describe('createDemoAdapter（经 shared/http 和资源图层的接口函数）', () => {
   let enterprises: () => Promise<readonly DemoEnterprise[]>;
+  let buildings: () => Promise<DemoBuildings>;
 
   beforeEach(() => {
     enterprises = () => Promise.resolve(TEST_ENTERPRISES);
-    const adapter = createDemoAdapter({ enterprises: () => enterprises(), fallback: getAdapter(['xhr', 'fetch']) });
+    buildings = () => Promise.resolve(TEST_BUILDINGS);
+    const adapter = createDemoAdapter({
+      enterprises: () => enterprises(),
+      buildings: () => buildings(),
+      fallback: getAdapter(['xhr', 'fetch'])
+    });
     configureHttp({ mock: { adapter, mapUrl: demoTileUrl } });
   });
 
   const guid = TEST_ENTERPRISES[0]?.guid ?? '';
 
-  it('资源树先取真实的，再插入企业点', async () => {
+  it('资源树先取真实的，再插入企业点、单体建筑', async () => {
     const cyp = layer('csxhjctb_cyp', '产业点');
     server.use(mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(treeWith(cyp))));
 
     const tree = await fetchResourceTree();
 
-    expect(layersOf({ data: tree })).toStrictEqual([cyp, DEMO_ENTERPRISE_NODE]);
+    expect(layersOf({ data: tree })).toStrictEqual([cyp, DEMO_ENTERPRISE_NODE, DEMO_BUILDING_NODE]);
+  });
+
+  it('按 guid 查单体建筑的详情：属性和面几何各一条', async () => {
+    const [, second] = TEST_BUILDINGS.buildings;
+    const building = required(second, '第二栋楼');
+
+    const detail = await fetchFeatureDetail(BUILDING_LAYER, building.guid);
+
+    expect(detail).toStrictEqual({ properties: building.properties, geometry: building.geometry });
+    expect(detail.properties).toMatchObject({ dscs: 8, cya_guid: building.parcel });
+  });
+
+  it('各资源的数据只在查它时才读：查企业点不读单体建筑的，查单体建筑不读企业点的', async () => {
+    const building = required(TEST_BUILDINGS.buildings[0], '第一栋楼');
+    buildings = unread('单体建筑');
+
+    await fetchFeatureDetail(LAYER, guid);
+    buildings = () => Promise.resolve(TEST_BUILDINGS);
+    enterprises = unread('企业点');
+    const detail = await fetchFeatureDetail(BUILDING_LAYER, building.guid);
+
+    expect(detail.properties).toStrictEqual(building.properties);
+  });
+
+  it('单体建筑：按企业点的字段查、范围查询回失败信封', async () => {
+    const byName = http.get('/api/query/attr/page', {
+      schema: z.unknown(),
+      envelope: false,
+      silent: true,
+      query: { layerCode: BUILDING_LAYER, conditions: `"qymc" LIKE '%华科%'` }
+    });
+    const scope = queryFeaturesAt(BUILDING_LAYER, { type: 'Point', coordinates: [120.36, 31.51] }, {
+      pageNum: 1,
+      pageSize: 10
+    });
+    const reasons = (await Promise.allSettled([byName, scope])).map(
+      (result): unknown => (result.status === 'rejected' ? result.reason : null)
+    );
+    const failed = reasons.map(reason => (reason instanceof ApiError ? [reason.kind, reason.message] : []));
+
+    expect(failed).toStrictEqual([
+      ['business', `Mock 不认识的查询条件："qymc" LIKE '%华科%'`],
+      ['business', 'Mock 没有实现单体建筑的范围查询']
+    ]);
   });
 
   it('按 guid 查详情：属性和点几何各一条', async () => {
@@ -293,6 +389,7 @@ describe('createDemoAdapter 的取消', () => {
         controller.abort();
         return Promise.resolve(TEST_ENTERPRISES);
       },
+      buildings: unread('单体建筑'),
       fallback: () => Promise.reject(new Error('不该交给默认的适配器'))
     });
     const config = {
