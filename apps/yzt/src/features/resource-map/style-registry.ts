@@ -52,6 +52,7 @@ import {
   type RangeColorBand,
   symbolClasses
 } from './classification';
+import { extrusionHeight, type ResourceExtrusion } from './extrusion';
 import {
   codeDefaultLabel,
   type PointLook,
@@ -76,6 +77,8 @@ import {
 import {
   classifiedLayers,
   darkenColor,
+  extrudedLayers,
+  extrudedSymbolLayers,
   pointIconSize,
   type PointTint,
   type ResourceLayerStyle,
@@ -114,6 +117,8 @@ export interface ResourceStyle {
   readonly symbols?: ResourceSymbolOverride;
   /** 基本专题的名称和另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
   readonly themes?: ResourceThemes;
+  /** 三维里拉伸成立体：面资源的主图层换成同 ID 的 fill-extrusion，高度按登记的字段；不登记叠加项 */
+  readonly extrusion?: ResourceExtrusion;
 }
 
 /** 资源的一个专题：另一套按属性配色。基本专题是 ResourceStyle.color */
@@ -297,6 +302,11 @@ export function resourceStyle(code: string): ResourceStyle {
   return STYLES.get(code) ?? NO_STYLE;
 }
 
+/** 登记表里有样式的资源（含只有发布的默认符号的），登记检查用 */
+export function registeredStyleCodes(): readonly string[] {
+  return [...STYLES.keys()];
+}
+
 /** 新出现的资源的透明度：100%（ADR 0053 第 6 节；旧项目是 0.9）。已经存下的透明度保留原值 */
 export const DEFAULT_OPACITY = 1;
 
@@ -470,20 +480,26 @@ export function themed(style: ResourceStyle, override?: ResourceSymbolOverride):
 /**
  * 资源的图层和样式图片（ADR 0044 第 4 节、ADR 0045 第 2 节）：统一样式是默认符号叠加覆盖；
  * 分类样式由各取值叠加覆盖后的符号组合，取值按当前专题。图例用同样的 uniformSymbol、classSymbol 得出预览。
- * 给了 tints 时点的填充按条件换色（叠加项的改色，pointTints）
+ * 给了 tints 时点的填充按条件换色（叠加项的改色，pointTints）。extruded 时登记了拉伸的面只有一个同 ID 的 fill-extrusion
+ * 主图层（extrudedLayers），颜色同样按样式方式、专题和覆盖
  */
 export function resourceStyleLayers(
   resource: Resource,
   baseStyle: ResourceStyle = resourceStyle(resource.code),
   baseOverride?: ResourceSymbolOverride,
-  tints: readonly PointTint[] = []
+  tints: readonly PointTint[] = [],
+  extruded = false
 ): ResourceStyleLayers {
   const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
+  const height = extruded && resource.geometry === 'fill' && style.extrusion ? extrusionHeight(style.extrusion) : null;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
-    return symbolLayers(uniformSymbol(resource, override, style), undefined, tints);
+    const symbol = uniformSymbol(resource, override, style);
+    return height ? extrudedSymbolLayers(symbol, height) : symbolLayers(symbol, undefined, tints);
   }
-  return classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), undefined, tints);
+  const symbolOf = (item: ClassItem) => classSymbol(resource, item, override, style);
+  const classes = symbolClasses(rule);
+  return height ? extrudedLayers(classes, symbolOf, height) : classifiedLayers(classes, symbolOf, undefined, tints);
 }
 
 /**

@@ -351,6 +351,10 @@ function layerOf(
     const paint = { ...part.paint, 'line-opacity': opacity };
     return { ...shared, type: 'line', layout: part.layout, paint };
   }
+  if (part.type === 'fill-extrusion') {
+    // 拉伸的不透明度只能是常量（或按级别），资源的透明度正好是常量
+    return { ...shared, type: 'fill-extrusion', paint: { ...part.paint, 'fill-extrusion-opacity': opacity } };
+  }
   // 点、点的小标的 symbol 图层（ADR 0159）：图标的透明度同时作用于填充和描边，有字时字也一样（SDF，同标注）
   const text = 'text-field' in part.layout ? { 'text-opacity': sdfOpacity(opacity) } : {};
   const paint = { ...part.paint, 'icon-opacity': sdfOpacity(opacity), ...text };
@@ -383,7 +387,8 @@ function badgeLayer(
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
 // 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；面有徽标要画时另有徽标数据源，徽标图层在这个资源的最上面；
 // 点的改色在主图层的 icon-color 里，不加图层，点的小标在矢量数据源上、接在点图层后面，不建徽标数据源。
-// 徽标数据源一直留着（没有锚点、锚点的键对不上时是 NO_POINTS），不随锚点反复增删
+// 徽标数据源一直留着（没有锚点、锚点的键对不上时是 NO_POINTS），不随锚点反复增删。
+// extruded 时登记了拉伸的面换成同 ID 的 fill-extrusion 主图层（resourceStyleLayers），数据源、过滤、级别照旧
 function resourceEntry(
   resource: Resource,
   display: ResourceDisplay,
@@ -391,7 +396,8 @@ function resourceEntry(
   style: ResourceStyle,
   override: ResourceSymbolOverride | undefined,
   overlaysOf: ValueOverlaysOf,
-  badges: BadgeAnchors | undefined
+  badges: BadgeAnchors | undefined,
+  extruded: boolean
 ): ResourceEntry {
   const { code, minzoom } = resource;
   const { opacity, year, filter } = display;
@@ -410,7 +416,8 @@ function resourceEntry(
   const common: LayerCommon = { source: id, 'source-layer': sourceLayerOf(code, year), ...zoomRange };
   const features = featureFilterOf(resource, filter);
   // 点的改色包在主图层的 icon-color 里，不另加图层：本体图层、框选估数、标注、点选、三维插槽都不变
-  const own = resourceStyleLayers(resource, style, override, pointTints(resource, override, style, overlaysOf));
+  const tints = pointTints(resource, override, style, overlaysOf);
+  const own = resourceStyleLayers(resource, style, override, tints, extruded);
   const overlays = overlaysOf(code).map(overlay => ({
     overlay,
     styled: overlayStyleLayers(resource, overlay, override, style)
@@ -467,11 +474,16 @@ interface ThemeVariant {
   readonly override: ResourceSymbolOverride;
 }
 
+// 校验的维度：平面；登记了拉伸的面再加三维里拉伸的样子，原因前面写"三维："
+const FLAT_ONLY = [false] as const;
+const FLAT_AND_EXTRUDED = [false, true] as const;
+
 /**
  * 逐个资源校验它的数据源和图层（ADR 0041 第 4 节），返回不合法的资源和原因；只在目录变化时调用。
  * 样式默认取登记表，参数留给测试；按默认符号校验，覆盖的取值已由拥有者和存储格式限定在合法范围（ADR 0044）。
  * 登记了标注字段的资源连同默认标注的图层一起校验（ADR 0160）；登记了专题的资源再逐个专题按类别配色校验，
- * 不合法的专题会让整个视图失败（ADR 0026），不能等用户切过去才暴露，原因前面写专题名。叠加项的图层和资源的图层一起校验
+ * 不合法的专题会让整个视图失败（ADR 0026），不能等用户切过去才暴露，原因前面写专题名。叠加项的图层和资源的图层一起校验。
+ * 登记了拉伸的面每个专题再按三维里拉伸的样子校验一次，原因前面写"三维："
  */
 export function validateCatalog(
   catalog: ResourceCatalog | null,
@@ -490,13 +502,18 @@ export function validateCatalog(
           id === undefined ? [] : [{ prefix: `${label}：`, override: { theme: id, mode: 'classified' } }]
         )
       ];
-      const errors = variants.flatMap(({ prefix, override }) => {
-        // 不给锚点：徽标数据源是空的，徽标图层照样校验
-        const { sources, layers } = resourceEntry(resource, display, tileBase, style, override, overlaysOf, undefined);
-        const label = labelTargetOf(resource, display, override, style);
-        const all = label ? [...layers, resourceLabelLayer(label)] : [...layers];
-        return validateStyleMin({ version: 8, sources, layers: all }).map(({ message }) => `${prefix}${message}`);
-      });
+      const dimensions = resource.geometry === 'fill' && style.extrusion ? FLAT_AND_EXTRUDED : FLAT_ONLY;
+      const errors = variants.flatMap(({ prefix, override }) =>
+        dimensions.flatMap(extruded => {
+          // 不给锚点：徽标数据源是空的，徽标图层照样校验；标注图层二三维一样，只随平面校验一次
+          const entry = resourceEntry(resource, display, tileBase, style, override, overlaysOf, undefined, extruded);
+          const label = extruded ? null : labelTargetOf(resource, display, override, style);
+          const layers = label ? [...entry.layers, resourceLabelLayer(label)] : [...entry.layers];
+          const where = `${extruded ? '三维：' : ''}${prefix}`;
+          const found = validateStyleMin({ version: 8, sources: entry.sources, layers });
+          return found.map(({ message }) => `${where}${message}`);
+        })
+      );
       if (errors.length > 0) {
         invalid.set(resource.code, errors);
       }
@@ -519,6 +536,8 @@ export interface ResourcesGroupInput {
   readonly overlaysOf?: ValueOverlaysOf;
   /** 叠加项徽标的锚点（useOverlayBadges）；不传时徽标数据源都是空的，不画徽标 */
   readonly badges?: BadgeAnchors;
+  /** 三维：登记了拉伸的面资源的主图层换成同 ID 的 fill-extrusion；不传时都是平面 */
+  readonly extruded?: boolean;
 }
 
 /**
@@ -531,7 +550,8 @@ export function resourcesGroup({
   tileBase,
   overrideOf = noSymbolOverride,
   overlaysOf = valueOverlaysOf,
-  badges
+  badges,
+  extruded = false
 }: ResourcesGroupInput): StyleGroup {
   const sources: Record<string, SourceSpecification> = {};
   const layers: LayerSpecification[] = [];
@@ -542,7 +562,7 @@ export function resourcesGroup({
     const display = state.displays.get(code);
     if (resource && display && isDrawn(display) && !invalid.has(code)) {
       const style = resourceStyle(code);
-      const entry = resourceEntry(resource, display, tileBase, style, overrideOf(code), overlaysOf, badges);
+      const entry = resourceEntry(resource, display, tileBase, style, overrideOf(code), overlaysOf, badges, extruded);
       Object.assign(sources, entry.sources);
       layers.push(...entry.layers);
       // 几个资源用到同一种花纹时是同一张图片

@@ -38,7 +38,8 @@ import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { fromStoredResourceLayers } from './resource-layers-preference';
-import { resourceStyle } from './style-registry';
+import { type ResourceStyle, resourceStyle } from './style-registry';
+import { EXTRUDED_CODE } from './test-extrusion';
 import { normalizeColor, paintValueOf } from './test-expression';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
@@ -63,6 +64,13 @@ vi.mock('./filter-fields', async importOriginal => {
     rangeFieldOf: (code: string, id: string) =>
       code === TAGS.code && id === STAFF_FIELD.property ? STAFF_FIELD : actual.rangeFieldOf(code, id)
   };
+});
+
+// 测试里登记的拉伸：test_extruded（test-extrusion.ts），别的资源照登记表
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const { testExtrudedStyle } = await import('./test-extrusion');
+  return { ...actual, resourceStyle: (code: string) => testExtrudedStyle(code) ?? actual.resourceStyle(code) };
 });
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
@@ -1260,5 +1268,100 @@ describe('点的小标', () => {
     expect(validateCatalog(catalog, TILE_BASE, resourceStyle, starred)).toStrictEqual(new Map());
     const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...STARRED, badge: { shape: 'star', color: '不是颜色' } }] });
     expect([...validateCatalog(catalog, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
+  });
+});
+
+// 登记了拉伸的面：甲类用花纹、乙类用虚线描边，平面拆出纹理、描边图层
+const patterned: SymbolOverrideOf = code =>
+  code === EXTRUDED_CODE
+    ? { items: { a: { fillStyle: 'diagonal' }, b: { outlineWidth: 'L', outlineDash: 'dashed' } } }
+    : undefined;
+
+// 图层除了类型、样式以外的部分：数据源、瓦片图层名、过滤、级别
+const placement = (item: LayerSpecification) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !['type', 'paint', 'layout'].includes(key)));
+
+describe('三维拉伸', () => {
+  const EXTRUDED = layer(EXTRUDED_CODE, 'Polygon', 2026);
+  const catalog = catalogOf(DLTB, EXTRUDED, HYDL);
+  const shown = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog));
+  const state = withDisplay(shown, EXTRUDED_CODE, { opacity: 0.6, filter: { [CLASS_FIELD]: ['a'] } });
+  const main = resourceSourceId(EXTRUDED_CODE);
+  const group = (extruded?: boolean, overrideOf?: SymbolOverrideOf) =>
+    resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      ...(overrideOf ? { overrideOf } : {}),
+      ...(extruded === undefined ? {} : { extruded })
+    });
+  const othersOf = (derived: StyleGroup) => derived.layers.filter(({ id }) => !id.startsWith(main));
+
+  it('三维：登记了拉伸的面换成同 ID 的 fill-extrusion，数据源、过滤、级别同平面，资源的透明度写在 fill-extrusion-opacity', () => {
+    const flat = group(false);
+    const solid = group(true);
+
+    expect(layerOf(flat, EXTRUDED_CODE).type).toBe('fill');
+    expect(layerOf(group(), EXTRUDED_CODE).type).toBe('fill');
+    expect(layerOf(solid, EXTRUDED_CODE).type).toBe('fill-extrusion');
+    expect(placement(layerOf(solid, EXTRUDED_CODE))).toStrictEqual(placement(layerOf(flat, EXTRUDED_CODE)));
+    expect(layerOf(solid, EXTRUDED_CODE)).toMatchObject({ paint: { 'fill-extrusion-opacity': 0.6 } });
+    expect(solid.sources).toStrictEqual(flat.sources);
+    expect(validateStyleMin({ version: 8, sources: solid.sources, layers: [...solid.layers] })).toStrictEqual([]);
+  });
+
+  it('只画面、按要素过滤：过滤同平面', () => {
+    const solid = layerOf(group(true), EXTRUDED_CODE);
+    const drawn = (type: 'Polygon' | 'MultiPolygon' | 'LineString', kind: string) =>
+      'filter' in solid && featureFilter(solid.filter, solid.id).filter({ zoom: 16 }, { type, properties: { kind } });
+
+    const cases = [drawn('Polygon', 'a'), drawn('MultiPolygon', 'a'), drawn('Polygon', 'b'), drawn('LineString', 'a')];
+    expect(cases).toStrictEqual([true, true, false, false]);
+  });
+
+  it('改了花纹、描边时平面拆出纹理、描边图层，三维只有主图层；别的资源二三维一样', () => {
+    const flat = group(false, patterned);
+    const solid = group(true, patterned);
+
+    expect(idsOf(flat).filter(id => id.startsWith(main))).toStrictEqual([
+      main,
+      `${main}-pattern`,
+      `${main}-outline`,
+      `${main}-outline-dashed`
+    ]);
+    expect(idsOf(solid).filter(id => id.startsWith(main))).toStrictEqual([main]);
+    expect(othersOf(solid)).toStrictEqual(othersOf(flat));
+    expect(solid.images).toBeUndefined();
+  });
+
+  it('拉伸的主图层仍是画出要素本身的图层（框选估数），三维插槽仍是它', () => {
+    expect(isResourceBodyLayer(EXTRUDED_CODE, main)).toBe(true);
+    expect(lowestLayerOf(state, new Map(), [EXTRUDED_CODE], patterned)).toBe(layerOf(group(true), EXTRUDED_CODE).id);
+  });
+
+  it('校验：登记了拉伸的面再按拉伸的样子逐个专题校验，原因前面写"三维："；平面合法、拉伸不合法时也记下', () => {
+    const extrusion = { height: 'top', floors: 'levels', storey: '四米' as unknown as number };
+    const brokenOf = (style: ResourceStyle) => (code: string) =>
+      code === EXTRUDED_CODE ? { ...style, extrusion } : resourceStyle(code);
+    const themed: ResourceStyle = {
+      ...resourceStyle(EXTRUDED_CODE),
+      themes: { label: '类型', others: [{ id: 'tone', label: '色调', color: { kind: 'landuse-code' } }] }
+    };
+
+    expect(validateCatalog(catalog, TILE_BASE)).toStrictEqual(new Map());
+    const plain = validateCatalog(catalog, TILE_BASE, brokenOf(resourceStyle(EXTRUDED_CODE))).get(EXTRUDED_CODE) ?? [];
+    expect(plain.length).toBeGreaterThan(0);
+    expect(plain.every(reason => reason.startsWith('三维：'))).toBe(true);
+    const reasons = validateCatalog(catalog, TILE_BASE, brokenOf(themed)).get(EXTRUDED_CODE) ?? [];
+    expect(reasons.some(reason => reason.startsWith('三维：色调：'))).toBe(true);
+    expect(reasons.every(reason => reason.startsWith('三维：'))).toBe(true);
+  });
+
+  it('校验：线、点登记了拉伸不按拉伸校验', () => {
+    const extrusion = { height: 'top', floors: 'levels', storey: '四米' as unknown as number };
+    const styleOf = (code: string) =>
+      code === 'csxhjctb_hydl' ? { ...resourceStyle(code), extrusion } : resourceStyle(code);
+
+    expect(validateCatalog(catalog, TILE_BASE, styleOf)).toStrictEqual(new Map());
   });
 });

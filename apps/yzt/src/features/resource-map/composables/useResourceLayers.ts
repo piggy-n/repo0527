@@ -131,7 +131,10 @@ export interface ResourceLayers {
    * 条件同 pointHighlight
    */
   readonly pointMark: (code: string, zoom: number) => PointMarkOf | null;
-  /** resources 分组；badges 是叠加项徽标的锚点（useOverlayBadges），不传时徽标数据源都是空的、不画徽标 */
+  /**
+   * resources 分组；badges 是叠加项徽标的锚点（useOverlayBadges），不传时徽标数据源都是空的、不画徽标。
+   * 三维里登记了拉伸的面资源画成同 ID 的 fill-extrusion
+   */
   readonly deriveGroup: (badges?: BadgeAnchors) => StyleGroup;
   /**
    * 三维模型层的插槽（ADR 0161）：给出的资源（从上到下）里画在地图上的、最下面那个的最下面一层；都没画、三维里不显示资源图层时
@@ -428,7 +431,8 @@ export function useResourceLayers(
             invalid: configErrors.value,
             tileBase,
             overrideOf: options.symbols?.overrideOf,
-            ...(badges ? { badges } : {})
+            ...(badges ? { badges } : {}),
+            extruded: map.dimension.value === '3d'
           }),
     sceneSlot: codes =>
       hiddenInScene.value
