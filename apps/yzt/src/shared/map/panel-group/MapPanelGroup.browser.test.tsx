@@ -10,9 +10,16 @@ import { type PanelGroup, usePanelGroup } from './usePanelGroup';
 // 真实的布局（ADR 0040）：jsdom 里元素的尺寸都是 0，滚动区域的留白和标签换行只能在浏览器里验证
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
-const ORDER = ['region', 'coordinate', 'search', 'boundaries', 'legend'] as const;
+const ORDER = ['region', 'coordinate', 'search', 'stats', 'boundaries', 'legend'] as const;
 type Id = (typeof ORDER)[number];
-const LABELS = { region: '区划定位', coordinate: '坐标定位', search: '搜索', boundaries: '行政区边界', legend: '图例' };
+const LABELS = {
+  region: '区划定位',
+  coordinate: '坐标定位',
+  search: '搜索',
+  stats: '统计',
+  boundaries: '行政区边界',
+  legend: '图例'
+};
 
 // 用到的令牌由 app 的样式给出，这里直接写出
 const TOKENS = {
@@ -59,7 +66,7 @@ function setup(height: number, width = 320) {
             collapsed={collapsed.value}
             onUpdate:collapsed={value => (collapsed.value = value)}
           >
-            {{ region: rows, coordinate: rows, search: rows, boundaries: rows, legend: rows }}
+            {{ region: rows, coordinate: rows, search: rows, stats: rows, boundaries: rows, legend: rows }}
           </MapPanelGroup>
         </div>
       );
@@ -148,7 +155,7 @@ describe('MapPanelGroup（真实的布局）', () => {
     expect(gap).toBeCloseTo(16, 0);
   });
 
-  it.each([320, 215])('面板宽 %i 时五个标签每行两个、排成三行，关闭入口完整可见，滚动内容不隐藏标签', async width => {
+  it.each([320, 215])('面板宽 %i 时六个标签每行两个、排成三行，关闭入口完整可见，滚动内容不隐藏标签', async width => {
     using ctx = setup(400, width);
     for (const id of ORDER) {
       ctx.group.show(id);
@@ -169,6 +176,7 @@ describe('MapPanelGroup（真实的布局）', () => {
     expect(boxes[0].top).toBe(boxes[1].top);
     expect(boxes[2].top).toBe(boxes[3].top);
     expect(boxes[2].top).toBeGreaterThan(boxes[0].top);
+    expect(boxes[4].top).toBe(boxes[5].top);
     expect(boxes[4].top).toBeGreaterThan(boxes[2].top);
     const titleStyle = getComputedStyle(ctx.wrapper.get('h2').element);
     const header = ctx.wrapper.get('header').element;
@@ -195,8 +203,8 @@ describe('MapPanelGroup（真实的布局）', () => {
 
     await ctx.wrapper.get('[aria-label="关闭行政区边界"]').trigger('click');
     expect(ctx.group.isOpen('boundaries')).toBe(false);
-    expect(ctx.group.state.value.open).toHaveLength(4);
-    for (const label of ['图例', '搜索', '坐标定位', '区划定位']) {
+    expect(ctx.group.state.value.open).toHaveLength(5);
+    for (const label of ['图例', '统计', '搜索', '坐标定位', '区划定位']) {
       expect(tabVisible(ctx.wrapper, label)).toBe(true);
     }
     await ctx.wrapper.get('[aria-label="关闭全部功能"]').trigger('click');
@@ -213,14 +221,14 @@ describe('MapPanelGroup（真实的布局）', () => {
 
     expect(ctx.wrapper.get('h2').text()).toBe('地图工具');
     expect(ctx.wrapper.find('[role="tablist"]').exists()).toBe(false);
-    expect(ctx.wrapper.findAll('[role="tabpanel"]')).toHaveLength(5);
+    expect(ctx.wrapper.findAll('[role="tabpanel"]')).toHaveLength(6);
     expect(ctx.wrapper.get('[data-panel="legend"]').isVisible()).toBe(false);
     expect(ctx.wrapper.get('[data-panel-group]').element.getBoundingClientRect().height).toBe(48);
     expect(getComputedStyle(ctx.wrapper.get('header').element).backgroundColor).toBe('rgb(241, 244, 248)');
-    expect(ctx.group.state.value.open).toHaveLength(5);
+    expect(ctx.group.state.value.open).toHaveLength(6);
 
     await ctx.wrapper.get('[aria-label="展开功能面板"]').trigger('click');
-    expect(ctx.wrapper.findAll('[role="tab"]')).toHaveLength(5);
+    expect(ctx.wrapper.findAll('[role="tab"]')).toHaveLength(6);
     expect(ctx.wrapper.get('[aria-selected="true"]').text()).toBe('图例');
     expect(ctx.wrapper.get('[data-panel="legend"]').isVisible()).toBe(true);
   });

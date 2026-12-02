@@ -14,7 +14,7 @@
   flex: none;
 }
 
-// 功能每行两个，五个是三行；不横向滚动、不隐藏名称
+// 功能每行两个，五个、六个是三行；不横向滚动、不隐藏名称
 .tabs {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -911,7 +911,7 @@ describe('CurrentMapPage', () => {
     // 地图的工具栏是竖排的；资源图层面板里的两个工具栏是横排的
     const toolbar = wrapper.get('[role="toolbar"][aria-orientation="vertical"]');
     const labels = toolbar.findAll('button').map(item => item.attributes('aria-label'));
-    expect(labels.slice(-4)).toStrictEqual(['行政区边界', '图例', '地图打印', '清除测量与定位标记']);
+    expect(labels.slice(-5)).toStrictEqual(['行政区边界', '图例', '统计', '地图打印', '清除测量与定位标记']);
     await button(wrapper, '底图：矢量底图').trigger('click');
     await vi.waitFor(() => expect(optionsPopover('basemap').exists()).toBe(true));
     expect(wrapper.findAllComponents(ElSlider)).toHaveLength(0);
@@ -1288,7 +1288,7 @@ describe('CurrentMapPage', () => {
     expect(wrapper.get('[data-map-page]').attributes('data-map-page')).toBe('wide');
     expect(wrapper.get('button[aria-label="测距"]').text()).toBe('');
 
-    await resizePage(wrapper, 375, 769);
+    await resizePage(wrapper, 375, 801);
     expect(wrapper.get('[data-map-page]').attributes('data-map-page')).toBe('phone');
     // 卡片和基础组在同一列里
     const stack = wrapper.get('[data-map-cards]').element.parentElement;
@@ -2162,6 +2162,86 @@ describe('CurrentMapPage', () => {
     expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(false);
     expect(input().element.disabled).toBe(true);
     expect(panel().text()).toContain('没有可搜索的图层');
+  });
+
+  it('产业统计：显示辅助组最后的"统计"开关功能标签；范围跟着选中的区划，没选时全省；标签关着不查', async () => {
+    stubBoundaryFetch();
+    // 按区划回显一份统计，记下查过的区划
+    const requested: string[] = [];
+    server.use(
+      mock.get('/backend/api/statistics/industry-space', ({ request }) => {
+        const xzqdm = new URL(request.url).searchParams.get('xzqdm') ?? '';
+        requested.push(xzqdm);
+        const data = {
+          year: 2025,
+          xzqdm,
+          parcels: { count: 3, area: 45_000 },
+          enterprises: null,
+          buildings: null,
+          industries: [{ name: '纺织业', parcels: 3, area: 45_000, enterprises: 0 }],
+          spaces: []
+        };
+        return HttpResponse.json({ code: 200, msg: '操作成功', success: true, data });
+      })
+    );
+    const { wrapper } = await readyPage();
+    const toolbar = wrapper.get('[role="toolbar"][aria-orientation="vertical"]');
+    const groups: string[][] = [[]];
+    for (const item of toolbar.element.children) {
+      if (item.getAttribute('role') === 'separator') {
+        groups.push([]);
+      } else {
+        const label = item.getAttribute('aria-label') ?? item.querySelector('button')?.getAttribute('aria-label');
+        groups.at(-1)?.push(label ?? '');
+      }
+    }
+    expect(groups[3]).toStrictEqual(['行政区边界', '图例', '统计']);
+    const entry = button(wrapper, '统计');
+    const scope = () => {
+      const line = wrapper.find('[data-industry-stats] p');
+      return line.exists() ? line.text() : null;
+    };
+    expect(requested).toStrictEqual([]);
+
+    await entry.trigger('click');
+    expect(shownPanels(wrapper)).toStrictEqual(['industry-stats']);
+    expect(entry.attributes('aria-pressed')).toBe('true');
+    await vi.waitFor(() => expect(scope()).toBe('江苏省 · 2025'));
+    expect(requested).toStrictEqual(['320000']);
+
+    // 在区划定位里选南京：统计标签切到后面，换成南京的范围；再点入口切回来
+    await button(wrapper, '区划定位').trigger('click');
+    await button(wrapper, '南京').trigger('click');
+    await vi.waitFor(() => expect(requested).toStrictEqual(['320000', '320100']));
+    await entry.trigger('click');
+    expect(shownPanels(wrapper)).toStrictEqual(['industry-stats']);
+    await vi.waitFor(() => expect(scope()).toBe('南京市 · 2025'));
+
+    // 关掉统计标签以后（切回区划定位）换区划不查；再打开查当前的区划
+    await button(wrapper, '关闭统计').trigger('click');
+    expect(wrapper.find('[data-industry-stats]').exists()).toBe(false);
+    expect(entry.attributes('aria-pressed')).toBe('false');
+    expect(shownPanels(wrapper)).toStrictEqual(['region-locate']);
+    await button(wrapper, '玄武区').trigger('click');
+    await settle();
+    expect(requested).toStrictEqual(['320000', '320100']);
+    await entry.trigger('click');
+    await vi.waitFor(() => expect(scope()).toBe('南京市 / 玄武区 · 2025'));
+    expect(requested).toStrictEqual(['320000', '320100', '320102']);
+  });
+
+  it('业务组 12 个按钮排成一列要 797 高的地图区域，矮一点就分成两列', async () => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+    const { wrapper } = await readyPage();
+    const page = wrapper.get<HTMLElement>('[data-map-page]').element;
+    const toolsWidth = () => page.style.getPropertyValue('--map-tools-width');
+    const toolbar = wrapper.get('[role="toolbar"][aria-orientation="vertical"]');
+    expect(toolbar.findAll('button')).toHaveLength(12);
+
+    await resizePage(wrapper, 1440, 797);
+    expect(toolsWidth()).toBe('40px');
+    await resizePage(wrapper, 1440, 796);
+    expect(toolsWidth()).toBe('72px');
   });
 
   it('区划裁剪：选中南京后，点在遮罩上不识别、关闭结果，点在南京里照常（ADR 0051）', async () => {

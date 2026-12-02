@@ -16,6 +16,7 @@ export type ToolbarActionId =
   | 'feature-search'
   | 'boundaries'
   | 'legend'
+  | 'industry-stats'
   | 'print';
 
 export type ToolbarItemId = ToolbarToolId | ToolbarActionId;
@@ -46,6 +47,8 @@ export const TOOLBAR_ACTIONS: Readonly<Record<ToolbarActionId, ToolbarItem>> = {
   // "行政区"三个字不拆开
   boundaries: { label: '行政区边界', icon: 'map-boundaries', lines: ['行政区', '边界'] },
   legend: { label: '图例', icon: 'map-legend' },
+  // 产业统计：按选中的区划汇总产业用地、企业和建筑
+  'industry-stats': { label: '统计', icon: 'map-statistics' },
   // 当前视角导出成图片（ADR 0174）
   print: { label: '地图打印', icon: 'map-print' }
 };

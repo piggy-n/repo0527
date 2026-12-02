@@ -230,6 +230,41 @@ test('现状底图的要素搜索：定位组的"搜索"打开功能标签，没
   await expect(panel).toHaveCount(0);
 });
 
+// 冒烟的构建不开 Mock，统计接口由用例给出；换区划、各种状态由页面和面板的测试覆盖
+test('现状底图的产业统计：显示辅助组的"统计"打开功能标签，没选区划时统计全省，再点关闭', async ({ page }) => {
+  const requested: string[] = [];
+  await page.route(
+    url => url.pathname === '/backend/api/statistics/industry-space',
+    async route => {
+      const xzqdm = new URL(route.request().url()).searchParams.get('xzqdm') ?? '';
+      requested.push(xzqdm);
+      const data = {
+        year: 2025,
+        xzqdm,
+        parcels: { count: 3, area: 45_000 },
+        enterprises: null,
+        buildings: null,
+        industries: [{ name: '纺织业', parcels: 3, area: 45_000, enterprises: 0 }],
+        spaces: []
+      };
+      await route.fulfill({ json: { code: 200, data } });
+    }
+  );
+  await page.goto('/login');
+  await login(page);
+  await readyMap(page);
+  const entry = page.getByRole('button', { name: '统计', exact: true });
+  await entry.click();
+  const panel = page.getByRole('tabpanel', { name: '统计', exact: true });
+  await expect(panel).toBeVisible();
+  await expect(entry).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel).toContainText('江苏省 · 2025');
+  await expect(panel).toContainText('纺织业');
+  expect(requested).toEqual(['320000']);
+  await entry.click();
+  await expect(panel).toHaveCount(0);
+});
+
 for (const prefix of ['LoginPage', 'CurrentMapPage', 'map-runtime']) {
   test(`${prefix} 加载失败只显示一份提示，重复失败后可刷新恢复`, async ({ context, page }) => {
     let blocked = true;

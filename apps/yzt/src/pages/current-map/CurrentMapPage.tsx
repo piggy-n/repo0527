@@ -5,6 +5,7 @@ import { BoxSelectOverlay, MeasureOverlay, useMeasure } from '@mx/map-tools';
 import { computed, defineComponent, KeepAlive, ref, shallowRef, watch } from 'vue';
 import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
 import { FeatureSearchPanel } from '@/features/resource-map/components/FeatureSearchPanel';
+import { IndustryStatsPanel } from '@/features/resource-map/components/IndustryStatsPanel';
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
@@ -72,24 +73,33 @@ import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
 
 // 功能标签、独立详情和底图分开管理，功能与详情同列上下排列（ADR 0070）
-const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate', 'feature-search'] as const;
+const FUNCTION_PANELS = [
+  'boundaries',
+  'legend',
+  'region-locate',
+  'coordinate-locate',
+  'feature-search',
+  'industry-stats'
+] as const;
 const PANEL_LABELS = {
   'region-locate': '区划定位',
   'coordinate-locate': '坐标定位',
   'feature-search': '搜索',
   boundaries: '行政区边界',
   legend: '图例',
+  'industry-stats': '统计',
   basemap: '底图'
 };
 
 type FunctionPanel = (typeof FUNCTION_PANELS)[number];
 
-// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）；要素搜索在定位组（用户 2026-12-01）
+// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）；要素搜索在定位组（用户 2026-12-01）；
+// 产业统计在显示辅助组的最后
 const TOOLBAR_GROUPS = [
   ['browse', 'feature-pick'],
   ['measure-distance', 'measure-area'],
   ['region-locate', 'coordinate-locate', 'feature-search'],
-  ['boundaries', 'legend'],
+  ['boundaries', 'legend', 'industry-stats'],
   ['print'],
   ['clear']
 ] as const;
@@ -454,6 +464,7 @@ export const CurrentMapPage = defineComponent({
       'feature-search': () => toggleFunction('feature-search'),
       boundaries: () => toggleFunction('boundaries'),
       legend: () => toggleFunction('legend'),
+      'industry-stats': () => toggleFunction('industry-stats'),
       print: () => sides.activate('right')
     };
     // 当前显示用浅底，后台标签只标主色；左右让出或收起后不显示为当前面板；打印的浮层开着时打印按下
@@ -602,6 +613,10 @@ export const CurrentMapPage = defineComponent({
                         selectedKey={pickedKey.value}
                         onOpen={openSearchResult}
                       />
+                    ],
+                    // 产业统计：范围只跟选中的区划，没选时全省；标签打开着（挂载）才查
+                    'industry-stats': () => [
+                      <IndustryStatsPanel region={region.state.value.selected?.code ?? null} />
                     ]
                   }}
                 </MapPanelGroup>
