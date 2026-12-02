@@ -11,6 +11,7 @@ import { CLASS_FIELD } from '../filter-fields';
 import { EMPTY_RESOURCE_LAYERS, validateCatalog } from '../resource-layers';
 import type { ResourceSymbolOverride } from '../resource-symbols';
 import type { SymbolOverride } from '../symbols';
+import { normalizeColor, paintValueOf } from '../test-expression';
 import { STATUS_CODE } from '../test-filter-fields';
 import { type ResourceLayersOptions, useResourceLayers } from './useResourceLayers';
 
@@ -23,6 +24,13 @@ vi.mock('../filter-fields', async importOriginal => {
     ...actual,
     filterFieldsOf: (code: string) => (code === fields.STATUS_CODE ? statusFields : actual.filterFieldsOf(code))
   };
+});
+
+// 测试里登记的叠加项：test_overlaid_point 有改色"停用"和小标"重点"（test-overlays.ts），别的资源都没有
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { GREYED, STARRED, testOverlaysOf } = await import('../test-overlays');
+  return { ...actual, valueOverlaysOf: testOverlaysOf({ test_overlaid_point: [GREYED, STARRED] }) };
 });
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
@@ -581,5 +589,40 @@ describe('useResourceLayers：要素过滤（ADR 0173）', () => {
 
     expect(filterIn('2d')).toBe(NO_FILTER);
     expect(filterIn('3d')).toStrictEqual({ state: ['正常'] });
+  });
+});
+
+// 登记表里有改色、小标的点（文件开头的 vi.mock），画在地图上
+async function overlaidPoint() {
+  const ctx = setup();
+  ctx.catalog.value = catalogOf(DLTB, layer('test_overlaid_point', 'Point', 2026));
+  await nextTick();
+  ctx.owner.add(['test_overlaid_point']);
+  return ctx;
+}
+
+describe('useResourceLayers：点的叠加项接进点选和选中高亮', () => {
+  it('点选（pointMark）：小标图层上查到的要素给出画在右上角的小标，主图层上的照旧是点本身', async () => {
+    using ctx = await overlaidPoint();
+    const markOf = ctx.owner.pointMark('test_overlaid_point', 16);
+
+    // M 档的点在 16 级半径 6、描边 1
+    expect(markOf?.({ tags: '重点' }, 'starred')).toStrictEqual({
+      shape: 'star',
+      iconSize: 1.25,
+      strokeWidth: 1,
+      offset: [7, -7]
+    });
+    expect(markOf?.({ tags: '重点' })).toStrictEqual({ shape: 'circle', iconSize: 1.5, strokeWidth: 1 });
+  });
+
+  it('选中高亮（pointHighlight）：命中改色的点仍是改过的颜色，别的点是资源的颜色', async () => {
+    using ctx = await overlaidPoint();
+    const highlight = ctx.owner.pointHighlight('test_overlaid_point')?.('#f5222d');
+    const iconColor = (properties: Record<string, string>) =>
+      String(paintValueOf('symbol', 'icon-color', highlight?.paint['icon-color'], properties));
+
+    expect(iconColor({ status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(iconColor({ status: '正常' })).not.toBe(normalizeColor('#9AA0A6'));
   });
 });
