@@ -30,7 +30,7 @@ export const resourceMapKeys = {
   related: (layerCode: string, field: string, guid: string) =>
     [...resourceMapKeys.all, 'related', layerCode, field, guid] as const,
   industryStats: (xzqdm: string) => [...resourceMapKeys.all, 'industry-stats', xzqdm] as const,
-  search:(layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
+  search: (layerCode: string, conditions: string) => [...resourceMapKeys.all, 'search', layerCode, conditions] as const
 };
 
 interface CatalogSources {
