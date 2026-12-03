@@ -57,6 +57,8 @@ export interface RenderedClassesInput extends PrintLegendInput {
   readonly size: { readonly width: number; readonly height: number };
   /** 区划裁剪的范围：只算范围里的要素（同点选、框选，ADR 0051）；没有时为 null */
   readonly scope: RegionScope | null;
+  /** 三维里拉伸的面（拥有者的 extrudedInScene）：按立体形状查到，足迹在画面以外、楼身露出来的也算，只看足迹在不在区划里 */
+  readonly extruded?: (code: string) => boolean;
 }
 
 // 外包框的四角，首尾相接
@@ -95,6 +97,12 @@ function scopeInView(
   const whole = boxRing(bbox(scope)).every(corner => booleanPointInPolygon(corner, screen));
   return whole ? scope : clipToScope(screen, scope);
 }
+
+// 要素的几何和范围相交；没有范围时都算
+const within =
+  (bounds: RegionScope | null) =>
+  ({ geometry }: RenderedFeature): boolean =>
+    bounds === null || (geometry !== undefined && intersectsScope(geometry, bounds));
 
 // 点的改色：叠加项的 id 和要素命不命中，按登记的先后
 interface DrawnTint {
@@ -147,7 +155,8 @@ function drawnOf(
 
 /**
  * 整屏查一次各资源画出来的要素，求出取值和画出来的叠加项。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
- * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停。点的改色按命中条件认，命中的点不算它的取值
+ * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停（三维里拉伸的面和整个区划求交，同框选）。点的改色按命中条件认，
+ * 命中的点不算它的取值
  */
 export function renderedLegend({
   view,
@@ -157,6 +166,7 @@ export function renderedLegend({
   zoom,
   size,
   scope,
+  extruded = () => false,
   overlaysOf = valueOverlaysOf
 }: RenderedClassesInput): RenderedLegend {
   const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
@@ -170,10 +180,10 @@ export function renderedLegend({
   if (scope && !area) {
     return { classes, overlays };
   }
-  const inside = ({ geometry }: RenderedFeature) =>
-    area === null || (geometry !== undefined && intersectsScope(geometry, area));
+  const [inView, inScope] = [within(area), within(scope)];
   for (const { target, features } of queried) {
     const { resource } = target;
+    const inside = extruded(resource.code) ? inScope : inView;
     const tints = overlaysOf(resource.code)
       .filter(overlay => drawsTint(resource.geometry, overlay))
       .map(overlay => ({ id: overlay.id, matches: overlayMatcher(overlay) }));

@@ -533,7 +533,8 @@ function screenBounds(area: RegionScope, project: (lngLat: LngLat) => ScreenPoin
  * 查后端的资源用加权估数；只用渲染要素的按有效 guid 计数，为 0 时跳过。遇到渲染要素的结果、超过估数的上限
  * 或范围太复杂时停下。有区划范围时（ADR 0051 第 3 节）：框先和区划求交，框整个在区划外时为 null，不识别；
  * 渲染要素只留和求交范围相交的，估数只数求交范围在屏幕上的外包框里的。三维里框的四角只打地面，落在模型上时取模型后面的
- * 地面，和渲染要素查的是同一块（ADR 0157）
+ * 地面，和渲染要素查的是同一块（ADR 0157）。三维里拉伸的面（extruded 认可的）按立体形状查到，楼身在框里、足迹在框的地面
+ * 以外的也是框里的楼，只看足迹和整个区划相不相交
  */
 export function planBox(
   targets: readonly PickResource[],
@@ -546,14 +547,16 @@ export function planBox(
   box: ScreenBox,
   zoom: number,
   view: Pick<ToolView, 'kind' | 'pick' | 'project' | 'queryRendered'>,
-  scope: RegionScope | null
+  scope: RegionScope | null,
+  extruded?: (target: PickResource) => boolean
 ): BoxTask[] | null;
 export function planBox(
   targets: readonly PickResource[],
   box: ScreenBox,
   zoom: number,
   view: Pick<ToolView, 'kind' | 'pick' | 'project' | 'queryRendered'>,
-  scope: RegionScope | null = null
+  scope: RegionScope | null = null,
+  extruded: (target: PickResource) => boolean = () => false
 ): BoxTask[] | null {
   const pick = groundPicker(view);
   const polygon = screenBoxPolygon(box, pick);
@@ -590,7 +593,8 @@ export function planBox(
     const rendered = view
       .queryRendered(box, { sources, withGeometry: area !== null || points })
       .filter(({ layerId }) => !isLabelLayer(layerId) && overlayIdOfLayer(code, layerId) === null);
-    const features = withinScope(points ? pointsInBox(rendered, box, lngLat => view.project(lngLat)) : rendered, area);
+    const inBox = points ? pointsInBox(rendered, box, lngLat => view.project(lngLat)) : rendered;
+    const features = withinScope(inBox, extruded(target) ? scope : area);
     const count = new Set(features.flatMap(({ properties: { guid } }) => (isFeatureGuid(guid) ? [guid] : []))).size;
     if (count > BOX_ESTIMATE_LIMIT) {
       tasks.push({ kind: 'too-many', target, estimate: count });

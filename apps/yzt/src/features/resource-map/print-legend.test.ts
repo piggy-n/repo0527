@@ -279,6 +279,17 @@ describe('renderedLegend', () => {
     expect(queries.every(({ options }) => options.withGeometry)).toBe(true);
   });
 
+  it('三维里拉伸的面（extruded 认可的）：足迹在画面下沿以外、楼身露出来的楼只看在不在区划里', () => {
+    // 区划北纬 29～31，一半在画面（北纬 30～35）下面；地块的足迹在画面下面、区划里面
+    const { view } = fakeView({ 'resources-bgdc_dltb': [parcel('0101', 118.5, 29.5)] });
+    const scope = square(118, 29, 2);
+
+    expect(renderedClasses({ ...INPUT, view, zoom: 12, scope })).toStrictEqual(new Map());
+    expect(renderedClasses({ ...INPUT, view, zoom: 12, scope, extruded: code => code === 'bgdc_dltb' })).toStrictEqual(
+      new Map([['bgdc_dltb', new Set(['0101'])]])
+    );
+  });
+
   it('区划整个在画面里时不裁区划（精确裁剪整个区划要近 200 毫秒），要素直接和区划求交', () => {
     const { view } = fakeView({
       'resources-bgdc_dltb': [

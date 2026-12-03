@@ -16,7 +16,7 @@ import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { buildCatalog } from '@/features/resource-map/catalog';
 import { extrusionHeight } from '@/features/resource-map/extrusion';
-import { drawnResource, type IdentifyTask, planIdentify } from '@/features/resource-map/feature-query';
+import { drawnResource, type IdentifyTask, planBox, planIdentify } from '@/features/resource-map/feature-query';
 import { paletteColor } from '@/features/resource-map/palette';
 import {
   EMPTY_RESOURCE_LAYERS,
@@ -408,6 +408,23 @@ describe('三维里拉伸的面（fill-extrusion）', () => {
 
     expect(identify(ctx, point, SHORT_ONLY, true)).toStrictEqual([]);
     expect(guidsOf(identify(ctx, point, SHORT_ONLY, false))).toStrictEqual([SHORT.guid]);
+  });
+
+  it('框选只框住高楼的楼身、不框它的足迹：区划包住所有楼时结果和没有区划时一样，高楼在里面', async () => {
+    using ctx = setup(groupOf(true));
+    await ctx.loaded;
+    // 高楼足迹的上沿（离相机远的一边），框取在它上面 5～50 像素，框的地面不碰足迹
+    const { x, y } = screenOf(ctx.map, { east: TALL.east, north: TALL.north + 15 });
+    const box = { from: { x: x - 8, y: y - 50 }, to: { x: x + 8, y: y - 5 } };
+    const [wall] = await pixelsAt(ctx.map, [{ x, y: y - 27.5 }]);
+    const boxed = (scope: RegionScope | null) =>
+      (planBox([TARGET], box, 16, ctx.view, scope, () => true) ?? []).flatMap(task =>
+        task.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : []
+      );
+
+    expect(compare(required(wall, '框中心的像素'), EXTRUDED_COLORS.a).hue).toBeLessThanOrEqual(10);
+    expect(boxed(null)).toContain(TALL.guid);
+    expect(boxed(square(0, 0, 2000))).toStrictEqual(boxed(null));
   });
 
   it('点到模型、楼排在模型下面时查模型脚下：取足迹包含命中点的矮楼，不取去脚下的视线上挡在前面的高楼', async () => {
