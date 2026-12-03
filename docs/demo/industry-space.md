@@ -39,7 +39,7 @@
 
 - 产业类型里有脏数据："制造业""专业设备制造业""纺织、服装服饰业""战略性新兴产业"，原样列出
 - 属性查询接口 `/api/query/attr/page` 的中文条件正常：按 UTF-8 编码（axios 的写法）`"status" = '在用'` 是 243 条、`"type" LIKE '%汽车%'` 是 40 条，直连 18010 和经 5173 的 nginx 一样；只有 GBK 编码是 0 条。2026-11-30 记的"中文条件一律查不到"是探查脚本的编码不对（2026-12-01 复测更正）
-- 2026-12-01 晚上起，不带 token 的请求都回 401"用户未登录"（瓦片、资源树、`attr/page`、`scope/geojson`），2026-12-02 复查仍是：企业点、单体建筑的生成工具重跑要等它恢复或改成带 token；第三批第 12 步起 demo 模式的预览拦下登录、资源树和产业面（见"单体建筑的登记"）
+- 2026-12-01 晚上起，不带 token 的请求都回 401"用户未登录"（瓦片、资源树、`attr/page`、`scope/geojson`），用户 2026-12-02 确认是有意收紧的，不会恢复：企业点、单体建筑的生成工具要重跑得改成带 token，由用户在自己的终端运行；第三批第 12 步起 demo 模式的预览拦下登录、资源树和产业面（见"单体建筑的登记"）
 
 ## 按推荐方案先做的决定
 
@@ -370,7 +370,7 @@
 - 三维的楼：真实楼群的拉伸观感，顶盖 1.5 米的红色在楼群里显不显（只在软件渲染下截过）
 - 挂接汇总：三行的样子，加载中只有转圈，失败时三行"-"和红色提示"…加载失败：原因""重试"；产业面没有楼时"建筑总面积"写"-"，同一块的"0 栋""0%"写 0（第 12 项的异议）；建筑密度大于 1 照写（3 块，最大 121.7%），地块没有占地面积时写"-"
 - 统计面板：整体；构成每类两行；换区划时遮罩的转圈在整块内容的正中，内容长时可能在滚动区外（同要素搜索）；仓储的青色 `#16B3B3` 在白底上对比低（2.5，靠旁边的文字）；企业一格只有一行数、下面留空
-- "统计"的入口：手写的 `chart-bar` 图标，位置在显示辅助组最后，两列时单独一行的左边
+- "统计"的入口：Tabler 3.49.0 的 `chart-bar`（中间一根最高），位置在显示辅助组最后，两列时单独一行的左边
 - 手机宽度：390 × 844 的业务组从一列变成两列，统计面板 222 宽；360 宽时 192，概况的数和单位折行、行业名称多数被省略
 - 内网产物（不开 Mock）也有"统计"标签，打开就是"统计失败"（第 23 项的异议）
 - demo 模式下二三维各一套图层，切到三维要再加入一次资源（`VITE_LAYERS_PER_DIMENSION`，ADR 0169），演示时要知道
@@ -419,7 +419,6 @@
 - 真实后端：建筑的字段名大小写、`cya_guid` 的判法、`attr/page` 按非 guid 字段等值查和一页 1000 条、统计接口是否照契约做，统计按几何和后端按属性的差别
 - `vite build --mode demo` 的产物部署到 180:5173，数据的下载耗时
 - 统计面板的布局测试没有普惠体（用后备字体量，`/dev/map-ui` 的截图有）；没量 240、280 宽
-- Tabler 3.49.0 `chart-bar` 的原样路径没核对
 - 模型层紧挨在楼下面（查漏一-13）
 
 ### 挑到 `main` 时
@@ -439,7 +438,7 @@
   - 第 7 步 `ba27f4cd`：`style-registry.ts` 的 `BUILDING_*` 常量和单体建筑一行，`detail-fields.ts` 单体建筑一行，`detail-fields.test.ts` 的 `BUILDING_PROPERTIES`、`PROBED` 一行和用例标题，`style-registry.test.ts` 的 `RULE_CODES`、`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`、`tile-check.test.ts` 的 55，`/dev/map-ui` 的 `samples.ts`、`sample-details.ts`，`current-map-reference.md` 的样例说明
   - 第 10 步 `70f38e3b`：`style-registry.ts` 的 `BUILDING_EXTRUSION` 和单体建筑一行的 `extrusion`
   - 第 12 步 `bbbbe3b0`：`detail-fields.ts` 产业面一行的 `related` 和 `hidden` 行末的逗号，`sample-details.ts` 的产业面样例，`current-map-reference.md` 的样例说明
-  - 第 15 步 `3d4a764a` 整个不挑：`toolbar-items.ts`、`CurrentMapPage.tsx`、`map-page-layout.ts`、`MapPanelGroup.module.scss` 的注释、图标 `map-statistics.svg` 和 `icons.json`、它们的测试和冒烟，`.claude/rules/map.md`、`map-overview.md`、`shared-map.md`、`page-layout.md`、`ui-workflow.md`、`icons.md`；`main` 要"统计"标签时另做通用的接线，加开关（第 23 项的异议）
+  - 第 15 步 `3d4a764a` 和之后把图标换成 Tabler 原文件的 `demo:` 提交整个不挑：`toolbar-items.ts`、`CurrentMapPage.tsx`、`map-page-layout.ts`、`MapPanelGroup.module.scss` 的注释、图标 `map-statistics.svg` 和 `icons.json`、它们的测试和冒烟，`.claude/rules/map.md`、`map-overview.md`、`shared-map.md`、`page-layout.md`、`ui-workflow.md`、`icons.md`；`main` 要"统计"标签时另做通用的接线，加开关（第 23 项的异议）
   - 第 6 步 `c7ee4ac6` 改的 `docs/config/env.md`、`shared-map.md`、`map-runtime-provider.ts` 的注释，是第二批演示提交写过的行
   - 以后通用的提交不接在这些行上
 - 上面"已知不足"里通用能力的几条，挑过去时写进 `docs/backlog.md`。这个分支不改 `backlog.md`：定期把 `main` 合进来，改了会冲突，演示的待办都在这份文档里
@@ -628,7 +627,8 @@ Mock 的统计接口（第 14 步）按第 16、17 项的口径算，应得的�
 - 测试：`CurrentMapPage.test` 两条（显示辅助组的入口、全省、在区划定位里选南京后换成南京、关掉标签后换区划不查、再打开查玄武区；业务组 12 个按钮、797 高是一列、796 是两列），`map-page-layout.test`、`MapPanelGroup.browser.test`（六个标签三行）、冒烟 `application.spec.ts` 一条
 - demo 模式的开发服务器上走了一遍（截图在 worktree 的 `local/demo-shots/batch3-page-*.png`，拦截办法同第 12 步：登录、资源树、产业面的瓦片和查询由截图脚本给出，单体建筑、企业点、统计由页面里的 Mock 回答）：加入产业面、单体建筑，图例里单体建筑是地上层数四档加"没有值"；点楼最多的那块地是 93 栋、170,123 平方米、62.1%；统计全省、无锡市、新吴区、宿迁市的概况和"统计应得的数"一致，南京市是"没有产业用地"；第一次统计约 0.3 秒（本机、本地文件）；1440 宽时面板 320、内容 288，没有横向溢出
 - 手机宽度：左边收起的资源面板竖条还在，工具栏两列时统计面板比设计说的 294 / 264 窄：390 × 844 是 222（内容 190），360 × 780 是 192（内容 160）；不横向溢出，但概况的格子变窄，360 宽时"1,233 / 家""731.3 / 万平方米"折成两行，行业名称多数被省略（`batch3-page-stats-phone-*.png`），待用户看
-- 和设计的不同：图标没有下载 Tabler 的文件（本机没有 `@tabler/icons`，下载要先问用户），按 `chart-bar` 的样子手写三根柱（左低右高）和底线，交给 `pnpm icons` 规范化；设计说的"worktree 先放字体"不用做（这个 worktree 已有字体）；冒烟没有 `current-map` 这个文件，跑的是 `application`、`map-print`、`request-popover`
+- 图标：第 15 步先照 `chart-bar` 的样子手写（左低右高），用户 2026-12-02 同意下载后换成 jsDelivr 上 `@tabler/icons@3.49.0` 的 `icons/outline/chart-bar.svg` 原文件（中间最高、右边次之），描边改 1.5，交给 `pnpm icons` 规范化
+- 和设计的不同：设计说的"worktree 先放字体"不用做（这个 worktree 已有字体）；冒烟没有 `current-map` 这个文件，跑的是 `application`、`map-print`、`request-popover`
 
 ## 要提给后端的
 
@@ -644,4 +644,3 @@ Mock 的统计接口（第 14 步）按第 16、17 项的口径算，应得的�
 - 每栋楼写上所在产业图斑的 guid（建议 `cya_guid`），按楼的不可达极点落在哪块地判，压在两块地上的约 3%；`attr/page` 按它等值查要快（加索引），一页能取 1000 条（前端取不全时报错，不算半份）
 - `cydc_` 前缀的资源能不能用 `attr/page`、`scope/geojson` 按 guid 查：现在能查详情的前缀只有 `bgdc_`、`csxhjctb_`
 - 设计时有一次实测"城区内房屋建筑面层 2021 年在资源树里、`attr/page` 是 0 条"，没有复测
-- 2026-12-01 晚上起不带 token 的瓦片、资源树、`attr/page`、`scope/geojson` 都回 401，是不是有意收紧的（见"180 上的数据"）
