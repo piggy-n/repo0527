@@ -71,11 +71,32 @@ const SEARCHABLE = vi.hoisted(() => ({
     search: { name: 'name' }
   }
 }));
+// 挂接汇总的用例：打开时给地类图斑登记挂接的村级调查区界线（只数条数），关着时照真实的登记
+const RELATED = vi.hoisted(() => ({
+  on: false,
+  code: 'bgdc_dltb',
+  spec: {
+    title: ['dlmc'],
+    category: [],
+    fields: [{ field: 'dlmc', label: '地类名称' }],
+    related: {
+      code: 'bgdc_cjdcqjx',
+      key: 'parent_guid',
+      after: 'dlmc',
+      rows: [{ kind: 'count', label: '子要素数量', unit: '条' }]
+    }
+  }
+}));
 vi.mock('@/features/resource-map/detail-fields', async importOriginal => {
   const actual = await importOriginal<typeof import('@/features/resource-map/detail-fields')>();
   return {
     ...actual,
-    detailSpecOf: (code: string) => (code === SEARCHABLE.code ? SEARCHABLE.spec : actual.detailSpecOf(code))
+    detailSpecOf: (code: string) => {
+      if (code === SEARCHABLE.code) {
+        return SEARCHABLE.spec;
+      }
+      return RELATED.on && code === RELATED.code ? RELATED.spec : actual.detailSpecOf(code);
+    }
   };
 });
 
@@ -1804,6 +1825,55 @@ describe('CurrentMapPage', () => {
 
     await button(wrapper, '移动').trigger('click');
     expect(wrapper.find('[data-feature-detail-panel]').exists()).toBe(false);
+  });
+
+  it('挂接的汇总：登记了挂接的资源，详情里按编号汇总的行接在登记的字段后面（页面把拥有者交给详情窗口）', async () => {
+    const guid = 'a'.repeat(32);
+    const square: Polygon = {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [119, 32],
+          [119.01, 32],
+          [119.01, 32.01],
+          [119, 32]
+        ]
+      ]
+    };
+    // 按 guid 查的是详情，其余是挂接的记录：三条
+    const linked: string[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        const conditions = new URL(request.url).searchParams.get('conditions') ?? '';
+        if (conditions.startsWith('"guid"')) {
+          return HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田' }] });
+        }
+        linked.push(conditions);
+        const list = ['b', 'c', 'd'].map(digit => ({ guid: digit.repeat(32), parent_guid: guid }));
+        return HttpResponse.json({ total: list.length, list });
+      }),
+      mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
+    );
+    RELATED.on = true;
+    try {
+      const { wrapper, map } = await readyPage();
+      await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
+      const layer = { id: 'resources-bgdc_dltb' };
+      map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
+      map.moveTo([119, 32], 15, {});
+
+      await button(wrapper, '点/框选').trigger('click');
+      map.mouse('click', 200, 150);
+      await nextTick();
+
+      const detail = () => wrapper.get('[data-feature-detail-panel]').text();
+      await vi.waitFor(() => expect(detail()).toContain('子要素数量'));
+      await vi.waitFor(() => expect(detail()).toContain('3 条'));
+      expect(detail().indexOf('地类名称')).toBeLessThan(detail().indexOf('子要素数量'));
+      expect(linked).toStrictEqual([`"parent_guid" = '${guid}'`]);
+    } finally {
+      RELATED.on = false;
+    }
   });
 
   it('资源的标注（ADR 0160）：标注在选中高亮之上、注记之下，查询详情里的要素在资源的标注里滤掉、在上面一组加强', async () => {
