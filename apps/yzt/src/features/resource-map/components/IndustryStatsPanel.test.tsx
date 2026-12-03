@@ -3,6 +3,7 @@ import { mount } from '@vue/test-utils';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { nextTick } from 'vue';
 import { IndustryStatsPanel } from './IndustryStatsPanel';
 
 const server = setupServer();
@@ -110,5 +111,26 @@ describe('IndustryStatsPanel', () => {
     await wrapper.get('[data-notice=error] button').trigger('click');
     await vi.waitFor(() => expect(scopeOf(wrapper)).toBe('南京市 / 玄武区 · 2025'));
     expect(wrapper.find('[data-notice]').exists()).toBe(false);
+  });
+
+  it('新区划失败后重试：重试期间也不拿上一个区划的数占位，又失败时回到提示', async () => {
+    const held = new Set<string>();
+    const { requested, release } = mockStats({ failing: new Set(['320102']), held });
+    const wrapper = mountPanel('320100');
+    await vi.waitFor(() => expect(scopeOf(wrapper)).toBe('南京市 · 2025'));
+    await wrapper.setProps({ region: '320102' });
+    await vi.waitFor(() => expect(wrapper.find('[data-notice=error]').exists()).toBe(true));
+
+    held.add('320102');
+    await wrapper.get('[data-notice=error] button').trigger('click');
+    await vi.waitFor(() => expect(requested).toStrictEqual(['320100', '320102', '320102']));
+    await nextTick();
+
+    expect(scopeOf(wrapper)).toBeNull();
+    expect(wrapper.text()).not.toContain('纺织业');
+
+    release();
+    await vi.waitFor(() => expect(wrapper.find('[data-notice=error]').exists()).toBe(true));
+    expect(scopeOf(wrapper)).toBeNull();
   });
 });

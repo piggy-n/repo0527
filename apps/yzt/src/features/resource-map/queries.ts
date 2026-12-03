@@ -1,10 +1,10 @@
 import {
   type InfiniteData,
-  keepPreviousData,
   type Query,
   skipToken,
   useInfiniteQuery,
-  useQuery
+  useQuery,
+  useQueryClient
 } from '@tanstack/vue-query';
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import {
@@ -20,6 +20,7 @@ import {
 } from './api';
 import { buildCatalog } from './catalog';
 import { FILTER_SCAN_PAGES } from './feature-query';
+import type { IndustryStats } from './industry-stats';
 import type { ResourceMinZooms } from './min-zooms';
 
 /** 资源图层的 query key 只在这里拼 */
@@ -126,17 +127,23 @@ export function useRelatedRecordsQuery(related: MaybeRefOrGetter<RelatedKey | nu
 }
 
 /**
- * 产业统计：按区划代码缓存，查询从挂载起（统计标签打开时）。换区划时上一个区划的结果留作占位；
- * 数据里回显的 xzqdm 就是它属于哪个区划（fetchIndustryStats 核对过），面板按它分辨，不另外标 key
+ * 产业统计：按区划代码缓存，查询从挂载起（统计标签打开时）。换区划时上一个区划的结果留作占位，这个区划失败过、
+ * 又没有数据时不占位；数据里回显的 xzqdm 就是它属于哪个区划（fetchIndustryStats 核对过），面板按它分辨，不另外标 key
  */
 export function useIndustryStatsQuery(xzqdm: MaybeRefOrGetter<string>) {
+  const queryClient = useQueryClient();
   return useQuery(
     computed(() => {
       const code = toValue(xzqdm);
+      const queryKey = resourceMapKeys.industryStats(code);
       return {
-        queryKey: resourceMapKeys.industryStats(code),
+        queryKey,
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchIndustryStats(code, signal),
-        placeholderData: keepPreviousData
+        // 重试失败过的区划时不拿别的区划占位，否则失败提示换成上一个区划的数（同 resource-management 的分页）
+        placeholderData: (previous: IndustryStats | undefined) => {
+          const state = queryClient.getQueryState(queryKey);
+          return state && state.data === undefined && state.errorUpdatedAt > 0 ? undefined : previous;
+        }
       };
     })
   );

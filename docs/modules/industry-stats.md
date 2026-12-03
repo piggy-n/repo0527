@@ -45,7 +45,7 @@ features/resource-map/
 
 ## 查询和状态
 
-- key 是 `resourceMapKeys.industryStats(xzqdm)`；换区划时上一个区划的结果留作占位（`keepPreviousData`）
+- key 是 `resourceMapKeys.industryStats(xzqdm)`；换区划时上一个区划的结果留作占位，这个区划失败过、又没有数据时不占位（重试期间转圈，不把失败提示换成上一个区划的数；同 resource-management 的分页）
 - 数据属于哪个区划看它回显的 `xzqdm`（`fetchIndustryStats` 核对过），不看是否在查（`industryStatsState`）：
   - 回显的就是要查的：照常显示，后台刷新、刷新失败都不出遮罩
   - 回显的是别的区划（换区划后的占位）：显示它，范围行写的也是它，标为忙（`aria-busy`），300 毫秒后出遮罩
@@ -73,5 +73,5 @@ features/resource-map/
 
 - `industry-stats.test.ts`：schema、状态、排行、前 10、构成、密度（面积为 0 时"-"）、格式
 - `api.test.ts`、`queries.test.tsx`：MSW 下的请求、回显核对、不弹全局提示、换区划时的占位
-- `IndustryStatsView.test.tsx`、`IndustryStatsPanel.test.tsx`：第一次加载、换区划、失败、没有产业用地、没有企业和建筑
+- `IndustryStatsView.test.tsx`、`IndustryStatsPanel.test.tsx`：第一次加载、换区划、失败和重试期间、没有产业用地、没有企业和建筑
 - `IndustryStatsView.browser.test.tsx`：320、294、264 宽没有横向溢出，长名称省略、数不换行，构成的段按比例
