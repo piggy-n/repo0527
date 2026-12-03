@@ -349,11 +349,16 @@ describe('useIndustryStatsQuery', () => {
     }
   });
 
+  let queryClient: QueryClient;
+
   function mountStats(initial: string) {
     region.value = initial;
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    mount(StatsHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return mount(StatsHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
   }
+
+  // 缓存里这个区划的查询状态
+  const stateOf = (code: string) => queryClient.getQueryState(resourceMapKeys.industryStats(code));
 
   it('挂载就按区划代码查', async () => {
     const { requested } = mockStats();
@@ -382,6 +387,23 @@ describe('useIndustryStatsQuery', () => {
     await nextTick();
     expect(stats.data.value?.xzqdm).toBe('320102');
     expect(stats.isPlaceholderData.value).toBe(false);
+  });
+
+  // 同挂接记录的查询：看缓存里旧查询的状态，取消后立即回到 idle、不记错误；没取消的话会一直是 fetching
+  // （模拟接口一直挂着）
+  it('换区划、关掉统计时取消上一个请求，被取消的不报错', async () => {
+    server.use(mock.get('/backend/api/statistics/industry-space', () => new Promise<never>(() => {})));
+    const wrapper = mountStats('320102');
+    await vi.waitFor(() => expect(stateOf('320102')?.fetchStatus).toBe('fetching'));
+
+    region.value = '320100';
+    await vi.waitFor(() => expect(stateOf('320100')?.fetchStatus).toBe('fetching'));
+    expect(stateOf('320102')?.fetchStatus).toBe('idle');
+    expect(stateOf('320102')?.error).toBeNull();
+
+    wrapper.unmount();
+    await vi.waitFor(() => expect(stateOf('320100')?.fetchStatus).toBe('idle'));
+    expect(stateOf('320100')?.error).toBeNull();
   });
 });
 
