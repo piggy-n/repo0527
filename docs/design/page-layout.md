@@ -32,11 +32,11 @@
 
 | 令牌 | 值 | 令牌 | 值 |
 |---|---|---|---|
-| `--space-xs` | 4 | `--radius-sm` | 4 |
-| `--space-sm` | 8 | `--radius-md` | 8 |
-| `--space-md` | 12 | `--radius-lg` | 12 |
-| `--space-lg` | 16 | `--radius-xl` | 16 |
-| `--space-xl` | 24 | | |
+| `--space-xs` | 4 | `--radius-xs` | 2 |
+| `--space-sm` | 8 | `--radius-sm` | 4 |
+| `--space-md` | 12 | `--radius-md` | 8 |
+| `--space-lg` | 16 | `--radius-lg` | 12 |
+| `--space-xl` | 24 | `--radius-xl` | 16 |
 
 使用范围：
 

@@ -21,6 +21,7 @@ const TOKENS = {
   '--font-weight-semibold': '600',
   '--line-height-base': '22px',
   '--line-height-compact': '18px',
+  '--radius-xs': '2px',
   '--radius-sm': '4px',
   '--color-bg-container': '#ffffff'
 };

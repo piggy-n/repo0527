@@ -177,6 +177,7 @@ body {
 | `space-md` | `12px` | 区块标题与内容之间、筛选条件之间 |
 | `space-lg` | `16px` | 页面边距、面板之间、面板内边距、悬浮面板离地图边缘 |
 | `space-xl` | `24px` | 较大的分隔 |
+| `radius-xs` | `2px` | 10 像素左右的小色块（如统计里空间类型的色块，2026-12-02 补充） |
 | `radius-sm` | `4px` | 与 Element 的输入框、按钮一致；标签、树节点、菜单项 |
 | `radius-md` | `8px` | 面板、卡片、悬浮面板；大号输入框与按钮 |
 | `radius-lg` | `12px` | 大卡片（登录卡片） |
@@ -297,6 +298,7 @@ AI 计算的外发光和"自定义口径"（S14 前叫"模拟情景"）的颜色
   --space-md: 12px;
   --space-lg: 16px;
   --space-xl: 24px;
+  --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 8px;
   --radius-lg: 12px;
