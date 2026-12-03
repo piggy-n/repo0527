@@ -190,17 +190,17 @@ export function spaceDensities(spaces: readonly SpaceRow[]): SpaceDensity[] {
 const WHOLE = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 0 });
 const ONE_DECIMAL = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-/** 数量：千分位，如"8,737" */
+/** 数量：千分位，如"12,345" */
 export function formatCount(value: number): string {
   return WHOLE.format(value);
 }
 
-/** 平方米除以一万、一位小数、千分位：公顷和万平方米都是这个数，如"3,428.9" */
+/** 平方米除以一万、一位小数、千分位：公顷和万平方米都是这个数，如"1,234.5" */
 export function formatTenThousand(squareMeters: number): string {
   return ONE_DECIMAL.format(squareMeters / 10_000);
 }
 
-/** 比例写成百分数、一位小数，如"40.2%""121.7%"；没有时"-" */
+/** 比例写成百分数、一位小数，如"45.7%""112.5%"；没有时"-" */
 export function formatRatio(ratio: number | null): string {
   return ratio === null ? '-' : `${ONE_DECIMAL.format(ratio * 100)}%`;
 }
