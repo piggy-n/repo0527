@@ -1,4 +1,5 @@
 import { bbox } from '@turf/bbox';
+import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import type { Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import type {
   LngLat,
@@ -281,8 +282,9 @@ const groundPicker =
  * 画在模型下面的资源再看模型脚下在不在区划里（区划外的楼伸进来时跳过它们）。
  * 标注的文字画在所有资源和模型上面（ADR 0160）：先在点击位置查 labeled 认可的资源，点在文字上时结果就是最上面那条文字的要素；
  * 不在文字上时逐个资源识别，不算标注图层（容差框碰到的文字不是点到了它）。
- * 三维里拉伸的面（frontOnly 认可的）只取渲染要素里最前面的一个：渲染要素按深度从近到远，第一个是看得见的那栋，后面的被它挡住；
- * 先取再看区划，区划外的楼挡在前面时这个资源没有结果，不换成被它挡住的楼
+ * 三维里拉伸的面（frontOnly 认可的）只取一栋，先取再看区划：锚点是鼠标下的地面时取渲染要素里最前面的一个（按深度从近到远，
+ * 第一个是看得见的那栋，后面的被它挡住），区划外的楼挡在前面时这个资源没有结果，不换成被它挡住的楼；锚点是模型脚下时取足迹包含
+ * 命中点的那栋（去脚下的视线贴着地面，最前面的常是挡在脚下前面的别的楼），没有时这个资源没有结果
  */
 export function planIdentify(
   targets: readonly PickResource[],
@@ -314,10 +316,11 @@ export function planIdentify(
 ): IdentifyTask[] | null {
   const pick = groundPicker(view);
   const clicked = view.pick(point);
-  const onModel = clicked.kind === 'hit' && clicked.surface === 'model';
+  // 模型上的命中点；没点到模型时为 null
+  const modelHit = clicked.kind === 'hit' && clicked.surface === 'model' ? clicked.lngLat : null;
   // 两种锚点：模型脚下的地面（投影不到时，如在相机背后，仍用点击位置）和鼠标下的地面；没点到模型时是同一个
-  const foot: ClickAnchor = { at: (onModel && view.project(clicked.lngLat)) || point, located: clicked };
-  const ground: ClickAnchor = onModel ? { at: point, located: pick(point) } : foot;
+  const foot: ClickAnchor = { at: (modelHit && view.project(modelHit)) || point, located: clicked };
+  const ground: ClickAnchor = modelHit ? { at: point, located: pick(point) } : foot;
   const anchorOf = (target: PickResource) => (overModels(target) ? ground : foot);
   const inScope = ({ located }: ClickAnchor) =>
     !scope || (located.kind === 'hit' && scopeContains(scope, located.lngLat));
@@ -371,15 +374,19 @@ export function planIdentify(
     // 面的距离都是 0，没有范围时不用换算几何；标注图层已经在点击位置查过。叠加项的图层照样算：点在描边、承载层上，
     // 或者点在徽标上（面资源连徽标数据源一起查，点带着图斑的属性；徽标伸出了小图斑也算）也选中这个图斑，和填充按 guid 去重
     const sources = type === 'fill' ? [target.sourceId, resourceBadgeSourceId(code)] : [target.sourceId];
+    const extruded = frontOnly(target);
+    // 拉伸的面查模型脚下时，按足迹找命中点下面的那栋
+    const standing = extruded && anchorPoint === foot ? modelHit : null;
+    const withGeometry = tolerance > 0 || area !== null || standing !== null;
     const features = view
-      .queryRendered(renderedArea(anchor, tolerance), { sources, withGeometry: tolerance > 0 || area !== null })
+      .queryRendered(renderedArea(anchor, tolerance), { sources, withGeometry })
       .filter(({ layerId }) => !isLabelLayer(layerId));
     const project = (lngLat: LngLat) => view.project(lngLat);
     // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片；
     // 小标图层上的要素按到小标的距离算
     const mark = type === 'circle' ? markOf(target) : null;
-    // 三维里拉伸的面只留最前面的一个（看得见的那栋），在区划判断之前取
-    const front = frontOnly(target) ? features.slice(0, 1) : features;
+    // 三维里拉伸的面只留一栋，在区划判断之前取
+    const front = extruded ? extrusionAt(features, standing) : features;
     // 有区划时点只看点本身在不在区划里：点改大、小标离点远了，点本身可能在容差框外，离得多远由下面按画出的形状算
     const shown = withinScope(front, type === 'circle' ? scope : area);
     const candidates = renderedCandidates(target, shown, feature =>
@@ -429,6 +436,19 @@ function labelHitTask(
   }
   const candidates = renderedCandidates(target, shown, () => 0);
   return candidates.length > 0 ? { kind: 'rendered', target, candidates } : null;
+}
+
+// 拉伸的面只留的那一栋：给了模型上的命中点时取第一栋足迹包含它的（没有时一栋都不留），否则取最前面的
+function extrusionAt(features: readonly RenderedFeature[], standing: LngLat | null): readonly RenderedFeature[] {
+  if (!standing) {
+    return features.slice(0, 1);
+  }
+  const under = features.find(
+    ({ geometry }) =>
+      (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') &&
+      booleanPointInPolygon([...standing], geometry)
+  );
+  return under ? [under] : [];
 }
 
 /** 后端识别用的范围：面用点击位置（只返回包含它的面），线、点用容差框四角拾取到的多边形；拾取不到时为 null */
