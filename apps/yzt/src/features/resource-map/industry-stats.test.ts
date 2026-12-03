@@ -196,12 +196,12 @@ describe('格式', () => {
   it('数量千分位；面积除以一万、一位小数；比例一位小数，没有时"-"', () => {
     expect(formatCount(12_345)).toBe('12,345');
     expect(formatCount(0)).toBe('0');
-    expect(formatTenThousand(34_289_000)).toBe('3,428.9');
-    expect(formatTenThousand(6_690_000)).toBe('669.0');
+    expect(formatTenThousand(12_345_000)).toBe('1,234.5');
+    expect(formatTenThousand(6_000_000)).toBe('600.0');
     expect(formatTenThousand(0)).toBe('0.0');
     expect(formatTenThousand(449)).toBe('0.0');
-    expect(formatRatio(0.40218)).toBe('40.2%');
-    expect(formatRatio(1.2173)).toBe('121.7%');
+    expect(formatRatio(0.45678)).toBe('45.7%');
+    expect(formatRatio(1.125)).toBe('112.5%');
     expect(formatRatio(0)).toBe('0.0%');
     expect(formatRatio(null)).toBe('-');
   });
