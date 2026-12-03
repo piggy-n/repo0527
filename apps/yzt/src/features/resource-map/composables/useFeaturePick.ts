@@ -596,7 +596,7 @@ export function useFeaturePick(
   const identifyBox = (box: ScreenBox, view: ToolView) => {
     hintOpen.value = false;
     start((targets, zoom, area) => {
-      const tasks = planBox(targets, box, zoom, view, area);
+      const tasks = planBox(targets, box, zoom, view, area, target => resources.extrudedInScene(target.resource.code));
       return tasks && { tasks, how: { mode: 'box', anchor: null } };
     });
   };

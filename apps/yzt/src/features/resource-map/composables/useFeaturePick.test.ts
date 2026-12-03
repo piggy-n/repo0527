@@ -2168,6 +2168,23 @@ describe('useFeaturePick：三维里拉伸的面', () => {
     expect(candidatesOf(owner).map(({ guid: id }) => id)).toStrictEqual([guid(1), guid(2)]);
   });
 
+  it('有区划时框选：楼身在框里、足迹在框的地面以外（区划里）的楼照样选中；拥有者不认可时按框和区划的交集', () => {
+    const { owner, send, resources } = setup(16, BUILDINGS, new Map(), SCOPE);
+    const front = shallowRef(true);
+    resources.extrudedInScene.mockImplementation(code => front.value && code === 'bgdc_cjdcq');
+    // 框的地面是 118.1～118.2、32.84～32.9，足迹在它南边（离相机近，楼身立进框里）
+    const below = shapedAt(CJDCQ, 1, rect(118.11, 32.82, 118.12, 32.83));
+
+    dragBox(send, [below], '3d');
+
+    expect(selectedGuid(owner)).toBe(guid(1));
+
+    front.value = false;
+    dragBox(send, [below], '3d');
+
+    expect(selectedGuid(owner)).toBeNull();
+  });
+
   it('选中的楼画楼顶的顶盖（楼高来自拥有者），不画地面的填充和描边；拥有者不给楼高时（二维）照旧', async () => {
     mockDetail();
     const { owner, send, resources } = setup(16, BUILDINGS);

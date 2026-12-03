@@ -407,7 +407,13 @@ export const CurrentMapPage = defineComponent({
       // 三维里不显示资源图层时（能力 styleLayers 为 false，ADR 0080 第 5 节）没有资源
       const rendered = resources.hiddenInScene.value
         ? { classes: new Map(), overlays: new Map() }
-        : renderedLegend({ ...input, view, size, scope: readyBoundary(region.state.value)?.geometry ?? null });
+        : renderedLegend({
+            ...input,
+            view,
+            size,
+            scope: readyBoundary(region.state.value)?.geometry ?? null,
+            extruded: resources.extrudedInScene
+          });
       const shownModels =
         map.dimension.value === '3d'
           ? printedModels(models.models.value, models.added.value, models.hidden.value, models.stateOf)
