@@ -1,5 +1,16 @@
 import type { GeoJSONSourceSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
-import { type CameraState, MapLibreView, MapSession, type ScreenPoint, type StyleGroup } from '@mx/map-core';
+import {
+  type CameraState,
+  type LngLat,
+  MapLibreView,
+  MapSession,
+  type PickOptions,
+  type PickResult,
+  type RenderedQueryOptions,
+  type ScreenBox,
+  type ScreenPoint,
+  type StyleGroup
+} from '@mx/map-core';
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
@@ -397,6 +408,29 @@ describe('三维里拉伸的面（fill-extrusion）', () => {
 
     expect(identify(ctx, point, SHORT_ONLY, true)).toStrictEqual([]);
     expect(guidsOf(identify(ctx, point, SHORT_ONLY, false))).toStrictEqual([SHORT.guid]);
+  });
+
+  it('点到模型、楼排在模型下面时查模型脚下：取足迹包含命中点的矮楼，不取去脚下的视线上挡在前面的高楼', async () => {
+    using ctx = setup(groupOf(true));
+    await ctx.loaded;
+    // 矮楼上放着模型，点在模型上：命中点在矮楼中心的正上方，只打地面的拾取照旧打地面
+    const hit = lngLatOf(SHORT.east, SHORT.north);
+    const view = {
+      kind: ctx.view.kind,
+      pick: (at: ScreenPoint, options?: PickOptions): PickResult =>
+        options?.ground ? ctx.view.pick(at, options) : { kind: 'hit', surface: 'model', lngLat: hit, height: 30 },
+      project: (lngLat: LngLat) => ctx.view.project(lngLat),
+      queryRendered: (area: ScreenPoint | ScreenBox, options: RenderedQueryOptions) =>
+        ctx.view.queryRendered(area, options)
+    };
+    const point = screenOf(ctx.map, SHORT);
+    const footing = ctx.view.queryRendered(point, { sources: [MAIN] }).map(({ properties }) => String(properties.guid));
+    const plan = (front: boolean) =>
+      planIdentify([TARGET], point, 16, view, null, () => null, () => false, () => false, () => front);
+
+    expect(footing).toStrictEqual([TALL.guid, SHORT.guid]);
+    expect(guidsOf(plan(true))).toStrictEqual([SHORT.guid]);
+    expect(guidsOf(plan(false))).toStrictEqual([TALL.guid, SHORT.guid]);
   });
 
   it('选中、框选的楼顶画红色顶盖：屋顶从这一类的颜色变成高亮色；顶盖是 fill-extrusion', async () => {

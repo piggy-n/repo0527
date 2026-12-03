@@ -900,6 +900,27 @@ describe('planIdentify', () => {
     expect(plan(front)).toStrictEqual(['a']);
     expect(plan(() => false)).toStrictEqual(['a', 'b']);
   });
+
+  it('点到模型、拉伸的面画在模型下面时，在模型脚下取足迹包含命中点的那栋，不取去脚下的视线上挡在前面的；没有时这个资源没有结果', () => {
+    // 坑塘当作拉伸的面：命中点 [0.5, 0.6] 在楼 a 的足迹里，渲染要素按深度排，挡在脚下前面的楼 b 排第一
+    const blocking = shaped(SZY, 'b', rect(0.4, 0.62, 0.6, 0.7));
+    const standing = shaped(SZY, 'a', rect(0.45, 0.55, 0.55, 0.61));
+    const plan = (buildings: readonly RenderedFeature[], overModels: boolean) => {
+      const { view, queries } = sceneView(buildings);
+      const [task] =
+        planIdentify([SZY], { x: 50, y: 20 }, 16, view, null, () => null, () => overModels, () => false, () => true) ??
+        [];
+      return {
+        ids: candidateSummary(task).map(([id]) => id),
+        queries: queries.map(([area, { withGeometry }]) => [area, withGeometry])
+      };
+    };
+
+    expect(plan([blocking, standing], false)).toStrictEqual({ ids: ['a'], queries: [[{ x: 50, y: 60 }, true]] });
+    expect(plan([blocking], false).ids).toStrictEqual([]);
+    // 画在模型上面时围着点击位置，照旧取最前面一个
+    expect(plan([blocking, standing], true)).toStrictEqual({ ids: ['b'], queries: [[{ x: 50, y: 20 }, false]] });
+  });
 });
 
 // n 个不同的 guid 的渲染要素
