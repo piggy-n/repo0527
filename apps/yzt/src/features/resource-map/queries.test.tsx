@@ -244,6 +244,10 @@ describe('useRelatedRecordsQuery', () => {
     mount(RelatedHost, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
   }
 
+  // 缓存里这次查询的状态
+  const stateOf = ({ layerCode, field, guid }: RelatedKey) =>
+    queryClient.getQueryState(resourceMapKeys.related(layerCode, field, guid));
+
   it('没有要查的时不查询', async () => {
     const conditions = mockRelated();
     mountRelated(null);
@@ -282,6 +286,26 @@ describe('useRelatedRecordsQuery', () => {
     expect(resourceMapKeys.related(LAYER, 'parent_guid', PARENT)).not.toStrictEqual(
       resourceMapKeys.related(LAYER, 'owner_guid', PARENT)
     );
+  });
+
+  // 同 useFeatureDetailQuery：看缓存里旧查询的状态，取消后立即回到 idle、不记错误；没取消的话会一直是 fetching
+  // （模拟接口一直挂着）
+  it('换了要素、关掉详情时取消上一个请求，被取消的不报错', async () => {
+    server.use(mock.get('/backend/api/query/attr/page', () => new Promise<never>(() => {})));
+    const first: RelatedKey = { layerCode: LAYER, field: 'parent_guid', guid: PARENT };
+    const second: RelatedKey = { ...first, guid: 'e'.repeat(32) };
+    mountRelated(first);
+    await vi.waitFor(() => expect(related.fetchStatus.value).toBe('fetching'));
+
+    key.value = second;
+    await vi.waitFor(() => expect(stateOf(second)?.fetchStatus).toBe('fetching'));
+    expect(stateOf(first)?.fetchStatus).toBe('idle');
+    expect(stateOf(first)?.error).toBeNull();
+
+    key.value = null;
+    await vi.waitFor(() => expect(related.fetchStatus.value).toBe('idle'));
+    expect(stateOf(second)?.fetchStatus).toBe('idle');
+    expect(stateOf(second)?.error).toBeNull();
   });
 });
 
