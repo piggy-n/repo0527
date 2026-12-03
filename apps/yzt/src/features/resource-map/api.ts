@@ -184,7 +184,7 @@ export const RELATED_PAGE_SIZE = 1000;
 
 /**
  * 挂接在要素上的记录（详情里按编号汇总）：field 等于这个 guid 的全部记录，查全省；
- * 比 RELATED_PAGE_SIZE 多时抛错，字段名、guid 不对时抛错、不发请求
+ * 总数比取到的多时抛错（后端一页给得比 RELATED_PAGE_SIZE 少时也是），字段名、guid 不对时抛错、不发请求
  */
 export async function queryRelatedRecords(
   layerCode: string,
@@ -202,7 +202,7 @@ export async function queryRelatedRecords(
     signal
   });
   if (page.total > page.list.length) {
-    throw new Error(`共 ${page.total} 条，超过一次能取的 ${RELATED_PAGE_SIZE} 条`);
+    throw new Error(`共 ${page.total} 条，只取到 ${page.list.length} 条`);
   }
   return page.list;
 }

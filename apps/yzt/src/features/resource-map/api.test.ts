@@ -289,9 +289,11 @@ describe('挂接的记录（详情里按编号汇总）', () => {
 
   it('总数比取到的多时抛错，不算半份；正好取全时照常', async () => {
     mockQuery('/api/query/attr/page', { total: 1001, list: children });
-    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow(
-      '共 1001 条，超过一次能取的 1000 条'
-    );
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 1001 条，只取到 2 条');
+
+    // 后端一页给得比要的少：总数不到一页的条数，也不算半份
+    mockQuery('/api/query/attr/page', { total: 3, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 3 条，只取到 2 条');
 
     mockQuery('/api/query/attr/page', { total: 2, list: children });
     await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).resolves.toHaveLength(2);
