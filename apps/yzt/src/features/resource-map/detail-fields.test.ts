@@ -217,6 +217,19 @@ function alertFieldProblems(
     : [`${code}.${field}：警示条只认整个取值，不能登记在多值字段上`];
 }
 
+// 挂接字段不是挂接的资源探查到的属性：挂接的资源在 probed 里时才查
+function unprobedRelatedKeys(
+  codes: readonly string[],
+  specOf: DetailSpecOf,
+  probed: Readonly<Record<string, readonly string[]>>
+): string[] {
+  return codes.flatMap(code => {
+    const related = specOf(code)?.related;
+    const known = related && probed[related.code];
+    return related && known && !known.includes(related.key) ? [`${code} → ${related.code}.${related.key}`] : [];
+  });
+}
+
 // 挂接汇总的父要素：两个字段（用地有叫法），挂接的登记由测试给出
 const parent = (related: RelatedSpec): DetailSpec => ({
   title: [],
@@ -452,12 +465,23 @@ describe('detailSpecOf', () => {
   });
 
   it('挂接汇总的挂接字段是挂接的资源探查到的属性（挂接的资源在 PROBED 里时）', () => {
-    const unknown = detailCodes().flatMap(code => {
-      const related = detailSpecOf(code)?.related;
-      const probed = related && PROBED[related.code];
-      return related && probed && !probed.includes(related.key) ? [`${code} → ${related.code}.${related.key}`] : [];
-    });
+    expect(unprobedRelatedKeys(detailCodes(), detailSpecOf, PROBED)).toStrictEqual([]);
+  });
 
-    expect(unknown).toStrictEqual([]);
+  it('自检：挂接字段不是挂接的资源探查到的属性时查得出，挂接的资源没探查过时不查', () => {
+    const linked = parent({
+      code: 'test_child',
+      key: 'parent_gid',
+      after: 'land',
+      rows: [{ kind: 'count', label: '数量', unit: '个' }]
+    });
+    const specOf: DetailSpecOf = code => (code === 'test_parent' ? linked : null);
+    const codes = ['test_parent', 'test_child'];
+
+    expect(unprobedRelatedKeys(codes, specOf, { test_child: ['guid', 'parent_guid'] })).toStrictEqual([
+      'test_parent → test_child.parent_gid'
+    ]);
+    expect(unprobedRelatedKeys(codes, specOf, { test_child: ['guid', 'parent_gid'] })).toStrictEqual([]);
+    expect(unprobedRelatedKeys(codes, specOf, {})).toStrictEqual([]);
   });
 });
