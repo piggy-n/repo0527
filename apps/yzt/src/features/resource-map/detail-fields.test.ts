@@ -450,4 +450,14 @@ describe('detailSpecOf', () => {
 
     expect(unknown).toStrictEqual([]);
   });
+
+  it('挂接汇总的挂接字段是挂接的资源探查到的属性（挂接的资源在 PROBED 里时）', () => {
+    const unknown = detailCodes().flatMap(code => {
+      const related = detailSpecOf(code)?.related;
+      const probed = related && PROBED[related.code];
+      return related && probed && !probed.includes(related.key) ? [`${code} → ${related.code}.${related.key}`] : [];
+    });
+
+    expect(unknown).toStrictEqual([]);
+  });
 });
