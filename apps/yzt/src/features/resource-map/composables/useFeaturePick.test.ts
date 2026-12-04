@@ -243,7 +243,9 @@ function setup(
   // 三维引擎的能力：默认同 app 注入的（三项都是 true，ADR 0157）
   sceneCapabilities: SceneCapabilities = { styleLayers: true, identify: true, splats: true },
   // 画在模型上面的资源（ADR 0161）：不给时不传这个选项
-  overModels?: (code: string) => boolean
+  overModels?: (code: string) => boolean,
+  // 三维开了地形：不给时不传这个选项
+  terrain = false
 ) {
   const fake = fakeCamera(zoom);
   // 区划裁剪的范围，可以由用例中途改变
@@ -278,7 +280,8 @@ function setup(
       owner = useFeaturePick(map, resources, {
         scope: () => scope.value,
         onIdentifyStart,
-        ...(overModels ? { overModels } : {})
+        ...(overModels ? { overModels } : {}),
+        ...(terrain ? { terrain } : {})
       });
       return () => null;
     }
@@ -2172,6 +2175,30 @@ describe('useFeaturePick：三维里拉伸的面', () => {
     send(click(), [rendered(CJDCQ, 1), rendered(CJDCQ, 2)], '3d');
 
     expect(candidatesOf(owner).map(({ guid: id }) => id)).toStrictEqual([guid(1), guid(2)]);
+  });
+
+  it('开了地形时点在楼上先取楼：排在楼上面的面让到后面；不开时照旧取排在上面的面', () => {
+    // 坑塘排在村级调查区（拉伸的面）上面，点击位置两个都有
+    const STACKED: ResourceLayersState = {
+      catalog: buildCatalog([
+        { code: null, name: '测试', children: [layer('szy_kt', 'Polygon', 2025), layer('bgdc_cjdcq', 'Polygon', 2023)] }
+      ]),
+      displays: new Map([
+        ['szy_kt', display(2025)],
+        ['bgdc_cjdcq', display(2023)]
+      ]),
+      order: ['szy_kt', 'bgdc_cjdcq']
+    };
+    const features = [rendered('resources-szy_kt', 7), rendered(CJDCQ, 1)];
+    const pickWith = (terrain: boolean) => {
+      const { owner, send, resources } = setup(16, STACKED, new Map(), null, vi.fn(), undefined, undefined, terrain);
+      resources.extrudedInScene.mockImplementation(code => code === 'bgdc_cjdcq');
+      send(click(), features, '3d');
+      return selectedGuid(owner);
+    };
+
+    expect(pickWith(true)).toBe(guid(1));
+    expect(pickWith(false)).toBe(guid(7));
   });
 
   it('有区划时框选：楼身在框里、足迹在框的地面以外（区划里）的楼照样选中；拥有者不认可时按框和区划的交集', () => {
