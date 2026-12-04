@@ -263,7 +263,7 @@ interface FieldStatusSubmission {
   token: string | undefined;
 }
 
-/** 字段启用或禁用，不同字段可并发；成功后重新读取该资源的查询配置 */
+/** 字段启用或禁用，不同字段可并发；成功后原地更新该行缓存状态，避免整表重拉时受后端顺序漂移影响 */
 export function useFieldStatusMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -272,10 +272,14 @@ export function useFieldStatusMutation() {
       sessionGuard.assertCurrent(token);
       return setResourceFieldStatus(attrId, enabled);
     },
-    onSuccess: async (_data, { layerId, token }) => {
-      if (sessionGuard.isCurrent(token)) {
-        await queryClient.invalidateQueries({ queryKey: resourceManagementKeys.config(layerId) });
+    onSuccess: (_data, { layerId, attrId, enabled, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
       }
+      queryClient.setQueryData<ResourceFieldConfig[]>(
+        resourceManagementKeys.config(layerId),
+        fields => fields?.map(field => (field.attrId === attrId ? { ...field, enabled } : field))
+      );
     }
   });
 }

@@ -73,14 +73,18 @@ function backend() {
     }
   ];
   const dictNames = new Map([['dict-1', '地类编码']]);
-  const state = { hold: false, fail: false };
+  const state = { hold: false, fail: false, reorderOnStatus: false };
   const writes: StructWrite[] = [];
   const statusWrites: StatusWrite[] = [];
   const bindWrites: BindWrite[] = [];
+  let configReads = 0;
   let structReads = 0;
 
   server.use(
-    mock.get('/backend/resource-management/layer/config', () => HttpResponse.json({ code: 200, data: configs })),
+    mock.get('/backend/resource-management/layer/config', () => {
+      configReads += 1;
+      return HttpResponse.json({ code: 200, data: configs });
+    }),
     mock.get('/backend/resource-management/layer/struct', ({ request }) => {
       structReads += 1;
       const id = new URL(request.url).searchParams.get('id') ?? '';
@@ -102,9 +106,14 @@ function backend() {
       if (state.fail) {
         return HttpResponse.json({ code: 500, msg: '状态修改失败' });
       }
-      const target = configs.find(item => item.attrId === attrId);
+      const index = configs.findIndex(item => item.attrId === attrId);
+      const target = index >= 0 ? configs[index] : undefined;
       if (target && status !== null) {
         target.enable = status;
+        if (state.reorderOnStatus) {
+          configs.splice(index, 1);
+          configs.push(target);
+        }
       }
       return HttpResponse.json({ code: 200, data: null });
     }),
@@ -162,7 +171,14 @@ function backend() {
       return HttpResponse.json({ code: 200, data: null });
     })
   );
-  return { state, writes, statusWrites, bindWrites, structReads: () => structReads };
+  return {
+    state,
+    writes,
+    statusWrites,
+    bindWrites,
+    configReads: () => configReads,
+    structReads: () => structReads
+  };
 }
 
 function host() {
@@ -251,6 +267,20 @@ describe('useQueryConfig', () => {
     api.state.fail = true;
     expect(await owner.toggleEnabled('attr-2')).toBe('「图斑名称」状态修改失败：状态修改失败');
     expect(owner.rows.value[1]?.enabled).toBe(true);
+  });
+
+  it('启停成功后原地更新当前行状态、不重拉整表，后端下次读取改变顺序时行不跳动', async () => {
+    const api = backend();
+    const { owner } = host();
+    await openLoaded(owner);
+    api.state.reorderOnStatus = true;
+
+    expect(api.configReads()).toBe(1);
+    expect(await owner.toggleEnabled('attr-1')).toBeNull();
+
+    expect(api.configReads()).toBe(1);
+    expect(owner.rows.value.map(row => row.code)).toEqual(['BSM', 'TBMC', 'GXSJ']);
+    expect(owner.rows.value[0]?.enabled).toBe(false);
   });
 
   it('关联字典后后端更新为 SELECT；所有已关联字段（含 SELECT）均可解除关联，失败保留弹窗并显示原因', async () => {

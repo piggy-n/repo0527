@@ -629,7 +629,7 @@ pnpm test:smoke
 查询配置切换为后端持久化接口，移除 `useQueryConfigStore`，详见 [dictionary.md](dictionary.md)"接口对接（2026-12-03）"：
 
 - 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名时若 `layer/struct` 不在缓存则按需读取后整表提交，成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
-- 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
+- 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；2026-12-04 起成功后改为原地更新 `config` 缓存中该行的 `enabled`（不整表重拉，避免后端 `/layer/config` 缺少固定排序导致行跳动，问题已记入 `docs/backlog.md`）；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
 - 控件类型列按用户确认改为只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），所有已关联字典的字段均可在弹窗点击"解除关联"；弹窗打开时才按需加载字典树与字典项预览
 - 2026-12-03 实测探查：`layer/config`、`update-status`、`bind-dict` 均已验证读写和恢复；部分资源（如 2025 拆除未尽区）在 `layer/config` 与 `layer/struct` 均返回 500"系统异常"，已记入 `docs/backlog.md`
 

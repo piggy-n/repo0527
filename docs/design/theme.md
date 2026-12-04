@@ -187,6 +187,8 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 
 **骨架屏**：首次加载时表体显示 `TableSkeleton`（`shared/table`），它的样式也写在表格这几条规则旁边：撑开 Element 的空状态区域，骨架行高 48 与默认尺寸的纯文字数据行相同。改表格行高时同步改骨架行高。何时显示骨架、何时显示遮罩见 [modules/table.md](../modules/table.md)。
 
+**悬停底色过渡**：Element 对 1～99 行的表格加 `el-table--enable-row-transition`，给表体单元格设置 `transition: background-color .25s 1ms`；行重排（排序或接口返回顺序变化导致 Vue 移动 `<tr>`）时，Chromium 绘制层会把浅蓝悬停底色残留到非悬停行上（移开鼠标后 `matches(':hover')` 与计算样式均已恢复，但实际绘制像素仍停留在 `primary-bg-light`）。在 `element-theme.scss` 中用同名选择器将 `transition` 设为 `none`，悬停即时变色与恢复，不再残留（2026-12-04）。
+
 ### 树的全局样式
 
 3.3 验收时按反馈"树的层级感弱"重新设计（2026-10-08）。在预览页对比了现状、方案一（分组加粗、叶子常规）、方案二（方案一加层级引导线和一级分组间距），采用方案二：

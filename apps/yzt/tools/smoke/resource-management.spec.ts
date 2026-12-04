@@ -1046,10 +1046,20 @@ test('查询配置每行即时生效：头部只有返回；控件只读展示�
   await expect(panel.locator('.el-table__row').nth(0).locator('td').nth(3)).toHaveText('输入框');
   await expect(panel.locator('.el-table__row').nth(2).locator('td').nth(3)).toHaveText('日期型');
   await expect(panel.locator('.el-table__row').nth(3).locator('td').nth(3)).toHaveText('面积型');
-  const firstSwitch = panel.locator('.el-table__row').first().getByRole('switch');
+  const firstRow = panel.locator('.el-table__row').first();
+  const firstSwitch = firstRow.getByRole('switch');
+  await expect(firstRow.locator('td').nth(1)).toHaveCSS('transition-property', 'none');
   await expect(firstSwitch).toBeChecked();
-  await panel.locator('.el-table__row').first().locator('.el-switch').click();
+  const configReadsBefore = resourceBackend.reads.filter(path => path === '/resource-management/layer/config').length;
+  await firstRow.locator('.el-switch').hover();
+  await firstRow.locator('.el-switch').click();
   await expect(firstSwitch).not.toBeChecked();
+  await expect(firstRow.locator('td').nth(1)).toHaveText('FIELD_0');
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/config')).toHaveLength(
+    configReadsBefore
+  );
+  await page.mouse.move(10, 10);
+  await expect(firstRow.locator('td').nth(1)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   expect(resourceBackend.fieldStatuses.at(-1)).toMatchObject({ attrId: 'row-0-attr-0', status: 'false' });
   expect(resourceBackend.fieldStatuses.at(-1)?.contentType).toMatch(/^application\/x-www-form-urlencoded/);
   // 没有草稿：切目录直接走，回来再打开仍是改过的

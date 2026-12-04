@@ -170,6 +170,12 @@ $tree-node: '.el-tree > .el-tree-node';
   color: var(--color-text-placeholder);
 }
 
+// 关闭表格单元格的悬停底色过渡：行数少于 100 时 Element 默认加 0.25s 1ms 过渡，
+// 行重排（排序、接口顺序变化）时 Chromium 绘制层会把浅蓝悬停底色残留到非悬停行上（见 docs/design/theme.md）
+.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none;
+}
+
 // 表格骨架屏（shared/table 的 TableSkeleton，放在 empty 插槽里）：撑满空状态区域，Element 默认只占一半宽度、行高 60；
 // 骨架行与默认尺寸的纯文字数据行同高（上下内边距 12 + 文字行高 23 + 1px 分隔线），改上面的行高时一起改
 .el-table__empty-text:has(> .table-skeleton) {
