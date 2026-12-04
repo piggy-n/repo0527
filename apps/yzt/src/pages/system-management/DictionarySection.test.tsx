@@ -49,7 +49,14 @@ interface MockBackend {
   categories: RawNode[];
   items: RawItem[];
   keywords: (string | null)[];
-  state: { failTree: boolean; failWrite: boolean };
+  state: {
+    failTree: boolean;
+    failSearch: boolean;
+    failItems: boolean;
+    failWrite: boolean;
+    holdSearch: Promise<void> | null;
+    holdItems: Promise<void> | null;
+  };
   addCategory: (name: string) => string;
   addDictionary: (categoryId: string, name: string) => string;
   addItem: (categoryId: string, mc: string, dm: string, xh: number, bz?: string, pdm?: string | null) => string;
@@ -61,7 +68,14 @@ function createBackend(): MockBackend {
   const categories: RawNode[] = [];
   const items: RawItem[] = [];
   const keywords: (string | null)[] = [];
-  const state = { failTree: false, failWrite: false };
+  const state = {
+    failTree: false,
+    failSearch: false,
+    failItems: false,
+    failWrite: false,
+    holdSearch: null as Promise<void> | null,
+    holdItems: null as Promise<void> | null
+  };
   let seq = 0;
   const nextId = (prefix: string) => `${prefix}-${++seq}`;
 
@@ -109,10 +123,13 @@ function createBackend(): MockBackend {
   }
 
   server.use(
-    mock.get('/backend/zd-category/tree', ({ request }) => {
+    mock.get('/backend/zd-category/tree', async ({ request }) => {
       const word = new URL(request.url).searchParams.get('keyword');
       keywords.push(word);
-      if (state.failTree) {
+      if (word && state.holdSearch) {
+        await state.holdSearch;
+      }
+      if (state.failTree || (word && state.failSearch)) {
         return HttpResponse.json({ code: 500, msg: '系统异常' });
       }
       return HttpResponse.json({ code: 200, data: filterTree(word) });
@@ -170,7 +187,13 @@ function createBackend(): MockBackend {
       }
       return HttpResponse.json({ code: 200, data: true });
     }),
-    mock.get('/backend/type/item/list', ({ request }) => {
+    mock.get('/backend/type/item/list', async ({ request }) => {
+      if (state.holdItems) {
+        await state.holdItems;
+      }
+      if (state.failItems) {
+        return HttpResponse.json({ code: 500, msg: '字典项加载失败' });
+      }
       const categoryId = new URL(request.url).searchParams.get('categoryId') ?? '';
       return HttpResponse.json({
         code: 200,
@@ -398,6 +421,9 @@ async function search(value: string) {
   const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索字典"]'), '搜索框');
   input.value = value;
   input.dispatchEvent(new Event('input'));
+  if (value.trim() !== '') {
+    await new Promise(resolve => setTimeout(resolve, 340));
+  }
   await settle();
 }
 
@@ -707,6 +733,78 @@ describe('字典项管理', () => {
     await settle();
     expect(router.currentRoute.value.query).toEqual({});
     expect(document.body.textContent).toContain('暂无字典分类');
+  });
+
+  it('字典项尚未加载完成或加载失败时禁用「新增字典项」，加载成功后恢复可点', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const { backend } = await mountAt({}, api => {
+      seedLand(api);
+      api.state.holdItems = gate;
+    });
+
+    const addButton = required(button(document, '新增字典项'), '新增字典项按钮');
+    expect(addButton.disabled).toBe(true);
+    addButton.click();
+    await flushPromises();
+    expect(openDialog()).toBeUndefined();
+
+    backend.state.failItems = true;
+    release();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('字典项加载失败'));
+    expect(addButton.disabled).toBe(true);
+
+    backend.state.holdItems = null;
+    backend.state.failItems = false;
+    await click(document, '重试');
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+    expect(addButton.disabled).toBe(false);
+  });
+
+  it('搜索防抖合并连续输入且首次加载中不闪现"无匹配字典"，搜索失败也不误标为"无匹配字典"', async () => {
+    const { backend } = await mountAt({}, seedLand);
+    backend.keywords.length = 0;
+
+    let release!: () => void;
+    backend.state.holdSearch = new Promise<void>(resolve => {
+      release = resolve;
+    });
+
+    const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索字典"]'), '搜索框');
+    for (const prefix of ['土', '土地', '土地资', '土地资源']) {
+      input.value = prefix;
+      input.dispatchEvent(new Event('input'));
+    }
+    await flushPromises();
+    // 连续输入期间尚未触发后端搜索，且不闪现"无匹配字典"
+    expect(backend.keywords).toEqual([]);
+    expect(document.body.textContent).not.toContain('无匹配字典');
+
+    // 防抖窗口到期后只发送最后一次关键词，请求未返回前仍用全量树占位、不显示"无匹配字典"
+    await vi.waitFor(() => expect(backend.keywords).toEqual(['土地资源']), { timeout: 1000 });
+    expect(document.body.textContent).not.toContain('无匹配字典');
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+
+    // 首次请求返回空结果后才显示"无匹配字典"
+    release();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('无匹配字典'));
+
+    // 搜索失败时展示顶部错误提示，不显示"无匹配字典"
+    backend.state.holdSearch = null;
+    backend.state.failSearch = true;
+    input.value = '失败词';
+    input.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('搜索失败'), { timeout: 1000 });
+    expect(document.body.textContent).not.toContain('无匹配字典');
+
+    // 清空搜索词立即恢复全量树，不需要等防抖
+    backend.state.failSearch = false;
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
   });
 
   it('搜索直连后端 /zd-category/tree?keyword=：命中结果展示，无结果写"无匹配字典"，清空恢复全量', async () => {

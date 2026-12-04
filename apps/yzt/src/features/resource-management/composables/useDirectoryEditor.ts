@@ -1,6 +1,7 @@
 import { LatestController } from '@mx/utils';
-import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, shallowRef, toValue } from 'vue';
+import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, shallowRef, toValue, watch } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useSessionStore } from '@/shared/auth/session-store';
 import { ApiError } from '@/shared/http/errors';
 import { fetchResourceCount, type ResourceDirectory, type ResourceDirectoryChange } from '../api';
 import { ancestorPath, findDirectory, isResourceNode, nextSort, siblingDirectories } from '../directory-tree';
@@ -43,6 +44,7 @@ function toChange(target: DirectoryTarget, name: string, tree: ResourceDirectory
 export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const mutation = useResourceDirectoryMutation();
   const rememberCount = useResourceCountCache();
+  const session = useSessionStore();
   const sessionGuard = useSessionGuard();
   const target = shallowRef<DirectoryTarget | null>(null);
   const name = ref('');
@@ -59,6 +61,20 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     target.value = null;
     check.value = { state: 'none' };
   });
+
+  // 换会话时立即清空旧弹窗和提交态，避免旧提交晚到误清或把旧草稿留给新会话
+  watch(
+    () => session.token,
+    () => {
+      checks.abort();
+      target.value = null;
+      name.value = '';
+      error.value = '';
+      check.value = { state: 'none' };
+      pending.value = false;
+    },
+    { flush: 'sync' }
+  );
 
   // 新增时的上级路径（含上级自己）；顶层是"顶层"
   const parentPath = computed(() => {
@@ -226,7 +242,9 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
       }
       return false;
     } finally {
-      pending.value = false;
+      if (sessionGuard.isCurrent(current.token)) {
+        pending.value = false;
+      }
     }
   }
 

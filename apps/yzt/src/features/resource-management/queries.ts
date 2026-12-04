@@ -2,6 +2,7 @@ import { type Query, skipToken, useMutation, useQuery, useQueryClient } from '@t
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
+import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary,
   changeResourceDirectory,
@@ -217,7 +218,8 @@ function withName(attribute: ResourceAttribute, name: string | null): ResourceAt
 }
 
 /**
- * 改字段名称：后端只有整表接口，按最新详情整表提交、只换这几个字段的名称（详情不在缓存里时按需读取）；
+ * 改字段名称：后端只有整表接口，每次提交前重新读取最新详情再整表提交、只换这几个字段的名称
+ * （避免导入后缓存过时覆盖新增属性）；找不到待改代码时报错不静默提交。
  * 成功后先把提交的名称写进缓存（名称不闪回旧的），再在后台刷新详情与查询配置。同一资源一次只发一个，由调用方排队（useQueryConfig）
  */
 export function useFieldNameMutation() {
@@ -226,25 +228,26 @@ export function useFieldNameMutation() {
   return useMutation({
     mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
       sessionGuard.assertCurrent(token);
-      let detail = queryClient.getQueryData<ResourceDetail>(resourceManagementKeys.detail(id));
-      if (!detail) {
-        detail = await fetchResourceDetail(id);
-        sessionGuard.assertCurrent(token);
-        queryClient.setQueryData(resourceManagementKeys.detail(id), detail);
+      const detail = await fetchResourceDetail(id);
+      sessionGuard.assertCurrent(token);
+      const codes = new Set(detail.attributes.map(attribute => attribute.code));
+      const missing = Object.keys(names).find(code => !codes.has(code));
+      if (missing !== undefined) {
+        throw new ApiError({ kind: 'business', message: '属性结构里找不到该字段，请刷新后重试' });
       }
       const attributes = detail.attributes.map(attribute =>
         Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
       );
       await saveResourceStruct(id, detail.resourceName, attributes);
-      return attributes;
+      return { detail, attributes };
     },
-    onSuccess: (attributes, { id, names, token }) => {
+    onSuccess: ({ detail, attributes }, { id, names, token }) => {
       if (!sessionGuard.isCurrent(token)) {
         return;
       }
       const detailKey = resourceManagementKeys.detail(id);
       const configKey = resourceManagementKeys.config(id);
-      queryClient.setQueryData<ResourceDetail>(detailKey, detail => detail && { ...detail, attributes });
+      queryClient.setQueryData<ResourceDetail>(detailKey, { ...detail, attributes });
       queryClient.setQueryData<ResourceFieldConfig[]>(configKey, fields =>
         fields?.map(field =>
           Object.hasOwn(names, field.code) ? { ...field, name: names[field.code] ?? null } : field

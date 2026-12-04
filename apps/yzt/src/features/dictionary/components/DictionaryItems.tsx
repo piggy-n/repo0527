@@ -93,7 +93,7 @@ export const DictionaryItems = defineComponent({
       itemsQuery.data.value?.categoryId === dictionaryId.value ? itemsQuery.data.value.items : undefined
     );
     const items = computed(() => loadedItems.value ?? []);
-    const owner = useDictionaryItemForm(items);
+    const owner = useDictionaryItemForm(loadedItems);
     const showLoading = useDelayedFlag(() => itemsQuery.isLoading.value);
     const showSaving = useDelayedFlag(owner.pending);
     const formRef = ref<FormInstance>();
@@ -351,8 +351,8 @@ export const DictionaryItems = defineComponent({
 
     function renderHead() {
       const { category, dictionary } = props.location;
-      const description =
-        loadedItems.value !== undefined ? `${category.name} · ${loadedItems.value.length} 项` : category.name;
+      const loaded = loadedItems.value !== undefined;
+      const description = loaded ? `${category.name} · ${loadedItems.value?.length ?? 0} 项` : category.name;
       return (
         <MxTitle class={styles.itemsHead} description={description}>
           {{
@@ -369,6 +369,7 @@ export const DictionaryItems = defineComponent({
                     class={styles.iconButton}
                     type="primary"
                     icon={Plus}
+                    disabled={!loaded}
                     aria-label="新增字典项"
                     onClick={() => owner.openAdd(dictionaryId.value)}
                   />
@@ -378,6 +379,7 @@ export const DictionaryItems = defineComponent({
                   key="add"
                   type="primary"
                   icon={Plus}
+                  disabled={!loaded}
                   onClick={() => owner.openAdd(dictionaryId.value)}
                 >
                   新增字典项

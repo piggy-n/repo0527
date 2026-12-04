@@ -183,12 +183,13 @@ describe('useResourceList 的目录、年份与筛选', () => {
     expect(list.directoryId.value).toBe('water');
   });
 
-  it('当前目录重命名后按目录 ID 重新查询并重置筛选；其他目录变化不重置当前条件', async () => {
+  it('当前目录重命名后按目录 ID 保留筛选和页码，不重置当前条件；其他目录变化同样不打断', async () => {
     const { list } = await loadList();
     list.filterForm.name = '图斑';
     list.search();
     list.pageNum.value = 2;
     await vi.waitFor(() => expect(requests.at(-1)?.pageNum).toBe(2));
+    const countBeforeRename = requests.length;
     const other = tree.data[0]?.children?.[1];
     if (other) {
       other.name = '新水资源';
@@ -201,9 +202,12 @@ describe('useResourceList 的目录、年份与筛选', () => {
       selected.name = '新土地资源';
     }
     await list.directoryQuery.refetch();
-    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: 'land', pageNum: 1, pageSize: 20 }));
     expect(list.directoryId.value).toBe('land');
-    expect(list.filterForm).toEqual({ name: '', year: '' });
+    expect(list.selectedDirectory.value?.name).toBe('新土地资源');
+    expect(list.pageNum.value).toBe(2);
+    expect(list.filterForm.name).toBe('图斑');
+    expect(list.snapshot().appliedFilters.name).toBe('图斑');
+    expect(requests).toHaveLength(countBeforeRename);
   });
 
   it('多级目录：任意层级的资源节点都能选，顶层没有下级的也是资源节点；目录节点不能选', async () => {

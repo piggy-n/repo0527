@@ -19,7 +19,7 @@ export interface DictionaryItem {
 
 export type DictionaryItemDraft = Omit<DictionaryItem, 'id' | 'categoryId' | 'parentCode'>;
 
-/** 字典：属于一个分类，名称全局唯一 */
+/** 字典：属于一个分类，同分类下名称唯一 */
 export interface Dictionary {
   readonly id: string;
   readonly name: string;

@@ -72,18 +72,18 @@ export function useResourceList(initial?: ResourceListSnapshot) {
     { immediate: true, flush: 'sync' }
   );
 
-  // 换目录或当前目录改了名时清空筛选、回到第一页；冷缓存恢复后首次解析到原目录不清空，别的目录变化也不打断
+  // 换目录时清空筛选、回到第一页；冷缓存恢复后首次解析到原目录不清空，重命名当前目录或其他目录变化不打断（接口按目录 ID 查询）
   let pendingRestoreId: string | null =
     initial?.directoryId && selectedDirectory.value?.id !== initial.directoryId ? initial.directoryId : null;
   watch(
-    () => [selectedDirectory.value?.id, selectedDirectory.value?.name] as const,
-    ([id, name], [previousId, previousName]) => {
+    () => selectedDirectory.value?.id,
+    (id, previousId) => {
       if (previousId === undefined && id !== undefined && id === pendingRestoreId) {
         pendingRestoreId = null;
         return;
       }
       pendingRestoreId = null;
-      if (id !== previousId || name !== previousName) {
+      if (id !== previousId) {
         Object.assign(filterForm, emptyFilters());
         appliedFilters.value = emptyFilters();
         pageNum.value = 1;

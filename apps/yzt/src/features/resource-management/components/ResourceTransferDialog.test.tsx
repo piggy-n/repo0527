@@ -211,6 +211,37 @@ describe('调入资源弹窗', () => {
     expect(count()).toBe('已选 1 项');
   });
 
+  it('筛选后勾选父级目录只切换可见匹配资源，不会连带勾上被隐藏的资源', async () => {
+    const api = backend();
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    await openDialog();
+    const input = required(dialog().querySelector<HTMLInputElement>('input[aria-label="筛选资源"]'), '筛选框');
+    input.value = '河';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(['河流', '湖泊', '水库', '水资源'].map(visible)).toEqual([true, false, false, true]);
+
+    // 勾选父级「水资源」：只勾上可见的「河流」，不勾隐藏的「湖泊」「水库」
+    checkbox('水资源').click();
+    await flushPromises();
+    expect(count()).toBe('已选 1 项');
+    expect(isChecked('河流')).toBe(true);
+    expect(isChecked('湖泊')).toBe(false);
+    expect(isChecked('水库')).toBe(false);
+
+    // 再次点击「水资源」复选框（尽管因隐藏项呈半选态）：取消可见项「河流」
+    checkbox('水资源').click();
+    await flushPromises();
+    expect(count()).toBe('已选 0 项');
+    expect(isChecked('河流')).toBe(false);
+
+    // 再点一次勾选并提交，确认只提交可见的 szy_hl
+    checkbox('水资源').click();
+    await flushPromises();
+    button('确定').click();
+    await vi.waitFor(() => expect(api.codes).toEqual(['szy_hl']));
+  });
+
   it('提交中锁住复选框、不能取消；成功后提示调入数量并关闭', async () => {
     const api = backend();
     const transfer = await openDialog();

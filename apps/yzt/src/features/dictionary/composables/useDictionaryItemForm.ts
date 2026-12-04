@@ -20,8 +20,14 @@ type FormTarget =
   | { kind: 'add'; dictionaryId: string; parentId: string | null; parentCode: string | null }
   | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null; hasChildren: boolean };
 
+// 新增时排序默认排在同级的最后
+function nextSort(list: readonly DictionaryItem[], parentCode: string | null): number {
+  const siblings = list.filter(item => item.parentCode === parentCode);
+  return siblings.reduce((max, item) => Math.max(max, item.sort), 0) + 1;
+}
+
 /** 字典项的新增、添加子项与修改：弹窗的目标、输入、提交态与错误在这里，写入调用后端接口；不渲染、不提示 */
-export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly DictionaryItem[]>) {
+export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly DictionaryItem[] | undefined>) {
   const session = useSessionStore();
   const sessionGuard = useSessionGuard();
   const addMutation = useAddDictionaryItemMutation();
@@ -52,7 +58,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     if (current?.kind !== 'add' || current.parentCode === null) {
       return '';
     }
-    const byCode = new Map(toValue(items).map(item => [item.code, item]));
+    const byCode = new Map((toValue(items) ?? []).map(item => [item.code, item]));
     const visited = new Set<string>();
     const names: string[] = [];
     for (
@@ -69,19 +75,14 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
   /** 修改有子项的字典项时锁定代码：后端不级联更新子项 pdm，修改父代码会导致子项从列表消失 */
   const codeLocked = computed(() => target.value?.kind === 'edit' && target.value.hasChildren);
 
-  // 新增时排序默认排在同级的最后
-  function nextSort(parentCode: string | null): number {
-    const siblings = toValue(items).filter(item => item.parentCode === parentCode);
-    return siblings.reduce((max, item) => Math.max(max, item.sort), 0) + 1;
-  }
-
-  /** 新增字典项；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
+  /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
   function openAdd(dictionaryId: string, parent: DictionaryItem | null = null) {
-    if (disposed || pending.value) {
+    const list = toValue(items);
+    if (disposed || pending.value || list === undefined) {
       return;
     }
     if (parent !== null) {
-      const level = dictionaryItemLevel(toValue(items), parent.id);
+      const level = dictionaryItemLevel(list, parent.id);
       if (level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
         return;
       }
@@ -89,7 +90,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     const parentCode = parent?.code ?? null;
     target.value = { kind: 'add', dictionaryId, parentId: parent?.id ?? null, parentCode };
     error.value = '';
-    Object.assign(form, { name: '', code: '', sort: nextSort(parentCode), remark: '' });
+    Object.assign(form, { name: '', code: '', sort: nextSort(list, parentCode), remark: '' });
   }
 
   function openEdit(dictionaryId: string, item: DictionaryItem, hasChildren = false) {
@@ -112,7 +113,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
   function codeTaken(code: string): boolean {
     const current = target.value;
     const exceptId = current?.kind === 'edit' ? current.itemId : undefined;
-    return current !== null && itemCodeTaken(toValue(items), code, exceptId);
+    return current !== null && itemCodeTaken(toValue(items) ?? [], code, exceptId);
   }
 
   /** 成功时关闭弹窗并返回 true；失败保留弹窗并将原因写入 error */

@@ -265,4 +265,49 @@ describe('调入资源', () => {
     expect(api.transfers).toEqual([]);
     expect(transfer.target.value).toBeNull();
   });
+
+  it('换会话后开启新调入提交时，旧会话提交晚到结束不会误清当前提交状态或关闭新弹窗', async () => {
+    const api = backend();
+    const { transfer, location, session } = await loaded();
+    transfer.open(location('land'));
+    await vi.waitFor(() => expect(transfer.tree.value).toBeDefined());
+    transfer.setChecked('szy_hl', true);
+    api.hold();
+    const first = transfer.submit();
+    await vi.waitFor(() => expect(api.transfers).toHaveLength(1));
+
+    // 切换会话后旧弹窗关闭、pending 复位，新会话可开启并提交
+    session.start({ token: createTestJwtExpiringAt(Date.now() + 7_200_000), user: { loginName: 'other', role: Role.admin } });
+    expect(transfer.pending.value).toBe(false);
+    expect(transfer.target.value).toBeNull();
+
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>(resolve => {
+      releaseSecond = resolve;
+    });
+    server.use(
+      mock.post('/backend/resource-management/select/resource', async () => {
+        await secondGate;
+        return HttpResponse.json({ code: 200, data: {} });
+      })
+    );
+    transfer.open(location('land'));
+    await vi.waitFor(() => expect(transfer.tree.value).toBeDefined());
+    transfer.setChecked('szy_hp', true);
+    const second = transfer.submit();
+    try {
+      expect(transfer.pending.value).toBe(true);
+
+      // 旧会话提交晚到结束：不能误清当前 pending，也不能关闭新会话弹窗
+      api.release();
+      expect(await first).toBe(0);
+      expect(transfer.pending.value).toBe(true);
+      expect(transfer.target.value).not.toBeNull();
+    } finally {
+      releaseSecond();
+    }
+    expect(await second).toBe(1);
+    expect(transfer.pending.value).toBe(false);
+    expect(transfer.target.value).toBeNull();
+  });
 });

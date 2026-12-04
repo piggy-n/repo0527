@@ -655,7 +655,8 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await rename.getByPlaceholder('请输入目录名称').press('Enter');
   await expect(rename).not.toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
-  await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('');
+  // 接口按目录 ID 查询，重命名当前目录不清空筛选草稿
+  await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('旧草稿');
   // 有资源的资源节点：删除、新增下级不显示，调入资源、编辑照常
   await landCounted();
   await treeRow(page, '土地调查').hover();

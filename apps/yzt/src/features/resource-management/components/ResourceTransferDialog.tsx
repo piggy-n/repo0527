@@ -69,9 +69,14 @@ export const ResourceTransferDialog = defineComponent({
       tree.value?.filter(value.trim());
     }
 
-    // 点击资源或父级目录复选框时，收集其下属全部资源 code 写入拥有者；最终提交仅包含资源 code
-    function toggle(data: PickerNode, value: boolean) {
-      props.owner.setManyChecked(descendantCodes(data), value);
+    // 点击资源或父级目录复选框时，目录在有筛选词时仅收集可见匹配的子资源 code；按该集合是否全选决定勾上或取消
+    function toggle(data: PickerNode) {
+      const term = keyword.value.trim();
+      const codes =
+        !data.resource && term ? descendantCodes(data, item => matches(term, item)) : descendantCodes(data);
+      const selected = new Set(props.owner.selected.value);
+      const check = !codes.every(code => selected.has(code));
+      props.owner.setManyChecked(codes, check);
       void nextTick(syncChecked);
     }
 
@@ -112,9 +117,7 @@ export const ResourceTransferDialog = defineComponent({
           defaultExpandAll
           filterNodeMethod={matches}
           emptyText={keyword.value.trim() ? '没有匹配的资源' : '暂无可调入的资源'}
-          onCheck={(data: PickerNode, state: { checkedKeys: (string | number)[] }) =>
-            toggle(data, state.checkedKeys.includes(data.key))
-          }
+          onCheck={(data: PickerNode) => toggle(data)}
         >
           {{
             // 名称放不下时省略，悬停看全称

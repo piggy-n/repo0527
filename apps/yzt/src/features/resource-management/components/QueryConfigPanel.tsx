@@ -78,7 +78,7 @@ export const QueryConfigPanel = defineComponent({
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
     const fileInput = ref<HTMLInputElement>();
 
-    // 名称马上显示新的，后台保存；失败时拥有者已恢复原名称，这里提示原因
+    // 名称马上显示新的，后台保存；失败时拥有者撤掉待保存名称回到原值，这里提示原因
     async function rename(row: QueryConfigRow, value: string) {
       const error = await props.owner.renameField(row.code, value);
       if (error) {

@@ -177,7 +177,10 @@ function backend() {
     statusWrites,
     bindWrites,
     configReads: () => configReads,
-    structReads: () => structReads
+    structReads: () => structReads,
+    setServerAttributes: (next: Record<string, unknown>[]) => {
+      attributes = next;
+    }
   };
 }
 
@@ -409,6 +412,54 @@ describe('useQueryConfig', () => {
     api.state.fail = false;
     expect(await owner.renameField('TBMC', '新名称')).toBeNull();
     expect(names(owner)[1]).toEqual(['新名称', false]);
+  });
+
+  it('改名每次读取最新详情整表提交，不会用过期缓存覆盖导入后的属性；找不到字段代码时报错不静默成功', async () => {
+    const api = backend();
+    const { owner, client } = host();
+    await openLoaded(owner);
+
+    // 第一次改名写入了 detail 缓存
+    expect(await owner.renameField('BSM', '标识码')).toBeNull();
+    expect(api.writes).toHaveLength(1);
+
+    // 模拟导入 Excel 后后端属性表新增字段并更新已有字段，且查询配置页无 detail 观察者，invalidate 只标过期不重拉
+    const { data: detailData } = resourceDetailResponse('layer-1');
+    api.setServerAttributes([
+      ...detailData.attributes.map(item => (item.code === 'BSM' ? { ...item, name: '标识码' } : item)),
+      {
+        ...required(detailData.attributes[1], '第二个字段'),
+        attrId: 'attr-3',
+        name: '更新时间',
+        code: 'GXSJ',
+        fieldType: 'Date'
+      },
+      {
+        ...required(detailData.attributes[1], '第二个字段'),
+        attrId: 'attr-imported',
+        name: '导入新增字段',
+        code: 'IMPORTED',
+        fieldType: 'String'
+      }
+    ]);
+    await client.invalidateQueries({ queryKey: ['resource-management', 'detail'] });
+
+    // 第二次改名必须以最新详情为底提交，保留导入新增的 IMPORTED
+    expect(await owner.renameField('TBMC', '新图斑名')).toBeNull();
+    expect(api.writes).toHaveLength(2);
+    expect(api.writes[1]?.body.map(item => [item.code, item.name])).toEqual([
+      ['BSM', '标识码'],
+      ['TBMC', '新图斑名'],
+      ['GXSJ', '更新时间'],
+      ['IMPORTED', '导入新增字段']
+    ]);
+
+    // 后端最新详情里找不到该字段代码时明确报错，不发 PUT 也不静默成功
+    api.setServerAttributes(detailData.attributes.filter(item => item.code !== 'GXSJ'));
+    const error = await owner.renameField('GXSJ', '时间');
+    expect(error).toContain('「更新时间」的名称保存失败');
+    expect(api.writes).toHaveLength(2);
+    expect(names(owner)[2]).toEqual(['更新时间', false]);
   });
 
   it('换会话：清掉打开的资源、弹窗、启停状态和改名队列，旧响应不报告结果', async () => {

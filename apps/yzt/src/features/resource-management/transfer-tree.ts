@@ -27,15 +27,15 @@ export function toPickerTree(nodes: readonly TransferNode[], path = 'dir'): Pick
   });
 }
 
-/** 一个节点下全部资源的 code（资源本身返回自己，目录递归收集其下属资源） */
-export function descendantCodes(node: PickerNode): string[] {
+/** 一个节点下资源的 code（资源本身返回自己，目录递归收集其下属资源；传入 include 时只收集符合条件的资源） */
+export function descendantCodes(node: PickerNode, include?: (resource: PickerNode) => boolean): string[] {
   if (node.resource) {
-    return [node.key];
+    return !include || include(node) ? [node.key] : [];
   }
-  return (node.children ?? []).flatMap(descendantCodes);
+  return (node.children ?? []).flatMap(child => descendantCodes(child, include));
 }
 
 /** 弹窗树里全部资源的 code */
 export function pickerCodes(nodes: readonly PickerNode[]): Set<string> {
-  return new Set(nodes.flatMap(descendantCodes));
+  return new Set(nodes.flatMap(node => descendantCodes(node)));
 }

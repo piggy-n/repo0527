@@ -48,6 +48,22 @@ describe('dictionaryItemTree', () => {
   it('没有字典项时是空数组', () => {
     expect(dictionaryItemTree([])).toEqual([]);
   });
+
+  it('上级代码缺失的孤立项和环引用节点挂为一级展示，不静默丢弃', () => {
+    const withOrphans = [
+      item('耕地', '01'),
+      item('孤立父项', '9901', '99'),
+      item('孤立子项', '990101', '9901'),
+      item('环甲', 'loop-a', 'loop-b'),
+      item('环乙', 'loop-b', 'loop-a')
+    ];
+    const tree = dictionaryItemTree(withOrphans);
+    expect(shape(tree)).toEqual([
+      ['耕地', 1],
+      ['孤立父项', 1, [['孤立子项', 2]]],
+      ['环甲', 1, [['环乙', 2]]]
+    ]);
+  });
 });
 
 describe('dictionaryItemLevel', () => {

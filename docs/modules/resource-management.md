@@ -621,14 +621,14 @@ pnpm test:smoke
 
 `POST /resource-management/layer/page` 的 `resource` 参数由目录名称改为目录 ID：
 
-- 列表分页（`useResourceList`、`useResourcePageQuery`）直接传 `directory.id`，不再需要用额外的 `directoryId` 包装区分同名目录缓存；当前目录切换或改名时仍清空筛选、回到第 1 页
+- 列表分页（`useResourceList`、`useResourcePageQuery`）直接传 `directory.id`，不再需要用额外的 `directoryId` 包装区分同名目录缓存；仅切换目录时清空筛选并回到第 1 页，重命名当前目录不再重置筛选与页码
 - 目录行尾与维护前的资源条数检查（`fetchResourceCount`、`useResourceCountQuery`、`useResourceCountCache`、`DirectoryActions`、`useDirectoryEditor`）同步改为按目录 ID 请求和缓存
 
 ## 查询配置接口对接（2026-12-03）
 
 查询配置切换为后端持久化接口，移除 `useQueryConfigStore`，详见 [dictionary.md](dictionary.md)"接口对接（2026-12-03）"：
 
-- 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名时若 `layer/struct` 不在缓存则按需读取后整表提交，成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
+- 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名每次提交前重新读取最新 `layer/struct` 并校验待改字段代码存在后再整表提交（避免导入后用过期缓存覆盖属性或静默提交），成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
 - 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；2026-12-04 起成功后改为原地更新 `config` 缓存中该行的 `enabled`（不整表重拉，避免后端 `/layer/config` 缺少固定排序导致行跳动，问题已记入 `docs/backlog.md`）；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
 - 控件类型列按用户确认改为只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），所有已关联字典的字段均可在弹窗点击"解除关联"；弹窗打开时才按需加载字典树与字典项预览
 - 2026-12-03 实测探查：`layer/config`、`update-status`、`bind-dict` 均已验证读写和恢复；部分资源（如 2025 拆除未尽区）在 `layer/config` 与 `layer/struct` 均返回 500"系统异常"，已记入 `docs/backlog.md`
@@ -638,4 +638,4 @@ pnpm test:smoke
 - **来源返回与状态保留**：从查询配置点「配置字典项」跳转至系统管理的字典项管理时，通过 `useResourceReturnStore` 暂存当前目录选中、筛选草稿与条件、分页（页码、每页条数、总数）及查询配置目标；字典项管理标题右侧展示「返回查询配置」按钮，点击后回到原资源的查询配置并保留全部列表上下文（无论目录缓存热或冷均不重置筛选和页码），未点击返回而切走页面或换会话时自动清理来源
 - **目录判重改为仅同级判重**：因目录已按 ID 唯一关联，`useDirectoryEditor` 仅在同一父级下判重，允许跨级与父子重名；新增节点后按目标父级与提交前已有 ID 集合（`findAddedDirectory`）定位并选中新节点
 - **目录树节点图标精简**：`ResourceDirectoryPanel` 仅对末级资源节点（`isResourceNode`）统一显示 `resource-default` 图标，有下级的目录节点不显示前置图标；移除不再使用的 `directory-icons.ts`
-- **调入资源支持父级全选**：`ResourceTransferDialog` 移除 `checkStrictly` 与 `is-check-hidden`，所有含资源的父级目录均显示复选框，支持一键全选/取消全选下属全部资源节点并自动联动半选态；提交时仍仅收集并发送选中的叶资源 `codes`，不含目录 key
+- **调入资源支持父级全选**：`ResourceTransferDialog` 移除 `checkStrictly` 与 `is-check-hidden`，所有含资源的父级目录均显示复选框，支持一键全选/取消全选下属全部资源节点并自动联动半选态（存在搜索筛选词时仅切换当前可见匹配的资源，不会连带勾选被隐藏项）；提交时仍仅收集并发送选中的叶资源 `codes`，不含目录 key

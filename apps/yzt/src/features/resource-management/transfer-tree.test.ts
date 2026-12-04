@@ -65,11 +65,12 @@ describe('调入资源的树', () => {
     expect(toPickerTree([])).toEqual([]);
   });
 
-  it('全部资源的 code；父级目录可递归收集其下属资源 code', () => {
+  it('全部资源的 code；父级目录可递归收集其下属资源 code，并支持按条件过滤', () => {
     const picker = toPickerTree(TREE);
     expect([...pickerCodes(picker)]).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
     const root = picker[0];
     expect(root ? descendantCodes(root) : []).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
+    expect(root ? descendantCodes(root, item => item.name.includes('拆除')) : []).toEqual(['bgdc_ccwjq']);
     const leaf = root?.children?.[0]?.children?.[0]?.children?.[0];
     expect(leaf ? descendantCodes(leaf) : []).toEqual(['bgdc_ccwjq']);
   });

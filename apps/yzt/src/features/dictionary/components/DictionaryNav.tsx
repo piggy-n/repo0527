@@ -6,6 +6,7 @@ import {
   defineComponent,
   nextTick,
   onBeforeUnmount,
+  onScopeDispose,
   type PropType,
   reactive,
   ref,
@@ -93,7 +94,7 @@ export const DictionaryNav = defineComponent({
   },
   emits: {
     select: (_id: string) => true,
-    // 删掉了选中的字典（或它所在的分类）：neighbor 是同分类里相邻的字典，没有时是 null
+    // 删掉了选中的字典：neighbor 是同分类里相邻的字典，没有时是 null
     removed: (_id: string, _neighbor: string | null) => true
   },
   // after：树下面的内容（单栏、一个字典都没有时放"暂无字典"和新增字典）
@@ -108,14 +109,44 @@ export const DictionaryNav = defineComponent({
     // 在 Element 的树之前接住树行上的按键
     useEventListener(scroll, 'keydown', onTreeKeydown, { capture: true });
     const keyword = computed(() => query.value.trim());
-    // 非空搜索词走后端 /zd-category/tree?keyword=；为空时直接用全量分类树
-    const searchQuery = useDictionaryTreeQuery(keyword, () => keyword.value !== '');
+    // 非空搜索词防抖 300ms 后再走后端 /zd-category/tree?keyword=；清空时立即恢复全量分类树
+    const searchKeyword = ref('');
+    let searchTimer: ReturnType<typeof setTimeout> | null = null;
+    function cancelSearchTimer() {
+      if (searchTimer !== null) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+    }
+    onScopeDispose(cancelSearchTimer);
+    watch(keyword, value => {
+      cancelSearchTimer();
+      if (!value) {
+        searchKeyword.value = '';
+        return;
+      }
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        searchKeyword.value = value;
+      }, 300);
+    });
+    const searching = computed(() => searchKeyword.value !== '');
+    const searchQuery = useDictionaryTreeQuery(searchKeyword, searching);
     // 收起的分类：不搜索时一份；搜索时另记一份，换关键字或清空时丢掉，清空后恢复搜索前的展开
     const collapsed = reactive(new Set<string>());
     const searchCollapsed = reactive(new Set<string>());
-    watch(keyword, () => searchCollapsed.clear());
+    watch(searchKeyword, () => searchCollapsed.clear());
 
-    const activeCategories = computed(() => (keyword.value ? (searchQuery.data.value ?? []) : props.categories));
+    const activeCategories = computed(() => {
+      if (!searching.value) {
+        return props.categories;
+      }
+      if (searchQuery.data.value !== undefined) {
+        return searchQuery.data.value;
+      }
+      // 首次搜索请求尚未返回时暂用全量树占位，避免请求中闪现"无匹配字典"；请求失败时不把全量树当搜索结果
+      return searchQuery.isError.value ? [] : props.categories;
+    });
     const nodes = computed<NavNode[]>(() =>
       activeCategories.value.map(category => ({
         id: category.id,
@@ -130,7 +161,7 @@ export const DictionaryNav = defineComponent({
     );
     const expandedKeys = computed(() =>
       nodes.value
-        .filter(node => (keyword.value ? !searchCollapsed.has(node.id) : !collapsed.has(node.id)))
+        .filter(node => (searching.value ? !searchCollapsed.has(node.id) : !collapsed.has(node.id)))
         .map(node => node.id)
     );
     const visible = (id: string) => nodes.value.some(node => node.children?.some(child => child.id === id));
@@ -236,8 +267,6 @@ export const DictionaryNav = defineComponent({
       if (!(await confirmRemoval('删除分类', message)) || !sessionGuard.isCurrent(token)) {
         return;
       }
-      const selected = props.selected;
-      const hadSelected = selected !== null && findDictionary(props.categories, selected)?.category.id === id;
       const index = props.categories.findIndex(entry => entry.id === id);
       const next = props.categories[index + 1] ?? props.categories[index - 1];
       removing.value = true;
@@ -248,9 +277,6 @@ export const DictionaryNav = defineComponent({
         }
         collapsed.delete(id);
         ElMessage.success('分类已删除');
-        if (hadSelected) {
-          emit('removed', selected, null);
-        }
         if (next) {
           void focusRow(next.id);
         }
@@ -348,7 +374,7 @@ export const DictionaryNav = defineComponent({
           </TreeRow>
         );
       }
-      // 后端不级联删除分类（有子分类报「请先删除子分类」），有下级字典时不显示删除按钮，同资源目录树
+      // 后端将分类与字典存在同一张表且不级联删除（有下级字典时返回「请先删除子分类」），有下级字典时不显示删除按钮，同资源目录树
       const hasChildren = (props.categories.find(entry => entry.id === data.id)?.dictionaries.length ?? 0) > 0;
       return (
         <TreeRow name={data.name} icon="menu-dictionary">
@@ -409,7 +435,7 @@ export const DictionaryNav = defineComponent({
             新增分类
           </ElButton>
         </div>
-        {keyword.value !== '' && searchQuery.isError.value && (
+        {searching.value && searchQuery.isError.value && (
           <ElAlert class={styles.notice} type="error" closable={false}>
             搜索失败
             <ElButton link type="primary" onClick={() => void searchQuery.refetch()}>
@@ -435,16 +461,18 @@ export const DictionaryNav = defineComponent({
               autoExpandParent={false}
               highlightCurrent
               onNode-click={selectNode}
-              onNode-collapse={(node: NavNode) => (keyword.value ? searchCollapsed : collapsed).add(node.id)}
-              onNode-expand={(node: NavNode) => (keyword.value ? searchCollapsed : collapsed).delete(node.id)}
+              onNode-collapse={(node: NavNode) => (searching.value ? searchCollapsed : collapsed).add(node.id)}
+              onNode-expand={(node: NavNode) => (searching.value ? searchCollapsed : collapsed).delete(node.id)}
             >
               {{ default: renderNode }}
             </ElTree>,
             slots.after && <div key="after">{slots.after()}</div>
           ] : (
-            <p key="none" class={styles.navNone}>
-              无匹配字典
-            </p>
+            !(searching.value && searchQuery.isError.value) && (
+              <p key="none" class={styles.navNone}>
+                无匹配字典
+              </p>
+            )
           )}
         </div>
       </div>

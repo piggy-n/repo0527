@@ -74,12 +74,19 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
     const list = toValue(categories);
     let originalName = '';
     let parentId: string | null = null;
-    if (kind === 'rename-category' && id) {
-      originalName = list.find(category => category.id === id)?.name ?? '';
-    } else if (kind === 'rename-dictionary' && id) {
-      const location = findDictionary(list, id);
-      originalName = location?.dictionary.name ?? '';
-      parentId = location?.category.id ?? null;
+    if (kind === 'rename-category') {
+      const category = id ? list.find(entry => entry.id === id) : undefined;
+      if (!category) {
+        return;
+      }
+      originalName = category.name;
+    } else if (kind === 'rename-dictionary') {
+      const location = id ? findDictionary(list, id) : undefined;
+      if (!location) {
+        return;
+      }
+      originalName = location.dictionary.name;
+      parentId = location.category.id;
     }
     target.value = { kind, id, parentId, originalName };
     name.value = originalName;
@@ -149,6 +156,21 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       return { saved: false };
     }
 
+    let renameParentId: string | null = null;
+    if (current.kind === 'rename-category') {
+      if (!current.id || !list.some(category => category.id === current.id)) {
+        error.value = '分类已变化，请关闭后重试';
+        return { saved: false };
+      }
+    } else if (current.kind === 'rename-dictionary') {
+      const location = current.id ? findDictionary(list, current.id) : undefined;
+      if (!location || current.parentId === null) {
+        error.value = '字典已变化，请关闭后重试';
+        return { saved: false };
+      }
+      renameParentId = location.category.id;
+    }
+
     const token = sessionGuard.capture();
     pending.value = true;
     error.value = '';
@@ -158,8 +180,7 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       } else if (current.kind === 'add-dictionary') {
         await addMutation.mutateAsync({ input: { name: trimmed, parentId: categoryId.value }, token });
       } else if (current.id) {
-        const parentId = current.kind === 'rename-category' ? null : current.parentId;
-        await editMutation.mutateAsync({ input: { id: current.id, name: trimmed, parentId }, token });
+        await editMutation.mutateAsync({ input: { id: current.id, name: trimmed, parentId: renameParentId }, token });
       } else {
         return { saved: false };
       }

@@ -274,7 +274,7 @@ describe('目录维护流程', () => {
     expect(api.writes).toEqual([]);
   });
 
-  it('改名：名称没变不能保存；当前目录改名后同步名称并重置筛选；删除当前目录重新选择有效节点', async () => {
+  it('改名：名称没变不能保存；当前目录改名后同步名称且保留筛选与页码；删除当前目录重新选择有效节点', async () => {
     const api = backend();
     const { editor, list } = host();
     await vi.waitFor(() => expect(list.resources.value).toHaveLength(20));
@@ -287,8 +287,8 @@ describe('目录维护流程', () => {
     const pagesBefore = api.pages.length;
     expect(await editor.submit()).toBe(true);
     expect(list.selectedDirectory.value?.name).toBe('土地调查');
-    expect(list.pageNum.value).toBe(1);
-    expect(list.filterForm.name).toBe('');
+    expect(list.pageNum.value).toBe(2);
+    expect(list.filterForm.name).toBe('草稿');
     expect(api.pages.slice(pagesBefore)).toContain('land');
     // 改名不影响目录 ID 对应的资源条数；清空资源后才能删除
     api.totals.set('land', 0);
@@ -426,5 +426,44 @@ describe('目录维护流程', () => {
     client.setQueryData(resourceManagementKeys.directory(), []);
     expect(await editor.submit()).toBe(false);
     expect(editor.error.value).toContain('目录已变化');
+  });
+
+  it('换会话后开启新提交时，旧会话的写入晚到结束不会误清当前提交状态', async () => {
+    const api = backend();
+    const { editor, session } = await loaded();
+    await editor.open('remove', 'water');
+    api.hold();
+    const first = editor.submit();
+    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+
+    // 切换会话立即重置旧弹窗与 pending，允许新会话发起提交
+    session.start({ token: createTestJwtExpiringAt(Date.now() + 7_200_000), user: { loginName: 'other', role: Role.admin } });
+    expect(editor.pending.value).toBe(false);
+    expect(editor.target.value).toBeNull();
+
+    let releaseSecond!: () => void;
+    const secondGate = new Promise<void>(resolve => {
+      releaseSecond = resolve;
+    });
+    server.use(
+      mock.post('/backend/resource-management/menu/delete', async () => {
+        await secondGate;
+        return HttpResponse.json({ code: 200, data: true });
+      })
+    );
+    await editor.open('remove', 'water');
+    const second = editor.submit();
+    try {
+      expect(editor.pending.value).toBe(true);
+
+      // 放行第一次旧会话的提交：不能把新会话的 pending 误清成 false
+      api.release();
+      expect(await first).toBe(false);
+      expect(editor.pending.value).toBe(true);
+    } finally {
+      releaseSecond();
+    }
+    expect(await second).toBe(true);
+    expect(editor.pending.value).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
-import { computed, onScopeDispose, readonly, ref, shallowRef } from 'vue';
+import { computed, onScopeDispose, readonly, ref, shallowRef, watch } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useSessionStore } from '@/shared/auth/session-store';
 import { ApiError } from '@/shared/http/errors';
 import { type DirectoryLocation, isResourceNode } from '../directory-tree';
 import { useResourceTransferMutation, useTransferTreeQuery } from '../queries';
@@ -18,6 +19,7 @@ interface TransferTarget {
  */
 export function useResourceTransfer() {
   const mutation = useResourceTransferMutation();
+  const session = useSessionStore();
   const sessionGuard = useSessionGuard();
   const target = shallowRef<TransferTarget | null>(null);
   const query = useTransferTreeQuery(() => target.value?.id ?? null);
@@ -38,6 +40,18 @@ export function useResourceTransfer() {
   onScopeDispose(() => {
     disposed = true;
   });
+
+  // 换会话时立即关闭弹窗并复位提交态，防止旧提交晚到误清或关闭新会话的弹窗
+  watch(
+    () => session.token,
+    () => {
+      target.value = null;
+      checked.value = new Set();
+      error.value = '';
+      pending.value = false;
+    },
+    { flush: 'sync' }
+  );
 
   const canSubmit = computed(() => !pending.value && selected.value.length > 0);
 
@@ -104,14 +118,11 @@ export function useResourceTransfer() {
         error.value = cause instanceof ApiError ? cause.message : '调入失败，请重试';
       }
     } finally {
-      pending.value = false;
+      if (sessionGuard.isCurrent(current.token)) {
+        pending.value = false;
+      }
     }
-    if (disposed) {
-      return 0;
-    }
-    // 等待期间换了会话：不报告成功，弹窗也不留给新会话
-    if (!sessionGuard.isCurrent(current.token)) {
-      close();
+    if (disposed || !sessionGuard.isCurrent(current.token)) {
       return 0;
     }
     if (!done) {
