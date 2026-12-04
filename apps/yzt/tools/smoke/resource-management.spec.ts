@@ -718,7 +718,7 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
   await expect(page.locator('.el-tree .el-checkbox')).toHaveCount(0);
 });
 
-test('调入资源：资源节点行尾打开，勾选别的目录下的资源，目录不能勾；失败保留，成功后选中目标、列表刷新', async ({ page, resourceBackend }, testInfo) => {
+test('调入资源：资源节点行尾打开，父级目录支持全选与半选联动，仅提交资源 code；失败保留，成功后选中目标、列表刷新', async ({ page, resourceBackend }, testInfo) => {
   const filledCounted = countLoaded(page, 'topic-1-1');
   await enter(page);
   await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
@@ -738,20 +738,33 @@ test('调入资源：资源节点行尾打开，勾选别的目录下的资源�
   expect(resourceBackend.transferTrees).toEqual(['topic-1-1']);
   const pick = (name: string) =>
     dialog.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
-  // 目录不显示复选框，没有资源的目录不列；资源整行可点
-  await expect(pick('水资源').locator('.el-checkbox')).toBeHidden();
+  // 含资源的父级目录与资源都显示复选框，没有资源的目录不列；资源整行可点
+  await expect(pick('基础库').locator('.el-checkbox')).toBeVisible();
+  await expect(pick('水资源').locator('.el-checkbox')).toBeVisible();
   await expect(pick('河流').locator('.el-checkbox')).toBeVisible();
   await expect(dialog.getByText('海洋资源', { exact: true })).toHaveCount(0);
   await expect(dialog.getByText('气象', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: '确定', exact: true })).toBeDisabled();
+  // 点父级复选框快捷全选其下全部 3 项资源
+  await pick('水资源').locator('.el-checkbox').click();
+  await expect(dialog.getByText('已选 3 项', { exact: true })).toBeVisible();
+  await expect(pick('水资源').locator('xpath=..')).toHaveClass(/is-checked/);
+  await expect(pick('基础库').locator('xpath=..')).toHaveClass(/is-checked/);
+  // 取消其中一项，父级自动进入半选态
+  await pick('湖泊').click();
+  await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
+  await expect(pick('水资源').locator('.el-checkbox__input')).toHaveClass(/is-indeterminate/);
+  await expect(pick('基础库').locator('.el-checkbox__input')).toHaveClass(/is-indeterminate/);
+  // 键盘在父级按空格全选、再按取消全选，再点选「河流」「水库」验证仅提交资源 code
+  await pick('水资源').locator('xpath=..').focus();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('已选 3 项', { exact: true })).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(dialog.getByText('已选 0 项', { exact: true })).toBeVisible();
   await pick('河流').click();
   await pick('水库').click();
   await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
-  // 键盘在目录上按空格不勾目录
-  await pick('水资源').locator('xpath=..').focus();
-  await page.keyboard.press('Space');
-  await expect(dialog.getByText('已选 2 项', { exact: true })).toBeVisible();
-  await expect(dialog.locator('.el-tree-node.is-checked')).toHaveCount(2);
+  await expect(pick('水资源').locator('.el-checkbox__input')).toHaveClass(/is-indeterminate/);
   // 筛选不影响已勾的
   await dialog.getByPlaceholder('资源名称').fill('湖');
   await expect(pick('河流')).toBeHidden();

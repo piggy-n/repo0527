@@ -60,19 +60,26 @@ export function useResourceTransfer() {
     }
   }
 
-  /** 勾上或取消一项资源；提交中不改 */
-  function setChecked(code: string, value: boolean) {
-    if (pending.value) {
+  /** 批量勾上或取消多项资源（用于父级目录全选/取消全选）；提交中不改 */
+  function setManyChecked(codes: readonly string[], value: boolean) {
+    if (pending.value || codes.length === 0) {
       return;
     }
     const next = new Set(checked.value);
-    if (value) {
-      next.add(code);
-    } else {
-      next.delete(code);
+    for (const code of codes) {
+      if (value) {
+        next.add(code);
+      } else {
+        next.delete(code);
+      }
     }
     checked.value = next;
     error.value = '';
+  }
+
+  /** 勾上或取消一项资源；提交中不改 */
+  function setChecked(code: string, value: boolean) {
+    setManyChecked([code], value);
   }
 
   /** 返回调入的资源数；没有调入（没勾、失败、页面已销毁或换了会话）是 0，成功后关闭 */
@@ -125,6 +132,7 @@ export function useResourceTransfer() {
     open,
     close,
     setChecked,
+    setManyChecked,
     submit
   };
 }

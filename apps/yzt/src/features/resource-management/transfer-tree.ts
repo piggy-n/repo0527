@@ -1,6 +1,6 @@
 import type { TransferNode, TransferResource } from './api';
 
-// 调入资源弹窗的树：只有资源能勾；目录没有 ID，用在树里的位置作 key
+// 调入资源弹窗的树：包含资源的父级目录也带复选框以支持快捷全选，但最终仅提交资源 code；目录没有 ID，用在树里的位置作 key
 
 /** 弹窗树的一行；资源的 key 是它的 code */
 export interface PickerNode {
@@ -15,7 +15,7 @@ export function isTransferResource(node: TransferNode): node is TransferResource
   return !('children' in node);
 }
 
-/** 转成弹窗树：去掉下面没有资源的目录（只能勾资源，空目录没有可选的）；目录的 key 是从顶层数的序号 */
+/** 转成弹窗树：去掉下面没有资源的目录（空目录没有可选的）；目录的 key 是从顶层数的序号 */
 export function toPickerTree(nodes: readonly TransferNode[], path = 'dir'): PickerNode[] {
   return nodes.flatMap((node, index): PickerNode[] => {
     if (isTransferResource(node)) {
@@ -27,17 +27,15 @@ export function toPickerTree(nodes: readonly TransferNode[], path = 'dir'): Pick
   });
 }
 
+/** 一个节点下全部资源的 code（资源本身返回自己，目录递归收集其下属资源） */
+export function descendantCodes(node: PickerNode): string[] {
+  if (node.resource) {
+    return [node.key];
+  }
+  return (node.children ?? []).flatMap(descendantCodes);
+}
+
 /** 弹窗树里全部资源的 code */
 export function pickerCodes(nodes: readonly PickerNode[]): Set<string> {
-  const codes = new Set<string>();
-  const visit = (items: readonly PickerNode[]) => {
-    for (const item of items) {
-      if (item.resource) {
-        codes.add(item.key);
-      }
-      visit(item.children ?? []);
-    }
-  };
-  visit(nodes);
-  return codes;
+  return new Set(nodes.flatMap(descendantCodes));
 }

@@ -14,13 +14,8 @@ import {
 import { defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { useResourceTransfer } from '../composables/useResourceTransfer';
-import type { PickerNode } from '../transfer-tree';
+import { descendantCodes, type PickerNode } from '../transfer-tree';
 import styles from './ResourceTransferDialog.module.scss';
-
-// 只有资源能勾，目录不显示复选框（主题的 is-check-hidden）
-function nodeClass(data: { resource?: unknown }) {
-  return data.resource === true ? '' : 'is-check-hidden';
-}
 
 // 按资源名称筛选；目录本身不参与，下面有匹配的资源时由 Element 显示
 function matches(value: unknown, data: { name?: unknown; resource?: unknown }) {
@@ -43,9 +38,9 @@ export const ResourceTransferDialog = defineComponent({
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
     const showSaving = useDelayedFlag(() => props.owner.pending.value);
 
-    // 树上的勾选跟着拥有者：键盘勾上的目录、提交中点的复选框都还原
+    // 树上的勾选与半选态跟着拥有者（只传叶资源 code，父级全选/半选由 Element 自动联动；提交中点的复选框也还原）
     function syncChecked() {
-      tree.value?.setCheckedKeys(props.owner.selected.value);
+      tree.value?.setCheckedKeys(props.owner.selected.value, true);
     }
 
     // 读到（或重新读到）一份树：恢复勾选和筛选
@@ -74,10 +69,9 @@ export const ResourceTransferDialog = defineComponent({
       tree.value?.filter(value.trim());
     }
 
+    // 点击资源或父级目录复选框时，收集其下属全部资源 code 写入拥有者；最终提交仅包含资源 code
     function toggle(data: PickerNode, value: boolean) {
-      if (data.resource) {
-        props.owner.setChecked(data.key, value);
-      }
+      props.owner.setManyChecked(descendantCodes(data), value);
       void nextTick(syncChecked);
     }
 
@@ -113,9 +107,8 @@ export const ResourceTransferDialog = defineComponent({
           class={[styles.tree, owner.pending.value && 'tree-checkbox-locked']}
           data={nodes}
           nodeKey="key"
-          props={{ label: 'name', children: 'children', class: nodeClass }}
+          props={{ label: 'name', children: 'children' }}
           showCheckbox
-          checkStrictly
           defaultExpandAll
           filterNodeMethod={matches}
           emptyText={keyword.value.trim() ? '没有匹配的资源' : '暂无可调入的资源'}

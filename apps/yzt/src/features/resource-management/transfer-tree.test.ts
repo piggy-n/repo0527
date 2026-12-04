@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { TransferNode } from './api';
-import { isTransferResource, pickerCodes, toPickerTree } from './transfer-tree';
+import { descendantCodes, isTransferResource, pickerCodes, toPickerTree } from './transfer-tree';
 
 // 按 2026-11-30 实测的形状：目录 code 可能是 null；空目录（气象）、没有资源的顶层（三区三线）也在里面
 const TREE: TransferNode[] = [
@@ -65,7 +65,12 @@ describe('调入资源的树', () => {
     expect(toPickerTree([])).toEqual([]);
   });
 
-  it('全部资源的 code', () => {
-    expect([...pickerCodes(toPickerTree(TREE))]).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
+  it('全部资源的 code；父级目录可递归收集其下属资源 code', () => {
+    const picker = toPickerTree(TREE);
+    expect([...pickerCodes(picker)]).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
+    const root = picker[0];
+    expect(root ? descendantCodes(root) : []).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
+    const leaf = root?.children?.[0]?.children?.[0]?.children?.[0];
+    expect(leaf ? descendantCodes(leaf) : []).toEqual(['bgdc_ccwjq']);
   });
 });

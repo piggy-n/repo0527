@@ -459,9 +459,17 @@ describe('字典项管理', () => {
     expect(button(document, '删除地类编码')).toBeDefined();
   });
 
-  it('新增字典可以改所属分类；重名校验不发请求；写接口失败保留弹窗并显示原因', async () => {
-    const { backend } = await mountAt({}, seedLand);
+  it('新增字典可以改所属分类；仅同级判重（允许跨分类与父子重名且准确选中新节点）；写接口失败保留弹窗并显示原因', async () => {
+    const { router, backend } = await mountAt({}, seedLand);
     await click(document, '在国土调查新增字典');
+    // 同级（国土调查下）已有「地类编码」，同级重名拦下
+    type(openDialog(), '字典名称', '地类编码');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() =>
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('已有同名字典')
+    );
+
+    // 切换到另一个分类「林业」：允许跨分类重名（与国土调查下的「地类编码」同名），并且选中新创建的林业字典
     const select = required(openDialog()?.querySelector<HTMLElement>('.el-select__wrapper'), '所属分类');
     select.click();
     await flushPromises();
@@ -469,7 +477,6 @@ describe('字典项管理', () => {
       [...document.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent === '林业'),
       '林业选项'
     ).click();
-    type(openDialog(), '字典名称', '起源');
     backend.state.failWrite = true;
     await click(openDialog(), '保存');
     await vi.waitFor(() =>
@@ -480,8 +487,18 @@ describe('字典项管理', () => {
     await click(openDialog(), '保存');
     await settle();
     const forest = required(backend.categories.find(item => item.name === '林业'), '林业');
-    expect(forest.children?.map(item => item.name)).toContain('起源');
+    const addedInForest = required(forest.children?.find(item => item.name === '地类编码'), '林业下的地类编码');
+    expect(router.currentRoute.value.query).toEqual({ dict: addedInForest.id });
+    expect(document.body.textContent).toContain('林业 · 0 项');
 
+    // 允许父子重名：在「林业」下新增同名子字典「林业」
+    await click(document, '在林业新增字典');
+    type(openDialog(), '字典名称', '林业');
+    await click(openDialog(), '保存');
+    await settle();
+    expect(forest.children?.map(item => item.name)).toContain('林业');
+
+    // 顶层同级重名分类仍不允许
     await click(document, '新增分类');
     type(openDialog(), '分类名称', '国土调查');
     await click(openDialog(), '保存');

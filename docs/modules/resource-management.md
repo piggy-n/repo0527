@@ -638,3 +638,4 @@ pnpm test:smoke
 - **来源返回与状态保留**：从查询配置点「配置字典项」跳转至系统管理的字典项管理时，通过 `useResourceReturnStore` 暂存当前目录选中、筛选草稿与条件、分页（页码、每页条数、总数）及查询配置目标；字典项管理标题右侧展示「返回查询配置」按钮，点击后回到原资源的查询配置并保留全部列表上下文（无论目录缓存热或冷均不重置筛选和页码），未点击返回而切走页面或换会话时自动清理来源
 - **目录判重改为仅同级判重**：因目录已按 ID 唯一关联，`useDirectoryEditor` 仅在同一父级下判重，允许跨级与父子重名；新增节点后按目标父级与提交前已有 ID 集合（`findAddedDirectory`）定位并选中新节点
 - **目录树节点图标精简**：`ResourceDirectoryPanel` 仅对末级资源节点（`isResourceNode`）统一显示 `resource-default` 图标，有下级的目录节点不显示前置图标；移除不再使用的 `directory-icons.ts`
+- **调入资源支持父级全选**：`ResourceTransferDialog` 移除 `checkStrictly` 与 `is-check-hidden`，所有含资源的父级目录均显示复选框，支持一键全选/取消全选下属全部资源节点并自动联动半选态；提交时仍仅收集并发送选中的叶资源 `codes`，不含目录 key

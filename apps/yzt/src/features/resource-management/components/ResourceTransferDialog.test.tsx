@@ -44,6 +44,11 @@ const TREE: TransferDirectory[] = [
           { code: 'szy_sk', name: '水库', resource: '水资源' }
         ]
       },
+      {
+        code: 'sdzy',
+        name: '湿地资源',
+        children: [{ code: 'sdzy_zz', name: '沼泽', resource: '湿地资源' }]
+      },
       { code: 'hyzy', name: '海洋资源', children: [] }
     ]
   }
@@ -118,39 +123,76 @@ const visible = (name: string) => treeItem(name).style.display !== 'none';
 const checked = () =>
   [...dialog().querySelectorAll('.el-tree-node.is-checked > .el-tree-node__content')].map(item => item.textContent?.trim());
 
+const checkbox = (name: string) =>
+  required(row(name).querySelector<HTMLElement>('.el-checkbox'), `${name}的复选框`);
+
+const isIndeterminate = (name: string) =>
+  row(name).querySelector('.el-checkbox__input')?.classList.contains('is-indeterminate') ?? false;
+
+const isChecked = (name: string) => treeItem(name).classList.contains('is-checked');
+
 const count = () => dialog().querySelector('[class*="count"]')?.textContent;
 
 describe('调入资源弹窗', () => {
-  it('显示调到哪里；只有资源带复选框，没有资源的目录不显示', async () => {
+  it('显示调到哪里；含资源的父级目录与资源均带复选框，没有资源的目录不显示', async () => {
     backend();
     await openDialog();
     expect(dialog().textContent).toContain('基础库 / 土地资源');
-    expect(['基础库', '水资源'].map(name => treeItem(name).classList.contains('is-check-hidden'))).toEqual([true, true]);
-    expect(treeItem('河流').classList.contains('is-check-hidden')).toBe(false);
+    expect(['基础库', '水资源', '湿地资源', '河流'].map(name => checkbox(name) !== null)).toEqual([
+      true,
+      true,
+      true,
+      true
+    ]);
     expect(dialog().textContent).not.toContain('海洋资源');
-    // 目录不用节点的 disabled，照常能用键盘到达
+    // 节点不用 disabled，照常能用键盘到达
     expect(treeItem('水资源').classList.contains('is-focusable')).toBe(true);
     expect(button('确定').disabled).toBe(true);
   });
 
-  it('点资源行勾选，计数跟着变；键盘在目录上按空格不会勾上目录', async () => {
-    backend();
+  it('父级复选框支持快捷全选/取消全选与半选联动，键盘空格可切换，提交仅传资源 code', async () => {
+    const api = backend();
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
     await openDialog();
-    row('河流').click();
-    row('水库').click();
-    await flushPromises();
-    expect(checked()).toEqual(['河流', '水库']);
-    expect(count()).toBe('已选 2 项');
-    expect(button('确定').disabled).toBe(false);
 
+    // 勾选单个资源：父级与顶层进入半选态
+    row('河流').click();
+    await flushPromises();
+    expect(count()).toBe('已选 1 项');
+    expect(isChecked('河流')).toBe(true);
+    expect(isIndeterminate('水资源')).toBe(true);
+    expect(isIndeterminate('基础库')).toBe(true);
+
+    // 点半选态的「水资源」复选框：全选其下全部 3 项，基础库仍半选（湿地资源未选）
+    checkbox('水资源').click();
+    await flushPromises();
+    expect(count()).toBe('已选 3 项');
+    expect(['水资源', '河流', '湖泊', '水库'].map(isChecked)).toEqual([true, true, true, true]);
+    expect(isIndeterminate('水资源')).toBe(false);
+    expect(isIndeterminate('基础库')).toBe(true);
+
+    // 点「基础库」复选框：全选全部 4 项
+    checkbox('基础库').click();
+    await flushPromises();
+    expect(count()).toBe('已选 4 项');
+    expect(['基础库', '水资源', '湿地资源', '沼泽'].map(isChecked)).toEqual([true, true, true, true]);
+
+    // 键盘在「水资源」上按空格取消全选其下 3 项，只留「沼泽」，基础库回半选
     treeItem('水资源').dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true }));
     await flushPromises();
-    expect(checked()).toEqual(['河流', '水库']);
-    expect(count()).toBe('已选 2 项');
+    expect(count()).toBe('已选 1 项');
+    expect(isChecked('水资源')).toBe(false);
+    expect(isIndeterminate('水资源')).toBe(false);
+    expect(isIndeterminate('基础库')).toBe(true);
+    expect(checked()).toEqual(['湿地资源', '沼泽']);
 
-    row('河流').click();
+    // 再点「水资源」复选框全选其下 3 项并提交，确认只提交资源 code，不含目录 key
+    checkbox('水资源').click();
     await flushPromises();
-    expect(checked()).toEqual(['水库']);
+    expect(count()).toBe('已选 4 项');
+    button('确定').click();
+    await vi.waitFor(() => expect(api.codes).toHaveLength(1));
+    expect((api.codes[0] ?? '').split(',').toSorted()).toEqual(['sdzy_zz', 'szy_hl', 'szy_hp', 'szy_sk']);
   });
 
   it('按资源名称筛选，勾选不受影响；没有匹配时说明', async () => {
@@ -182,9 +224,10 @@ describe('调入资源弹窗', () => {
     await flushPromises();
     expect(dialog().querySelector('.el-tree')?.classList.contains('tree-checkbox-locked')).toBe(true);
     expect(button('取消').disabled).toBe(true);
-    row('水库').click();
+    checkbox('水资源').click();
     await flushPromises();
     expect(checked()).toEqual(['河流', '湖泊']);
+    expect(isIndeterminate('水资源')).toBe(true);
 
     releases.forEach(release => release());
     await vi.waitFor(() => expect(transfer.target.value).toBeNull());

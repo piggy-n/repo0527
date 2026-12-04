@@ -61,7 +61,7 @@
   - 控件类型列（用户 2026-12-03 确认）：改为只读文本展示，按后端 `control` 枚举映射：`SELECT` → 选择框、`INPUT` → 输入框、`AREA` → 面积型、`DATE` → 日期型；不再由前端下拉修改
   - 解除关联（用户 2026-12-03 确认）：所有已关联字典的字段（含 `SELECT`）均可在关联弹窗点击"解除关联"；查询配置表格直接展示后端 `dictName`，只在打开关联弹窗时按需读取分类树与字典项预览
 - **字典与字典项管理**（8 个接口 2026-12-03 均已实测通过）：
-  - 分类/字典：`GET /zd-category/tree`（可选 query `keyword`，返回 `id`、`name`、`parentId`、`parentName`、`sort`、`count`、`children`）、`POST /zd-category/add`（JSON `{ name, parentId }`，同级重名报 40000）、`POST /zd-category/edit`（JSON `{ id, name, parentId }`）、`POST /zd-category/delete`（query `?id=`）
+  - 分类/字典：`GET /zd-category/tree`（可选 query `keyword`，返回 `id`、`name`、`parentId`、`parentName`、`sort`、`count`、`children`）、`POST /zd-category/add`（JSON `{ name, parentId }`，仅同级重名报 40000「同级下分类名称已存在」，允许跨分类与父子重名）、`POST /zd-category/edit`（JSON `{ id, name, parentId }`）、`POST /zd-category/delete`（query `?id=`）
   - 字典项：`GET /type/item/list`（query `?categoryId=`，平铺返回 `id`、`categoryId`、`mc`、`dm`、`xh`、`jb`、`jbLabel`、`bz`、`pdm`、`sfjy`）、`POST /type/item/add`（JSON `{ categoryId, mc, dm, xh, bz, pdm }`，同字典重码报 40000）、`POST /type/item/edit`（JSON 含 `id` 及同新增字段）、`POST /type/item/delete`（query `?id=`）
   - 字典项按后端 `pdm`（上级字典项代码 `dm`，一级为 `null`）平铺返回，列表按 `xh` 升序稳定排序，由 `item-tree.ts` 组装为最多三级树形表格
   - 实测 `/zd-category/tree` 的 `count` 即使存在字典项也返回 `null`，左侧导航行尾不显示项数胶囊；右栏标题的"分类 · N 项"取自 `/type/item/list` 真实列表条数
@@ -97,7 +97,7 @@ features/resource-management/
 ## 字典
 
 - 分类只有一级，下面是字典，字典下面是字典项；删除分类连同其中的字典和字典项一起删除，确认框里写明字典个数
-- 名称：分类之间不重名，字典在所有分类里都不重名（查询配置只显示字典名称）；最长 30 字
+- 名称：仅在同一父级下判重（分类之间不重名，同一分类下的字典不重名；允许跨分类及父子重名，与后端 `/zd-category/*` 和资源目录树一致）；最长 30 字；新增字典后在所属分类下按名称找回新节点 ID（`findDictionaryInCategory`）
 - 字典项：最多三级（见"字典项多级"）；名称、代码、排序、备注；代码在整个字典（所有级）里不重复、最长 30，排序是非负整数，新增时默认排在同级最后，同级按排序从小到大，排序相同时保持原来的先后（新增的排在同排序的最后）；备注最长 100
 - 布局：一张 `MxPanel`，浅灰标题栏写"字典项管理"，正文不留内边距；导航列连内边距 320，右边 1px `--color-border-light` 竖线从标题栏下沿画到底；右栏内边距 16，第一行是字典标题（区块标题：名称、"分类 · N 项"）和"新增字典项"，下面树形表格占满（层级、字典项名称、字典项代码、排序、备注、操作，操作列固定在右边：修改、添加子项、删除）
 - 单栏：正文窄于 948（导航列 320 含竖线 + 右栏内边距 32 + 表格最小 596）时，没选字典只显示导航、选了只显示字典项；字典标题行多一个"返回"，"新增字典项"只留加号（32 × 32，悬停提示"新增字典项"）；选了字典焦点移到"返回"，"返回"回到导航、焦点落回刚才的字典；导航一直挂着、只藏起来，返回后搜索词、收起的分类和滚动位置都还在；单栏不自动选字典

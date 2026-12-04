@@ -8,7 +8,7 @@ import {
   dictionaryNameTaken,
   findCategoryByName,
   findDictionary,
-  findDictionaryByName
+  findDictionaryInCategory
 } from '@/shared/dictionary/tree';
 import { ApiError } from '@/shared/http/errors';
 
@@ -99,6 +99,7 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
     if (!pending.value) {
       categoryId.value = id;
       categoryError.value = '';
+      error.value = '';
     }
   }
 
@@ -109,12 +110,14 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
     }
   }
 
-  function nameTaken(kind: DictionaryEditKind, id: string | undefined): boolean {
+  function nameTaken(current: EditTarget): boolean {
     const list = toValue(categories);
-    const except = kind.startsWith('rename') ? id : undefined;
-    return kind.endsWith('category')
-      ? categoryNameTaken(list, name.value, except)
-      : dictionaryNameTaken(list, name.value, except);
+    const except = current.kind.startsWith('rename') ? current.id : undefined;
+    if (current.kind.endsWith('category')) {
+      return categoryNameTaken(list, name.value, except);
+    }
+    const parentId = current.kind === 'add-dictionary' ? categoryId.value : current.parentId;
+    return parentId !== null && dictionaryNameTaken(list, parentId, name.value, except);
   }
 
   /** 成功时关闭弹窗并返回节点 ID（新增接口不返回 ID 时从刷新后的树按名称找回）；失败保留弹窗并写入 error */
@@ -137,7 +140,7 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       error.value = `名称不能超过 ${DICTIONARY_NAME_MAX_LENGTH} 个字符`;
       return { saved: false };
     }
-    if (nameTaken(current.kind, current.id)) {
+    if (nameTaken(current)) {
       error.value = DUPLICATE_MESSAGES[current.kind];
       return { saved: false };
     }
@@ -167,8 +170,8 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       let id: string | null = current.id ?? null;
       if (current.kind === 'add-category') {
         id = findCategoryByName(updated, trimmed)?.id ?? null;
-      } else if (current.kind === 'add-dictionary') {
-        id = findDictionaryByName(updated, trimmed)?.dictionary.id ?? null;
+      } else if (current.kind === 'add-dictionary' && categoryId.value) {
+        id = findDictionaryInCategory(updated, categoryId.value, trimmed)?.dictionary.id ?? null;
       }
       visible.value = false;
       return { saved: true, id };

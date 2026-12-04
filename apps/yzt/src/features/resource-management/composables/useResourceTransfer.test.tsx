@@ -152,16 +152,19 @@ describe('调入资源', () => {
     const { transfer, location } = await loaded();
     transfer.open(location('land'));
     await vi.waitFor(() => expect(transfer.tree.value).toBeDefined());
+    transfer.setManyChecked(['szy_hl', 'szy_hp', 'dir.0'], true);
+    expect(transfer.selected.value).toEqual(['szy_hl', 'szy_hp']);
+    transfer.setManyChecked(['szy_hl'], false);
+    expect(transfer.selected.value).toEqual(['szy_hp']);
     transfer.setChecked('szy_hl', true);
-    transfer.setChecked('szy_hp', true);
     // 不在树上的 code（目录的 key、被调走的资源）不算
     transfer.setChecked('dir.0', true);
-    expect(transfer.selected.value).toEqual(['szy_hl', 'szy_hp']);
+    expect(transfer.selected.value.toSorted()).toEqual(['szy_hl', 'szy_hp']);
     const pagesBefore = api.pages.length;
 
     expect(await transfer.submit()).toBe(2);
     expect(api.transfers).toEqual([
-      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', id: 'land', codes: 'szy_hl,szy_hp' }
+      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', id: 'land', codes: 'szy_hp,szy_hl' }
     ]);
     expect(transfer.target.value).toBeNull();
     expect(transfer.selected.value).toEqual([]);
