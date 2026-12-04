@@ -1789,6 +1789,36 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     expect(candidateSummary(plan([SZY, DLTB], () => false)[0])).toStrictEqual([['b', 0]]);
   });
 
+  it('有地形时贴地的面、线让到楼后面：点在楼上先取楼，没有楼时照旧取排在上面的面；点不贴地，照旧按面板的先后', () => {
+    // 坑塘当作拉伸的面，排在地类图斑、河道线、点的下面；点击位置 (95, 50) 有楼 b，后面是地类图斑 c
+    const parcel = shaped(DLTB, 'c', rect(0.7, 0.4, 0.99, 0.6));
+    const building = shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6));
+    const river = shaped(HYDL, 'd', vertical(0.95));
+    const dot = onPointLayer(POINTS.sourceId, 'e', { type: 'Point', coordinates: [0.95, 0.5] });
+    const front = (target: PickResource) => target === SZY;
+    const plan = (features: readonly RenderedFeature[], targets: readonly PickResource[], terrain: boolean) =>
+      planIdentify(
+        targets,
+        { x: 95, y: 50 },
+        16,
+        scopedView(features).view,
+        SCOPE,
+        () => null,
+        () => false,
+        () => false,
+        front,
+        terrain
+      ) ?? [];
+
+    expect(plan([parcel, building], [DLTB, SZY], false)[0]?.target).toBe(DLTB);
+    const [task] = plan([parcel, building], [DLTB, SZY], true);
+    expect(task?.target).toBe(SZY);
+    expect(candidateSummary(task)).toStrictEqual([['b', 0]]);
+    expect(plan([river, building], [HYDL, SZY], true)[0]?.target).toBe(SZY);
+    expect(plan([parcel], [DLTB, SZY], true)[0]?.target).toBe(DLTB);
+    expect(plan([dot, parcel, building], [POINTS, DLTB, SZY], true)[0]?.target).toBe(POINTS);
+  });
+
   it('同一几何类型的资源共用容差框、求交范围和整理过的几何：一次点选里只拾取、求交一次', () => {
     const { view } = scopedView([]);
     let picks = 0;

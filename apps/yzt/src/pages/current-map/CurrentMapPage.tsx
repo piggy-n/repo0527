@@ -1,8 +1,8 @@
 import { useEventListener } from '@vueuse/core';
 import { BROWSE_TOOL, type StyleGroup, type ViewKind } from '@mx/map-core';
-import { MapCanvas, type MapViewport, provideMap, usePageActive, useShownElementSize } from '@mx/map-vue';
+import { MAP_TERRAIN, MapCanvas, type MapViewport, provideMap, usePageActive, useShownElementSize } from '@mx/map-vue';
 import { BoxSelectOverlay, MeasureOverlay, useMeasure } from '@mx/map-tools';
-import { computed, defineComponent, KeepAlive, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, inject, KeepAlive, ref, shallowRef, watch } from 'vue';
 import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
 import { FeatureSearchPanel } from '@/features/resource-map/components/FeatureSearchPanel';
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
@@ -254,6 +254,8 @@ export const CurrentMapPage = defineComponent({
       scope: () => readyBoundary(region.state.value)?.geometry ?? null,
       // 画在模型上面的资源点到模型时按鼠标下的地面识别（ADR 0161）
       overModels: code => layerList.overModels.value.includes(code),
+      // 三维的地形按部署（ADR 0170）：开着时面、线贴在地形上、被楼挡住，点在楼上先取楼
+      terrain: inject(MAP_TERRAIN, null) !== null,
       onIdentifyStart: openDetail
     });
     // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份

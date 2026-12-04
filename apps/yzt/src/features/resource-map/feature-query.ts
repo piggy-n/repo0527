@@ -279,7 +279,8 @@ const groundPicker =
  * 不在文字上时逐个资源识别，不算标注图层（容差框碰到的文字不是点到了它）。
  * 三维里拉伸的面（frontOnly 认可的）只取一栋，先取再看区划：锚点是鼠标下的地面时取渲染要素里最前面的一个（按深度从近到远，
  * 第一个是看得见的那栋，后面的被它挡住），区划外的楼挡在前面时这个资源没有结果，不换成被它挡住的楼；锚点是模型脚下时取足迹包含
- * 命中点的那栋（去脚下的视线贴着地面，最前面的常是挡在脚下前面的别的楼），没有时这个资源没有结果
+ * 命中点的那栋（去脚下的视线贴着地面，最前面的常是挡在脚下前面的别的楼），没有时这个资源没有结果。
+ * 有地形时（terrain）面、线贴在地形上、被楼挡住：排在拉伸的面上面的面、线让到最后一个拉伸的面后面，点在楼上时先取楼；点不贴地，照旧按面板的先后
  */
 export function planIdentify(
   targets: readonly PickResource[],
@@ -296,7 +297,8 @@ export function planIdentify(
   markOf?: (target: PickResource) => PointMarkOf | null,
   overModels?: (target: PickResource) => boolean,
   labeled?: (target: PickResource) => boolean,
-  frontOnly?: (target: PickResource) => boolean
+  frontOnly?: (target: PickResource) => boolean,
+  terrain?: boolean
 ): IdentifyTask[] | null;
 export function planIdentify(
   targets: readonly PickResource[],
@@ -307,7 +309,8 @@ export function planIdentify(
   markOf: (target: PickResource) => PointMarkOf | null = () => null,
   overModels: (target: PickResource) => boolean = () => false,
   labeled: (target: PickResource) => boolean = () => false,
-  frontOnly: (target: PickResource) => boolean = () => false
+  frontOnly: (target: PickResource) => boolean = () => false,
+  terrain = false
 ): IdentifyTask[] | null {
   const pick = groundPicker(view);
   const clicked = view.pick(point);
@@ -353,7 +356,7 @@ export function planIdentify(
     return created;
   };
   const tasks: IdentifyTask[] = [];
-  for (const target of targets) {
+  for (const target of terrain ? drapedBehindExtruded(targets, frontOnly) : targets) {
     const { geometry: type, code } = target.resource;
     const tolerance = PICK_TOLERANCES[type];
     const anchorPoint = anchorOf(target);
@@ -405,6 +408,25 @@ export function planIdentify(
     }
   }
   return tasks;
+}
+
+// 有地形时识别的先后：MapLibre 6.12 把面、线画进纹理再贴到地形上，贴的时候做深度测试，排在楼上面也被楼挡住；
+// 排在最后一个拉伸的面上面的面、线挪到它后面，其余（点、拉伸的面、本来就在下面的）按面板的先后
+function drapedBehindExtruded(
+  targets: readonly PickResource[],
+  frontOnly: (target: PickResource) => boolean
+): readonly PickResource[] {
+  const last = targets.findLastIndex(frontOnly);
+  const lastExtruded = targets[last];
+  const draped = (target: PickResource, index: number) =>
+    index < last && target.resource.geometry !== 'circle' && !frontOnly(target);
+  const moved = targets.filter(draped);
+  if (!lastExtruded || moved.length === 0) {
+    return targets;
+  }
+  const kept = targets.filter((target, index) => !draped(target, index));
+  const after = kept.indexOf(lastExtruded) + 1;
+  return [...kept.slice(0, after), ...moved, ...kept.slice(after)];
 }
 
 // 点击位置落在哪条标注的文字上（ADR 0160）：只查开着标注的资源，取最上面那条文字所属的资源，候选是它在这一点的文字，
