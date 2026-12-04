@@ -25,15 +25,9 @@ import {
   transferResources
 } from './api';
 
-/** 列表请求：目录 ID 区分同名目录的缓存，params 里是这次请求用的目录名称（接口只接收名称） */
-export interface ResourcePageRequest {
-  directoryId: string;
-  params: ResourcePageParams;
-}
-
 /** 带上所属请求的一页结果，见 useResourcePageQuery 的 select */
 export interface ResourcePageEntry {
-  request: ResourcePageRequest | null;
+  params: ResourcePageParams | null;
   page: ResourcePage;
 }
 
@@ -45,13 +39,13 @@ export const resourceManagementKeys = {
   directory: () => [...resourceManagementKeys.all, 'directory'] as const,
   years: () => [...resourceManagementKeys.all, 'years'] as const,
   pages: () => [...resourceManagementKeys.all, 'page'] as const,
-  page: (request: ResourcePageRequest | null) => [...resourceManagementKeys.pages(), request] as const,
+  page: (params: ResourcePageParams | null) => [...resourceManagementKeys.pages(), params] as const,
   details: () => [...resourceManagementKeys.all, 'detail'] as const,
   detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const,
   transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
   transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const,
   counts: () => [...resourceManagementKeys.all, 'count'] as const,
-  count: (name: string | null) => [...resourceManagementKeys.counts(), name] as const
+  count: (id: string | null) => [...resourceManagementKeys.counts(), id] as const
 };
 
 /** 资源目录；当前选中的目录由列表的拥有者从缓存推导 */
@@ -70,34 +64,31 @@ export function useResourceYearsQuery() {
   });
 }
 
-/** 没有选中资源节点时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录或目录改名时不保留 */
-export function useResourcePageQuery(request: MaybeRefOrGetter<ResourcePageRequest | null>) {
+/** 没有选中资源节点时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录时不保留 */
+export function useResourcePageQuery(params: MaybeRefOrGetter<ResourcePageParams | null>) {
   const queryClient = useQueryClient();
   const query = useQuery(computed(() => {
-    const current = toValue(request);
+    const current = toValue(params);
     return {
       queryKey: resourceManagementKeys.page(current),
-      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourcePage(current.params, signal) : skipToken,
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourcePage(current, signal) : skipToken,
       placeholderData: (previous: ResourcePage | undefined, previousQuery: ResourcePageQuery | undefined) => {
         // 这组条件失败过、又没有缓存：重试时不再拿别的页占位，否则失败提示下面显示的是另一页
         const state = queryClient.getQueryState(resourceManagementKeys.page(current));
         if (state && state.data === undefined && state.errorUpdatedAt > 0) {
           return undefined;
         }
-        const previousRequest = previousQuery?.queryKey[2];
-        const sameDirectory =
-          current !== null &&
-          previousRequest?.directoryId === current.directoryId &&
-          previousRequest.params.resource === current.params.resource;
+        const previousParams = previousQuery?.queryKey[2];
+        const sameDirectory = current !== null && previousParams?.resource === current.resource;
         return sameDirectory ? previous : undefined;
       },
       // key 变化后 data 要到下一轮调度才换成新 key 的结果；标上所属请求，旧结果不能修正新目录的页码和总数
-      select: (page: ResourcePage): ResourcePageEntry => ({ request: current, page })
+      select: (page: ResourcePage): ResourcePageEntry => ({ params: current, page })
     };
   }));
 
   /** 后端把越界的页码修正到最后一页时，把这页结果登记到修正后的 key 下：切过去时直接显示，不再请求一次 */
-  function rememberPage(current: ResourcePageRequest, page: ResourcePage) {
+  function rememberPage(current: ResourcePageParams, page: ResourcePage) {
     queryClient.setQueryData(resourceManagementKeys.page(current), page);
   }
 
@@ -133,16 +124,16 @@ export function useTransferTreeQuery(targetId: MaybeRefOrGetter<string | null>) 
 }
 
 /**
- * 资源节点下的资源条数（按名称，同列表），决定目录行尾显示哪些操作；不是资源节点时传 null，不请求。
- * 结果标上所属名称（同 useResourcePageQuery 的 select），改名后的当轮不把旧名称的条数当成新名称的
+ * 资源节点下的资源条数（按目录 ID，同列表），决定目录行尾显示哪些操作；不是资源节点时传 null，不请求。
+ * 结果标上所属目录 ID（同 useResourcePageQuery 的 select），切换节点当轮不把旧节点的条数当成新节点的
  */
-export function useResourceCountQuery(name: MaybeRefOrGetter<string | null>) {
+export function useResourceCountQuery(id: MaybeRefOrGetter<string | null>) {
   return useQuery(computed(() => {
-    const current = toValue(name);
+    const current = toValue(id);
     return {
       queryKey: resourceManagementKeys.count(current),
       queryFn: current === null ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchResourceCount(current, signal),
-      select: (count: number) => ({ name: current, count })
+      select: (count: number) => ({ id: current, count })
     };
   }));
 }
@@ -150,8 +141,8 @@ export function useResourceCountQuery(name: MaybeRefOrGetter<string | null>) {
 /** 别处查到的资源条数（新增下级、删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
 export function useResourceCountCache() {
   const queryClient = useQueryClient();
-  return (name: string, count: number) => {
-    queryClient.setQueryData(resourceManagementKeys.count(name), count);
+  return (id: string, count: number) => {
+    queryClient.setQueryData(resourceManagementKeys.count(id), count);
   };
 }
 

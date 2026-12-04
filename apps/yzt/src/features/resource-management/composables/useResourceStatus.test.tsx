@@ -8,6 +8,7 @@ import { defineComponent } from 'vue';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
+import { findDirectory } from '../directory-tree';
 import { resourceManagementKeys } from '../queries';
 import { resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from '../test-data';
 import { useResourceList } from './useResourceList';
@@ -28,18 +29,20 @@ afterAll(() => server.close());
 
 /** 在固定数据中模拟持久状态，允许按行控制写入的完成顺序 */
 function backend() {
+  const tree = resourceDirectoryResponse();
   const state = { hold: false, fail: false, failRead: false };
   const enabled = new Map<string, boolean>();
   const writes: { id: string; value: boolean; release: () => void }[] = [];
   server.use(
-    mock.get('/backend/resource-center/tree', () => HttpResponse.json(resourceDirectoryResponse())),
+    mock.get('/backend/resource-center/tree', () => HttpResponse.json(tree)),
     mock.get('/backend/resource-center/year/list', () => HttpResponse.json(resourceYearsResponse())),
     mock.post('/backend/resource-management/layer/page', async ({ request }) => {
       if (state.failRead) {
         return HttpResponse.json({ code: 500, msg: '刷新失败' });
       }
       const params = await request.json() as { resource: string; pageNum: number; pageSize: number };
-      const response = resourcePageResponse(params);
+      const resource = findDirectory(tree.data, params.resource)?.node.name ?? params.resource;
+      const response = resourcePageResponse({ ...params, resource });
       for (const row of response.data.list) {
         if (enabled.has(row.id)) {
           row.enable = String(enabled.get(row.id));

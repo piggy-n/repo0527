@@ -4,8 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
-  changeResourceDirectory, fetchResourceDetail, fetchResourceDirectory, fetchResourcePage, fetchResourceYears,
-  setResourceStatus
+  changeResourceDirectory, fetchResourceCount, fetchResourceDetail, fetchResourceDirectory, fetchResourcePage,
+  fetchResourceYears, setResourceStatus
 } from './api';
 import { resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from './test-data';
 
@@ -144,7 +144,7 @@ describe('资源管理读取接口', () => {
     ]);
   });
 
-  it('列表通过 POST JSON 传目录名称、页码与筛选，沿用 shared 的鉴权头', async () => {
+  it('列表通过 POST JSON 传目录 ID、页码与筛选，沿用 shared 的鉴权头', async () => {
     const received: unknown[] = [];
     configureHttp({ getHeaders: () => ({ Authorization: 'test-resource-session' }) });
     server.use(mock.post('/backend/resource-management/layer/page', async ({ request }) => {
@@ -157,13 +157,16 @@ describe('资源管理读取接口', () => {
       return HttpResponse.json(resourcePageResponse({ pageNum: 2 }));
     }));
 
-    await fetchResourcePage({ resource: '土地资源', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' });
-    await fetchResourcePage({ resource: '水资源', pageNum: 1, pageSize: 20, layerName: undefined, year: undefined });
+    await fetchResourcePage({ resource: 'land', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' });
+    await fetchResourcePage({ resource: 'water', pageNum: 1, pageSize: 20, layerName: undefined, year: undefined });
+    await expect(fetchResourceCount('land')).resolves.toBe(24);
 
     expect(received).toEqual([
-      { body: { resource: '土地资源', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' },
+      { body: { resource: 'land', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' },
         query: '', authorization: 'test-resource-session', contentType: 'application/json' },
-      { body: { resource: '水资源', pageNum: 1, pageSize: 20 },
+      { body: { resource: 'water', pageNum: 1, pageSize: 20 },
+        query: '', authorization: 'test-resource-session', contentType: 'application/json' },
+      { body: { resource: 'land', pageNum: 1, pageSize: 1 },
         query: '', authorization: 'test-resource-session', contentType: 'application/json' }
     ]);
   });
@@ -171,7 +174,7 @@ describe('资源管理读取接口', () => {
   it('解析数字年份、布尔切片和字符串启停，不把 false 字符串当真', async () => {
     server.use(mock.post('/backend/resource-management/layer/page', () => HttpResponse.json(resourcePageResponse())));
 
-    const page = await fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 });
+    const page = await fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 });
 
     expect(page).toMatchObject({ total: 24, pageNum: 1, pageSize: 10, pages: 3 });
     expect(page.list[0]).toEqual({
@@ -185,12 +188,12 @@ describe('资源管理读取接口', () => {
   it('保留后端修正后的 pageNum，接受 pages=0 的空结果', async () => {
     server.use(mock.post('/backend/resource-management/layer/page', () =>
       HttpResponse.json(resourcePageResponse({ pageNum: 999, total: 21 }))));
-    await expect(fetchResourcePage({ resource: '土地资源', pageNum: 999, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'land', pageNum: 999, pageSize: 10 }))
       .resolves.toMatchObject({ pageNum: 3, pages: 3, total: 21, list: [{ id: '土地资源-21' }] });
 
     server.use(mock.post('/backend/resource-management/layer/page', () =>
       HttpResponse.json(resourcePageResponse({ total: 0 }))));
-    await expect(fetchResourcePage({ resource: '气象', pageNum: 1, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'weather', pageNum: 1, pageSize: 10 }))
       .resolves.toEqual({ pageNum: 1, pageSize: 10, pages: 0, total: 0, list: [] });
   });
 
@@ -208,7 +211,7 @@ describe('资源管理读取接口', () => {
     server.use(mock.post('/backend/resource-management/layer/page', () => HttpResponse.json({
       ...response, data: { ...response.data, list: [{ ...response.data.list[0], enable: 'unknown' }] }
     })));
-    await expect(fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 }))
       .rejects.toMatchObject({ kind: 'invalid-response' });
   });
 
@@ -230,7 +233,7 @@ describe('资源管理读取接口', () => {
   it.each([
     ['目录', fetchResourceDirectory],
     ['年份', fetchResourceYears],
-    ['列表', (signal: AbortSignal) => fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 }, signal)]
+    ['列表', (signal: AbortSignal) => fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 }, signal)]
   ] as const)('%s 传递取消信号，不产生普通错误或会话提示', async (_name, fetchData) => {
     const onError = vi.fn<() => void>();
     const onUnauthorized = vi.fn<() => void>();

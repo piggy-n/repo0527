@@ -44,7 +44,7 @@
 |---|---|---|---|
 | GET | `/resource-center/tree` | 无 | data 为目录数组；ResourceMenuPanel |
 | GET | `/resource-center/year/list` | 无 | data 为 `{ label, value, … }[]`；LayerFilterBar |
-| POST | `/resource-management/layer/page` | JSON `{ pageNum, pageSize, resource, layerName?, year? }`；resource 是目录名称 | data 为 PageHelper 分页结构；LayerListPanel |
+| POST | `/resource-management/layer/page` | JSON `{ pageNum, pageSize, resource, layerName?, year? }`；resource 是目录 ID（2026-12-03 起由目录名称改为目录 ID） | data 为 PageHelper 分页结构；LayerListPanel |
 | GET | `/resource-management/layer/struct` | query `{ id }` | data 为详情，含 attributes；LayerDetailPanel |
 | GET | `/resource-management/layer/attribute` | query `{ id }` | data 为属性数组；旧页导入成功后刷新 |
 | PUT | `/resource-management/layer/edit-struct` | query `{ id, resourceName }` + JSON 属性数组 body | 整表保存分类和字段名称；2026-11-30 查看改成只读后不再调用，2026-12-02 起查询配置改字段名称用（分类原样带回），见文末"查询配置改成行内即时操作" |
@@ -613,3 +613,10 @@ pnpm test:smoke
 - 导入：改名保存中不能导入（导入会整表换掉字段）；导入中改名、控件、开关、关联、配置字典项、返回都不能用，左侧目录不能维护
 - 没选的：编辑态里放开名称、保存时先写后端再存配置（改动最小，但不满足"即时操作"）
 - 验证：拥有者、面板、导入的单元测试（18 处故意改坏都以断言失败捕获）；冒烟改成每行即时生效、行内改名（整表提交的 query 和正文、保存中、失败恢复、Esc）、导入中都不能动、多尺寸下的头部和改名输入框。真实后端没有提交过改名
+
+## 列表接口按目录 ID 查询（2026-12-03）
+
+`POST /resource-management/layer/page` 的 `resource` 参数由目录名称改为目录 ID：
+
+- 列表分页（`useResourceList`、`useResourcePageQuery`）直接传 `directory.id`，不再需要用额外的 `directoryId` 包装区分同名目录缓存；当前目录切换或改名时仍清空筛选、回到第 1 页
+- 目录行尾与维护前的资源条数检查（`fetchResourceCount`、`useResourceCountQuery`、`useResourceCountCache`、`DirectoryActions`、`useDirectoryEditor`）同步改为按目录 ID 请求和缓存

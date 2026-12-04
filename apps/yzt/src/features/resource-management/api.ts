@@ -58,7 +58,7 @@ const resourcePageSchema = z.object({
 export type ResourcePage = z.infer<typeof resourcePageSchema>;
 
 export interface ResourcePageParams {
-  /** 资源节点的名称，接口不接收目录 ID */
+  /** 资源节点的目录 ID */
   resource: string;
   pageNum: number;
   pageSize: number;
@@ -81,9 +81,9 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 资源节点下的资源条数：按名称查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
-export function fetchResourceCount(name: string, signal?: AbortSignal) {
-  return fetchResourcePage({ resource: name, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
+/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
+export function fetchResourceCount(id: string, signal?: AbortSignal) {
+  return fetchResourcePage({ resource: id, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
 }
 
 /**

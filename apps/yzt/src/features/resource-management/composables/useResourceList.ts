@@ -1,8 +1,8 @@
 import { hashKey } from '@tanstack/vue-query';
 import { computed, nextTick, onScopeDispose, reactive, readonly, ref, shallowRef, watch } from 'vue';
+import type { ResourcePageParams } from '../api';
 import { resourceNodes } from '../directory-tree';
 import {
-  type ResourcePageRequest,
   useResourceDirectoryQuery,
   useResourcePageQuery,
   useResourceYearsQuery
@@ -43,7 +43,7 @@ export function useResourceList() {
     { immediate: true, flush: 'sync' }
   );
 
-  // 换目录或当前目录改了名（接口按名称查询）时清空筛选、回到第一页；别的目录变化不打断当前的筛选和翻页
+  // 换目录或当前目录改了名时清空筛选、回到第一页；别的目录变化不打断当前的筛选和翻页
   watch(
     () => [selectedDirectory.value?.id, selectedDirectory.value?.name] as const,
     ([id, name], [previousId, previousName]) => {
@@ -56,28 +56,25 @@ export function useResourceList() {
     { flush: 'sync' }
   );
 
-  const request = computed<ResourcePageRequest | null>(() => {
+  const request = computed<ResourcePageParams | null>(() => {
     const directory = selectedDirectory.value;
     if (!directory) {
       return null;
     }
     return {
-      directoryId: directory.id,
-      params: {
-        resource: directory.name,
-        pageNum: pageNum.value,
-        pageSize: pageSize.value,
-        // 空字符串表示不筛选，不传给后端；后端不去掉首尾空格
-        layerName: appliedFilters.value.name.trim() || undefined,
-        year: appliedFilters.value.year || undefined
-      }
+      resource: directory.id,
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+      // 空字符串表示不筛选，不传给后端；后端不去掉首尾空格
+      layerName: appliedFilters.value.name.trim() || undefined,
+      year: appliedFilters.value.year || undefined
     };
   });
   const requestKey = computed(() => hashKey([request.value]));
   // 页码以外的条件（目录、筛选、每页条数），作为下面记录总数的键
   const conditionKey = computed(() => {
     const current = request.value;
-    return hashKey([current && { ...current, params: { ...current.params, pageNum: undefined } }]);
+    return hashKey([current && { ...current, pageNum: undefined }]);
   });
   const query = useResourcePageQuery(request);
 
@@ -85,10 +82,7 @@ export function useResourceList() {
   const displayedPage = computed(() => {
     const entry = query.data.value;
     const current = request.value;
-    const sameDirectory =
-      current !== null &&
-      entry?.request?.directoryId === current.directoryId &&
-      entry.request.params.resource === current.params.resource;
+    const sameDirectory = current !== null && entry?.params?.resource === current.resource;
     return sameDirectory ? entry.page : undefined;
   });
   const resources = computed(() => displayedPage.value?.list ?? []);
@@ -107,7 +101,7 @@ export function useResourceList() {
     [query.data, query.isPlaceholderData, query.isFetching, query.isSuccess],
     ([entry, isPlaceholder, isFetching, isSuccess]) => {
       const current = request.value;
-      if (!current || !entry || isPlaceholder || hashKey([entry.request]) !== requestKey.value) {
+      if (!current || !entry || isPlaceholder || hashKey([entry.params]) !== requestKey.value) {
         return;
       }
       if (isFetching || !isSuccess) {
@@ -120,7 +114,7 @@ export function useResourceList() {
       // 没有数据时 pages 是 0，仍停在第 1 页
       const returnedPage = Math.min(entry.page.pageNum, Math.max(entry.page.pages, 1));
       if (returnedPage !== pageNum.value) {
-        query.rememberPage({ ...current, params: { ...current.params, pageNum: returnedPage } }, entry.page);
+        query.rememberPage({ ...current, pageNum: returnedPage }, entry.page);
         pageNum.value = returnedPage;
       }
     },

@@ -49,11 +49,11 @@ function tree(): ResourceDirectory[] {
   ];
 }
 
-// 资源条数按名称（变更调查 26 条，其余没有），请求可以挂起、可以按名称失败；调入资源后目标有了资源
+// 资源条数按目录 ID（change 26 条，其余没有），请求可以挂起、可以按目录 ID 失败；调入资源后目标有了资源
 function backend() {
   const deleted: string[] = [];
   const transfers: (string | null)[] = [];
-  const totals = new Map([['变更调查', 26]]);
+  const totals = new Map([['change', 26]]);
   const failing = new Set<string>();
   const requested: string[] = [];
   let countGate: Promise<void> | undefined;
@@ -81,7 +81,9 @@ function backend() {
     mock.post('/backend/resource-management/select/resource', async ({ request }) => {
       const id = new URLSearchParams(await request.text()).get('id');
       transfers.push(id);
-      totals.set('三区三线', 1);
+      if (id) {
+        totals.set(id, 1);
+      }
       return HttpResponse.json({ code: 200, data: {} });
     })
   );
@@ -189,8 +191,9 @@ describe('资源目录面板', () => {
     expect(actions('土地资源')).toEqual(['新增下级', '编辑']);
     // 有资源的要等条数读到再看：读的期间这两个也不显示
     const client = required(clients.at(-1), '查询客户端');
-    await vi.waitFor(() => expect(client.getQueryData(resourceManagementKeys.count('变更调查'))).toBe(26));
+    await vi.waitFor(() => expect(client.getQueryData(resourceManagementKeys.count('change'))).toBe(26));
     await flushPromises();
+    expect(api.requested).toEqual(expect.arrayContaining(['change', 'urban', 'ocean', 'three']));
     expect(actions('变更调查')).toEqual(['调入资源', '编辑']);
     expect(actions('城市细化监测')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
 
@@ -204,7 +207,7 @@ describe('资源目录面板', () => {
   it('资源条数还在读时资源节点先不显示新增下级、删除；读失败时显示，点了以后再查，查到有资源时随即不显示', async () => {
     const api = backend();
     api.holdCount();
-    api.failing.add('三区三线');
+    api.failing.add('three');
     mountPanel();
     await flushPromises();
     expect(actions('海洋资源')).toEqual(['调入资源', '编辑']);
@@ -218,8 +221,8 @@ describe('资源目录面板', () => {
     expect(actions('三区三线')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
 
     // 点了以后查到有资源：条数写回缓存，删除、新增下级随即不显示，不留一个点了就报错的按钮
-    api.failing.delete('三区三线');
-    api.totals.set('三区三线', 5);
+    api.failing.delete('three');
+    api.totals.set('three', 5);
     button('删除三区三线').click();
     await vi.waitFor(() => expect(warning).toHaveBeenLastCalledWith('「三区三线」有 5 条资源，不能删除'));
     await vi.waitFor(() => expect(actions('三区三线')).toEqual(['调入资源', '编辑']));

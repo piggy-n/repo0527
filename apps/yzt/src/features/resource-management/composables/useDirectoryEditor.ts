@@ -93,9 +93,9 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     const signal = checks.next();
     check.value = { state: 'checking' };
     try {
-      const count = await fetchResourceCount(node.name, signal);
+      const count = await fetchResourceCount(node.id, signal);
       // 行尾按它重新决定显示哪些操作（之前条数读失败或已经过时，按钮才会出现在这里）
-      rememberCount(node.name, count);
+      rememberCount(node.id, count);
       if (signal.aborted) {
         return;
       }

@@ -33,9 +33,9 @@ interface Backend {
   writes: string[];
   reads: string[];
   pages: { resource: string; pageNum: number; pageSize: number; layerName?: string; year?: string }[];
-  // 只查一条的是资源条数（目录行尾按它显示操作），按名称记在这里，不算列表请求
+  // 只查一条的是资源条数（目录行尾按它显示操作），按目录 ID 记在这里，不算列表请求
   counts: string[];
-  // 没有资源的节点名称：列表为空，可以新增下级、删除
+  // 没有资源的节点 ID：列表为空，可以新增下级、删除
   empty: Set<string>;
   // 调入资源：可选树按哪个目标读的，调入时收到的表单
   transferTrees: (string | null)[];
@@ -53,7 +53,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], counts: [], imports: [], detailYear: 2025, imported: false,
-      empty: new Set(['三区三线', '永久基本农田']), transferTrees: [], transfers: [], structs: [], renamed: new Map() };
+      empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], structs: [], renamed: new Map() };
     const enabled = new Map<string, string>();
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
@@ -113,7 +113,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
         groups.push(...children);
       }
     };
-    // 调入资源节点下的资源名称，列表里排在前面
+    // 调入资源节点下的资源名称（按目录 ID），列表里排在前面
     const transferred = new Map<string, string[]>();
     await context.route('**/backend/**', async route => {
       const request = route.request();
@@ -143,13 +143,14 @@ const test = base.extend<{ resourceBackend: Backend }>({
         }
         await backend.holdPage;
         fail = backend.failPage;
+        const directoryName = find(groups, params.resource)?.name ?? params.resource;
         const moved = (transferred.get(params.resource) ?? []).map((name, index) => ({
-          id: `moved-${index}`, layer_name: name, year: 2025, dataset_name: '水资源数据集', resource_name: params.resource,
+          id: `moved-${index}`, layer_name: name, year: 2025, dataset_name: '水资源数据集', resource_name: directoryName,
           layer_code: `MOVED_${index}`, dataset_code: 'SZY', slice: false, enable: 'true'
         }));
         const rows = [...moved, ...Array.from({ length: backend.empty.has(params.resource) ? 0 : 23 }, (_, index) => ({
-          id: `row-${index}`, layer_name: index === 0 ? '资源名称很长时应省略并且保留完整的悬浮提示文本' : `${params.resource}记录${index}`,
-          year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: params.resource,
+          id: `row-${index}`, layer_name: index === 0 ? '资源名称很长时应省略并且保留完整的悬浮提示文本' : `${directoryName}记录${index}`,
+          year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: directoryName,
           layer_code: `LAYER_${index}`, dataset_code: 'DATASET', slice: index % 2 === 0,
           enable: enabled.get(`row-${index}`) ?? (index % 3 === 0 ? 'false' : 'true')
         }))].filter(row => (!params.layerName || row.layer_name.includes(params.layerName)) &&
@@ -221,7 +222,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
         if (!fail && target) {
           const names = (codes ?? '').split(',').map(code => transferable.get(code) ?? code);
           (codes ?? '').split(',').forEach(code => transferable.delete(code));
-          transferred.set(target.name, [...(transferred.get(target.name) ?? []), ...names]);
+          transferred.set(target.id, [...(transferred.get(target.id) ?? []), ...names]);
         }
         data = {};
       } else if (endpoint.startsWith('/resource-management/menu/')) {
@@ -273,13 +274,13 @@ async function settleAnimations(page: Page) {
  * 等一个资源节点的资源条数（只查一条的列表请求）返回、行尾按它渲染完；在触发请求之前调用，返回等待的函数。
  * 读的期间删除、新增下级也不显示，断言它们不在之前要先等，否则条数读到以前就通过了
  */
-function countLoaded(page: Page, name: string) {
+function countLoaded(page: Page, id: string) {
   const response = page.waitForResponse(item => {
     if (!item.url().endsWith('/backend/resource-management/layer/page')) {
       return false;
     }
     const body = item.request().postDataJSON() as { resource?: string; pageSize?: number } | null;
-    return body?.resource === name && body.pageSize === 1;
+    return body?.resource === id && body.pageSize === 1;
   });
   return async () => {
     await response;
@@ -390,6 +391,7 @@ test.describe('触屏目录操作', () => {
 });
 
 test('目录维护、列表联动、失败保留草稿和重试；正式页面没有刷新按钮', async ({ page, resourceBackend }) => {
+  const landCounted = countLoaded(page, 'base-0');
   await enter(page);
   await expect(page.locator('.el-table__row')).toHaveCount(20);
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0);
@@ -432,21 +434,20 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await expect(rename.getByText('上级目录')).toHaveCount(0);
   await expect(rename.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await rename.getByPlaceholder('请输入目录名称').fill('土地调查');
-  const renamedCounted = countLoaded(page, '土地调查');
   await rename.getByPlaceholder('请输入目录名称').press('Enter');
   await expect(rename).not.toBeVisible();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('');
   // 有资源的资源节点：删除、新增下级不显示，调入资源、编辑照常
-  await renamedCounted();
+  await landCounted();
   await treeRow(page, '土地调查').hover();
   await expect(page.getByRole('button', { name: '调入资源到土地调查', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '删除土地调查', exact: true, includeHidden: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '在土地调查新增下级', exact: true, includeHidden: true })).toHaveCount(0);
   expect(resourceBackend.writes).toHaveLength(3);
   // 别处把资源调走以后（这里改本地接口），重新进入页面读到新的条数，删除出现
-  resourceBackend.empty.add('土地调查');
-  const emptiedCounted = countLoaded(page, '土地调查');
+  resourceBackend.empty.add('base-0');
+  const emptiedCounted = countLoaded(page, 'base-0');
   await page.reload();
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   await emptiedCounted();
@@ -487,7 +488,7 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
   await expect(page.getByText('主题库 / 耕地保护区', { exact: true })).toBeVisible();
   await expect(icon('耕地后备资源')).toHaveCSS('color', 'rgb(89, 126, 247)');
   await expect(icon('海洋资源')).toHaveCSS('color', 'rgb(138, 148, 166)');
-  expect(resourceBackend.pages.at(-1)?.resource).toBe('耕地后备资源');
+  expect(resourceBackend.pages.at(-1)?.resource).toBe('topic-1-1');
   // 点目录节点只收起，选中不变，也不会因为恢复高亮又展开
   await treeRow(page, '耕地保护区').click();
   await expect(treeRow(page, '耕地保护区').locator('xpath=..')).not.toHaveClass(/is-expanded/);
@@ -500,7 +501,7 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
 });
 
 test('调入资源：资源节点行尾打开，勾选别的目录下的资源，目录不能勾；失败保留，成功后选中目标、列表刷新', async ({ page, resourceBackend }, testInfo) => {
-  const filledCounted = countLoaded(page, '耕地后备资源');
+  const filledCounted = countLoaded(page, 'topic-1-1');
   await enter(page);
   await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
   // 有下级的目录节点不列资源，没有调入资源

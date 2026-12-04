@@ -62,13 +62,15 @@ function backend() {
   let failure = false;
   let gate: Promise<void> | undefined;
   let release: (() => void) | undefined;
+  const directoryTree = resourceDirectoryResponse();
   server.use(
-    mock.get('/backend/resource-center/tree', () => HttpResponse.json(resourceDirectoryResponse())),
+    mock.get('/backend/resource-center/tree', () => HttpResponse.json(directoryTree)),
     mock.get('/backend/resource-center/year/list', () => HttpResponse.json(resourceYearsResponse())),
     mock.post('/backend/resource-management/layer/page', async ({ request }) => {
       const params = await request.json() as { resource: string; pageNum: number; pageSize: number };
       pages.push(params.resource);
-      return HttpResponse.json(resourcePageResponse(params));
+      const resource = findDirectory(directoryTree.data, params.resource)?.node.name ?? params.resource;
+      return HttpResponse.json(resourcePageResponse({ ...params, resource }));
     }),
     mock.get('/backend/resource-management/select/tree', ({ request }) => {
       trees.push(new URL(request.url).searchParams.get('id'));
@@ -164,7 +166,7 @@ describe('调入资源', () => {
     expect(transfer.target.value).toBeNull();
     expect(transfer.selected.value).toEqual([]);
     // 当前列表（目标）重新读取
-    expect(api.pages.slice(pagesBefore)).toContain('土地资源');
+    expect(api.pages.slice(pagesBefore)).toContain('land');
   });
 
   it('失败保留弹窗和勾选，显示后端原因；提交中不能改勾选、关闭或再提交', async () => {

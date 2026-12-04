@@ -47,7 +47,7 @@ interface MenuBody {
   sort?: number;
 }
 
-/** 目录写入只在 MSW 内存里执行（层级不限），可控制失败和完成时刻；资源条数按名称给，没给的是 0 */
+/** 目录写入只在 MSW 内存里执行（层级不限），可控制失败和完成时刻；资源条数按目录 ID 给，没给的是 0 */
 function backend() {
   const tree: ResourceDirectory[] = resourceDirectoryResponse().data;
   // 不连续的排序：新增要排在同级最大值之后，不是只看个数
@@ -58,7 +58,7 @@ function backend() {
   const [land, water] = (base.children ?? []).map(node => required(node, '基础库的下级'));
   Object.assign(land, { sort: 1 });
   Object.assign(water, { sort: 4 });
-  const totals = new Map([['土地资源', 24]]);
+  const totals = new Map([['land', 24]]);
   let countFailure = false;
   const writes: { action: string; body: MenuBody | null }[] = [];
   const pages: string[] = [];
@@ -82,7 +82,8 @@ function backend() {
           return HttpResponse.json({ code: 500, msg: '查询失败' });
         }
       }
-      return HttpResponse.json(resourcePageResponse({ ...params, total: totals.get(params.resource) ?? 0 }));
+      const resource = findDirectory(tree, params.resource)?.node.name ?? params.resource;
+      return HttpResponse.json(resourcePageResponse({ ...params, resource, total: totals.get(params.resource) ?? 0 }));
     }),
     mock.post('/backend/resource-management/menu/:action', async ({ request, params }) => {
       const action = String(params.action);
@@ -238,7 +239,7 @@ describe('目录维护流程', () => {
     expect(api.writes).toEqual([]);
   });
 
-  it('改名：名称没变不能保存；当前目录改名后查询名称和筛选同步；删除当前目录重新选择有效节点', async () => {
+  it('改名：名称没变不能保存；当前目录改名后同步名称并重置筛选；删除当前目录重新选择有效节点', async () => {
     const api = backend();
     const { editor, list } = host();
     await vi.waitFor(() => expect(list.resources.value).toHaveLength(20));
@@ -248,11 +249,14 @@ describe('目录维护流程', () => {
     list.pageNum.value = 2;
     editor.setName(' 土地调查 ');
     expect(editor.canSubmit.value).toBe(true);
+    const pagesBefore = api.pages.length;
     expect(await editor.submit()).toBe(true);
     expect(list.selectedDirectory.value?.name).toBe('土地调查');
     expect(list.pageNum.value).toBe(1);
     expect(list.filterForm.name).toBe('');
-    expect(api.pages).toContain('土地调查');
+    expect(api.pages.slice(pagesBefore)).toContain('land');
+    // 改名不影响目录 ID 对应的资源条数；清空资源后才能删除
+    api.totals.set('land', 0);
     await editor.open('remove', 'land');
     expect(editor.check.value).toEqual({ state: 'clear' });
     expect(await editor.submit()).toBe(true);

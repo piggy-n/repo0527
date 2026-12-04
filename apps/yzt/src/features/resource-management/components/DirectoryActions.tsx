@@ -25,7 +25,7 @@ export const DirectoryActions = defineComponent({
   },
   setup(props, { emit }) {
     const count = useResourceCountQuery(() =>
-      isResourceNode(props.node) && !props.skipCounts ? props.node.name : null
+      isResourceNode(props.node) && !props.skipCounts ? props.node.id : null
     );
 
     // 资源节点下确定没有资源（或条数读失败，交给点了以后的检查）
@@ -34,7 +34,7 @@ export const DirectoryActions = defineComponent({
         return true;
       }
       const data = count.data.value;
-      if (data?.name === props.node.name) {
+      if (data?.id === props.node.id) {
         return data.count === 0;
       }
       return data === undefined && count.isError.value;
