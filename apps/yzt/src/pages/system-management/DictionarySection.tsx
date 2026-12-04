@@ -1,15 +1,18 @@
-import { Plus } from '@element-plus/icons-vue';
+import { ArrowLeft, Plus } from '@element-plus/icons-vue';
 import { MxPanel } from '@mx/ui';
 import { useElementSize } from '@vueuse/core';
-import { ElButton, ElEmpty } from 'element-plus';
+import { ElAlert, ElButton, ElEmpty } from 'element-plus';
 import { computed, defineComponent, nextTick, onMounted, onScopeDispose, type PropType, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { DictionaryItems } from '@/features/dictionary/components/DictionaryItems';
 import { DictionaryNameDialog } from '@/features/dictionary/components/DictionaryNameDialog';
 import { DictionaryNav } from '@/features/dictionary/components/DictionaryNav';
 import { type DictionaryEditKind, useDictionaryEditor } from '@/features/dictionary/composables/useDictionaryEditor';
+import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
-import { useDictionaryStore } from '@/shared/dictionary/store';
+import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { useDictionaryTreeQuery } from '@/shared/dictionary/queries';
+import { findDictionary, firstDictionaryId } from '@/shared/dictionary/tree';
 import { navigate } from '@/shared/router/navigate';
 import { RouteName } from '@/shared/router/route-names';
 import styles from './DictionarySection.module.scss';
@@ -29,25 +32,39 @@ export const DictionarySection = defineComponent({
   setup(props) {
     const router = useRouter();
     const session = useSessionStore();
-    const store = useDictionaryStore();
-    const editor = useDictionaryEditor();
+    const returnStore = useResourceReturnStore();
+    const treeQuery = useDictionaryTreeQuery();
+    const categories = computed(() => treeQuery.data.value ?? []);
+    const showLoading = useDelayedFlag(() => treeQuery.isLoading.value);
+    const editor = useDictionaryEditor(categories);
     const nav = ref<{ reveal(id: string): Promise<void>; focusRow(id: string): Promise<void> } | null>(null);
     const items = ref<{ focusBack(): void } | null>(null);
     const body = ref<HTMLElement>();
     const { width } = useElementSize(body);
     // 正文放不下两栏时单栏：没选字典时只有导航，选了只有字典项；量到宽度之前按两栏显示，但不自动选字典
     const single = computed(() => width.value > 0 && width.value < TWO_COLUMN_MIN_WIDTH);
-    // 参数里的字典可能已被删除，或刷新后内存里的字典没了，当作没有选中
-    const selected = computed(() =>
-      props.dictionaryId && store.findDictionary(props.dictionaryId) ? props.dictionaryId : null
+    const selectedLocation = computed(() =>
+      props.dictionaryId ? findDictionary(categories.value, props.dictionaryId) : undefined
     );
-    const firstDictionary = computed(
-      () => store.categories.find(category => category.dictionaries.length > 0)?.dictionaries[0]?.id ?? null
-    );
+    const selected = computed(() => selectedLocation.value?.dictionary.id ?? null);
+    const firstDictionary = computed(() => firstDictionaryId(categories.value));
     let disposed = false;
     onScopeDispose(() => {
       disposed = true;
+      // 未点击「返回查询配置」而切到其他页面时清空来源，避免下次直接进入时残留返回按钮
+      if (!returnStore.pendingRestore) {
+        returnStore.clear();
+      }
     });
+
+    async function backToQueryConfig() {
+      if (!returnStore.requestRestore()) {
+        return;
+      }
+      if (!(await navigate(router, { name: RouteName.resourceManagement }))) {
+        returnStore.cancelRestore();
+      }
+    }
 
     // 进行中的换字典：完成前不按旧参数纠正选中，否则删掉选中的字典时，选相邻字典的导航会被"选第一个"顶掉
     let pending: Promise<boolean> | null = null;
@@ -71,10 +88,17 @@ export const DictionarySection = defineComponent({
       }
     }
 
-    // 没有选中或参数里的字典不在了：两栏选第一个字典，单栏回到导航；量到宽度以后才判断，单栏不自动选。
-    // 会话结束时字典 store 会清空：不再纠正地址，免得抢掉去登录页的导航
+    // 树加载完成后，没有选中或参数里的字典不在了：两栏选第一个字典，单栏回到导航；量到宽度以后才判断，单栏不自动选。
+    // 会话结束或树未加载成功时不纠正地址，不误清带进来的 dict，也不抢去登录页的导航
     function normalize() {
-      if (disposed || !session.isActive() || pending || selected.value || width.value === 0) {
+      if (
+        disposed ||
+        !session.isActive() ||
+        !treeQuery.isSuccess.value ||
+        pending ||
+        selected.value ||
+        width.value === 0
+      ) {
         return;
       }
       const target = single.value ? null : firstDictionary.value;
@@ -84,7 +108,7 @@ export const DictionarySection = defineComponent({
     }
     // 宽度也算进来：挂载时量到的宽度可能被 useElementSize 换目标时清零，等 ResizeObserver 再报
     onMounted(normalize);
-    watch([() => props.dictionaryId, selected, width, firstDictionary], normalize);
+    watch([() => props.dictionaryId, selected, width, firstDictionary, treeQuery.isSuccess], normalize);
 
     // 选字典；单栏时导航随之藏起来，焦点移到"返回"
     async function open(id: string) {
@@ -94,7 +118,10 @@ export const DictionarySection = defineComponent({
       }
     }
 
-    function saved(kind: DictionaryEditKind, id: string) {
+    function saved(kind: DictionaryEditKind, id: string | null) {
+      if (id === null) {
+        return;
+      }
       // 新增的字典直接选中，接着维护字典项（被搜索滤掉时清空搜索）；新增的分类让它在导航里露出来
       if (kind === 'add-dictionary') {
         void open(id).then(() => nav.value?.reveal(id));
@@ -138,12 +165,13 @@ export const DictionarySection = defineComponent({
       );
     }
 
-    function renderMain(current: string | null) {
+    function renderMain() {
+      const current = selectedLocation.value;
       if (current) {
         return (
           <DictionaryItems
             ref={items}
-            dictionaryId={current}
+            location={current}
             compact={single.value}
             onBack={() => void back()}
           />
@@ -159,6 +187,7 @@ export const DictionarySection = defineComponent({
         <div key="nav" class={[styles.navColumn, single.value && current && styles.hidden]}>
           <DictionaryNav
             ref={nav}
+            categories={categories.value}
             owner={editor}
             selected={current}
             onSelect={id => void open(id)}
@@ -170,25 +199,57 @@ export const DictionarySection = defineComponent({
       );
     }
 
-    return () => {
-      const current = selected.value;
-      return (
-        <MxPanel headerTone="muted" title="字典项管理" flush>
-          <div ref={body} class={[styles.body, single.value && styles.single]}>
-            {store.categories.length > 0
-              ? [
-                renderNav(current),
-                (!single.value || current) && (
-                  <div key="main" class={styles.mainColumn}>
-                    {renderMain(current)}
-                  </div>
-                )
-              ]
-              : renderNoCategories()}
-          </div>
-          <DictionaryNameDialog owner={editor} onSaved={saved} />
-        </MxPanel>
-      );
-    };
+    function renderBodyContent() {
+      if (categories.value.length > 0) {
+        const current = selected.value;
+        return [
+          renderNav(current),
+          (!single.value || current) && (
+            <div key="main" class={styles.mainColumn}>
+              {renderMain()}
+            </div>
+          )
+        ];
+      }
+      if (treeQuery.isError.value) {
+        return null;
+      }
+      if (treeQuery.isLoading.value) {
+        return <div key="loading" class={styles.state}>{showLoading.value ? '正在加载字典…' : ''}</div>;
+      }
+      return renderNoCategories();
+    }
+
+    return () => (
+      <MxPanel headerTone="muted" title="字典项管理" flush>
+        {{
+          actions: returnStore.context
+            ? () => (
+                <ElButton icon={ArrowLeft} onClick={() => void backToQueryConfig()}>
+                  返回查询配置
+                </ElButton>
+              )
+            : undefined,
+          default: () => [
+            <div key="body" class={styles.panelBody}>
+              {treeQuery.isError.value && (
+                <div class={styles.notice}>
+                  <ElAlert type="error" closable={false}>
+                    字典分类加载失败{categories.value.length > 0 ? '，当前显示上次结果' : ''}
+                    <ElButton link type="primary" onClick={() => void treeQuery.refetch()}>
+                      重试
+                    </ElButton>
+                  </ElAlert>
+                </div>
+              )}
+              <div ref={body} class={[styles.body, single.value && styles.single]}>
+                {renderBodyContent()}
+              </div>
+            </div>,
+            <DictionaryNameDialog key="dialog" owner={editor} categories={categories.value} onSaved={saved} />
+          ]
+        }}
+      </MxPanel>
+    );
   }
 });

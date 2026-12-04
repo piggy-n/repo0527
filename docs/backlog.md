@@ -15,7 +15,7 @@
 - 数据查询：三种导出未登录时报"系统异常"，已登录的文件流没有实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；城镇村等用地换成 `bgdc_czcdyd_2025` 后条件字段、结果列沿用 2022 年的，待核对；查询页去掉 `sourceLayer` 后待真实后端验收
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
-- 字典项管理、资源的查询配置：后端没有接口，前端先放在内存里（刷新丢失）；接口就绪后换成查询和写操作，再定数据查询的属性条件是否改由查询配置驱动，见 [dictionary](modules/dictionary.md)"待办"。查询配置 2026-12-02 起每行即时生效，向后端要接口时按单个字段保存（资源 ID、字段代码、控件类型、是否启用、字典 ID），不要整表
+- 数据查询属性条件：当前仍是 `features/data-query/layer-fields.ts` 写死的字段；资源查询配置与字典接口已联调，后续按需定是否改由 `layer/config` 驱动，见 [dictionary](modules/dictionary.md)"待办"
 - 查询配置改字段名称走整表的 `PUT layer/edit-struct`：没对真实后端提交过，要确认 attrId 为 null 的字段是按字段代码更新、不会新增，名称传 null 是清空；最好请后端出单字段改名的接口（资源 ID、字段代码、名称），见 [resource-management](modules/resource-management.md) 文末
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
@@ -29,6 +29,8 @@
 ## 后端和数据的问题
 
 - 基本统计：两个查询接口的状态对不上，`processingNum` 和列表不一致，没有任务时 `progress` 是字符串 `"NaN"`；有"处理中"时一直轮询（同旧页面）
+- 资源管理查询配置与详情（2026-12-03 实测 `192.168.1.180`）：抽样 60 个图层中有 37 个（如 2025 年拆除未尽区）在 `GET /resource-management/layer/config` 与 `GET /resource-management/layer/struct` 均返回 `code: 500 "系统异常"`
+- 字典项管理（2026-12-03 实测 `192.168.1.180`）：`GET /zd-category/tree` 的 `count` 字段在存在字典项时仍返回 `null`；`POST /type/item/edit` 修改存在子项的父项 `dm` 时后端未同步更新子项 `pdm`，导致子项从 `/type/item/list` 消失（前端修改弹窗已锁定有子项行的代码输入）
 - 现状底图：12 个资源没有瓦片；部分 12、13 级地类图斑瓦片为空（徐州、沭阳、涟水、苏州附近）；`bgdc_xzq_2024` 报 `renderFields 非法`；部分资源瓦片全空或早期年份缺字段（[迁移记录](archive/migration.md)"现状底图：资源分类的探查"的"待办"）
 - 切片：森林 `lcsh_sltb_2024` 7～9 级、水域线层 `csxhjctb_hydl_2026` 6～7 级把要素合并，同一级别颜色不一致；其余资源和旧年份没查；地类图斑 2022 年是否只聚合同一地类（"低级别瓦片的颜色"）；`lcsh_sdtb_2024` 低级别带了全部 143 个字段，可以精简
 - 消息：审批提醒正文"nullnull于…"，待审核申请没有 `user_name`，列表不分页，没有未读数接口（当时约 225 KB）；全部已读要接收提交时看到的消息 ID（ADR 0093）；统计任务请后端在审核列表里排除

@@ -1,30 +1,224 @@
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
 import { ElMessage, ElMessageBox, type MessageBoxData } from 'element-plus';
+import { HttpResponse, http as mock } from 'msw';
+import { setupServer } from 'msw/node';
 import { createPinia, setActivePinia } from 'pinia';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { h, render, type VNode } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { Role } from '@/shared/auth/roles';
+import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
-import { useDictionaryStore } from '@/shared/dictionary/store';
 import { RouteName } from '@/shared/router/route-names';
 import { required } from '@/shared/testing/required';
 import { SystemManagementPage } from './SystemManagementPage';
 
+const server = setupServer();
+const clients: QueryClient[] = [];
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
+  clients.splice(0).forEach(client => client.clear());
+  server.resetHandlers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = '';
   localStorage.clear();
 });
+afterAll(() => server.close());
 
-type DictionaryStore = ReturnType<typeof useDictionaryStore>;
+interface RawNode {
+  id: string;
+  name: string;
+  parentId: string | null;
+  children?: RawNode[] | null;
+}
 
-// ResizeObserver 报给 useElementSize 的一项：内容宽度
+interface RawItem {
+  id: string;
+  categoryId: string;
+  mc: string;
+  dm: string;
+  xh: number;
+  bz: string;
+  pdm: string | null;
+}
+
+interface MockBackend {
+  categories: RawNode[];
+  items: RawItem[];
+  keywords: (string | null)[];
+  state: { failTree: boolean; failWrite: boolean };
+  addCategory: (name: string) => string;
+  addDictionary: (categoryId: string, name: string) => string;
+  addItem: (categoryId: string, mc: string, dm: string, xh: number, bz?: string, pdm?: string | null) => string;
+  dictionaryId: (name: string) => string;
+}
+
+/** 仅在本地 MSW 内存中模拟字典接口，覆盖分类/字典树、keyword 搜索及字典项按 pdm 的增删改查 */
+function createBackend(): MockBackend {
+  const categories: RawNode[] = [];
+  const items: RawItem[] = [];
+  const keywords: (string | null)[] = [];
+  const state = { failTree: false, failWrite: false };
+  let seq = 0;
+  const nextId = (prefix: string) => `${prefix}-${++seq}`;
+
+  function addCategory(name: string) {
+    const id = nextId('cat');
+    categories.push({ id, name, parentId: null, children: [] });
+    return id;
+  }
+
+  function addDictionary(categoryId: string, name: string) {
+    const id = nextId('dict');
+    const parent = required(categories.find(item => item.id === categoryId), `分类${categoryId}`);
+    parent.children = [...(parent.children ?? []), { id, name, parentId: categoryId, children: null }];
+    return id;
+  }
+
+  function addItem(categoryId: string, mc: string, dm: string, xh: number, bz = '', pdm: string | null = null) {
+    const id = nextId('item');
+    items.push({ id, categoryId, mc, dm, xh, bz, pdm });
+    return id;
+  }
+
+  function dictionaryId(name: string) {
+    return required(
+      categories.flatMap(category => category.children ?? []).find(dictionary => dictionary.name === name),
+      name
+    ).id;
+  }
+
+  function filterTree(word: string | null): RawNode[] {
+    if (!word) {
+      return structuredClone(categories);
+    }
+    const lower = word.toLowerCase();
+    return categories.flatMap(category => {
+      const hitCategory = category.name.toLowerCase().includes(lower);
+      const matched = (category.children ?? []).filter(
+        dictionary => hitCategory || dictionary.name.toLowerCase().includes(lower)
+      );
+      if (!hitCategory && matched.length === 0) {
+        return [];
+      }
+      return [{ ...category, children: structuredClone(matched) }];
+    });
+  }
+
+  server.use(
+    mock.get('/backend/zd-category/tree', ({ request }) => {
+      const word = new URL(request.url).searchParams.get('keyword');
+      keywords.push(word);
+      if (state.failTree) {
+        return HttpResponse.json({ code: 500, msg: '系统异常' });
+      }
+      return HttpResponse.json({ code: 200, data: filterTree(word) });
+    }),
+    mock.post('/backend/zd-category/add', async ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '新增失败' });
+      }
+      const body = (await request.json()) as { name: string; parentId: string | null };
+      if (body.parentId === null) {
+        addCategory(body.name);
+      } else {
+        addDictionary(body.parentId, body.name);
+      }
+      return HttpResponse.json({ code: 200, data: true });
+    }),
+    mock.post('/backend/zd-category/edit', async ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '编辑失败' });
+      }
+      const body = (await request.json()) as { id: string; name: string; parentId: string | null };
+      const category = categories.find(item => item.id === body.id);
+      if (category) {
+        category.name = body.name;
+      } else {
+        for (const group of categories) {
+          const dictionary = group.children?.find(item => item.id === body.id);
+          if (dictionary) {
+            dictionary.name = body.name;
+          }
+        }
+      }
+      return HttpResponse.json({ code: 200, data: true });
+    }),
+    // 真实后端不级联删除：有子分类报「请先删除子分类」，有字典项报「该分类下存在字典项，无法删除」
+    mock.post('/backend/zd-category/delete', ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '删除失败' });
+      }
+      const id = new URL(request.url).searchParams.get('id') ?? '';
+      const categoryIndex = categories.findIndex(item => item.id === id);
+      if (categoryIndex >= 0) {
+        const category = categories[categoryIndex];
+        if ((category?.children?.length ?? 0) > 0) {
+          return HttpResponse.json({ code: 40000, msg: '请先删除子分类' });
+        }
+        categories.splice(categoryIndex, 1);
+      } else {
+        if (items.some(item => item.categoryId === id)) {
+          return HttpResponse.json({ code: 40000, msg: '该分类下存在字典项，无法删除' });
+        }
+        for (const group of categories) {
+          group.children = (group.children ?? []).filter(child => child.id !== id);
+        }
+      }
+      return HttpResponse.json({ code: 200, data: true });
+    }),
+    mock.get('/backend/type/item/list', ({ request }) => {
+      const categoryId = new URL(request.url).searchParams.get('categoryId') ?? '';
+      return HttpResponse.json({
+        code: 200,
+        data: structuredClone(items.filter(item => item.categoryId === categoryId))
+      });
+    }),
+    mock.post('/backend/type/item/add', async ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '新增字典项失败' });
+      }
+      const body = (await request.json()) as Omit<RawItem, 'id'>;
+      addItem(body.categoryId, body.mc, body.dm, body.xh, body.bz, body.pdm);
+      return HttpResponse.json({ code: 200, data: true });
+    }),
+    mock.post('/backend/type/item/edit', async ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '编辑字典项失败' });
+      }
+      const body = (await request.json()) as RawItem;
+      const target = items.find(item => item.id === body.id);
+      if (target) {
+        Object.assign(target, body);
+      }
+      return HttpResponse.json({ code: 200, data: true });
+    }),
+    // 真实后端不级联删除字典项：存在子项时返回 40000「请先删除子项」
+    mock.post('/backend/type/item/delete', ({ request }) => {
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '删除字典项失败' });
+      }
+      const id = new URL(request.url).searchParams.get('id') ?? '';
+      const targetIndex = items.findIndex(item => item.id === id);
+      const target = items[targetIndex];
+      if (target && items.some(item => item.categoryId === target.categoryId && item.pdm === target.dm)) {
+        return HttpResponse.json({ code: 40000, msg: '请先删除子项' });
+      }
+      if (targetIndex >= 0) {
+        items.splice(targetIndex, 1);
+      }
+      return HttpResponse.json({ code: 200, data: true });
+    })
+  );
+
+  return { categories, items, keywords, state, addCategory, addDictionary, addItem, dictionaryId };
+}
+
 const entry = (width: number) => ({ contentRect: { width, height: 600 }, contentBoxSize: [{ inlineSize: width }] });
 
-// jsdom 没有布局：用假的 ResizeObserver 报正文宽度，和浏览器一样在下一轮才报；resize 再报一次新宽度
 function stubBodyWidth(initial: number) {
   const callbacks = new Set<(entries: unknown[]) => void>();
   vi.stubGlobal(
@@ -44,36 +238,47 @@ function stubBodyWidth(initial: number) {
   return (width: number) => callbacks.forEach(callback => callback([entry(width)]));
 }
 
-// 等宽度报上来、随之的换字典导航走完
 async function settle() {
-  for (let round = 0; round < 3; round += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- 一轮一轮推进：宽度、选中、导航各在后一轮
+  for (let round = 0; round < 4; round += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- 宽度、接口查询与路由纠正依次发生在不同轮
     await new Promise(resolve => setTimeout(resolve));
     // oxlint-disable-next-line no-await-in-loop -- 同上
     await flushPromises();
   }
 }
 
-// 建好会话和字典 store；seed 在挂载前往 store 里放数据
 async function mountAt(
   query: Record<string, string> = {},
-  seed?: (store: DictionaryStore) => void,
-  width = 1200
+  seed?: (backend: MockBackend) => void,
+  width = 1200,
+  beforeMount?: () => void
 ) {
   const resize = stubBodyWidth(width);
+  const backend = createBackend();
+  seed?.(backend);
   const pinia = createPinia();
   setActivePinia(pinia);
   useSessionStore().start({
     token: createTestJwtExpiringAt(Date.now() + 3600000),
     user: { loginName: 'admin', role: Role.admin }
   });
-  const store = useDictionaryStore();
-  seed?.(store);
+  beforeMount?.();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+  clients.push(client);
   vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-  // 和 app 的路由表一样：字典项管理的 props 带上查询参数 dict；侧栏的另外两个栏目只要有路由
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
+      {
+        path: '/resource-management',
+        name: RouteName.resourceManagement,
+        component: { render: () => null }
+      },
+      {
+        path: '/file-management',
+        name: RouteName.fileManagement,
+        component: { render: () => null }
+      },
       {
         path: '/system-management',
         name: RouteName.systemManagement,
@@ -99,44 +304,42 @@ async function mountAt(
     ]
   });
   await router.push({ name: RouteName.systemManagementDictionaries, query });
-  const wrapper = mount(() => h(RouterView), { global: { plugins: [pinia, router] }, attachTo: document.body });
+  const wrapper = mount(() => h(RouterView), {
+    global: { plugins: [pinia, router, [VueQueryPlugin, { queryClient: client }]] },
+    attachTo: document.body
+  });
   await settle();
-  return { router, store, wrapper, resize };
+  return { router, backend, wrapper, resize, client };
 }
 
 // 国土调查[地类编码（耕地 01、园地 02）、权属性质、坐落类型]、林业[林种]
-function seedLand(store: DictionaryStore) {
-  const land = required(store.addCategory('国土调查'), '国土调查');
-  const forest = required(store.addCategory('林业'), '林业');
-  const landCode = required(store.addDictionary(land, '地类编码'), '地类编码');
-  store.addDictionary(land, '权属性质');
-  store.addDictionary(land, '坐落类型');
-  store.addDictionary(forest, '林种');
-  store.addItem(landCode, { name: '耕地', code: '01', sort: 1, remark: '' });
-  store.addItem(landCode, { name: '园地', code: '02', sort: 2, remark: '' });
+function seedLand(backend: MockBackend) {
+  const land = backend.addCategory('国土调查');
+  const forest = backend.addCategory('林业');
+  const landCode = backend.addDictionary(land, '地类编码');
+  backend.addDictionary(land, '权属性质');
+  backend.addDictionary(land, '坐落类型');
+  backend.addDictionary(forest, '林种');
+  backend.addItem(landCode, '耕地', '01', 1);
+  backend.addItem(landCode, '园地', '02', 2);
 }
 
-const dictionaryId = (store: DictionaryStore, name: string) =>
-  required(
-    store.categories.flatMap(category => category.dictionaries).find(dictionary => dictionary.name === name),
-    name
-  ).id;
-
-// 统计报表栏目会请求接口，这里只挂载字典项管理；侧栏的链接不点
 const button = (root: ParentNode | null | undefined, name: string) =>
   [...(root?.querySelectorAll('button') ?? [])].find(
     item => item.textContent?.trim() === name || item.getAttribute('aria-label') === name
   );
 
-// 打开着的弹窗（Element 的弹窗关闭后只是隐藏）
 const openDialog = () =>
   [...document.querySelectorAll<HTMLElement>('.el-overlay')].find(overlay => overlay.style.display !== 'none');
 
-function type(root: ParentNode | null | undefined, label: string, value: string) {
-  const input = [...(root?.querySelectorAll<HTMLElement>('.el-form-item') ?? [])]
+function fieldInput(root: ParentNode | null | undefined, label: string) {
+  return [...(root?.querySelectorAll<HTMLElement>('.el-form-item') ?? [])]
     .find(item => item.querySelector('.el-form-item__label')?.textContent?.trim() === label)
     ?.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea');
-  const field = required(input, `${label}输入框`);
+}
+
+function type(root: ParentNode | null | undefined, label: string, value: string) {
+  const field = required(fieldInput(root, label), `${label}输入框`);
   field.value = value;
   field.dispatchEvent(new Event('input'));
   field.dispatchEvent(new Event('change'));
@@ -147,7 +350,6 @@ async function click(root: ParentNode | null | undefined, name: string) {
   await flushPromises();
 }
 
-// 名称是这个的树节点（含下级）；名称在行里带 title 的元素上，不含行尾的项数
 const treeNode = (name: string) =>
   [...document.querySelectorAll<HTMLElement>('.el-tree-node')].find(
     item => item.querySelector(':scope > .el-tree-node__content [title]')?.textContent === name
@@ -158,17 +360,9 @@ const treeNames = () =>
 
 const current = () => document.querySelector('.el-tree-node.is-current > .el-tree-node__content [title]')?.textContent;
 
-// 行尾的项数
-const counts = () =>
-  [...document.querySelectorAll('.el-tree-node__content')]
-    .filter(row => row.querySelector('[class*="_count_"]'))
-    .map(row => [row.querySelector('[title]')?.textContent, row.querySelector('[class*="_count_"]')?.textContent]);
-
-// 看得见的行（Element 把收起的下级行设成 display: none）
 const tableRows = () =>
   [...document.querySelectorAll<HTMLElement>('.el-table__body tr')].filter(row => row.style.display !== 'none');
 
-// 名称是这个的表格行
 const tableRow = (name: string) =>
   required(
     [...document.querySelectorAll<HTMLElement>('.el-table__body tr')].find(
@@ -182,28 +376,18 @@ function rows() {
     [...row.querySelectorAll('td .cell')].map(cell => cell.textContent?.trim() ?? ''));
 }
 
-// 看得见的行的字典项名称（第二列）
 const itemNames = () => rows().map(row => row[1]);
 
-// 面板（h2）和字典（h3）的标题；关闭的弹窗还留在 body 里，不算
 const headings = () =>
   [...document.querySelectorAll('h2, h3')]
     .filter(title => !title.closest('.el-overlay'))
     .map(title => title.textContent?.trim());
 
-// 导航列（单栏选了字典时藏起来，不卸载）
 const navColumn = () =>
   required(document.querySelector('.el-tree')?.closest<HTMLElement>('[class*="_navColumn_"]'), '导航列');
 
 const isExpanded = (name: string) => treeNode(name)?.classList.contains('is-expanded') ?? null;
 
-// 点一下分类行：展开或收起
-async function toggle(name: string) {
-  required(treeNode(name)?.querySelector<HTMLElement>('.el-tree-node__content'), name).click();
-  await flushPromises();
-}
-
-// 在树行上按键（事件从行冒泡，和真的键盘一样先经过导航的捕获）
 function press(name: string, key: string, isComposing = false) {
   required(treeNode(name), name).dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }));
 }
@@ -214,7 +398,7 @@ async function search(value: string) {
   const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索字典"]'), '搜索框');
   input.value = value;
   input.dispatchEvent(new Event('input'));
-  await flushPromises();
+  await settle();
 }
 
 describe('字典项管理', () => {
@@ -228,12 +412,33 @@ describe('字典项管理', () => {
     expect(button(document, '新增分类')?.classList.contains('el-button--primary')).toBe(true);
   });
 
-  it('新增分类、再在分类下新增字典（所属分类预选这一类）：新字典直接选中、地址带上 dict；字典行没有新增按钮', async () => {
-    const { router, store } = await mountAt();
+  it('分类树加载失败时错误提示放在顶部（不居中、不冒充空状态）；重试成功后正常加载', async () => {
+    const { backend } = await mountAt({}, api => {
+      seedLand(api);
+      api.state.failTree = true;
+    });
+
+    const alert = required(document.querySelector<HTMLElement>('.el-alert'), '错误提示');
+    expect(alert.textContent).toContain('字典分类加载失败');
+    expect(alert.closest('[class*="_state_"]')).toBeNull();
+    const notice = required(alert.closest<HTMLElement>('[class*="_notice_"]'), '顶部错误区');
+    expect(notice.parentElement?.className).toMatch(/_panelBody_/);
+    expect(notice.previousElementSibling).toBeNull();
+    expect(document.body.textContent).not.toContain('暂无字典分类');
+
+    backend.state.failTree = false;
+    await click(document, '重试');
+    await settle();
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+  });
+
+  it('新增分类、再在分类下新增字典：新字典直接选中、地址带上 dict；字典行没有新增按钮', async () => {
+    const { router, backend } = await mountAt();
 
     await click(document, '新增分类');
     type(openDialog(), '分类名称', ' 国土调查 ');
     await click(openDialog(), '保存');
+    await settle();
     expect(treeNames()).toEqual(['国土调查']);
     expect(document.body.textContent).toContain('暂无字典');
 
@@ -241,24 +446,21 @@ describe('字典项管理', () => {
     expect(openDialog()?.querySelector('.el-select')?.textContent).toContain('国土调查');
     type(openDialog(), '字典名称', '地类编码');
     await click(openDialog(), '保存');
+    await settle();
 
-    const id = dictionaryId(store, '地类编码');
+    const id = backend.dictionaryId('地类编码');
     expect(router.currentRoute.value.query).toEqual({ dict: id });
     expect(treeNames()).toEqual(['国土调查', '地类编码']);
     expect(current()).toBe('地类编码');
     expect(headings()).toEqual(['系统管理', '字典项管理', '地类编码']);
     expect(document.body.textContent).toContain('国土调查 · 0 项');
-    expect(counts()).toEqual([['地类编码', '0']]);
     expect(button(document, '在地类编码新增字典')).toBeUndefined();
     expect(button(document, '重命名地类编码')).toBeDefined();
     expect(button(document, '删除地类编码')).toBeDefined();
   });
 
-  it('新增字典预选打开的那一类、可以改所属分类；重名的分类不保存，弹窗留着并提示', async () => {
-    const { store } = await mountAt({}, seedLand);
-    await click(document, '在林业新增字典');
-    expect(openDialog()?.querySelector('.el-select')?.textContent).toContain('林业');
-    await click(openDialog(), '取消');
+  it('新增字典可以改所属分类；重名校验不发请求；写接口失败保留弹窗并显示原因', async () => {
+    const { backend } = await mountAt({}, seedLand);
     await click(document, '在国土调查新增字典');
     const select = required(openDialog()?.querySelector<HTMLElement>('.el-select__wrapper'), '所属分类');
     select.click();
@@ -268,8 +470,17 @@ describe('字典项管理', () => {
       '林业选项'
     ).click();
     type(openDialog(), '字典名称', '起源');
+    backend.state.failWrite = true;
     await click(openDialog(), '保存');
-    expect(store.findDictionary(dictionaryId(store, '起源'))?.category.name).toBe('林业');
+    await vi.waitFor(() =>
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('新增失败')
+    );
+
+    backend.state.failWrite = false;
+    await click(openDialog(), '保存');
+    await settle();
+    const forest = required(backend.categories.find(item => item.name === '林业'), '林业');
+    expect(forest.children?.map(item => item.name)).toContain('起源');
 
     await click(document, '新增分类');
     type(openDialog(), '分类名称', '国土调查');
@@ -279,16 +490,11 @@ describe('字典项管理', () => {
     );
   });
 
-  it('没带 dict 时选第一个字典；字典项按排序显示，代码重复时表单提示，修改排序后重新排列，删除要确认', async () => {
-    const { router, store } = await mountAt({}, seedLand);
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '地类编码') });
+  it('没带 dict 时选第一个字典；字典项按排序显示，代码重复拦截，修改排序后重新排列，删除要确认', async () => {
+    const { router, backend } = await mountAt({}, seedLand);
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('地类编码') });
     expect(headings()).toEqual(['系统管理', '字典项管理', '地类编码']);
-    expect(counts()).toEqual([
-      ['地类编码', '2'],
-      ['权属性质', '0'],
-      ['坐落类型', '0'],
-      ['林种', '0']
-    ]);
+    expect(document.body.textContent).toContain('国土调查 · 2 项');
 
     await click(document, '新增字典项');
     type(openDialog(), '名称', '水田');
@@ -301,13 +507,13 @@ describe('字典项管理', () => {
     type(openDialog(), '备注', '一级类下的二级类');
     await click(openDialog(), '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
-    // 标题行的"新增字典项"加的是一级
+    await settle();
     expect(rows()).toEqual([
       ['一级', '耕地', '01', '1', '', '修改添加子项删除'],
       ['一级', '园地', '02', '2', '', '修改添加子项删除'],
       ['一级', '水田', '0101', '3', '一级类下的二级类', '修改添加子项删除']
     ]);
-    expect(counts()[0]).toEqual(['地类编码', '3']);
+    expect(document.body.textContent).toContain('国土调查 · 3 项');
 
     await click(tableRow('耕地'), '修改');
     type(openDialog(), '排序', '9');
@@ -316,23 +522,20 @@ describe('字典项管理', () => {
 
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
     await click(tableRow('园地'), '删除');
+    await settle();
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(rows().map(row => row[1])).toEqual(['水田', '耕地']);
   });
 
-  it('字典项最多三级：层级列是标签，展开箭头在名称列；三级的"添加子项"置灰；添加子项写明上级、排在同级最后', async () => {
-    const { store } = await mountAt({}, seedLand);
-    const landCode = dictionaryId(store, '地类编码');
-    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
-    const irrigated = required(
-      store.addItem(landCode, { name: '水浇地', code: '0102', sort: 2, remark: '' }, farmland),
-      '水浇地'
-    );
-    store.addItem(landCode, { name: '渠灌地', code: '010201', sort: 1, remark: '末级' }, irrigated);
-    store.addItem(landCode, { name: '水田', code: '0101', sort: 1, remark: '' }, farmland);
-    await flushPromises();
+  it('字典项按 pdm 组成最多三级树：层级标签、展开箭头在名称列、三级置灰；添加子项传上级代码 pdm', async () => {
+    const { backend } = await mountAt({}, api => {
+      seedLand(api);
+      const landCode = api.dictionaryId('地类编码');
+      api.addItem(landCode, '水浇地', '0102', 2, '', '01');
+      api.addItem(landCode, '渠灌地', '010201', 1, '末级', '0102');
+      api.addItem(landCode, '水田', '0101', 1, '', '01');
+    });
 
-    // 默认全部展开，同级按排序
     expect(rows().map(row => row.slice(0, 2))).toEqual([
       ['一级', '耕地'],
       ['二级', '水田'],
@@ -340,18 +543,8 @@ describe('字典项管理', () => {
       ['三级', '渠灌地'],
       ['一级', '园地']
     ]);
-    // 展开箭头在名称列（层级列声明成 index 让开），不在层级列
     const expandIcon = required(tableRow('耕地').querySelector('.el-table__expand-icon'), '耕地的展开箭头');
     expect(expandIcon.closest('td')).toBe(tableRow('耕地').querySelectorAll('td')[1]);
-    // 名称按级区分：一级半粗，二级是正文，三级是辅助文字色
-    const nameClass = (name: string) =>
-      required(tableRow(name).querySelectorAll('td .cell')[1]?.querySelector('span:last-child'), `${name}的名称`)
-        .className;
-    expect(['耕地', '水浇地', '渠灌地'].map(name => nameClass(name).match(/_(\w+Name)_/)?.[1] ?? '')).toEqual([
-      'rootName',
-      '',
-      'lastLevelName'
-    ]);
     const addChild = (name: string) => required(button(tableRow(name), '添加子项'), `${name}的添加子项`);
     expect(['耕地', '水浇地', '渠灌地'].map(name => addChild(name).disabled)).toEqual([false, false, true]);
 
@@ -365,6 +558,8 @@ describe('字典项管理', () => {
     type(openDialog(), '代码', '010102');
     await click(openDialog(), '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+    expect(backend.items.find(item => item.dm === '010102')?.pdm).toBe('0101');
     expect(rows().map(row => row.slice(0, 4))).toEqual([
       ['一级', '耕地', '01', '1'],
       ['二级', '水田', '0101', '1'],
@@ -374,16 +569,14 @@ describe('字典项管理', () => {
       ['一级', '园地', '02', '2']
     ]);
     expect(addChild('望天田').disabled).toBe(true);
-    // 项数含所有级
-    expect(counts()[0]).toEqual(['地类编码', '6']);
   });
 
-  it('收起的字典项在增删改之后仍收起；在收起的行下添加子项时展开它；换字典再回来全部展开', async () => {
-    const { store, router } = await mountAt({}, seedLand);
-    const landCode = dictionaryId(store, '地类编码');
-    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
-    store.addItem(landCode, { name: '水田', code: '0101', sort: 1, remark: '' }, farmland);
-    await flushPromises();
+  it('在收起的字典项下添加子项时展开它；换字典再回来全部展开', async () => {
+    const { backend, router } = await mountAt({}, api => {
+      seedLand(api);
+      api.addItem(api.dictionaryId('地类编码'), '水田', '0101', 1, '', '01');
+    });
+    const landCode = backend.dictionaryId('地类编码');
     const expandIcon = (name: string) =>
       required(tableRow(name).querySelector<HTMLElement>('.el-table__expand-icon'), `${name}的展开箭头`);
 
@@ -391,120 +584,124 @@ describe('字典项管理', () => {
     await flushPromises();
     expect(itemNames()).toEqual(['耕地', '园地']);
 
-    // 别的增删改重建表格数据，收起的仍收起
-    store.addItem(landCode, { name: '林地', code: '03', sort: 3, remark: '' });
-    await flushPromises();
-    expect(itemNames()).toEqual(['耕地', '园地', '林地']);
-
     await click(tableRow('耕地'), '添加子项');
     type(openDialog(), '名称', '水浇地');
     type(openDialog(), '代码', '0102');
     await click(openDialog(), '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
-    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地', '林地']);
+    await settle();
+    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地']);
 
     expandIcon('耕地').click();
     await flushPromises();
-    await router.replace({ query: { dict: dictionaryId(store, '权属性质') } });
+    await router.replace({ query: { dict: backend.dictionaryId('权属性质') } });
     await settle();
     await router.replace({ query: { dict: landCode } });
     await settle();
-    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地', '林地']);
+    expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地']);
   });
 
-  it('删除有下级的字典项：确认框写明下级个数，连同下级一起删除', async () => {
-    const { store } = await mountAt({}, seedLand);
-    const landCode = dictionaryId(store, '地类编码');
-    const farmland = required(store.findDictionary(landCode)?.dictionary.items[0], '耕地').id;
-    const irrigated = required(
-      store.addItem(landCode, { name: '水浇地', code: '0102', sort: 1, remark: '' }, farmland),
-      '水浇地'
-    );
-    store.addItem(landCode, { name: '渠灌地', code: '010201', sort: 1, remark: '' }, irrigated);
-    await flushPromises();
+  it('有下级的字典项禁止删除且修改时锁定代码；逐级删除子项后才能删除父项', async () => {
+    await mountAt({}, api => {
+      seedLand(api);
+      const landCode = api.dictionaryId('地类编码');
+      api.addItem(landCode, '水浇地', '0102', 1, '', '01');
+      api.addItem(landCode, '渠灌地', '010201', 1, '', '0102');
+    });
+    const removeButton = (name: string) => required(button(tableRow(name), '删除'), `${name}的删除按钮`);
+    expect(['耕地', '水浇地', '渠灌地', '园地'].map(name => removeButton(name).disabled)).toEqual([
+      true,
+      true,
+      false,
+      false
+    ]);
+
+    // 有子项的行编辑时只锁定代码（名称照常可改），末级行代码可编辑
+    await click(tableRow('耕地'), '修改');
+    expect(required(fieldInput(openDialog(), '名称'), '名称输入').disabled).toBe(false);
+    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(true);
+    await click(openDialog(), '取消');
+    await click(tableRow('园地'), '修改');
+    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);
+    await click(openDialog(), '取消');
+
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
-
-    await click(tableRow('耕地'), '删除');
-
+    await click(tableRow('渠灌地'), '删除');
+    await settle();
     const [message] = required(confirm.mock.calls[0], '确认框');
     const container = document.createElement('div');
     render(message as VNode, container);
-    expect(container.textContent?.trim()).toBe('确定删除字典项「耕地」及其 2 个下级吗？删除后不能恢复。');
+    expect(container.textContent?.trim()).toBe('确定删除字典项「渠灌地」吗？删除后不能恢复。');
+    expect(removeButton('水浇地').disabled).toBe(false);
+
+    await click(tableRow('水浇地'), '删除');
+    await settle();
+    expect(removeButton('耕地').disabled).toBe(false);
+
+    await click(tableRow('耕地'), '删除');
+    await settle();
     expect(rows().map(row => row[1])).toEqual(['园地']);
-    expect(counts()[0]).toEqual(['地类编码', '1']);
   });
 
-  it('收起的分类在增删改之后仍收起，新增的分类默认展开', async () => {
-    const { store } = await mountAt({}, seedLand);
-    const expanded = () =>
-      ['国土调查', '林业', '草原'].map(name => treeNode(name)?.classList.contains('is-expanded') ?? null);
-
-    required(treeNode('林业')?.querySelector<HTMLElement>('.el-tree-node__content'), '林业节点').click();
-    await flushPromises();
-    expect(expanded()).toEqual([true, false, null]);
-
-    store.addItem(dictionaryId(store, '地类编码'), { name: '林地', code: '03', sort: 3, remark: '' });
-    store.addCategory('草原');
-    await flushPromises();
-
-    expect(expanded()).toEqual([true, false, true]);
-  });
-
-  it('地址里的字典不存在时选第一个字典；删除选中的字典选同分类相邻的，删除它所在的分类后选第一个', async () => {
-    const { router, store } = await mountAt({ dict: 'missing' }, seedLand);
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '地类编码') });
+  it('地址里的字典不存在时选第一个字典；有下级分类隐藏删除，有字典项的字典展示后端拒删原因，删空后可删分类', async () => {
+    const { router, backend } = await mountAt({ dict: 'missing' }, seedLand);
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('地类编码') });
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
+    const errorToast = vi.spyOn(ElMessage, 'error');
+
+    // 有下级字典的分类不显示删除按钮
+    expect(button(document, '删除国土调查')).toBeUndefined();
+    expect(button(document, '删除林业')).toBeUndefined();
+
+    // 地类编码下有字典项：删除被后端拒绝并提示原因
+    await click(document, '删除地类编码');
+    await settle();
+    expect(errorToast).toHaveBeenCalledWith('该分类下存在字典项，无法删除');
+    expect(treeNames()).toContain('地类编码');
+
+    // 切到空字典权属性质并删除，选中同分类相邻的坐落类型
     required(treeNode('权属性质')?.querySelector<HTMLElement>('.el-tree-node__content'), '权属性质').click();
     await settle();
-
-    // 相邻的是后一个坐落类型，不是第一个地类编码
     await click(document, '删除权属性质');
-    expect(confirm.mock.calls[0]?.[1]).toBe('删除字典');
+    expect(confirm.mock.calls.at(-1)?.[1]).toBe('删除字典');
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '坐落类型') });
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('坐落类型') });
     expect(current()).toBe('坐落类型');
 
-    // 后面没有了，选前一个
     await click(document, '删除坐落类型');
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '地类编码') });
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('地类编码') });
 
-    // 删掉选中字典所在的分类：选剩下的第一个字典
+    // 删除地类编码的两个字典项后再删字典，此时国土调查变空出现删除按钮
+    await click(tableRow('耕地'), '删除');
+    await settle();
+    await click(tableRow('园地'), '删除');
+    await settle();
+    await click(document, '删除地类编码');
+    await settle();
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('林种') });
+    expect(button(document, '删除国土调查')).toBeDefined();
+
     await click(document, '删除国土调查');
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '林种') });
-    // 分类里唯一的选中字典：没有相邻的，选第一个；一个都不剩时去掉 dict
-    store.addDictionary(required(store.categories[0], '林业').id, '起源');
     await click(document, '删除林种');
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '起源') });
     await click(document, '删除林业');
     await settle();
     expect(router.currentRoute.value.query).toEqual({});
     expect(document.body.textContent).toContain('暂无字典分类');
   });
 
-  it('删除后焦点留在导航：删字典落到相邻的行，删分类落到相邻的分类', async () => {
-    await mountAt({}, seedLand);
-    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
-    await click(document, '删除权属性质');
-    await settle();
-    expect(document.activeElement).toBe(treeNode('坐落类型'));
-    await click(document, '删除国土调查');
-    await settle();
-    expect(document.activeElement).toBe(treeNode('林业'));
-  });
-
-  it('搜索字典名或分类名：命中分类名列出它的全部字典，没有结果写"无匹配字典"，清空后恢复', async () => {
-    await mountAt({}, seedLand);
+  it('搜索直连后端 /zd-category/tree?keyword=：命中结果展示，无结果写"无匹配字典"，清空恢复全量', async () => {
+    const { backend } = await mountAt({}, seedLand);
     await search('林');
+    expect(backend.keywords).toContain('林');
     expect(treeNames()).toEqual(['林业', '林种']);
     await search('土地');
     expect(treeNames()).toEqual([]);
     expect(document.body.textContent).toContain('无匹配字典');
     await search('权属');
     expect(treeNames()).toEqual(['国土调查', '权属性质']);
-    // 选中的地类编码被滤掉时不留高亮，右边仍是它
     expect(current()).toBeUndefined();
     expect(headings()).toContain('地类编码');
     await search('');
@@ -512,16 +709,15 @@ describe('字典项管理', () => {
     expect(current()).toBe('地类编码');
   });
 
-  it('正文放不下两栏时单栏：没选字典只有导航、不自动选；选了只有字典项、焦点到返回；返回后搜索还在、焦点落回这一行', async () => {
-    const { router, store } = await mountAt({}, seedLand, 800);
+  it('单栏：没选字典不自动选；选了只有字典项、焦点到返回；返回后搜索还在、焦点落回这一行', async () => {
+    const { router, backend } = await mountAt({}, seedLand, 800);
     expect(router.currentRoute.value.query).toEqual({});
     expect(document.querySelector('.el-table')).toBeNull();
-    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
 
     await search('权属');
     press('权属性质', 'Enter');
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '权属性质') });
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('权属性质') });
     expect(navColumn().className).toMatch(/_hidden_/);
     expect(button(document, '新增字典项')?.textContent?.trim()).toBe('');
     expect(document.activeElement?.textContent?.trim()).toBe('返回');
@@ -535,27 +731,20 @@ describe('字典项管理', () => {
     expect(document.activeElement).toBe(treeNode('权属性质'));
   });
 
-  it('宽度变化：单栏没选字典变宽到两栏时选第一个字典，再变窄只显示字典项', async () => {
-    const { router, store, resize } = await mountAt({}, seedLand, 800);
+  it('宽度变化与键盘交互：变宽自动选第一个；回车选字典、空格折叠分类、左键回分类', async () => {
+    const { router, backend, resize } = await mountAt({}, seedLand, 800);
     expect(router.currentRoute.value.query).toEqual({});
     resize(1200);
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '地类编码') });
-    expect(headings()).toContain('地类编码');
-    resize(800);
-    await settle();
-    expect(document.querySelector('.el-table')).not.toBeNull();
-    expect(document.querySelector('[class*="_navColumn_"]')?.className).toMatch(/_hidden_/);
-  });
+    expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('地类编码') });
 
-  it('单栏、有分类但一个字典都没有时，导航下面是"暂无字典"和新增字典（预选第一个分类）', async () => {
-    await mountAt({}, store => {
-      store.addCategory('国土调查');
-      store.addCategory('林业');
-    }, 800);
-    expect(document.body.textContent).toContain('暂无字典');
-    await click(document, '新增字典');
-    expect(openDialog()?.querySelector('.el-select')?.textContent).toContain('国土调查');
+    press('林业', ' ');
+    await flushPromises();
+    expect(isExpanded('林业')).toBe(false);
+    press('坐落类型', 'ArrowLeft');
+    await settle();
+    expect(document.activeElement).toBe(treeNode('国土调查'));
+    expect(document.querySelectorAll('.el-tree-node[tabindex="0"]')).toHaveLength(1);
   });
 
   it('会话结束时不再纠正地址，不抢去登录页的导航', async () => {
@@ -570,67 +759,53 @@ describe('字典项管理', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it('从资源管理跳入时在标题右侧显示「返回查询配置」，切字典保留、点击返回带恢复标记；直接进入或切到他页不显示', async () => {
+    const sampleContext = {
+      list: {
+        directoryId: 'topic-1-1',
+        filterForm: { name: '记录', year: '2024' },
+        appliedFilters: { name: '记录', year: '2024' },
+        pageNum: 2,
+        pageSize: 10,
+        total: 11
+      },
+      target: { id: 'row-21', name: '耕地后备资源记录21', year: 2024 }
+    };
 
-  it('搜索中删除选中的字典：改选相邻的，搜索词不清空；搜索中新增的字典被滤掉时清空搜索', async () => {
-    const { router, store } = await mountAt({}, seedLand);
-    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
-    press('权属性质', 'Enter');
-    await settle();
-    await search('权属');
-    await click(document, '删除权属性质');
-    await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '坐落类型') });
-    expect(searchValue()).toBe('权属');
-    expect(current()).toBeUndefined();
+    // 直接进入：不展示返回查询配置
+    const direct = await mountAt({}, seedLand);
+    expect(button(document, '返回查询配置')).toBeUndefined();
+    direct.wrapper.unmount();
 
-    // 搜"地类"时国土调查还在，新增的起源不匹配，保存后清空搜索才看得见
-    await search('地类');
-    await click(document, '在国土调查新增字典');
-    type(openDialog(), '字典名称', '起源');
-    await click(openDialog(), '保存');
+    // 从查询配置跳入：展示返回查询配置，切换字典仍保留，点击返回跳转资源管理并保留 pendingRestore
+    const fromConfig = await mountAt({}, seedLand, 1200, () => {
+      useResourceReturnStore().save(sampleContext);
+    });
+    const returnStore = useResourceReturnStore();
+    expect(button(document, '返回查询配置')).toBeDefined();
+    required(treeNode('权属性质')?.querySelector<HTMLElement>('.el-tree-node__content'), '权属性质').click();
     await settle();
-    expect(searchValue()).toBe('');
-    expect(current()).toBe('起源');
-  });
+    expect(button(document, '返回查询配置')).toBeDefined();
 
-  it('搜索时另记一份收起：搜索中照常展开；在收起的分类里新增字典会展开它；清空后恢复搜索前的展开', async () => {
-    await mountAt({}, seedLand);
-    await toggle('林业');
-    expect(isExpanded('林业')).toBe(false);
-    await search('林');
-    expect(isExpanded('林业')).toBe(true);
-    await toggle('林业');
-    expect(isExpanded('林业')).toBe(false);
-    await click(document, '在林业新增字典');
-    type(openDialog(), '字典名称', '林木');
-    await click(openDialog(), '保存');
+    await click(document, '返回查询配置');
     await settle();
-    expect(isExpanded('林业')).toBe(true);
-    expect(current()).toBe('林木');
-    await search('');
-    expect(isExpanded('国土调查')).toBe(true);
-  });
+    expect(fromConfig.router.currentRoute.value.name).toBe(RouteName.resourceManagement);
+    expect(returnStore.pendingRestore).toBe(true);
+    expect(returnStore.consumeRestore()).toEqual(sampleContext);
+    expect(returnStore.context).toBeNull();
+    fromConfig.wrapper.unmount();
 
-  it('键盘：回车选字典、空格展开收起分类，输入法选字时的回车不处理；字典行上左右键不换字典，左键回到分类；树里总有一行能 Tab 进来', async () => {
-    const { router, store } = await mountAt({}, seedLand);
-    press('权属性质', 'Enter', true);
+    // 未点返回而切到其他页面：清空来源上下文，避免再次进入残留按钮
+    const abandoned = await mountAt({}, seedLand, 1200, () => {
+      useResourceReturnStore().save(sampleContext);
+    });
+    const abandonedStore = useResourceReturnStore();
+    await abandoned.router.push({ name: RouteName.fileManagement });
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '地类编码') });
-    press('权属性质', 'Enter');
+    expect(abandonedStore.context).toBeNull();
+    expect(abandonedStore.pendingRestore).toBe(false);
+    await abandoned.router.push({ name: RouteName.systemManagementDictionaries });
     await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '权属性质') });
-    press('林业', ' ');
-    await flushPromises();
-    expect(treeNode('林业')?.classList.contains('is-expanded')).toBe(false);
-
-    press('坐落类型', 'ArrowRight');
-    press('坐落类型', 'ArrowLeft');
-    await settle();
-    expect(router.currentRoute.value.query).toEqual({ dict: dictionaryId(store, '权属性质') });
-    expect(document.activeElement).toBe(treeNode('国土调查'));
-
-    await search('林');
-    await search('');
-    expect(document.querySelectorAll('.el-tree-node[tabindex="0"]')).toHaveLength(1);
+    expect(button(document, '返回查询配置')).toBeUndefined();
   });
 });

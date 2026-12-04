@@ -45,6 +45,27 @@ interface Backend {
   structs: { query: string; names: (string | null)[]; remark: unknown }[];
   holdStruct?: Promise<void>;
   renamed: Map<string, string | null>;
+  // 查询配置：字段启停和关联字典收到的请求
+  fieldStatuses: { contentType: string | undefined; attrId: string | null; status: string | null }[];
+  fieldBinds: { attrId: string | null; dict: string | null }[];
+  failDictionaryTree: boolean;
+}
+
+interface DictNode {
+  id: string;
+  name: string;
+  parentId: string | null;
+  children: DictNode[];
+}
+
+interface DictItemRecord {
+  id: string;
+  categoryId: string;
+  mc: string;
+  dm: string;
+  xh: number;
+  bz: string;
+  pdm: string | null;
 }
 
 // 产物测试只使用本地接口样本，不导入源码，也不读写真实业务数据
@@ -53,8 +74,23 @@ const test = base.extend<{ resourceBackend: Backend }>({
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], counts: [], imports: [], detailYear: 2025, imported: false,
-      empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], structs: [], renamed: new Map() };
+      empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], structs: [], renamed: new Map(),
+      fieldStatuses: [], fieldBinds: [], failDictionaryTree: false };
     const enabled = new Map<string, string>();
+    const fieldEnabled = new Map<string, string>();
+    const fieldDicts = new Map<string, string>();
+    const dictCategories: DictNode[] = [];
+    const dictItems: DictItemRecord[] = [];
+    let dictSeq = 0;
+    const findDictName = (id: string): string | null => {
+      for (const category of dictCategories) {
+        const found = category.children.find(child => child.id === id);
+        if (found) {
+          return found.name;
+        }
+      }
+      return null;
+    };
     // 主题库 → 耕地保护区 → 永久基本农田、耕地后备资源 是第三级
     const groups: Directory[] = [
       { id: 'base', name: '基础库', children: ['土地资源', '地质/矿产资源', '海洋资源', '水资源', '森林资源',
@@ -122,7 +158,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
       let data: unknown;
       let fail = false;
       if (endpoint.startsWith('/resource-center/') || endpoint === '/resource-management/layer/page' ||
-        endpoint === '/resource-management/layer/struct') {
+        endpoint === '/resource-management/layer/struct' || endpoint === '/resource-management/layer/config') {
         backend.reads.push(endpoint);
       }
       if (endpoint === '/user/login') {
@@ -150,7 +186,8 @@ const test = base.extend<{ resourceBackend: Backend }>({
         }));
         const rows = [...moved, ...Array.from({ length: backend.empty.has(params.resource) ? 0 : 23 }, (_, index) => ({
           id: `row-${index}`, layer_name: index === 0 ? '资源名称很长时应省略并且保留完整的悬浮提示文本' : `${directoryName}记录${index}`,
-          year: index % 2 === 0 ? 2025 : 2024, dataset_name: '年度调查数据集', resource_name: directoryName,
+          year: index === 0 ? backend.detailYear : (index % 2 === 0 ? 2025 : 2024),
+          dataset_name: '年度调查数据集', resource_name: directoryName,
           layer_code: `LAYER_${index}`, dataset_code: 'DATASET', slice: index % 2 === 0,
           enable: enabled.get(`row-${index}`) ?? (index % 3 === 0 ? 'false' : 'true')
         }))].filter(row => (!params.layerName || row.layer_name.includes(params.layerName)) &&
@@ -225,6 +262,164 @@ const test = base.extend<{ resourceBackend: Backend }>({
           transferred.set(target.id, [...(transferred.get(target.id) ?? []), ...names]);
         }
         data = {};
+      } else if (endpoint === '/resource-management/layer/config') {
+        await backend.holdDetail;
+        fail = backend.failDetail;
+        const id = url.searchParams.get('id') ?? '';
+        data = backend.emptyAttributes ? [] : Array.from({ length: 33 }, (_, index) => {
+          const attrId = `${id}-attr-${index}`;
+          const dict = fieldDicts.get(attrId) ?? null;
+          const baseControl = index === 2 ? 'DATE' : index === 3 ? 'AREA' : 'INPUT';
+          return {
+            attrId,
+            name: backend.renamed.has(`FIELD_${index}`)
+              ? backend.renamed.get(`FIELD_${index}`) ?? null
+              : index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
+            code: `FIELD_${index}`,
+            fieldType: index === 0 ? 'Long' : index === 2 ? 'Date' : 'String',
+            fieldLength: '100',
+            fieldPlaces: null,
+            rangeValue: null,
+            condition: null,
+            remark: index === 0 ? '必须保留的备注' : null,
+            property: null,
+            year: backend.detailYear,
+            enable: fieldEnabled.get(attrId) ?? 'true',
+            dict,
+            control: dict ? 'SELECT' : baseControl,
+            dictName: dict ? findDictName(dict) : null
+          };
+        });
+      } else if (endpoint === '/resource-management/layer/config/update-status' && request.method() === 'POST') {
+        const form = new URLSearchParams(request.postData() ?? '');
+        const attrId = form.get('attrId');
+        const status = form.get('status');
+        backend.fieldStatuses.push({ contentType: request.headers()['content-type'], attrId, status });
+        fail = backend.failWrite;
+        if (!fail && attrId && status) {
+          fieldEnabled.set(attrId, status);
+        }
+        data = null;
+      } else if (endpoint === '/resource-management/layer/config/bind-dict' && request.method() === 'POST') {
+        const attrId = url.searchParams.get('attrId');
+        const dict = url.searchParams.get('dict');
+        backend.fieldBinds.push({ attrId, dict });
+        fail = backend.failWrite;
+        if (!fail && attrId) {
+          if (dict?.trim()) {
+            fieldDicts.set(attrId, dict);
+          } else {
+            fieldDicts.delete(attrId);
+          }
+        }
+        data = null;
+      } else if (endpoint === '/zd-category/tree') {
+        fail = backend.failDictionaryTree;
+        const keyword = url.searchParams.get('keyword')?.trim() ?? '';
+        if (!keyword) {
+          data = dictCategories;
+        } else {
+          data = dictCategories
+            .map(category => {
+              if (category.name.includes(keyword)) {
+                return category;
+              }
+              const children = category.children.filter(child => child.name.includes(keyword));
+              return children.length > 0 ? { ...category, children } : null;
+            })
+            .filter((entry): entry is DictNode => entry !== null);
+        }
+      } else if (endpoint === '/zd-category/add' && request.method() === 'POST') {
+        const body = request.postDataJSON() as { name: string; parentId: string | null };
+        fail = backend.failWrite;
+        if (!fail) {
+          dictSeq += 1;
+          if (body.parentId === null) {
+            dictCategories.push({ id: `cat-${dictSeq}`, name: body.name, parentId: null, children: [] });
+          } else {
+            const parent = dictCategories.find(entry => entry.id === body.parentId);
+            parent?.children.push({ id: `dict-${dictSeq}`, name: body.name, parentId: body.parentId, children: [] });
+          }
+        }
+        data = null;
+      } else if (endpoint === '/zd-category/edit' && request.method() === 'POST') {
+        const body = request.postDataJSON() as { id: string; name: string; parentId: string | null };
+        fail = backend.failWrite;
+        if (!fail) {
+          const category = dictCategories.find(entry => entry.id === body.id);
+          if (category) {
+            category.name = body.name;
+          } else {
+            for (const entry of dictCategories) {
+              const found = entry.children.find(child => child.id === body.id);
+              if (found) {
+                found.name = body.name;
+                break;
+              }
+            }
+          }
+        }
+        data = null;
+      } else if (endpoint === '/zd-category/delete' && request.method() === 'POST') {
+        const id = url.searchParams.get('id') ?? '';
+        fail = backend.failWrite;
+        if (!fail) {
+          const categoryIndex = dictCategories.findIndex(entry => entry.id === id);
+          if (categoryIndex >= 0) {
+            const removed = dictCategories.splice(categoryIndex, 1)[0];
+            const removedIds = new Set(removed.children.map(child => child.id));
+            for (let index = dictItems.length - 1; index >= 0; index -= 1) {
+              if (removedIds.has(dictItems[index].categoryId)) {
+                dictItems.splice(index, 1);
+              }
+            }
+          } else {
+            for (const entry of dictCategories) {
+              const childIndex = entry.children.findIndex(child => child.id === id);
+              if (childIndex >= 0) {
+                entry.children.splice(childIndex, 1);
+                break;
+              }
+            }
+            for (let index = dictItems.length - 1; index >= 0; index -= 1) {
+              if (dictItems[index].categoryId === id) {
+                dictItems.splice(index, 1);
+              }
+            }
+          }
+        }
+        data = null;
+      } else if (endpoint === '/type/item/list') {
+        const categoryId = url.searchParams.get('categoryId') ?? '';
+        data = dictItems.filter(item => item.categoryId === categoryId);
+      } else if (endpoint === '/type/item/add' && request.method() === 'POST') {
+        const body = request.postDataJSON() as Omit<DictItemRecord, 'id'>;
+        fail = backend.failWrite;
+        if (!fail) {
+          dictSeq += 1;
+          dictItems.push({ id: `item-${dictSeq}`, ...body });
+        }
+        data = null;
+      } else if (endpoint === '/type/item/edit' && request.method() === 'POST') {
+        const body = request.postDataJSON() as DictItemRecord;
+        fail = backend.failWrite;
+        if (!fail) {
+          const item = dictItems.find(entry => entry.id === body.id);
+          if (item) {
+            Object.assign(item, body);
+          }
+        }
+        data = null;
+      } else if (endpoint === '/type/item/delete' && request.method() === 'POST') {
+        const id = url.searchParams.get('id') ?? '';
+        fail = backend.failWrite;
+        if (!fail) {
+          const index = dictItems.findIndex(entry => entry.id === id);
+          if (index >= 0) {
+            dictItems.splice(index, 1);
+          }
+        }
+        data = null;
       } else if (endpoint.startsWith('/resource-management/menu/')) {
         backend.writes.push(endpoint);
         await backend.holdDirectoryWrite;
@@ -293,7 +488,7 @@ function countLoaded(page: Page, id: string) {
 const treeRow = (page: Page, name: string) =>
   page.locator('.el-tree-node__content').filter({ has: page.locator('[title]').getByText(name, { exact: true }) });
 
-test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘能进入操作；业务图标保持可用', async ({ page }, testInfo) => {
+test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘能进入操作；仅末级资源节点显示统一图标', async ({ page }, testInfo) => {
   await enter(page);
   const row = treeRow(page, '三区三线');
   const actions = row.locator('[class*="_actions_"]');
@@ -345,8 +540,13 @@ test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘�
   await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '编辑目录', exact: true })).not.toBeVisible();
+  // 仅末级资源节点统一显示图标，有下级的目录节点不显示前置图标
   const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
-  expect(await icon('湿地资源').innerHTML()).not.toEqual(await icon('国家公园').innerHTML());
+  await expect(icon('基础库')).toHaveCount(0);
+  await expect(icon('耕地保护区')).toHaveCount(0);
+  await expect(icon('湿地资源')).toHaveCount(1);
+  await expect(icon('国家公园')).toHaveCount(1);
+  expect(await icon('湿地资源').innerHTML()).toEqual(await icon('国家公园').innerHTML());
   const dataRow = page.locator('.el-table__row').first();
   const height = (await dataRow.boundingBox())!.height;
   expect(height).toBeGreaterThanOrEqual(48);
@@ -359,7 +559,7 @@ test('目录整行悬浮时出现操作、移出后隐藏且不占宽；键盘�
 
 test.describe('触屏目录操作', () => {
   test.use({ hasTouch: true });
-  test('字典行在触屏上不显示项数，重命名、删除一直显示', async ({ page }) => {
+  test('字典行在触屏上重命名、删除一直显示', async ({ page }) => {
     await enter(page);
     await page.goto('/system-management/dictionary');
     await page.getByRole('button', { name: '新增分类', exact: true }).tap();
@@ -373,7 +573,6 @@ test.describe('触屏目录操作', () => {
     await expect(dictionaryDialog).toBeHidden();
     await page.evaluate('document.activeElement?.blur()');
     const row = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="地类编码"]') });
-    await expect(row.locator('[class*="_count_"]')).toBeHidden();
     await expect(row.locator('[class*="_actions_"]')).toBeVisible();
     await expect(row.getByRole('button', { name: '删除地类编码', exact: true })).toBeVisible();
   });
@@ -395,7 +594,18 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await enter(page);
   await expect(page.locator('.el-table__row')).toHaveCount(20);
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0);
-  await expect(page.locator('.el-tree [class*="_row_"] > svg')).toHaveCount(21);
+  // 21 个节点里 4 个有下级的目录节点无图标，17 个末级资源节点显示统一图标
+  await expect(page.locator('.el-tree [class*="_row_"] > svg')).toHaveCount(17);
+  // 同一父级下不允许重名（基础库下已有「水资源」）
+  await treeRow(page, '基础库').hover();
+  await page.getByRole('button', { name: '在基础库新增下级', exact: true }).click();
+  const baseAdd = page.getByRole('dialog', { name: '新增下级目录', exact: true });
+  await baseAdd.getByPlaceholder('请输入目录名称').fill('水资源');
+  await baseAdd.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(baseAdd.getByText('名称已存在', { exact: true })).toBeVisible();
+  await baseAdd.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(baseAdd).not.toBeVisible();
+
   await treeRow(page, '三区三线').hover();
   await page.getByRole('button', { name: '在三区三线新增下级', exact: true }).click();
   const add = page.getByRole('dialog', { name: '新增下级目录', exact: true });
@@ -405,10 +615,6 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await expect(add.getByRole('heading', { name: '新增下级目录' })).toHaveCSS('font-size', '16px');
   await add.getByRole('button', { name: '保存', exact: true }).click();
   await expect(add.getByText('请输入目录名称', { exact: true })).toBeVisible();
-  // 名称在整棵树里唯一
-  await add.getByPlaceholder('请输入目录名称').fill('水资源');
-  await add.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(add.getByText('名称已存在', { exact: true })).toBeVisible();
   await add.getByPlaceholder('请输入目录名称').fill(' 新目录 ');
   resourceBackend.failWrite = true;
   await add.getByRole('button', { name: '保存', exact: true }).click();
@@ -420,11 +626,23 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   // 新增后选中新节点；三区三线有了下级，成了目录节点
   await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('新目录');
   await expect(page.locator('h2').filter({ hasText: '新目录' })).toBeVisible();
-  // 有了下级：删除、调入资源不显示，不是显示了再禁用
+  // 允许父子重名：在「三区三线」下新增同名子目录「三区三线」，并准确选中新节点
   await treeRow(page, '三区三线').hover();
-  await expect(page.getByRole('button', { name: '编辑三区三线', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: '删除三区三线', exact: true, includeHidden: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '调入资源到三区三线', exact: true, includeHidden: true })).toHaveCount(0);
+  await page.getByRole('button', { name: '在三区三线新增下级', exact: true }).click();
+  await add.getByPlaceholder('请输入目录名称').fill('三区三线');
+  await add.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(add).not.toBeVisible();
+  await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('三区三线');
+  await expect(page.getByText('三区三线', { exact: true }).first()).toBeVisible();
+  // 有了下级：删除、调入资源不显示，不是显示了再禁用
+  await treeRow(page, '三区三线').first().hover();
+  await expect(page.getByRole('button', { name: '编辑三区三线', exact: true }).first()).toBeVisible();
+  await expect(
+    treeRow(page, '三区三线').first().getByRole('button', { name: '删除三区三线', exact: true, includeHidden: true })
+  ).toHaveCount(0);
+  await expect(
+    treeRow(page, '三区三线').first().getByRole('button', { name: '调入资源到三区三线', exact: true, includeHidden: true })
+  ).toHaveCount(0);
   await treeRow(page, '土地资源').click();
   await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
   await page.getByPlaceholder('请输入资源名称').fill('旧草稿');
@@ -444,7 +662,7 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   await expect(page.getByRole('button', { name: '调入资源到土地调查', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '删除土地调查', exact: true, includeHidden: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '在土地调查新增下级', exact: true, includeHidden: true })).toHaveCount(0);
-  expect(resourceBackend.writes).toHaveLength(3);
+  expect(resourceBackend.writes).toHaveLength(4);
   // 别处把资源调走以后（这里改本地接口），重新进入页面读到新的条数，删除出现
   resourceBackend.empty.add('base-0');
   const emptiedCounted = countLoaded(page, 'base-0');
@@ -456,7 +674,7 @@ test('目录维护、列表联动、失败保留草稿和重试；正式页面�
   const remove = page.getByRole('dialog', { name: '删除目录', exact: true });
   await remove.getByRole('button', { name: '取消', exact: true }).click();
   await expect(remove).not.toBeVisible();
-  expect(resourceBackend.writes).toHaveLength(3);
+  expect(resourceBackend.writes).toHaveLength(4);
   await treeRow(page, '土地调查').hover();
   await page.getByRole('button', { name: '删除土地调查', exact: true }).click();
   resourceBackend.failWrite = true;
@@ -479,7 +697,7 @@ test('多级目录：第三级能选中、图标跟着高亮；收起选中所�
   await enter(page);
   const current = page.locator('.el-tree-node.is-current > .el-tree-node__content');
   const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
-  // 先选二级再选三级：文字、底色、图标都跟着新节点，上一个节点的图标不再高亮，右侧换成新节点的资源
+  // 先选二级再选三级：文字、底色、统一图标都跟着新节点高亮，上一个节点恢复灰色，右侧换成新节点的资源
   await treeRow(page, '海洋资源').click();
   await expect(page.locator('h2').filter({ hasText: '海洋资源' })).toBeVisible();
   await treeRow(page, '耕地后备资源').click();
@@ -799,7 +1017,10 @@ test('查看只读：头部只有返回，没有编辑、导入和输入框；�
   expect(resourceBackend.statuses).toEqual([]);
 });
 
-test('查询配置每行即时生效：头部只有返回；开关立即保存、切目录不确认；改成下拉先选字典，取消不变', async ({ page }) => {
+test('查询配置每行即时生效：头部只有返回；控件只读展示；开关直连后端、切目录不确认；关联字典取消不变', async ({
+  page,
+  resourceBackend
+}) => {
   await enter(page);
   await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
   const panel = page.locator('[data-query-config]');
@@ -807,10 +1028,17 @@ test('查询配置每行即时生效：头部只有返回；开关立即保存�
   await expect(panel.locator('.el-table__row')).toHaveCount(33);
   await expect(header.getByRole('button')).toHaveText(['返回']);
   await expect(panel.locator('footer')).toHaveCount(0);
+  // 控件类型列为只读文本，不提供下拉框
+  await expect(panel.locator('.el-select')).toHaveCount(0);
+  await expect(panel.locator('.el-table__row').nth(0).locator('td').nth(3)).toHaveText('输入框');
+  await expect(panel.locator('.el-table__row').nth(2).locator('td').nth(3)).toHaveText('日期型');
+  await expect(panel.locator('.el-table__row').nth(3).locator('td').nth(3)).toHaveText('面积型');
   const firstSwitch = panel.locator('.el-table__row').first().getByRole('switch');
   await expect(firstSwitch).toBeChecked();
   await panel.locator('.el-table__row').first().locator('.el-switch').click();
   await expect(firstSwitch).not.toBeChecked();
+  expect(resourceBackend.fieldStatuses.at(-1)).toMatchObject({ attrId: 'row-0-attr-0', status: 'false' });
+  expect(resourceBackend.fieldStatuses.at(-1)?.contentType).toMatch(/^application\/x-www-form-urlencoded/);
   // 没有草稿：切目录直接走，回来再打开仍是改过的
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
   await expect(page.locator('h2').filter({ hasText: '水资源' })).toBeVisible();
@@ -818,18 +1046,18 @@ test('查询配置每行即时生效：头部只有返回；开关立即保存�
   await page.locator('.el-tree').getByText('土地资源', { exact: true }).click();
   await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
   await expect(firstSwitch).not.toBeChecked();
-  // 改成下拉时先选字典；还没有字典，取消后仍是输入框
+  // 打开关联字典弹窗后取消，控件与关联状态不变，不发绑定请求
   const second = panel.locator('.el-table__row').nth(1);
-  await second.locator('.el-select').click();
-  await page.getByRole('option', { name: '下拉单选', exact: true }).click();
+  await second.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
   const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
   await expect(pick).toBeVisible();
   await expect(pick.getByRole('button', { name: '解除关联', exact: true })).toHaveCount(0);
   await expect(pick.getByRole('button', { name: '确定关联', exact: true })).toBeDisabled();
   await pick.getByRole('button', { name: '取消', exact: true }).click();
   await expect(pick).toBeHidden();
-  await expect(second.locator('.el-select')).toContainText('输入框');
+  await expect(second.locator('td').nth(3)).toHaveText('输入框');
   await expect(second.locator('.el-tag')).toHaveText('未关联');
+  expect(resourceBackend.fieldBinds).toEqual([]);
 });
 
 test('字段名称行内改：回车整表提交（只换名称、别的字段带回），保存中转圈、导入不能点；失败提示并恢复；Esc 不提交', async ({ page, resourceBackend }, testInfo) => {
@@ -873,8 +1101,9 @@ test('字段名称行内改：回车整表提交（只换名称、别的字段�
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
   expect(resourceBackend.structs[0]).toMatchObject({ query: '?id=row-0&resourceName=%E5%9C%9F%E5%9C%B0%E8%B5%84%E6%BA%90', remark: '必须保留的备注' });
   expect(resourceBackend.structs[0].names.slice(0, 3)).toEqual([null, '字段一', '属性名称2']);
-  // 后台刷新读到的也是新名称
-  await expect.poll(() => resourceBackend.reads.filter(path => path === '/resource-management/layer/struct').length).toBe(2);
+  // 后台刷新查询配置读到的也是新名称，struct 仅在提交前按需读过一次
+  await expect.poll(() => resourceBackend.reads.filter(path => path === '/resource-management/layer/config').length).toBe(2);
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(1);
   await expect(row.locator('td').first()).toHaveText('字段一');
 
   // 失败：提示原因，名称回到原来的
@@ -968,7 +1197,7 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   } finally { release(); }
   await expect(page.getByRole('status')).toHaveText('导入成功');
   await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
-  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(2);
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/config')).toHaveLength(2);
   // 改名保存中不能导入
   let releaseStruct!: () => void;
   resourceBackend.holdStruct = new Promise<void>(resolve => { releaseStruct = resolve; });
@@ -1149,11 +1378,27 @@ test('查询配置多尺寸布局：头部只有返回，导入紧跟标题，�
   }
 });
 
-test('字典项管理与查询配置：新增字典和三级字典项，关联到字段并保存，配置字典项回到选中的字典', async ({ page }, testInfo) => {
+test('字典项管理与查询配置：新增字典和三级字典项，关联与解除关联字典，配置字典项回到选中的字典', async ({
+  page,
+  resourceBackend
+}, testInfo) => {
+  resourceBackend.failDictionaryTree = true;
   await enter(page);
-  // 字典和查询配置在前端内存里，打开字典项管理之后都用应用内导航，不重新加载页面
   await page.goto('/system-management/dictionary');
   await expect(page.getByRole('link', { name: '字典项管理', exact: true })).toHaveAttribute('aria-current', 'page');
+  // 分类加载失败时错误提示放在面板顶部（不居中、不横向溢出），重试成功后恢复
+  const alert = page.locator('.el-alert').filter({ hasText: '字典分类加载失败' });
+  await expect(alert).toBeVisible();
+  const panelHeader = page.getByRole('heading', { name: '字典项管理', exact: true }).locator('xpath=ancestor::header');
+  const headerBox = await panelHeader.boundingBox();
+  const alertBox = await alert.boundingBox();
+  expect(alertBox!.y).toBeLessThan(headerBox!.y + headerBox!.height + 40);
+  expect(alertBox!.x + alertBox!.width).toBeLessThanOrEqual(headerBox!.x + headerBox!.width);
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('dictionary-load-error.png') });
+  resourceBackend.failDictionaryTree = false;
+  await alert.getByRole('button', { name: '重试', exact: true }).click();
+  await expect(alert).toHaveCount(0);
   await page.getByRole('button', { name: '新增分类', exact: true }).click();
   const categoryDialog = page.getByRole('dialog', { name: '新增分类', exact: true });
   await categoryDialog.getByRole('textbox').fill('国土调查');
@@ -1203,11 +1448,13 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await addChild('耕地', '旱地', '0103');
   await addChild('林地', '乔木林地', '0301');
   await expect(page.locator('.el-table__row')).toHaveCount(8);
-  // 层级列是标签，展开箭头在名称列；三级的"添加子项"置灰
+  // 层级列是标签，展开箭头在名称列；三级的"添加子项"置灰，有子项的行"删除"置灰
   await expect(itemRow('渠灌地').locator('td').first()).toHaveText('三级');
   await expect(itemRow('耕地').locator('td').nth(1).locator('.el-table__expand-icon')).toBeVisible();
   await expect(itemRow('渠灌地').getByRole('button', { name: '添加子项', exact: true })).toBeDisabled();
   await expect(itemRow('水浇地').getByRole('button', { name: '添加子项', exact: true })).toBeEnabled();
+  await expect(itemRow('耕地').getByRole('button', { name: '删除', exact: true })).toBeDisabled();
+  await expect(itemRow('草地').getByRole('button', { name: '删除', exact: true })).toBeEnabled();
   // 操作列的三个按钮在同一行，不折行
   const actionTops = await Promise.all(
     ['修改', '添加子项', '删除'].map(async name =>
@@ -1224,25 +1471,12 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   // 一张面板：标题栏写字典项管理，字典名在右栏
   await expect(page.getByRole('heading', { level: 2 })).toHaveText(['系统管理', '字典项管理']);
   await expect(page.getByText('国土调查 · 8 项', { exact: true })).toBeVisible();
-  // 字典行尾是项数，悬停换成重命名、删除
+  // 字典行悬停出现重命名、删除，移出后隐藏
   const dictionaryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="地类编码"]') });
-  const count = dictionaryRow.locator('[class*="_count_"]');
-  await page.mouse.move(900, 600);
-  await expect(count).toBeVisible();
-  await expect(count).toHaveText('8');
-  // 项数和分类行最后一个按钮（删除）在同一条竖线上：右边缘对齐
-  const categoryRow = page.locator('.el-tree-node__content').filter({ has: page.locator('[title="国土调查"]') });
-  await categoryRow.hover();
-  const removeBox = await categoryRow.getByRole('button', { name: '删除国土调查', exact: true }).boundingBox();
-  await page.mouse.move(900, 600);
-  const countBox = await count.boundingBox();
-  expect(Math.abs((removeBox?.x ?? 0) + (removeBox?.width ?? 0) - (countBox?.x ?? 0) - (countBox?.width ?? 0)))
-    .toBeLessThanOrEqual(1);
-  // 操作收成 0 宽（按钮自己的框还在，看外层）
   const rowActions = dictionaryRow.locator('[class*="_actions_"]');
+  await page.mouse.move(900, 600);
   await expect(rowActions).toBeHidden();
   await dictionaryRow.hover();
-  await expect(count).toBeHidden();
   await expect(rowActions).toBeVisible();
   await expect(dictionaryRow.getByRole('button', { name: '删除地类编码', exact: true })).toBeVisible();
   await page.mouse.move(900, 600);
@@ -1274,8 +1508,22 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await expect(page.locator('.el-tree')).toBeVisible();
   await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
 
+  // 直接进入字典项管理时没有「返回查询配置」按钮
+  await expect(page.getByRole('button', { name: '返回查询配置', exact: true })).toHaveCount(0);
+
   await page.getByRole('link', { name: '资源管理', exact: true }).click();
-  const row = page.locator('.el-table__row').nth(1);
+  // 选中第三级目录、筛选、调整分页并翻到第 2 页后再进查询配置，验证从字典项管理返回时上下文完整保留
+  await treeRow(page, '耕地后备资源').click();
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
+  await page.getByPlaceholder('请输入资源名称').fill('记录');
+  await page.locator('.el-form-item').filter({ hasText: '年份' }).locator('.el-select__wrapper').click();
+  await page.getByRole('option', { name: '2024', exact: true }).click();
+  await page.getByRole('button', { name: '查询', exact: true }).click();
+  await page.locator('.el-pagination__sizes .el-select__wrapper').click();
+  await page.getByRole('option', { name: '10条/页', exact: true }).click();
+  await page.locator('.el-pager').getByText('2', { exact: true }).click();
+  const row = page.locator('.el-table__row').first();
+  await expect(row).toContainText('耕地后备资源记录21');
   await expect(row.getByRole('button', { name: '数据下载', exact: true })).toBeVisible();
   await row.getByRole('button', { name: '查询配置', exact: true }).click();
   const panel = page.locator('[data-query-config]');
@@ -1283,9 +1531,9 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('query-config.png') });
 
-  // 输入框上盖着显示选中项的层，点整个选择框；改成下拉时还没关联字典，自动弹出关联
-  await panel.locator('.el-table__row').nth(1).locator('.el-select').click();
-  await page.getByRole('option', { name: '下拉多选', exact: true }).click();
+  // 点关联按钮打开弹窗，选中字典后确定关联；后端同步把控件切为选择框并返回字典名称
+  const targetRow = panel.locator('.el-table__row').nth(1);
+  await targetRow.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
   const pick = page.getByRole('dialog', { name: '属性名称1关联字典', exact: true });
   await expect(pick.getByRole('button', { name: '解除关联', exact: true })).toHaveCount(0);
   await pick.getByText('地类编码', { exact: true }).click();
@@ -1295,14 +1543,50 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await page.screenshot({ path: testInfo.outputPath('dictionary-pick.png') });
   await pick.getByRole('button', { name: '确定关联', exact: true }).click();
   await expect(pick).toBeHidden();
-  // 控件和字典一起生效，不用再保存
-  await expect(panel.locator('.el-table__row').nth(1).locator('.el-select')).toContainText('下拉多选');
-  await expect(panel.locator('.el-table__row').nth(1)).toContainText('地类编码');
+  expect(resourceBackend.fieldBinds.at(-1)).toMatchObject({ attrId: 'row-21-attr-1', dict: 'dict-2' });
+  await expect(targetRow.locator('td').nth(3)).toHaveText('选择框');
+  await expect(targetRow).toContainText('地类编码');
   await settleAnimations(page);
   await page.screenshot({ path: testInfo.outputPath('query-config-linked.png') });
 
-  await panel.locator('.el-table__row').nth(1).getByRole('button', { name: '配置字典项', exact: true }).click();
-  await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=/);
+  // 已关联字段（含选择框）均可点击解除关联，后端自动恢复原控件类型
+  await targetRow.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
+  await expect(pick.getByRole('button', { name: '解除关联', exact: true })).toBeVisible();
+  await pick.getByRole('button', { name: '解除关联', exact: true }).click();
+  await expect(pick).toBeHidden();
+  expect(resourceBackend.fieldBinds.at(-1)).toEqual({ attrId: 'row-21-attr-1', dict: '' });
+  await expect(targetRow.locator('td').nth(3)).toHaveText('输入框');
+  await expect(targetRow.locator('.el-tag')).toHaveText('未关联');
+
+  // 重新关联后再点「配置字典项」，带 dict 进入字典项管理并展示「返回查询配置」按钮
+  await targetRow.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
+  await pick.getByText('地类编码', { exact: true }).click();
+  await pick.getByRole('button', { name: '确定关联', exact: true }).click();
+  await expect(pick).toBeHidden();
+  await expect(targetRow).toContainText('地类编码');
+
+  await targetRow.getByRole('button', { name: '配置字典项', exact: true }).click();
+  await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=dict-2$/);
   await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
   await expect(page.locator('.el-table__row')).toHaveCount(8);
+  const backToConfig = page.getByRole('button', { name: '返回查询配置', exact: true });
+  await expect(backToConfig).toBeVisible();
+  await settleAnimations(page);
+  await page.screenshot({ path: testInfo.outputPath('dictionary-with-return.png') });
+
+  // 点击「返回查询配置」回到原资源的查询配置页，目录树高亮与列表上下文（筛选、分页）完整保留
+  await backToConfig.click();
+  await expect(page).toHaveURL(/\/resource-management$/);
+  await expect(panel.locator('header')).toContainText('耕地后备资源记录21');
+  await expect(panel.locator('header')).toContainText('2024 · 查询配置');
+  await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('耕地后备资源');
+  await expect(targetRow.locator('td').nth(3)).toHaveText('选择框');
+  await expect(targetRow).toContainText('地类编码');
+
+  await panel.getByRole('button', { name: '返回', exact: true }).click();
+  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
+  await expect(page.getByText('主题库 / 耕地保护区', { exact: true })).toBeVisible();
+  await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('记录');
+  await expect(page.locator('.el-pager .is-active')).toHaveText('2');
+  await expect(page.locator('.el-table__row').first()).toContainText('耕地后备资源记录21');
 });

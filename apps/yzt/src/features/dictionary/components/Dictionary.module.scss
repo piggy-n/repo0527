@@ -55,6 +55,14 @@
   color: var(--color-text-secondary);
 }
 
+.notice {
+  flex: none;
+}
+
+.dialogNotice {
+  margin-bottom: var(--space-md);
+}
+
 // 字典项区：第一行是字典标题（高 32，和导航的搜索框对齐），下面表格占满
 .items {
   display: flex;

@@ -1,13 +1,14 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
 import { useSessionStore } from '@/shared/auth/session-store';
+import type { ConfigTarget } from './composables/useQueryConfig';
+import type { ResourceListSnapshot } from './composables/useResourceList';
 import {
   LAYER_SERVICE_TYPES,
   type LayerServiceDraft,
   type LayerServiceKind,
   type LayerServiceRecord
 } from './layer-services';
-import type { QueryFieldConfig } from './query-config';
 
 type LayerServiceGroups = Partial<Record<LayerServiceKind, readonly LayerServiceRecord[]>>;
 
@@ -71,45 +72,56 @@ export const useLayerServiceStore = defineStore('resource-layer-services', () =>
   return { records, nextId, items, save, remove, reset };
 });
 
-type FieldConfigs = Readonly<Record<string, QueryFieldConfig>>;
+/** 从查询配置跳转到字典项管理时暂存的资源管理上下文 */
+export interface ResourceQueryConfigReturnContext {
+  list: ResourceListSnapshot;
+  target: ConfigTarget;
+}
 
 /**
- * 资源字段的查询配置，按资源 ID、字段代码保存。后端还没有接口，和地图服务一样先放在内存里：
- * 离开页面再回来仍在，刷新浏览器丢失，换会话时清空（docs/modules/dictionary.md）
+ * 字典项管理的来源返回状态：从资源管理的查询配置点「配置字典项」时记下目录、筛选、分页和目标资源，
+ * 仅在点击「返回查询配置」时恢复一次；离开字典项管理到其他页面或换会话时自动清空
  */
-export const useQueryConfigStore = defineStore('resource-query-configs', () => {
+export const useResourceReturnStore = defineStore('resource-query-config-return', () => {
   const session = useSessionStore();
-  const configs = shallowRef<Readonly<Record<string, FieldConfigs>>>({});
+  const context = shallowRef<ResourceQueryConfigReturnContext | null>(null);
+  const pendingRestore = ref(false);
 
-  function reset() {
-    configs.value = {};
+  function clear() {
+    context.value = null;
+    pendingRestore.value = false;
   }
 
-  watch(() => session.token, reset, { flush: 'sync' });
+  watch(() => session.token, clear, { flush: 'sync' });
 
-  /** 保存过的配置；没保存过的字段由调用方按字段类型给默认值 */
-  function fields(layerId: string): FieldConfigs | undefined {
-    return configs.value[layerId];
+  function save(snapshot: ResourceQueryConfigReturnContext) {
+    context.value = snapshot;
+    pendingRestore.value = false;
   }
 
-  /** 整个资源的配置一起替换 */
-  function save(layerId: string, next: FieldConfigs) {
-    configs.value = { ...configs.value, [layerId]: { ...next } };
+  function requestRestore(): boolean {
+    if (!context.value) {
+      return false;
+    }
+    pendingRestore.value = true;
+    return true;
   }
 
-  return { configs, reset, fields, save };
+  function cancelRestore() {
+    pendingRestore.value = false;
+  }
+
+  /** 仅当经由「返回查询配置」回来时消费并返回快照，其余情况清空残留并返回 null */
+  function consumeRestore(): ResourceQueryConfigReturnContext | null {
+    const restored = pendingRestore.value ? context.value : null;
+    clear();
+    return restored;
+  }
+
+  return { context, pendingRestore, save, requestRestore, cancelRestore, consumeRestore, clear };
 });
 
-// 一个文件里有两个 store：acceptHMRUpdate 会检查新模块的全部导出，遇到 id 不同的 store 就让整个模块失效，
-// 所以只登记一个回调，分别只把各自的导出交给它
 if (import.meta.hot) {
-  const hot = import.meta.hot;
-  hot.accept(module => {
-    if (!module) {
-      return;
-    }
-    const only = (name: string) => Object.fromEntries(Object.entries(module).filter(([key]) => key === name));
-    acceptHMRUpdate(useLayerServiceStore, hot)(only('useLayerServiceStore'));
-    acceptHMRUpdate(useQueryConfigStore, hot)(only('useQueryConfigStore'));
-  });
+  import.meta.hot.accept(acceptHMRUpdate(useLayerServiceStore, import.meta.hot));
+  import.meta.hot.accept(acceptHMRUpdate(useResourceReturnStore, import.meta.hot));
 }

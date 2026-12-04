@@ -10,7 +10,7 @@ import type { ResourcePageParams } from '../api';
 import { findDirectory } from '../directory-tree';
 import { resourceManagementKeys } from '../queries';
 import { resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from '../test-data';
-import { useResourceList } from './useResourceList';
+import { type ResourceListSnapshot, useResourceList } from './useResourceList';
 
 const server = setupServer();
 const clients: QueryClient[] = [];
@@ -50,10 +50,10 @@ function createClient() {
   return client;
 }
 
-function mountList(queryClient = createClient()) {
+function mountList(queryClient = createClient(), initial?: ResourceListSnapshot) {
   let list!: ReturnType<typeof useResourceList>;
   const host = defineComponent(() => {
-    list = useResourceList();
+    list = useResourceList(initial);
     return () => null;
   });
   const wrapper = mount(host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
@@ -502,5 +502,61 @@ describe('useResourceList 的缓存、加载与页码', () => {
     expect(client.getQueryData(resourceManagementKeys.directory())).toBeDefined();
     expect(client.getQueryData(resourceManagementKeys.years())).toBeDefined();
     await nextTick();
+  });
+
+  it('快照恢复：无论目录缓存热或冷，均保留选中的目录、筛选草稿、分页条数与页码；目录消失时回退到第一个节点', async () => {
+    const first = await loadList();
+    first.list.selectDirectory('water');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('water'));
+    first.list.filterForm.name = '水库';
+    first.list.filterForm.year = '2024';
+    first.list.search();
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ resource: 'water', layerName: '水库', year: '2024' }));
+    first.list.changePageSize(10);
+    await vi.waitFor(() => expect(requests.at(-1)?.pageSize).toBe(10));
+    first.list.pageNum.value = 3;
+    await vi.waitFor(() => expect(requests.at(-1)?.pageNum).toBe(3));
+    // 未点查询的筛选草稿也应一起保留
+    first.list.filterForm.name = '未提交草稿';
+    const saved = first.list.snapshot();
+    first.wrapper.unmount();
+
+    // 冷缓存恢复（全新 QueryClient，目录异步返回）：不丢失目录 ID、筛选和页码
+    let releaseTree!: () => void;
+    server.use(
+      mock.get('/backend/resource-center/tree', async () => {
+        await new Promise<void>(resolve => {
+          releaseTree = resolve;
+          releases.add(resolve);
+        });
+        return HttpResponse.json(tree);
+      })
+    );
+    requests = [];
+    const cold = mountList(createClient(), saved);
+    expect(cold.list.directoryId.value).toBe('water');
+    expect(cold.list.pageNum.value).toBe(3);
+    expect(cold.list.pageSize.value).toBe(10);
+    expect(cold.list.filterForm).toEqual({ name: '未提交草稿', year: '2024' });
+    await vi.waitFor(() => expect(releaseTree).toBeDefined());
+    releaseTree();
+    await vi.waitFor(() =>
+      expect(requests.at(-1)).toEqual({ resource: 'water', pageNum: 3, pageSize: 10, layerName: '水库', year: '2024' })
+    );
+    expect(cold.list.selectedDirectory.value?.id).toBe('water');
+    expect(cold.list.filterForm).toEqual({ name: '未提交草稿', year: '2024' });
+    expect(cold.list.total.value).toBe(48);
+    // 之后正常切目录仍清空筛选并回第 1 页
+    cold.list.selectDirectory('land');
+    expect(cold.list.pageNum.value).toBe(1);
+    expect(cold.list.filterForm).toEqual({ name: '', year: '' });
+    cold.wrapper.unmount();
+
+    // 恢复的目录已不存在时，回退到第一个有效资源节点并清空筛选与页码
+    server.use(mock.get('/backend/resource-center/tree', () => HttpResponse.json(tree)));
+    const fallback = mountList(createClient(), { ...saved, directoryId: 'deleted-dir' });
+    await vi.waitFor(() => expect(fallback.list.directoryId.value).toBe('land'));
+    expect(fallback.list.pageNum.value).toBe(1);
+    expect(fallback.list.filterForm).toEqual({ name: '', year: '' });
   });
 });

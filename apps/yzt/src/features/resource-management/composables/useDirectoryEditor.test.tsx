@@ -171,7 +171,7 @@ async function loaded() {
 }
 
 describe('目录维护流程', () => {
-  it('空名称、超长名称、全树重名都不发请求；取消后重新打开不保留草稿和错误', async () => {
+  it('空名称、超长名称、同级重名不发请求；允许跨级和父子重名；取消后重新打开不保留草稿和错误', async () => {
     const api = backend();
     const { editor } = await loaded();
     await editor.open('add', 'base');
@@ -181,14 +181,49 @@ describe('目录维护流程', () => {
     editor.setName('长'.repeat(21));
     expect(await editor.submit()).toBe(false);
     expect(editor.error.value).toContain('20');
-    // 名称在整棵树里唯一：别的上级下的"气象"也算重名
-    editor.setName(' 气象 ');
+    // 同一父级（基础库）下已有「水资源」，不允许同级重名
+    editor.setName(' 水资源 ');
     expect(await editor.submit()).toBe(false);
     expect(editor.error.value).toBe('名称已存在');
     editor.close();
     await editor.open('add', 'base');
     expect([editor.name.value, editor.error.value]).toEqual(['', '']);
+
+    // 顶层已有「基础库」，顶层新增「基础库」不允许
+    editor.close();
+    await editor.open('add', null);
+    editor.setName('基础库');
+    expect(await editor.submit()).toBe(false);
+    expect(editor.error.value).toBe('名称已存在');
+    editor.close();
+
+    // 改名时同一父级（基础库）下已有「水资源」，不允许同级重名
+    await editor.open('rename', 'land');
+    editor.setName('水资源');
+    expect(await editor.submit()).toBe(false);
+    expect(editor.error.value).toBe('名称已存在');
+    editor.close();
     expect(api.writes).toEqual([]);
+
+    // 跨级重名（公共库下的「气象」加到基础库下）和父子重名（基础库下加「基础库」）均允许
+    await editor.open('add', 'base');
+    editor.setName('气象');
+    expect(await editor.submit()).toBe(true);
+    await editor.open('add', 'base');
+    editor.setName('基础库');
+    expect(await editor.submit()).toBe(true);
+    // 改名成父级名称也允许
+    await editor.open('rename', 'water');
+    editor.setName('基础库');
+    expect(await editor.submit()).toBe(false);
+    expect(editor.error.value).toBe('名称已存在');
+    editor.setName('公共库');
+    expect(await editor.submit()).toBe(true);
+    expect(api.writes.map(write => ({ action: write.action, name: write.body?.name }))).toEqual([
+      { action: 'add', name: '气象' },
+      { action: 'add', name: '基础库' },
+      { action: 'edit', name: '公共库' }
+    ]);
   });
 
   it('顶层和任意层级都能新增，trim 名称，排在同级最后；上级路径含上级自己', async () => {

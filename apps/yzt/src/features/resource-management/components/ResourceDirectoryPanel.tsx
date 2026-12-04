@@ -19,8 +19,7 @@ import { TreeRow } from '@/shared/tree-row/TreeRow';
 import type { ResourceDirectory } from '../api';
 import { DIRECTORY_NAME_MAX_LENGTH, useDirectoryEditor } from '../composables/useDirectoryEditor';
 import { useResourceTransfer } from '../composables/useResourceTransfer';
-import { findDirectory, findDirectoryByName, isResourceNode } from '../directory-tree';
-import { resourceDirectoryIcon } from '../directory-icons';
+import { directoryIds, findAddedDirectory, findDirectory, isResourceNode } from '../directory-tree';
 import { DirectoryActions } from './DirectoryActions';
 import { ResourceTransferDialog } from './ResourceTransferDialog';
 import styles from './ResourceManagement.module.scss';
@@ -178,12 +177,15 @@ export const ResourceDirectoryPanel = defineComponent({
     async function submit() {
       const target = editor.target.value;
       const name = editor.name.value.trim();
+      // 新增接口不返回 ID，且目录允许跨级/父子重名：记录提交前已有节点 ID，在目标父级下找新增的节点
+      const existingIds = target?.kind === 'add' ? directoryIds(props.nodes) : undefined;
       if (!(await editor.submit())) {
         return;
       }
       ElMessage.success('目录已保存');
-      // 新增后展开上级、选中新节点；名称在整棵树里唯一，按名称找回（新增接口不返回 ID）
-      const location = target?.kind === 'add' ? findDirectoryByName(props.nodes, name) : undefined;
+      // 新增后展开上级、选中新节点
+      const location =
+        target?.kind === 'add' && existingIds ? findAddedDirectory(props.nodes, target.id, name, existingIds) : undefined;
       if (location) {
         location.ancestors.forEach(node => collapsed.delete(node.id));
         // 窄屏时抽屉保持打开，用户接着在目录里操作
@@ -230,7 +232,7 @@ export const ResourceDirectoryPanel = defineComponent({
 
     function renderNode({ data }: { data: ResourceDirectory }) {
       return (
-        <TreeRow name={data.name} icon={resourceDirectoryIcon(data)}>
+        <TreeRow name={data.name} icon={isResourceNode(data) ? 'resource-default' : undefined}>
           {{
             actions: () => (
               <DirectoryActions

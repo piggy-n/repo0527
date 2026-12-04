@@ -1,5 +1,16 @@
-import { readonly, ref, shallowRef } from 'vue';
-import { useDictionaryStore } from '@/shared/dictionary/store';
+import { type MaybeRefOrGetter, onScopeDispose, readonly, ref, shallowRef, toValue, watch } from 'vue';
+import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useSessionStore } from '@/shared/auth/session-store';
+import { type DictionaryCategory, DICTIONARY_NAME_MAX_LENGTH } from '@/shared/dictionary/api';
+import { useAddDictionaryNodeMutation, useEditDictionaryNodeMutation } from '@/shared/dictionary/queries';
+import {
+  categoryNameTaken,
+  dictionaryNameTaken,
+  findCategoryByName,
+  findDictionary,
+  findDictionaryByName
+} from '@/shared/dictionary/tree';
+import { ApiError } from '@/shared/http/errors';
 
 /** 名称弹窗的四种用途：新增分类、重命名分类、在分类下新增字典、重命名字典 */
 export type DictionaryEditKind = 'add-category' | 'rename-category' | 'add-dictionary' | 'rename-dictionary';
@@ -8,7 +19,12 @@ interface EditTarget {
   kind: DictionaryEditKind;
   // 新增分类时没有；新增字典时是打开时预选的分类，重命名时是节点自己
   id?: string;
+  // 重命名字典时记录所属分类 ID，传给后端 parentId
+  parentId: string | null;
+  originalName: string;
 }
+
+export type DictionarySubmitResult = { saved: true; id: string | null } | { saved: false };
 
 const DUPLICATE_MESSAGES: Record<DictionaryEditKind, string> = {
   'add-category': '已有同名分类',
@@ -18,100 +34,154 @@ const DUPLICATE_MESSAGES: Record<DictionaryEditKind, string> = {
 };
 
 /**
- * 分类、字典的新增与重命名：弹窗的目标、输入和错误在这里，写入交给字典 store；不渲染、不提示。
- * 新增字典时可以改所属分类：从分类行打开时预选这一类，否则预选第一个分类。
+ * 分类、字典的新增与重命名：弹窗的目标、输入、提交态与错误在这里，写入调用后端接口；不渲染、不提示。
  * 开关和内容分开：关闭只关开关，内容留到下次打开再换，弹窗关闭动画期间标题、所属分类不跳变
  */
-export function useDictionaryEditor() {
-  const store = useDictionaryStore();
+export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly DictionaryCategory[]>) {
+  const session = useSessionStore();
+  const sessionGuard = useSessionGuard();
+  const addMutation = useAddDictionaryNodeMutation();
+  const editMutation = useEditDictionaryNodeMutation();
   const visible = ref(false);
   const target = shallowRef<EditTarget | null>(null);
   const name = ref('');
   const error = ref('');
   const categoryId = ref<string | null>(null);
   const categoryError = ref('');
+  const pending = ref(false);
+  let disposed = false;
 
-  function currentName(kind: DictionaryEditKind, id: string | undefined): string {
-    if (!id) {
-      return '';
-    }
-    if (kind === 'rename-category') {
-      return store.categories.find(category => category.id === id)?.name ?? '';
-    }
-    return kind === 'rename-dictionary' ? (store.findDictionary(id)?.dictionary.name ?? '') : '';
-  }
+  onScopeDispose(() => {
+    disposed = true;
+  });
+
+  // 换会话关闭弹窗，不把旧会话的输入留给新会话
+  watch(
+    () => session.token,
+    () => {
+      visible.value = false;
+      pending.value = false;
+      error.value = '';
+      categoryError.value = '';
+    },
+    { flush: 'sync' }
+  );
 
   function open(kind: DictionaryEditKind, id?: string) {
-    target.value = { kind, id };
-    name.value = currentName(kind, id);
+    if (disposed || pending.value) {
+      return;
+    }
+    const list = toValue(categories);
+    let originalName = '';
+    let parentId: string | null = null;
+    if (kind === 'rename-category' && id) {
+      originalName = list.find(category => category.id === id)?.name ?? '';
+    } else if (kind === 'rename-dictionary' && id) {
+      const location = findDictionary(list, id);
+      originalName = location?.dictionary.name ?? '';
+      parentId = location?.category.id ?? null;
+    }
+    target.value = { kind, id, parentId, originalName };
+    name.value = originalName;
     error.value = '';
     categoryError.value = '';
-    categoryId.value = kind === 'add-dictionary' ? (id ?? store.categories[0]?.id ?? null) : null;
+    categoryId.value = kind === 'add-dictionary' ? (id ?? list[0]?.id ?? null) : null;
     visible.value = true;
   }
 
   function close() {
-    visible.value = false;
+    if (!pending.value) {
+      visible.value = false;
+    }
   }
 
   function setCategory(id: string) {
-    categoryId.value = id;
-    categoryError.value = '';
+    if (!pending.value) {
+      categoryId.value = id;
+      categoryError.value = '';
+    }
   }
 
   function setName(value: string) {
-    name.value = value;
-    error.value = '';
+    if (!pending.value) {
+      name.value = value;
+      error.value = '';
+    }
   }
 
   function nameTaken(kind: DictionaryEditKind, id: string | undefined): boolean {
+    const list = toValue(categories);
     const except = kind.startsWith('rename') ? id : undefined;
     return kind.endsWith('category')
-      ? store.categoryNameTaken(name.value, except)
-      : store.dictionaryNameTaken(name.value, except);
+      ? categoryNameTaken(list, name.value, except)
+      : dictionaryNameTaken(list, name.value, except);
   }
 
-  function write(kind: DictionaryEditKind, id: string | undefined): string | null {
-    if (kind === 'add-category') {
-      return store.addCategory(name.value);
-    }
-    if (kind === 'add-dictionary') {
-      return categoryId.value ? store.addDictionary(categoryId.value, name.value) : null;
-    }
-    if (!id) {
-      return null;
-    }
-    const renamed =
-      kind === 'rename-category' ? store.renameCategory(id, name.value) : store.renameDictionary(id, name.value);
-    return renamed ? id : null;
-  }
-
-  /** 成功时关闭弹窗，返回新增或重命名的节点 ID；失败时留着弹窗，错误写在 error 里 */
-  function submit(): string | null {
+  /** 成功时关闭弹窗并返回节点 ID（新增接口不返回 ID 时从刷新后的树按名称找回）；失败保留弹窗并写入 error */
+  async function submit(): Promise<DictionarySubmitResult> {
     const current = target.value;
-    if (!visible.value || !current) {
-      return null;
+    if (disposed || pending.value || !visible.value || !current) {
+      return { saved: false };
     }
-    if (current.kind === 'add-dictionary' && !store.categories.some(category => category.id === categoryId.value)) {
+    const list = toValue(categories);
+    if (current.kind === 'add-dictionary' && !list.some(category => category.id === categoryId.value)) {
       categoryError.value = '请选择所属分类';
-      return null;
+      return { saved: false };
     }
-    if (!name.value.trim()) {
+    const trimmed = name.value.trim();
+    if (!trimmed) {
       error.value = '请输入名称';
-      return null;
+      return { saved: false };
+    }
+    if (trimmed.length > DICTIONARY_NAME_MAX_LENGTH) {
+      error.value = `名称不能超过 ${DICTIONARY_NAME_MAX_LENGTH} 个字符`;
+      return { saved: false };
     }
     if (nameTaken(current.kind, current.id)) {
       error.value = DUPLICATE_MESSAGES[current.kind];
-      return null;
+      return { saved: false };
     }
-    const id = write(current.kind, current.id);
-    if (id === null) {
-      // 打开弹窗后所在的分类或节点已被删除
-      error.value = '分类或字典已不存在';
-      return null;
+    if (current.kind.startsWith('rename') && trimmed === current.originalName) {
+      close();
+      return { saved: false };
     }
-    close();
-    return id;
+
+    const token = sessionGuard.capture();
+    pending.value = true;
+    error.value = '';
+    try {
+      if (current.kind === 'add-category') {
+        await addMutation.mutateAsync({ input: { name: trimmed, parentId: null }, token });
+      } else if (current.kind === 'add-dictionary') {
+        await addMutation.mutateAsync({ input: { name: trimmed, parentId: categoryId.value }, token });
+      } else if (current.id) {
+        const parentId = current.kind === 'rename-category' ? null : current.parentId;
+        await editMutation.mutateAsync({ input: { id: current.id, name: trimmed, parentId }, token });
+      } else {
+        return { saved: false };
+      }
+      if (disposed || !sessionGuard.isCurrent(token)) {
+        return { saved: false };
+      }
+      const updated = toValue(categories);
+      let id: string | null = current.id ?? null;
+      if (current.kind === 'add-category') {
+        id = findCategoryByName(updated, trimmed)?.id ?? null;
+      } else if (current.kind === 'add-dictionary') {
+        id = findDictionaryByName(updated, trimmed)?.dictionary.id ?? null;
+      }
+      visible.value = false;
+      return { saved: true, id };
+    } catch (cause) {
+      if (!disposed && sessionGuard.isCurrent(token)) {
+        error.value = cause instanceof ApiError ? cause.message : '操作失败，请重试';
+      }
+      return { saved: false };
+    } finally {
+      if (sessionGuard.isCurrent(token)) {
+        pending.value = false;
+      }
+    }
   }
 
   return {
@@ -121,6 +191,7 @@ export function useDictionaryEditor() {
     error: readonly(error),
     categoryId: readonly(categoryId),
     categoryError: readonly(categoryError),
+    pending: readonly(pending),
     open,
     close,
     setName,

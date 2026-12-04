@@ -21,6 +21,7 @@ import { useResourceDetail } from '@/features/resource-management/composables/us
 import { useResourceList } from '@/features/resource-management/composables/useResourceList';
 import { useResourceStatus } from '@/features/resource-management/composables/useResourceStatus';
 import { ancestorPath, findDirectory } from '@/features/resource-management/directory-tree';
+import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { navigate } from '@/shared/router/navigate';
 import { RouteName } from '@/shared/router/route-names';
@@ -34,10 +35,12 @@ export const ResourceManagementPage = defineComponent({
   name: 'ResourceManagementPage',
   setup() {
     const router = useRouter();
-    const list = useResourceList();
+    const returnStore = useResourceReturnStore();
+    const restored = returnStore.consumeRestore();
+    const list = useResourceList(restored?.list);
     const { directoryQuery, yearsQuery } = list;
     const detail = useResourceDetail();
-    const queryConfig = useQueryConfig();
+    const queryConfig = useQueryConfig(restored?.target);
     // 列表出错或刷新中时显示的状态可能已过时，不能启停
     const status = useResourceStatus(list.resources, () => !list.isError.value && !list.refreshing.value);
     const services = useLayerServices();
@@ -63,10 +66,19 @@ export const ResourceManagementPage = defineComponent({
       return queryConfig.close();
     }
 
-    // 去系统管理的字典项管理，选中关联的字典；离开前的确认由路由守卫负责
-    function configureDictionary(dictionaryId: string | null) {
+    // 去系统管理的字典项管理，选中关联的字典并暂存查询配置上下文以便返回恢复；离开前的确认由路由守卫负责
+    async function configureDictionary(dictionaryId: string | null) {
+      const currentTarget = queryConfig.target.value;
+      if (currentTarget) {
+        returnStore.save({
+          list: list.snapshot(),
+          target: { id: currentTarget.id, name: currentTarget.name, year: currentTarget.year }
+        });
+      }
       const query = dictionaryId ? { dict: dictionaryId } : {};
-      void navigate(router, { name: RouteName.systemManagementDictionaries, query });
+      if (!(await navigate(router, { name: RouteName.systemManagementDictionaries, query }))) {
+        returnStore.clear();
+      }
     }
 
     function renderMain() {
@@ -74,7 +86,7 @@ export const ResourceManagementPage = defineComponent({
         return <ResourceDetailPanel owner={detail} />;
       }
       return queryConfig.target.value ? (
-        <QueryConfigPanel owner={queryConfig} onConfigureDictionary={configureDictionary} />
+        <QueryConfigPanel owner={queryConfig} onConfigureDictionary={id => void configureDictionary(id)} />
       ) : (
         renderList()
       );

@@ -181,6 +181,11 @@ describe('资源目录面板', () => {
     await flushPromises();
     expect(['基础库', '土地资源'].map(name => node(name).classList.contains('is-expanded'))).toEqual([false, true]);
     expect(selections).toEqual(['urban']);
+    // 仅末级资源节点统一显示前置图标，有下级的目录节点不显示图标
+    const rowIcon = (name: string) => content(name).querySelector('[class*="_row_"] > svg');
+    expect(['基础库', '土地资源'].map(rowIcon)).toEqual([null, null]);
+    const leafIcons = ['变更调查', '城市细化监测', '海洋资源', '三区三线'].map(name => required(rowIcon(name), `${name}图标`));
+    expect(new Set(leafIcons.map(icon => icon.innerHTML)).size).toBe(1);
   });
 
   it('做不了的操作不显示：目录节点不能删、不能调入资源；有资源的资源节点不能删、不能新增下级；空的资源节点都有', async () => {

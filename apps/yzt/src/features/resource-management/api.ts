@@ -213,6 +213,57 @@ export function setResourceStatus(id: string, enabled: boolean) {
   });
 }
 
+// 2026-12-03 实测 /resource-management/layer/config：enable 为字符串布尔值，取消关联后 dict 可能为 " " 或 ""
+const resourceFieldConfigSchema = z.object({
+  attrId: z.string().min(1),
+  name: z.string().nullable(),
+  code: z.string(),
+  fieldType: z.string(),
+  enable: z.enum(['true', 'false']),
+  control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
+  dict: z.string().nullable(),
+  dictName: z.string().nullable()
+}).transform(row => ({
+  attrId: row.attrId,
+  name: row.name,
+  code: row.code,
+  fieldType: row.fieldType,
+  enabled: row.enable === 'true',
+  control: row.control,
+  dictionaryId: row.dict?.trim() || null,
+  dictionaryName: row.dictName?.trim() || null
+}));
+
+export type ResourceFieldConfig = z.infer<typeof resourceFieldConfigSchema>;
+
+/** 获取资源的查询字段配置列表 */
+export function fetchResourceConfig(id: string, signal?: AbortSignal) {
+  return http.get('/resource-management/layer/config', {
+    query: { id },
+    schema: z.array(resourceFieldConfigSchema),
+    signal,
+    silent: true
+  });
+}
+
+/** 字段启用或禁用；2026-12-03 实测后端按请求参数读取（传 JSON 报请求参数缺失:attrId），用表单正文发送 */
+export function setResourceFieldStatus(attrId: string, enabled: boolean) {
+  const body = new URLSearchParams({ attrId, status: enabled ? 'true' : 'false' });
+  return http.post('/resource-management/layer/config/update-status', body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 字段关联或取消关联字典；取消关联时 dict 传空串，后端同步更新 control 和 dictName */
+export function bindResourceFieldDictionary(attrId: string, dictionaryId: string | null) {
+  return http.post('/resource-management/layer/config/bind-dict', undefined, {
+    query: { attrId, dict: dictionaryId ?? '' },
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
 /** 数据下载申请的正文，字段名沿用旧页面的 /api/apply/create 调用 */
 export interface DataApplication {
   applyName: string;

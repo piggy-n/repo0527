@@ -3,9 +3,11 @@ import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
 import {
+  bindResourceFieldDictionary,
   changeResourceDirectory,
   createDataApplication,
   type DataApplication,
+  fetchResourceConfig,
   fetchResourceCount,
   fetchResourceDetail,
   fetchResourceDirectory,
@@ -17,9 +19,11 @@ import {
   type ResourceDetail,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
+  type ResourceFieldConfig,
   type ResourcePage,
   type ResourcePageParams,
   saveResourceStruct,
+  setResourceFieldStatus,
   setResourceStatus,
   type TransferDirectory,
   transferResources
@@ -42,6 +46,8 @@ export const resourceManagementKeys = {
   page: (params: ResourcePageParams | null) => [...resourceManagementKeys.pages(), params] as const,
   details: () => [...resourceManagementKeys.all, 'detail'] as const,
   detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const,
+  configs: () => [...resourceManagementKeys.all, 'config'] as const,
+  config: (id: string | null) => [...resourceManagementKeys.configs(), id] as const,
   transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
   transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const,
   counts: () => [...resourceManagementKeys.all, 'count'] as const,
@@ -103,6 +109,18 @@ export function useResourceDetailQuery(id: MaybeRefOrGetter<string | null>) {
       queryKey: resourceManagementKeys.detail(current),
       queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourceDetail(current, signal) : skipToken,
       select: (detail: ResourceDetail) => ({ id: current, detail })
+    };
+  }));
+}
+
+/** 资源查询字段配置；不借用其他资源的数据占位，结果标上所属 ID（同 useResourceDetailQuery 的 select） */
+export function useResourceConfigQuery(id: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(id);
+    return {
+      queryKey: resourceManagementKeys.config(current),
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourceConfig(current, signal) : skipToken,
+      select: (fields: ResourceFieldConfig[]) => ({ id: current, fields })
     };
   }));
 }
@@ -199,8 +217,8 @@ function withName(attribute: ResourceAttribute, name: string | null): ResourceAt
 }
 
 /**
- * 改字段名称：后端只有整表接口，按缓存里最新的详情整表提交、只换这几个字段的名称；成功后先把提交的属性写进缓存
- * （名称不闪回旧的），再在后台刷新详情。同一资源一次只发一个，由调用方排队（useQueryConfig）
+ * 改字段名称：后端只有整表接口，按最新详情整表提交、只换这几个字段的名称（详情不在缓存里时按需读取）；
+ * 成功后先把提交的名称写进缓存（名称不闪回旧的），再在后台刷新详情与查询配置。同一资源一次只发一个，由调用方排队（useQueryConfig）
  */
 export function useFieldNameMutation() {
   const queryClient = useQueryClient();
@@ -208,9 +226,11 @@ export function useFieldNameMutation() {
   return useMutation({
     mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
       sessionGuard.assertCurrent(token);
-      const detail = queryClient.getQueryData<ResourceDetail>(resourceManagementKeys.detail(id));
+      let detail = queryClient.getQueryData<ResourceDetail>(resourceManagementKeys.detail(id));
       if (!detail) {
-        throw new Error('资源详情不在缓存里');
+        detail = await fetchResourceDetail(id);
+        sessionGuard.assertCurrent(token);
+        queryClient.setQueryData(resourceManagementKeys.detail(id), detail);
       }
       const attributes = detail.attributes.map(attribute =>
         Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
@@ -218,13 +238,68 @@ export function useFieldNameMutation() {
       await saveResourceStruct(id, detail.resourceName, attributes);
       return attributes;
     },
-    onSuccess: (attributes, { id, token }) => {
+    onSuccess: (attributes, { id, names, token }) => {
       if (!sessionGuard.isCurrent(token)) {
         return;
       }
-      const key = resourceManagementKeys.detail(id);
-      queryClient.setQueryData<ResourceDetail>(key, detail => detail && { ...detail, attributes });
-      void queryClient.invalidateQueries({ queryKey: key });
+      const detailKey = resourceManagementKeys.detail(id);
+      const configKey = resourceManagementKeys.config(id);
+      queryClient.setQueryData<ResourceDetail>(detailKey, detail => detail && { ...detail, attributes });
+      queryClient.setQueryData<ResourceFieldConfig[]>(configKey, fields =>
+        fields?.map(field =>
+          Object.hasOwn(names, field.code) ? { ...field, name: names[field.code] ?? null } : field
+        )
+      );
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+      void queryClient.invalidateQueries({ queryKey: configKey });
+    }
+  });
+}
+
+interface FieldStatusSubmission {
+  layerId: string;
+  attrId: string;
+  enabled: boolean;
+  token: string | undefined;
+}
+
+/** 字段启用或禁用，不同字段可并发；成功后重新读取该资源的查询配置 */
+export function useFieldStatusMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, enabled, token }: FieldStatusSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return setResourceFieldStatus(attrId, enabled);
+    },
+    onSuccess: async (_data, { layerId, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await queryClient.invalidateQueries({ queryKey: resourceManagementKeys.config(layerId) });
+      }
+    }
+  });
+}
+
+interface BindDictionarySubmission {
+  layerId: string;
+  attrId: string;
+  dictionaryId: string | null;
+  token: string | undefined;
+}
+
+/** 字段关联或取消关联字典；成功后重新读取该资源的查询配置（后端同步更新 control 与 dictName） */
+export function useBindFieldDictionaryMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, dictionaryId, token }: BindDictionarySubmission) => {
+      sessionGuard.assertCurrent(token);
+      return bindResourceFieldDictionary(attrId, dictionaryId);
+    },
+    onSuccess: async (_data, { layerId, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await queryClient.invalidateQueries({ queryKey: resourceManagementKeys.config(layerId) });
+      }
     }
   });
 }
@@ -255,7 +330,7 @@ interface ImportSubmission {
   onProgress: (value: TransferProgress) => void;
 }
 
-/** 导入 Excel；请求不带图层 ID，影响哪些图层不知道，成功后刷新本模块全部列表、详情和年份 */
+/** 导入 Excel；请求不带图层 ID，影响哪些图层不知道，成功后刷新本模块全部列表、详情、查询配置和年份 */
 export function useResourceImportMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -269,6 +344,7 @@ export function useResourceImportMutation() {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.configs() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.years() })
         ]);
       }

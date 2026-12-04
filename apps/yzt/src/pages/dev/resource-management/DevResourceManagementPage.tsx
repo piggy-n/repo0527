@@ -47,7 +47,7 @@ const ROWS: ResourceRecord[] = [
 
 const directories = (names: string[]): ResourceDirectory[] => names.map(name => ({ id: name, name }));
 
-// 固定的目录，覆盖全部目录图标和三层嵌套；前两项带别的目录的旧图标文件名，看按名称指定的图标是否生效
+// 固定的目录，演示三层嵌套和顶层资源节点
 const DIRECTORIES: ResourceDirectory[] = [
   {
     id: '基础库',

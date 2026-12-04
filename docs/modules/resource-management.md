@@ -45,7 +45,10 @@
 | GET | `/resource-center/tree` | 无 | data 为目录数组；ResourceMenuPanel |
 | GET | `/resource-center/year/list` | 无 | data 为 `{ label, value, … }[]`；LayerFilterBar |
 | POST | `/resource-management/layer/page` | JSON `{ pageNum, pageSize, resource, layerName?, year? }`；resource 是目录 ID（2026-12-03 起由目录名称改为目录 ID） | data 为 PageHelper 分页结构；LayerListPanel |
-| GET | `/resource-management/layer/struct` | query `{ id }` | data 为详情，含 attributes；LayerDetailPanel |
+| GET | `/resource-management/layer/struct` | query `{ id }` | data 为详情，含 attributes；LayerDetailPanel，改名时按需读取 |
+| GET | `/resource-management/layer/config` | query `{ id }` | data 为字段查询配置数组（含 attrId、enable、control、dict、dictName）；QueryConfigPanel（2026-12-03 接入） |
+| POST | `/resource-management/layer/config/update-status` | 表单正文 `attrId`、`status: 'true' \| 'false'` | 字段启停；后端按 `@RequestParam` 读取（2026-12-03 实测） |
+| POST | `/resource-management/layer/config/bind-dict` | query `{ attrId, dict }`（取消关联传空串） | 关联或取消关联字典；后端自动更新 control 与 dictName（2026-12-03 实测） |
 | GET | `/resource-management/layer/attribute` | query `{ id }` | data 为属性数组；旧页导入成功后刷新 |
 | PUT | `/resource-management/layer/edit-struct` | query `{ id, resourceName }` + JSON 属性数组 body | 整表保存分类和字段名称；2026-11-30 查看改成只读后不再调用，2026-12-02 起查询配置改字段名称用（分类原样带回），见文末"查询配置改成行内即时操作" |
 | POST | `/resource-management/layer/status` | query `{ id, status: 'true' \| 'false' }`，无业务 body | 启停；成功 data 形状待确认 |
@@ -620,3 +623,18 @@ pnpm test:smoke
 
 - 列表分页（`useResourceList`、`useResourcePageQuery`）直接传 `directory.id`，不再需要用额外的 `directoryId` 包装区分同名目录缓存；当前目录切换或改名时仍清空筛选、回到第 1 页
 - 目录行尾与维护前的资源条数检查（`fetchResourceCount`、`useResourceCountQuery`、`useResourceCountCache`、`DirectoryActions`、`useDirectoryEditor`）同步改为按目录 ID 请求和缓存
+
+## 查询配置接口对接（2026-12-03）
+
+查询配置切换为后端持久化接口，移除 `useQueryConfigStore`，详见 [dictionary.md](dictionary.md)"接口对接（2026-12-03）"：
+
+- 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名时若 `layer/struct` 不在缓存则按需读取后整表提交，成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
+- 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
+- 控件类型列按用户确认改为只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），所有已关联字典的字段均可在弹窗点击"解除关联"；弹窗打开时才按需加载字典树与字典项预览
+- 2026-12-03 实测探查：`layer/config`、`update-status`、`bind-dict` 均已验证读写和恢复；部分资源（如 2025 拆除未尽区）在 `layer/config` 与 `layer/struct` 均返回 500"系统异常"，已记入 `docs/backlog.md`
+
+## 目录树与来源返回调整（2026-12-03）
+
+- **来源返回与状态保留**：从查询配置点「配置字典项」跳转至系统管理的字典项管理时，通过 `useResourceReturnStore` 暂存当前目录选中、筛选草稿与条件、分页（页码、每页条数、总数）及查询配置目标；字典项管理标题右侧展示「返回查询配置」按钮，点击后回到原资源的查询配置并保留全部列表上下文（无论目录缓存热或冷均不重置筛选和页码），未点击返回而切走页面或换会话时自动清理来源
+- **目录判重改为仅同级判重**：因目录已按 ID 唯一关联，`useDirectoryEditor` 仅在同一父级下判重，允许跨级与父子重名；新增节点后按目标父级与提交前已有 ID 集合（`findAddedDirectory`）定位并选中新节点
+- **目录树节点图标精简**：`ResourceDirectoryPanel` 仅对末级资源节点（`isResourceNode`）统一显示 `resource-default` 图标，有下级的目录节点不显示前置图标；移除不再使用的 `directory-icons.ts`

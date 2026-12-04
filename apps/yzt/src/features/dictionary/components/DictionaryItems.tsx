@@ -1,6 +1,7 @@
 import { ArrowLeft, Plus } from '@element-plus/icons-vue';
 import { MxTitle } from '@mx/ui';
 import {
+  ElAlert,
   ElButton,
   ElDialog,
   ElForm,
@@ -9,6 +10,7 @@ import {
   ElInputNumber,
   ElMessage,
   ElMessageBox,
+  ElSkeleton,
   ElTable,
   ElTableColumn,
   ElTag,
@@ -18,19 +20,22 @@ import {
   type FormItemRule,
   type FormRules
 } from 'element-plus';
-import { computed, defineComponent, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
-import {
-  DICTIONARY_ITEM_MAX_LEVEL,
-  dictionaryItemBranch,
-  type DictionaryItemNode,
-  dictionaryItemTree
-} from '@/shared/dictionary/item-tree';
+import { computed, defineComponent, onBeforeUnmount, type PropType, reactive, ref, shallowRef, watch } from 'vue';
+import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import {
   DICTIONARY_CODE_MAX_LENGTH,
   DICTIONARY_NAME_MAX_LENGTH,
   DICTIONARY_REMARK_MAX_LENGTH,
-  useDictionaryStore
-} from '@/shared/dictionary/store';
+  type DictionaryLocation
+} from '@/shared/dictionary/api';
+import {
+  DICTIONARY_ITEM_MAX_LEVEL,
+  type DictionaryItemNode,
+  dictionaryItemTree
+} from '@/shared/dictionary/item-tree';
+import { useDeleteDictionaryItemMutation, useDictionaryItemsQuery } from '@/shared/dictionary/queries';
+import { ApiError } from '@/shared/http/errors';
 import { useDictionaryItemForm } from '../composables/useDictionaryItemForm';
 import styles from './Dictionary.module.scss';
 
@@ -68,22 +73,33 @@ function renderName({ row }: { row: DictionaryItemNode }) {
 
 /**
  * 字典项管理右侧：选中字典的标题（名称、所属分类和项数）、新增字典项和字典项的树形表格（最多三级）。
- * 单栏（compact）时标题行前面加"返回"，新增字典项只留加号
+ * 数据来自后端 /type/item/list，增改删直连后端接口。单栏（compact）时标题行前面加"返回"
  */
 export const DictionaryItems = defineComponent({
   name: 'DictionaryItems',
   props: {
-    dictionaryId: { type: String, required: true },
+    location: { type: Object as PropType<DictionaryLocation>, required: true },
     compact: Boolean
   },
   emits: {
     back: () => true
   },
   setup(props, { emit, expose }) {
-    const store = useDictionaryStore();
-    const owner = useDictionaryItemForm();
+    const sessionGuard = useSessionGuard();
+    const deleteMutation = useDeleteDictionaryItemMutation();
+    const dictionaryId = computed(() => props.location.dictionary.id);
+    const itemsQuery = useDictionaryItemsQuery(dictionaryId);
+    const loadedItems = computed(() =>
+      itemsQuery.data.value?.categoryId === dictionaryId.value ? itemsQuery.data.value.items : undefined
+    );
+    const items = computed(() => loadedItems.value ?? []);
+    const owner = useDictionaryItemForm(items);
+    const showLoading = useDelayedFlag(() => itemsQuery.isLoading.value);
+    const showSaving = useDelayedFlag(owner.pending);
     const formRef = ref<FormInstance>();
     const backButton = ref<ButtonInstance>();
+    // 按行 ID 记录删除进行中，防重复点击
+    const removingIds = reactive(new Set<string>());
 
     /** 单栏选了字典以后导航藏起来，焦点移到"返回"，不留在看不见的行上 */
     function focusBack() {
@@ -91,26 +107,22 @@ export const DictionaryItems = defineComponent({
     }
 
     expose({ focusBack });
-    const location = computed(() => store.findDictionary(props.dictionaryId));
-    const rows = computed(() => dictionaryItemTree(location.value?.dictionary.items ?? []));
+    const rows = computed(() => dictionaryItemTree(items.value));
     const dialogTitle = computed(() => {
       const current = owner.target.value;
       if (current?.kind === 'edit') {
         return '修改字典项';
       }
-      return current?.parentId ? '添加子项' : '新增字典项';
+      return current?.parentCode ? '添加子项' : '新增字典项';
     });
 
     // 收起的行记在组件里，默认全部展开：增删改会重建表格的数据，Element 自己的展开状态在新出现的上级上是收起
     const collapsed = shallowRef<ReadonlySet<string>>(new Set());
     const expandedKeys = computed(() => parentIds(rows.value).filter(id => !collapsed.value.has(id)));
     // 换字典时全部展开
-    watch(
-      () => props.dictionaryId,
-      () => {
-        collapsed.value = new Set();
-      }
-    );
+    watch(dictionaryId, () => {
+      collapsed.value = new Set();
+    });
 
     function setCollapsed(id: string, value: boolean) {
       const next = new Set(collapsed.value);
@@ -136,24 +148,25 @@ export const DictionaryItems = defineComponent({
 
     // ElMessageBox 不随组件卸载关闭：卸载时只关掉本组件打开的确认框
     let confirmingRemoval = false;
+    let unmounted = false;
     onBeforeUnmount(() => {
+      unmounted = true;
       if (confirmingRemoval) {
         ElMessageBox.close();
       }
     });
 
     async function remove(item: DictionaryItemNode) {
-      const dictionaryId = props.dictionaryId;
-      if (confirmingRemoval) {
+      const categoryId = dictionaryId.value;
+      if (confirmingRemoval || removingIds.has(item.id) || Boolean(item.children?.length)) {
         return;
       }
-      const descendants = dictionaryItemBranch(location.value?.dictionary.items ?? [], item.id).size - 1;
-      const scope = descendants > 0 ? `及其 ${descendants} 个下级` : '';
+      const token = sessionGuard.capture();
       confirmingRemoval = true;
       try {
         await ElMessageBox.confirm(
           <p class={styles.confirmText}>
-            确定删除字典项「{item.name}」{scope}吗？删除后不能恢复。
+            确定删除字典项「{item.name}」吗？删除后不能恢复。
           </p>,
           '删除字典项',
           { type: 'warning', confirmButtonText: '删除' }
@@ -164,45 +177,66 @@ export const DictionaryItems = defineComponent({
       } finally {
         confirmingRemoval = false;
       }
-      if (store.removeItem(dictionaryId, item.id)) {
-        ElMessage.success('字典项已删除');
+      if (unmounted || !sessionGuard.isCurrent(token)) {
+        return;
+      }
+      removingIds.add(item.id);
+      try {
+        await deleteMutation.mutateAsync({ id: item.id, categoryId, token });
+        if (!unmounted && sessionGuard.isCurrent(token)) {
+          ElMessage.success('字典项已删除');
+        }
+      } catch (cause) {
+        if (!unmounted && sessionGuard.isCurrent(token)) {
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+        }
+      } finally {
+        removingIds.delete(item.id);
       }
     }
 
     async function submit() {
+      if (owner.pending.value) {
+        return;
+      }
       const valid = await formRef.value?.validate().catch(() => false);
       if (!valid) {
         return;
       }
       const current = owner.target.value;
       const parentId = current?.kind === 'add' ? current.parentId : null;
-      if (owner.submit()) {
+      if (await owner.submit()) {
         // 在收起的行下添加子项时展开它，看得见新的子项
         if (parentId !== null) {
           setCollapsed(parentId, false);
         }
         ElMessage.success('字典项已保存');
-      } else {
-        ElMessage.error('保存失败，字典或上级可能已被删除');
       }
     }
 
-    // 三级是末级，"添加子项"置灰
+    // 三级是末级，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
     function renderActions({ row }: { row: DictionaryItemNode }) {
+      const busy = removingIds.has(row.id);
+      const hasChildren = Boolean(row.children?.length);
       return (
         <>
-          <ElButton link type="primary" onClick={() => owner.openEdit(props.dictionaryId, row)}>
+          <ElButton
+            link
+            type="primary"
+            disabled={busy}
+            onClick={() => owner.openEdit(dictionaryId.value, row, hasChildren)}
+          >
             修改
           </ElButton>
           <ElButton
             link
             type="primary"
-            disabled={row.level >= DICTIONARY_ITEM_MAX_LEVEL}
-            onClick={() => owner.openAdd(props.dictionaryId, row.id)}
+            disabled={busy || row.level >= DICTIONARY_ITEM_MAX_LEVEL}
+            onClick={() => owner.openAdd(dictionaryId.value, row)}
           >
             添加子项
           </ElButton>
-          <ElButton link type="danger" onClick={() => void remove(row)}>
+          <ElButton link type="danger" disabled={busy || hasChildren} onClick={() => void remove(row)}>
             删除
           </ElButton>
         </>
@@ -211,6 +245,7 @@ export const DictionaryItems = defineComponent({
 
     function renderDialog() {
       const { form } = owner;
+      const pending = owner.pending.value;
       return (
         <ElDialog
           class={[styles.itemDialog, 'dialog-panel-header']}
@@ -219,6 +254,8 @@ export const DictionaryItems = defineComponent({
           destroyOnClose
           appendToBody
           closeOnClickModal={false}
+          closeOnPressEscape={!pending}
+          showClose={!pending}
           onUpdate:modelValue={(open: boolean) => {
             if (!open) {
               owner.close();
@@ -228,70 +265,81 @@ export const DictionaryItems = defineComponent({
           {{
             header: () => <MxTitle level="panel">{dialogTitle.value}</MxTitle>,
             default: () => (
-              <ElForm
-                ref={formRef}
-                class={styles.itemForm}
-                model={form}
-                rules={rules}
-                labelPosition="top"
-              >
-                {owner.parentPath.value && (
-                  <ElFormItem key="parent" label="上级">
-                    <span class={styles.parentPath}>{owner.parentPath.value}</span>
-                  </ElFormItem>
+              <>
+                {owner.error.value && (
+                  <ElAlert class={styles.dialogNotice} type="error" closable={false} title={owner.error.value} />
                 )}
-                <ElFormItem key="name" label="名称" prop="name">
-                  <ElInput
-                    modelValue={form.name}
-                    onUpdate:modelValue={(value: string) => {
-                      form.name = value;
-                    }}
-                    placeholder="请输入名称"
-                    maxlength={DICTIONARY_NAME_MAX_LENGTH}
-                    showWordLimit
-                  />
-                </ElFormItem>
-                <ElFormItem key="code" label="代码" prop="code">
-                  <ElInput
-                    modelValue={form.code}
-                    onUpdate:modelValue={(value: string) => {
-                      form.code = value;
-                    }}
-                    placeholder="请输入代码"
-                    maxlength={DICTIONARY_CODE_MAX_LENGTH}
-                    showWordLimit
-                  />
-                </ElFormItem>
-                <ElFormItem key="sort" label="排序" prop="sort">
-                  <ElInputNumber
-                    modelValue={form.sort ?? undefined}
-                    onUpdate:modelValue={(value: number | null | undefined) => {
-                      form.sort = value ?? null;
-                    }}
-                    min={0}
-                    step={1}
-                    precision={0}
-                    controlsPosition="right"
-                  />
-                </ElFormItem>
-                <ElFormItem key="remark" label="备注" prop="remark">
-                  <ElInput
-                    modelValue={form.remark}
-                    onUpdate:modelValue={(value: string) => {
-                      form.remark = value;
-                    }}
-                    type="textarea"
-                    rows={3}
-                    maxlength={DICTIONARY_REMARK_MAX_LENGTH}
-                    showWordLimit
-                  />
-                </ElFormItem>
-              </ElForm>
+                <ElForm
+                  ref={formRef}
+                  class={styles.itemForm}
+                  model={form}
+                  rules={rules}
+                  labelPosition="top"
+                >
+                  {owner.parentPath.value && (
+                    <ElFormItem key="parent" label="上级">
+                      <span class={styles.parentPath}>{owner.parentPath.value}</span>
+                    </ElFormItem>
+                  )}
+                  <ElFormItem key="name" label="名称" prop="name">
+                    <ElInput
+                      modelValue={form.name}
+                      onUpdate:modelValue={(value: string) => {
+                        form.name = value;
+                      }}
+                      placeholder="请输入名称"
+                      maxlength={DICTIONARY_NAME_MAX_LENGTH}
+                      showWordLimit
+                      disabled={pending}
+                    />
+                  </ElFormItem>
+                  <ElFormItem key="code" label="代码" prop="code">
+                    <ElInput
+                      modelValue={form.code}
+                      onUpdate:modelValue={(value: string) => {
+                        form.code = value;
+                      }}
+                      placeholder="请输入代码"
+                      maxlength={DICTIONARY_CODE_MAX_LENGTH}
+                      showWordLimit
+                      disabled={pending || owner.codeLocked.value}
+                    />
+                  </ElFormItem>
+                  <ElFormItem key="sort" label="排序" prop="sort">
+                    <ElInputNumber
+                      modelValue={form.sort ?? undefined}
+                      onUpdate:modelValue={(value: number | null | undefined) => {
+                        form.sort = value ?? null;
+                      }}
+                      min={0}
+                      step={1}
+                      precision={0}
+                      controlsPosition="right"
+                      disabled={pending}
+                    />
+                  </ElFormItem>
+                  <ElFormItem key="remark" label="备注" prop="remark">
+                    <ElInput
+                      modelValue={form.remark}
+                      onUpdate:modelValue={(value: string) => {
+                        form.remark = value;
+                      }}
+                      type="textarea"
+                      rows={3}
+                      maxlength={DICTIONARY_REMARK_MAX_LENGTH}
+                      showWordLimit
+                      disabled={pending}
+                    />
+                  </ElFormItem>
+                </ElForm>
+              </>
             ),
             footer: () => (
               <>
-                <ElButton onClick={owner.close}>取消</ElButton>
-                <ElButton type="primary" onClick={() => void submit()}>
+                <ElButton disabled={pending} onClick={owner.close}>
+                  取消
+                </ElButton>
+                <ElButton type="primary" disabled={pending} loading={showSaving.value} onClick={() => void submit()}>
                   保存
                 </ElButton>
               </>
@@ -302,12 +350,13 @@ export const DictionaryItems = defineComponent({
     }
 
     function renderHead() {
-      const current = location.value;
-      const description = current ? `${current.category.name} · ${current.dictionary.items.length} 项` : undefined;
+      const { category, dictionary } = props.location;
+      const description =
+        loadedItems.value !== undefined ? `${category.name} · ${loadedItems.value.length} 项` : category.name;
       return (
         <MxTitle class={styles.itemsHead} description={description}>
           {{
-            default: () => current?.dictionary.name ?? '字典项',
+            default: () => dictionary.name,
             extra: () => [
               props.compact && (
                 <ElButton key="back" ref={backButton} icon={ArrowLeft} onClick={() => emit('back')}>
@@ -321,8 +370,7 @@ export const DictionaryItems = defineComponent({
                     type="primary"
                     icon={Plus}
                     aria-label="新增字典项"
-                    disabled={!current}
-                    onClick={() => owner.openAdd(props.dictionaryId)}
+                    onClick={() => owner.openAdd(dictionaryId.value)}
                   />
                 </ElTooltip>
               ) : (
@@ -330,8 +378,7 @@ export const DictionaryItems = defineComponent({
                   key="add"
                   type="primary"
                   icon={Plus}
-                  disabled={!current}
-                  onClick={() => owner.openAdd(props.dictionaryId)}
+                  onClick={() => owner.openAdd(dictionaryId.value)}
                 >
                   新增字典项
                 </ElButton>
@@ -342,33 +389,54 @@ export const DictionaryItems = defineComponent({
       );
     }
 
+    function renderContent() {
+      const loaded = loadedItems.value !== undefined;
+      return (
+        <>
+          {itemsQuery.isError.value && (
+            <ElAlert class={styles.notice} type="error" closable={false}>
+              字典项加载失败{loaded ? '，当前显示上次结果' : ''}
+              <ElButton link type="primary" onClick={() => void itemsQuery.refetch()}>
+                重试
+              </ElButton>
+            </ElAlert>
+          )}
+          {loaded ? (
+            <ElTable
+              class={styles.table}
+              data={rows.value}
+              rowKey="id"
+              indent={24}
+              expandRowKeys={expandedKeys.value}
+              height="100%"
+              emptyText="暂无字典项"
+              onExpand-change={(row: DictionaryItemNode, expanded: boolean) => setCollapsed(row.id, !expanded)}
+            >
+              {/* Element 把展开箭头画在第一个 type 为 default 的列：层级列声明成 index（插槽照常显示），箭头落在名称列 */}
+              <ElTableColumn type="index" label="层级" width="80">
+                {{ default: renderLevel }}
+              </ElTableColumn>
+              <ElTableColumn prop="name" label="字典项名称" minWidth="180" showOverflowTooltip>
+                {{ default: renderName }}
+              </ElTableColumn>
+              <ElTableColumn prop="code" label="字典项代码" minWidth="112" showOverflowTooltip />
+              <ElTableColumn prop="sort" label="排序" width="72" align="center" />
+              <ElTableColumn prop="remark" label="备注" minWidth="140" showOverflowTooltip />
+              <ElTableColumn label="操作" width="192" align="center" fixed="right">
+                {{ default: renderActions }}
+              </ElTableColumn>
+            </ElTable>
+          ) : (
+            showLoading.value && <ElSkeleton rows={6} animated aria-label="正在加载字典项" />
+          )}
+        </>
+      );
+    }
+
     return () => (
       <div class={styles.items}>
         {renderHead()}
-        <ElTable
-          class={styles.table}
-          data={rows.value}
-          rowKey="id"
-          indent={24}
-          expandRowKeys={expandedKeys.value}
-          height="100%"
-          emptyText="暂无字典项"
-          onExpand-change={(row: DictionaryItemNode, expanded: boolean) => setCollapsed(row.id, !expanded)}
-        >
-          {/* Element 把展开箭头画在第一个 type 为 default 的列：层级列声明成 index（插槽照常显示），箭头落在名称列 */}
-          <ElTableColumn type="index" label="层级" width="80">
-            {{ default: renderLevel }}
-          </ElTableColumn>
-          <ElTableColumn prop="name" label="字典项名称" minWidth="180" showOverflowTooltip>
-            {{ default: renderName }}
-          </ElTableColumn>
-          <ElTableColumn prop="code" label="字典项代码" minWidth="112" showOverflowTooltip />
-          <ElTableColumn prop="sort" label="排序" width="72" align="center" />
-          <ElTableColumn prop="remark" label="备注" minWidth="140" showOverflowTooltip />
-          <ElTableColumn label="操作" width="192" align="center" fixed="right">
-            {{ default: renderActions }}
-          </ElTableColumn>
-        </ElTable>
+        {renderContent()}
         {renderDialog()}
       </div>
     );

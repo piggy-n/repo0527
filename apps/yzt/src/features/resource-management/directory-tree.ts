@@ -31,36 +31,46 @@ export function findDirectory(tree: readonly ResourceDirectory[], id: string): D
   return undefined;
 }
 
-/** 按名称找节点；名称在整棵树里唯一（新增接口不返回 ID，新增后按名称找回） */
-export function findDirectoryByName(tree: readonly ResourceDirectory[], name: string): DirectoryLocation | undefined {
-  for (const node of tree) {
-    if (node.name === name) {
-      return { node, ancestors: [] };
+/** 指定父级下的直接子节点；parentId 为 null 表示顶层目录 */
+export function siblingDirectories(tree: readonly ResourceDirectory[], parentId: string | null): readonly ResourceDirectory[] {
+  return parentId === null ? tree : (findDirectory(tree, parentId)?.node.children ?? []);
+}
+
+/** 收集树上全部目录 ID，用于新增接口不返回 ID 时定位刚新增的节点 */
+export function directoryIds(tree: readonly ResourceDirectory[]): Set<string> {
+  const ids = new Set<string>();
+  const visit = (nodes: readonly ResourceDirectory[]) => {
+    for (const node of nodes) {
+      ids.add(node.id);
+      visit(node.children ?? []);
     }
-    const found = findDirectoryByName(node.children ?? [], name);
-    if (found) {
-      return { node: found.node, ancestors: [node, ...found.ancestors] };
-    }
+  };
+  visit(tree);
+  return ids;
+}
+
+/** 在目标父级下找刚新增的目录：目录允许跨级/父子重名，只在目标父级的直接子节点里找提交前不存在的同名节点 */
+export function findAddedDirectory(
+  tree: readonly ResourceDirectory[],
+  parentId: string | null,
+  name: string,
+  existingIds: ReadonlySet<string>
+): DirectoryLocation | undefined {
+  const parent = parentId === null ? undefined : findDirectory(tree, parentId);
+  if (parentId !== null && !parent) {
+    return undefined;
   }
-  return undefined;
+  const siblings = parent ? (parent.node.children ?? []) : tree;
+  const added = siblings.find(node => node.name === name && !existingIds.has(node.id));
+  if (!added) {
+    return undefined;
+  }
+  return { node: added, ancestors: parent ? [...parent.ancestors, parent.node] : [] };
 }
 
 /** 上级路径的名称，如"基础库 / 土地资源"；顶层节点是空字符串 */
 export function ancestorPath(location: DirectoryLocation | undefined): string {
   return location?.ancestors.map(node => node.name).join(' / ') ?? '';
-}
-
-/** 树上全部名称；后端要求名称在整棵树里唯一 */
-export function directoryNames(tree: readonly ResourceDirectory[]): Set<string> {
-  const names = new Set<string>();
-  const visit = (nodes: readonly ResourceDirectory[]) => {
-    for (const node of nodes) {
-      names.add(node.name);
-      visit(node.children ?? []);
-    }
-  };
-  visit(tree);
-  return names;
 }
 
 /** 新增的节点排在同级最后：同级最大的 sort 加 1，没有同级时是 0 */

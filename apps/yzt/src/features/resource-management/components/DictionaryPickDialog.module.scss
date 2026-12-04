@@ -2,6 +2,10 @@
   width: min(960px, calc(100vw - 32px));
 }
 
+.notice {
+  margin-bottom: var(--space-md);
+}
+
 // 左边字典分类用面板型侧栏的宽度，右边预览占满；两块等高，在各自的框里滚动
 .body {
   display: grid;

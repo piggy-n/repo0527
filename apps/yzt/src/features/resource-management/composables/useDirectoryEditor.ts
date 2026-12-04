@@ -3,7 +3,7 @@ import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, shallow
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import { ApiError } from '@/shared/http/errors';
 import { fetchResourceCount, type ResourceDirectory, type ResourceDirectoryChange } from '../api';
-import { ancestorPath, directoryNames, findDirectory, isResourceNode, nextSort } from '../directory-tree';
+import { ancestorPath, findDirectory, isResourceNode, nextSort, siblingDirectories } from '../directory-tree';
 import { useResourceCountCache, useResourceDirectoryMutation } from '../queries';
 
 /** 目录名称的最大长度，和旧页面的输入框一致 */
@@ -28,8 +28,7 @@ type ResourceCheck =
 
 function toChange(target: DirectoryTarget, name: string, tree: ResourceDirectory[]): ResourceDirectoryChange {
   if (target.kind === 'add') {
-    const siblings = target.id === null ? tree : (findDirectory(tree, target.id)?.node.children ?? []);
-    return { kind: 'add', parentId: target.id, name, sort: nextSort(siblings) };
+    return { kind: 'add', parentId: target.id, name, sort: nextSort(siblingDirectories(tree, target.id)) };
   }
   if (target.kind === 'rename') {
     return { kind: 'rename', id: target.id, name };
@@ -152,7 +151,7 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     }
   }
 
-  // 名称不合法时返回提示；删除不需要名称。名称在整棵树里唯一（后端要求），改名时自己原来的名称不算重复
+  // 名称不合法时返回提示；删除不需要名称。仅在同一父级下判重（允许跨级、父子重名），改名时跳过自身
   function validateName(current: DirectoryTarget, trimmed: string): string {
     if (current.kind === 'remove') {
       return '';
@@ -163,8 +162,13 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     if (trimmed.length > DIRECTORY_NAME_MAX_LENGTH) {
       return `目录名称不能超过 ${DIRECTORY_NAME_MAX_LENGTH} 个字符`;
     }
-    const taken = directoryNames(toValue(tree));
-    return taken.has(trimmed) && !(current.kind === 'rename' && trimmed === current.name) ? '名称已存在' : '';
+    const nodes = toValue(tree);
+    if (current.kind === 'add') {
+      return siblingDirectories(nodes, current.id).some(node => node.name === trimmed) ? '名称已存在' : '';
+    }
+    const parentId = findDirectory(nodes, current.id)?.ancestors.at(-1)?.id ?? null;
+    const duplicate = siblingDirectories(nodes, parentId).some(node => node.id !== current.id && node.name === trimmed);
+    return duplicate ? '名称已存在' : '';
   }
 
   // 打开弹窗之后目录刷新过：节点（新增时是上级）被删、改了名，或删除的节点有了下级，不按旧快照写入

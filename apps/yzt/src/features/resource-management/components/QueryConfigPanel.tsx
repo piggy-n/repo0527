@@ -4,8 +4,6 @@ import {
   ElAlert,
   ElButton,
   ElMessage,
-  ElOption,
-  ElSelect,
   ElSkeleton,
   ElSwitch,
   ElTable,
@@ -15,7 +13,7 @@ import {
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { QueryConfigRow, useQueryConfig } from '../composables/useQueryConfig';
-import { needsDictionary, QUERY_CONTROL_LABELS, QUERY_CONTROLS, type QueryControl } from '../query-config';
+import { QUERY_CONTROL_LABELS } from '../query-config';
 import { FieldNameCell } from './FieldNameCell';
 import styles from './QueryConfigPanel.module.scss';
 
@@ -26,10 +24,46 @@ function fieldLabel(row: QueryConfigRow) {
   return row.name || row.code;
 }
 
+// 控件类型由后端根据字段类型和是否关联字典返回，只读展示
+function renderControl({ row }: { row: QueryConfigRow }) {
+  return QUERY_CONTROL_LABELS[row.control];
+}
+
+/** 行内启停开关：状态只跟随接口记录，提交中禁用防重复、延迟显示加载图标 */
+const FieldStatusSwitch = defineComponent({
+  name: 'FieldStatusSwitch',
+  props: {
+    enabled: Boolean,
+    pending: Boolean,
+    disabled: Boolean,
+    label: { type: String, required: true }
+  },
+  emits: {
+    toggle: () => true
+  },
+  setup(props, { emit }) {
+    const loading = useDelayedFlag(() => props.pending);
+
+    function requestChange() {
+      emit('toggle');
+      return false;
+    }
+
+    return () => (
+      <ElSwitch
+        modelValue={props.enabled}
+        disabled={props.disabled || props.pending}
+        loading={loading.value}
+        aria-label={`${props.label}启用`}
+        beforeChange={requestChange}
+      />
+    );
+  }
+});
+
 /**
- * 资源的查询配置：在主区里替换列表显示，头部只有"返回"。没有全局的编辑和保存，每行即时生效：字段名称行内改
- * （FieldNameCell），控件类型、启用、关联字典直接操作（用户 2026-12-02）；属性规范的导入紧跟"属性结构描述表"标题。
- * 写入、排队和导入由拥有者（useQueryConfig）处理
+ * 资源的查询配置：在主区里替换列表显示，头部只有"返回"。每行即时生效：控件类型由后端只读展示，
+ * 字段名称、启用状态与关联字典直连后端；属性规范的导入紧跟"属性结构描述表"标题
  */
 export const QueryConfigPanel = defineComponent({
   name: 'QueryConfigPanel',
@@ -47,6 +81,13 @@ export const QueryConfigPanel = defineComponent({
     // 名称马上显示新的，后台保存；失败时拥有者已恢复原名称，这里提示原因
     async function rename(row: QueryConfigRow, value: string) {
       const error = await props.owner.renameField(row.code, value);
+      if (error) {
+        ElMessage.error(error);
+      }
+    }
+
+    async function toggleEnabled(row: QueryConfigRow) {
+      const error = await props.owner.toggleEnabled(row.attrId);
       if (error) {
         ElMessage.error(error);
       }
@@ -95,8 +136,9 @@ export const QueryConfigPanel = defineComponent({
 
     function renderImportEntry() {
       const { owner } = props;
-      // 改名保存中、导入中和字段加载失败时不能导入
-      const disabled = owner.savingNames.value || owner.importer.pending.value || owner.query.isError.value;
+      // 改名、关联保存中、导入中和字段加载失败时不能导入
+      const disabled =
+        owner.savingNames.value || owner.linkPending.value || owner.importer.pending.value || owner.query.isError.value;
       return (
         <>
           <input
@@ -121,53 +163,38 @@ export const QueryConfigPanel = defineComponent({
         <FieldNameCell
           name={row.name}
           code={row.code}
-          saving={row.saving}
+          saving={row.savingName}
           disabled={props.owner.importer.pending.value}
           onCommit={(value: string) => void rename(row, value)}
         />
       );
     }
 
-    // 改成下拉而还没关联字典时，拥有者先打开关联弹窗，选定字典才生效；这里显示的一直是生效的控件
-    function renderControl({ row }: { row: QueryConfigRow }) {
-      const { owner } = props;
-      return (
-        <ElSelect
-          aria-label={`${fieldLabel(row)}控件类型`}
-          modelValue={row.config.control}
-          disabled={owner.importer.pending.value}
-          onUpdate:modelValue={(control: QueryControl) => owner.setControl(row.code, control)}
-        >
-          {QUERY_CONTROLS.map(control => (
-            <ElOption key={control} label={QUERY_CONTROL_LABELS[control]} value={control} />
-          ))}
-        </ElSelect>
-      );
-    }
-
     function renderEnabled({ row }: { row: QueryConfigRow }) {
       const { owner } = props;
       return (
-        <ElSwitch
-          modelValue={row.config.enabled}
-          disabled={owner.importer.pending.value}
-          aria-label={`${fieldLabel(row)}启用`}
-          onUpdate:modelValue={(enabled: string | number | boolean) => owner.setEnabled(row.code, enabled === true)}
+        <FieldStatusSwitch
+          enabled={row.enabled}
+          pending={row.savingStatus}
+          disabled={owner.importer.pending.value || owner.query.isError.value}
+          label={fieldLabel(row)}
+          onToggle={() => void toggleEnabled(row)}
         />
       );
     }
 
-    // 下拉控件没有字典（旧数据、字典被删了）时"未关联"用警告色，提醒补上
+    // 选择框没有关联字典时"未关联"用警告色提醒；已关联直接展示后端返回的 dictName
     function renderDictionary({ row }: { row: QueryConfigRow }) {
       const { owner } = props;
+      const linkedLabel = row.dictionaryName ?? row.dictionaryId;
       return (
         <div class={styles.dictionaryCell}>
-          {row.dictionary ? (
+          {row.dictionaryId !== null && linkedLabel !== null ? (
             <ElTag type="success" class={styles.dictionaryTag}>
-              <span title={row.dictionary.name}>{row.dictionary.name}</span>
+              <span title={linkedLabel}>{linkedLabel}</span>
             </ElTag>
           ) : (
-            <ElTag type={needsDictionary(row.config.control) ? 'warning' : 'info'}>未关联</ElTag>
+            <ElTag type={row.control === 'SELECT' ? 'warning' : 'info'}>未关联</ElTag>
           )}
           <ElButton
             class={styles.linkButton}
@@ -175,9 +202,9 @@ export const QueryConfigPanel = defineComponent({
             type="primary"
             plain
             icon={Link}
-            disabled={owner.importer.pending.value}
+            disabled={owner.importer.pending.value || owner.query.isError.value}
             aria-label={`${fieldLabel(row)}关联字典`}
-            onClick={() => owner.startLink(row.code)}
+            onClick={() => owner.startLink(row.attrId)}
           />
         </div>
       );
@@ -190,7 +217,7 @@ export const QueryConfigPanel = defineComponent({
           link
           type="primary"
           disabled={props.owner.importer.pending.value}
-          onClick={() => emit('configureDictionary', row.dictionary?.id ?? null)}
+          onClick={() => emit('configureDictionary', row.dictionaryId)}
         >
           配置字典项
         </ElButton>
@@ -199,7 +226,7 @@ export const QueryConfigPanel = defineComponent({
 
     function renderBody() {
       const { owner } = props;
-      const loaded = owner.detail.value !== undefined;
+      const loaded = owner.fields.value !== undefined;
       return (
         <>
           {owner.query.isError.value && (
@@ -232,13 +259,13 @@ export const QueryConfigPanel = defineComponent({
     function renderTable() {
       const { owner } = props;
       return (
-        <ElTable class={styles.table} height="100%" data={owner.rows.value} rowKey="code" emptyText="暂无字段">
+        <ElTable class={styles.table} height="100%" data={owner.rows.value} rowKey="attrId" emptyText="暂无字段">
           <ElTableColumn label="字段名称" minWidth="180">
             {{ default: renderName }}
           </ElTableColumn>
           <ElTableColumn prop="code" label="字段代码" minWidth="130" showOverflowTooltip />
           <ElTableColumn prop="fieldType" label="字段类型" width="100" align="center" />
-          <ElTableColumn label="控件类型" width="150" align="center">
+          <ElTableColumn label="控件类型" width="120" align="center">
             {{ default: renderControl }}
           </ElTableColumn>
           <ElTableColumn label="启用状态" width="100" align="center">
@@ -254,11 +281,15 @@ export const QueryConfigPanel = defineComponent({
       );
     }
 
-    // 导入中不能离开；改名还在保存的照样离开，结果记在原来的资源上
+    // 导入中或关联字典提交中不能离开；改名和启停照常离开，结果记在原来的资源上
     function renderHeaderActions() {
       const { owner } = props;
       return (
-        <ElButton icon={ArrowLeft} disabled={owner.importer.pending.value} onClick={() => owner.close()}>
+        <ElButton
+          icon={ArrowLeft}
+          disabled={owner.importer.pending.value || owner.linkPending.value}
+          onClick={() => owner.close()}
+        >
           返回
         </ElButton>
       );

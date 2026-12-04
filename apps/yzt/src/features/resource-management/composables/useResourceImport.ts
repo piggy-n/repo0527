@@ -2,7 +2,6 @@ import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, toValue
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { ApiError } from '@/shared/http/errors';
-import type { ResourceDetail } from '../api';
 import { useResourceImportMutation } from '../queries';
 
 /** 只校验扩展名和空文件；大小、表头和图层匹配交给后端，等拿到契约再定 */
@@ -31,12 +30,17 @@ function failureMessage(cause: unknown): string {
   return UNCERTAIN_FAILURES.has(cause.kind) ? '导入结果未确认，请核对属性后重试' : cause.message;
 }
 
+export interface ImportTarget {
+  id: string;
+  year: number | null;
+}
+
 /**
  * 属性规范 Excel 的导入（服务端写操作）：不自动重试，也不随页面销毁取消；界面只显示当前会话、当前资源的结果。
  * available 为 false（查询配置编辑中、字段加载失败）时不导入
  */
 export function useResourceImport(
-  detail: MaybeRefOrGetter<ResourceDetail | undefined>,
+  detail: MaybeRefOrGetter<ImportTarget | undefined>,
   available: MaybeRefOrGetter<boolean>
 ) {
   const mutation = useResourceImportMutation();

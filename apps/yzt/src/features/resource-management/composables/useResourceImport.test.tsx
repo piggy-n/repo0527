@@ -11,7 +11,7 @@ import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { required } from '@/shared/testing/required';
 import type { ResourceRecord } from '../api';
 import { resourceManagementKeys } from '../queries';
-import { resourceDetailResponse } from '../test-data';
+import { resourceConfigResponse, resourceDetailResponse } from '../test-data';
 import { useQueryConfig } from './useQueryConfig';
 import { validateResourceExcel } from './useResourceImport';
 
@@ -42,14 +42,16 @@ afterAll(() => server.close());
 
 /** 单元测试只验证业务状态；原生 multipart 文件内容在产物浏览器测试断言 */
 function backend() {
-  const data = resourceDetailResponse().data;
+  const detail = resourceDetailResponse().data;
+  const configs = resourceConfigResponse().data;
   const state = { fail: false, network: false, failRead: false, hold: false, reads: 0 };
   const writes: { release: () => void; aborted: boolean }[] = [];
   server.use(
-    mock.get('/backend/resource-management/layer/struct', () => {
+    mock.get('/backend/resource-management/layer/config', () => {
       state.reads++;
-      return HttpResponse.json(state.failRead ? { code: 500, msg: '读取失败' } : { code: 200, data });
+      return HttpResponse.json(state.failRead ? { code: 500, msg: '读取失败' } : { code: 200, data: configs });
     }),
+    mock.get('/backend/resource-management/layer/struct', () => HttpResponse.json({ code: 200, data: detail })),
     mock.post('/backend/resource-management/layer/create-attribute-by-excel', async ({ request }) => {
       let release!: () => void;
       const gate = new Promise<void>(resolve => {
@@ -71,7 +73,8 @@ function backend() {
       if (state.fail) {
         return HttpResponse.json({ code: 500, msg: '模板不符合要求' });
       }
-      data.attributes[0].name = '导入后的名称';
+      const first = required(configs[0], '第一个字段');
+      first.name = '导入后的名称';
       return HttpResponse.json({ code: 200, data: { unknown: '不解释此结果' } });
     })
   );
@@ -95,7 +98,7 @@ async function host() {
     { global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]] } }
   );
   owner.open(row);
-  await vi.waitFor(() => expect(owner.detail.value?.id).toBe(row.id));
+  await vi.waitFor(() => expect(owner.fields.value).toHaveLength(2));
   return { owner, importer: owner.importer, client, session, wrapper };
 }
 
@@ -112,11 +115,16 @@ describe('Excel 导入业务', () => {
     expect(validateResourceExcel({ name: '空.xlsx', size: 0 })).toContain('为空');
   });
 
-  it('非法文件不发请求；成功重读当前详情并失效全部相关缓存，不解释未知结果', async () => {
+  it('非法文件不发请求；成功重读当前配置并失效全部相关缓存，不解释未知结果', async () => {
     const api = backend();
     const { importer, owner, client } = await host();
-    const keys = [[...resourceManagementKeys.pages(), 'cached'], resourceManagementKeys.detail('other'),
-      resourceManagementKeys.years(), ['other-feature']];
+    const keys = [
+      [...resourceManagementKeys.pages(), 'cached'],
+      resourceManagementKeys.detail('other'),
+      resourceManagementKeys.config('other'),
+      resourceManagementKeys.years(),
+      ['other-feature']
+    ];
     keys.forEach(key => client.setQueryData(key, []));
     expect(await importer.upload(new File([], '空.xlsx'))).toBe(false);
     expect(importer.message.value).toContain('为空');
@@ -124,8 +132,8 @@ describe('Excel 导入业务', () => {
     expect(await importer.upload(file())).toBe(true);
     expect(importer.stage.value).toBe('success');
     expect(importer.message.value).toBe('导入成功');
-    expect(owner.detail.value?.attributes[0]?.name).toBe('导入后的名称');
-    expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, false]);
+    expect(owner.fields.value?.[0]?.name).toBe('导入后的名称');
+    expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, true, false]);
   });
 
   it('立即防重复，导入中不能改配置、改名、返回或换资源；改名保存中不能导入', async () => {
@@ -155,8 +163,8 @@ describe('Excel 导入业务', () => {
     await expectBlocked(importer.upload(file()));
     expect(owner.close()).toBe(false);
     expect(owner.allowLeave()).toBe(false);
-    owner.setEnabled('BSM', false);
-    expect(owner.rows.value[0]?.config.enabled).toBe(true);
+    expect(await owner.toggleEnabled('attr-1')).toBeNull();
+    expect(owner.rows.value[0]?.enabled).toBe(true);
     expect(await owner.renameField('TBMC', '别的名称')).toBeNull();
     expect(renames).toBe(1);
     owner.open({ ...row, id: 'other' });

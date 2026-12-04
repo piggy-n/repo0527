@@ -1,8 +1,20 @@
 import { MxSection, MxTitle } from '@mx/ui';
-import { ElButton, ElDialog, ElRadio, ElTable, ElTableColumn, ElTree, type TreeInstance } from 'element-plus';
+import {
+  ElAlert,
+  ElButton,
+  ElDialog,
+  ElMessage,
+  ElRadio,
+  ElTable,
+  ElTableColumn,
+  ElTree,
+  type TreeInstance
+} from 'element-plus';
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { dictionaryItemTree } from '@/shared/dictionary/item-tree';
-import { useDictionaryStore } from '@/shared/dictionary/store';
+import { useDictionaryItemsQuery, useDictionaryTreeQuery } from '@/shared/dictionary/queries';
+import { findDictionary } from '@/shared/dictionary/tree';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
 import type { useQueryConfig } from '../composables/useQueryConfig';
@@ -17,8 +29,8 @@ interface PickNode {
 }
 
 /**
- * 给字段关联字典：左边单选字典，右边预览它的字典项；确认后立即生效（useQueryConfig 的 finishLink）。
- * 下拉控件、或改成下拉时弹出的，没有"解除关联"（下拉必须有字典）
+ * 给字段关联字典：弹窗打开时按需读取分类树与字典项预览；所有已关联字段均可点"解除关联"。
+ * 确认或解除后调用后端 bind-dict 接口，由后端同步更新控件类型与字典名称
  */
 export const DictionaryPickDialog = defineComponent({
   name: 'DictionaryPickDialog',
@@ -26,13 +38,21 @@ export const DictionaryPickDialog = defineComponent({
     owner: { type: Object as PropType<ReturnType<typeof useQueryConfig>>, required: true }
   },
   setup(props) {
-    const store = useDictionaryStore();
     const tree = ref<TreeInstance>();
-    // 弹窗里选中的字典，确认前不影响草稿
     const chosen = ref<string | null>(null);
+    const open = computed(() => props.owner.linking.value !== null);
     const row = computed(() => props.owner.linkingRow.value);
+
+    // 弹窗打开时才读取分类树与字典项，关闭时不发请求
+    const treeQuery = useDictionaryTreeQuery(undefined, open);
+    const categories = computed(() => treeQuery.data.value ?? []);
+    const itemsQuery = useDictionaryItemsQuery(() => (open.value ? chosen.value : null));
+    const showTreeLoading = useDelayedFlag(() => treeQuery.isLoading.value);
+    const showItemsLoading = useDelayedFlag(() => itemsQuery.isLoading.value);
+    const showSubmitting = useDelayedFlag(() => props.owner.linkPending.value);
+
     const nodes = computed<PickNode[]>(() =>
-      store.categories.map(category => ({
+      categories.value.map(category => ({
         id: category.id,
         name: category.name,
         kind: 'category',
@@ -43,23 +63,26 @@ export const DictionaryPickDialog = defineComponent({
         }))
       }))
     );
-    const preview = computed(() => (chosen.value ? store.findDictionary(chosen.value)?.dictionary : undefined));
+    const preview = computed(() => (chosen.value ? findDictionary(categories.value, chosen.value)?.dictionary : undefined));
+    const previewItems = computed(() =>
+      itemsQuery.data.value?.categoryId === chosen.value ? itemsQuery.data.value.items : []
+    );
     // 预览按级缩进、全部展开（只读，不记收起）
-    const previewRows = computed(() => dictionaryItemTree(preview.value?.items ?? []));
+    const previewRows = computed(() => dictionaryItemTree(previewItems.value));
     const title = computed(() => `${row.value?.name || row.value?.code || ''}关联字典`);
 
-    // 打开时选中当前关联的字典
+    // 打开时预选当前关联的字典
     watch(
       () => props.owner.linking.value,
       linking => {
         if (linking !== null) {
-          chosen.value = row.value?.dictionary?.id ?? null;
+          chosen.value = row.value?.dictionaryId ?? null;
         }
       }
     );
 
     function choose(node: PickNode) {
-      if (node.kind === 'dictionary') {
+      if (node.kind === 'dictionary' && !props.owner.linkPending.value) {
         chosen.value = node.id;
       }
     }
@@ -70,6 +93,12 @@ export const DictionaryPickDialog = defineComponent({
       const checked = root instanceof HTMLElement ? root.querySelector('.el-radio.is-checked') : null;
       if (checked instanceof HTMLElement) {
         revealInScroll(checked);
+      }
+    }
+
+    async function confirm(dictionaryId: string | null) {
+      if (await props.owner.finishLink(dictionaryId)) {
+        ElMessage.success(dictionaryId === null ? '已解除关联' : '已关联字典');
       }
     }
 
@@ -89,6 +118,7 @@ export const DictionaryPickDialog = defineComponent({
           class={styles.radio}
           modelValue={chosen.value ?? ''}
           value={data.id}
+          disabled={props.owner.linkPending.value}
           onUpdate:modelValue={() => choose(data)}
         >
           <span title={data.name}>{data.name}</span>
@@ -96,86 +126,149 @@ export const DictionaryPickDialog = defineComponent({
       );
     }
 
+    function renderTreeArea() {
+      if (treeQuery.isError.value && nodes.value.length === 0) {
+        return (
+          <ElAlert class={styles.notice} type="error" closable={false}>
+            字典加载失败
+            <ElButton link type="primary" onClick={() => void treeQuery.refetch()}>
+              重试
+            </ElButton>
+          </ElAlert>
+        );
+      }
+      if (nodes.value.length > 0) {
+        return (
+          <>
+            {treeQuery.isError.value && (
+              <ElAlert class={styles.notice} type="error" closable={false}>
+                字典刷新失败，当前显示上次结果
+                <ElButton link type="primary" onClick={() => void treeQuery.refetch()}>
+                  重试
+                </ElButton>
+              </ElAlert>
+            )}
+            <ElTree
+              key="tree"
+              ref={tree}
+              class={styles.tree}
+              data={nodes.value}
+              props={{ label: 'name', children: 'children' }}
+              nodeKey="id"
+              defaultExpandAll
+              onNode-click={choose}
+            >
+              {{ default: renderNode }}
+            </ElTree>
+          </>
+        );
+      }
+      return (
+        <p key="empty" class={styles.state}>
+          {showTreeLoading.value ? '正在加载字典…' : treeQuery.isLoading.value ? '' : '暂无字典'}
+        </p>
+      );
+    }
+
+    function renderPreviewEmpty() {
+      if (!preview.value) {
+        return '请选择字典';
+      }
+      if (showItemsLoading.value) {
+        return '正在加载字典项…';
+      }
+      return itemsQuery.isLoading.value ? '' : '暂无字典项';
+    }
+
     function renderBody() {
       return (
-        <div class={styles.body}>
-          <MxSection class={styles.box} title="字典分类">
-            {nodes.value.length > 0 ? (
-              <ElTree
-                key="tree"
-                ref={tree}
-                class={styles.tree}
-                data={nodes.value}
-                props={{ label: 'name', children: 'children' }}
-                nodeKey="id"
+        <>
+          {props.owner.linkError.value && (
+            <ElAlert class={styles.notice} type="error" closable={false} title={props.owner.linkError.value} />
+          )}
+          <div class={styles.body}>
+            <MxSection class={styles.box} title="字典分类">
+              {renderTreeArea()}
+            </MxSection>
+            <MxSection class={styles.box} title="字典项预览">
+              {itemsQuery.isError.value && (
+                <ElAlert class={styles.notice} type="error" closable={false}>
+                  字典项加载失败
+                  <ElButton link type="primary" onClick={() => void itemsQuery.refetch()}>
+                    重试
+                  </ElButton>
+                </ElAlert>
+              )}
+              <ElTable
+                class={styles.table}
+                height="100%"
+                data={previewRows.value}
+                rowKey="id"
+                indent={24}
                 defaultExpandAll
-                onNode-click={choose}
+                emptyText={renderPreviewEmpty()}
               >
-                {{ default: renderNode }}
-              </ElTree>
-            ) : (
-              <p key="empty" class={styles.state}>
-                暂无字典
-              </p>
-            )}
-          </MxSection>
-          <MxSection class={styles.box} title="字典项预览">
-            <ElTable
-              class={styles.table}
-              height="100%"
-              data={previewRows.value}
-              rowKey="id"
-              indent={24}
-              defaultExpandAll
-              emptyText={preview.value ? '暂无字典项' : '请选择字典'}
-            >
-              <ElTableColumn prop="name" label="字典项名称" minWidth="140" showOverflowTooltip />
-              <ElTableColumn prop="code" label="字典项代码" minWidth="110" showOverflowTooltip />
-              <ElTableColumn prop="remark" label="备注" minWidth="140" showOverflowTooltip />
-            </ElTable>
-          </MxSection>
-        </div>
+                <ElTableColumn prop="name" label="字典项名称" minWidth="140" showOverflowTooltip />
+                <ElTableColumn prop="code" label="字典项代码" minWidth="110" showOverflowTooltip />
+                <ElTableColumn prop="remark" label="备注" minWidth="140" showOverflowTooltip />
+              </ElTable>
+            </MxSection>
+          </div>
+        </>
       );
     }
 
     function renderFooter() {
       const { owner } = props;
+      const pending = owner.linkPending.value;
       return (
         <div class={styles.footer}>
-          {props.owner.canUnlink.value && (
-            <ElButton class={styles.unlink} onClick={() => owner.finishLink(null)}>
+          {owner.canUnlink.value && (
+            <ElButton class={styles.unlink} disabled={pending} onClick={() => void confirm(null)}>
               解除关联
             </ElButton>
           )}
-          <ElButton onClick={() => owner.finishLink()}>取消</ElButton>
-          <ElButton type="primary" disabled={!preview.value} onClick={() => owner.finishLink(preview.value?.id)}>
+          <ElButton disabled={pending} onClick={owner.cancelLink}>
+            取消
+          </ElButton>
+          <ElButton
+            type="primary"
+            disabled={!preview.value || pending}
+            loading={showSubmitting.value}
+            onClick={() => preview.value && void confirm(preview.value.id)}
+          >
             确定关联
           </ElButton>
         </div>
       );
     }
 
-    return () => (
-      <ElDialog
-        class={[styles.dialog, 'dialog-panel-header']}
-        modelValue={props.owner.linking.value !== null}
-        title={title.value}
-        appendToBody
-        destroyOnClose
-        closeOnClickModal={false}
-        onOpened={revealChosen}
-        onUpdate:modelValue={(open: boolean) => {
-          if (!open) {
-            props.owner.finishLink();
-          }
-        }}
-      >
-        {{
-          header: () => <MxTitle level="panel">{title.value}</MxTitle>,
-          default: renderBody,
-          footer: renderFooter
-        }}
-      </ElDialog>
-    );
+    return () => {
+      const pending = props.owner.linkPending.value;
+      return (
+        <ElDialog
+          class={[styles.dialog, 'dialog-panel-header']}
+          modelValue={open.value}
+          title={title.value}
+          appendToBody
+          destroyOnClose
+          closeOnClickModal={false}
+          closeOnPressEscape={!pending}
+          showClose={!pending}
+          onOpened={revealChosen}
+          onUpdate:modelValue={(visible: boolean) => {
+            if (!visible) {
+              props.owner.cancelLink();
+            }
+          }}
+        >
+          {{
+            header: () => <MxTitle level="panel">{title.value}</MxTitle>,
+            default: renderBody,
+            footer: renderFooter
+          }}
+        </ElDialog>
+      );
+    };
   }
 });

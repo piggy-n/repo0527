@@ -1,6 +1,6 @@
 # 字典与查询配置
 
-系统管理的"字典项管理"维护字典，资源管理的"查询配置"给资源字段选控件类型、启停并关联字典。2026-11-29 按需求说明和设计图实现；后端还没有接口，用户决定先只做界面，数据放在前端内存里。
+系统管理的"字典项管理"维护字典，资源管理的"查询配置"给资源字段管理启停、字段名称并关联字典。2026-11-29 先以内存版落地界面；2026-12-03 完成后端接口对接，移除前端内存 store。
 
 ## 用户决定（2026-11-29）
 
@@ -50,28 +50,49 @@
 | 字典项操作列"+ 子项" | "添加子项" | 需求说明（2026-12-01） |
 | 三级字典项的名称灰色斜体 | 灰色（辅助文字色），不斜体 | 中文字体没有斜体，浏览器只能硬斜；第一版用正文色，用户要求和二级区分后改成灰色 |
 
+## 接口对接（2026-12-03）
+
+按真实后端（`192.168.1.180:18010`）探查和约定完成联调代码接入，移除 `shared/dictionary/store.ts` 与 `features/resource-management/store.ts` 的 `useQueryConfigStore`：
+
+- **资源查询配置**（三个接口均已实测通过）：
+  - `GET /resource-management/layer/config?id=`：返回字段列表（含 `attrId`、`name`、`code`、`fieldType`、`enable`、`dict`、`control`、`dictName`）；未关联时 `dict` 可能为 `null`、空串或空格，前端按 `trim()` 归一化为 `null`
+  - `POST /resource-management/layer/config/update-status`：后端按 `@RequestParam` 读取（JSON 正文报 `请求参数缺失:attrId`），前端以 `application/x-www-form-urlencoded` 表单正文提交 `attrId` 与 `status: 'true' | 'false'`
+  - `POST /resource-management/layer/config/bind-dict`：query 传 `attrId` 与 `dict`（取消关联传 `dict=''`）；后端关联时自动把 `control` 切为 `SELECT` 并写回 `dictName`，取消关联时自动恢复原控件（如 `INPUT`）
+  - 控件类型列（用户 2026-12-03 确认）：改为只读文本展示，按后端 `control` 枚举映射：`SELECT` → 选择框、`INPUT` → 输入框、`AREA` → 面积型、`DATE` → 日期型；不再由前端下拉修改
+  - 解除关联（用户 2026-12-03 确认）：所有已关联字典的字段（含 `SELECT`）均可在关联弹窗点击"解除关联"；查询配置表格直接展示后端 `dictName`，只在打开关联弹窗时按需读取分类树与字典项预览
+- **字典与字典项管理**（8 个接口 2026-12-03 均已实测通过）：
+  - 分类/字典：`GET /zd-category/tree`（可选 query `keyword`，返回 `id`、`name`、`parentId`、`parentName`、`sort`、`count`、`children`）、`POST /zd-category/add`（JSON `{ name, parentId }`，同级重名报 40000）、`POST /zd-category/edit`（JSON `{ id, name, parentId }`）、`POST /zd-category/delete`（query `?id=`）
+  - 字典项：`GET /type/item/list`（query `?categoryId=`，平铺返回 `id`、`categoryId`、`mc`、`dm`、`xh`、`jb`、`jbLabel`、`bz`、`pdm`、`sfjy`）、`POST /type/item/add`（JSON `{ categoryId, mc, dm, xh, bz, pdm }`，同字典重码报 40000）、`POST /type/item/edit`（JSON 含 `id` 及同新增字段）、`POST /type/item/delete`（query `?id=`）
+  - 字典项按后端 `pdm`（上级字典项代码 `dm`，一级为 `null`）平铺返回，列表按 `xh` 升序稳定排序，由 `item-tree.ts` 组装为最多三级树形表格
+  - 实测 `/zd-category/tree` 的 `count` 即使存在字典项也返回 `null`，左侧导航行尾不显示项数胶囊；右栏标题的"分类 · N 项"取自 `/type/item/list` 真实列表条数
+  - **非级联删除约束**（实测确认）：有下级字典的分类后端返回 `请先删除子分类`（前端在分类行尾隐藏删除按钮，同资源目录树）；有字典项的字典后端返回 `该分类下存在字典项，无法删除`（点击删除时透传提示）；有子项的字典项后端返回 `请先删除子项`（前端在表格行置灰"删除"，保持三按钮对齐，并在修改弹窗锁定父项 `dm`，防止后端未级联更新子项 `pdm` 导致子项从列表消失）
+  - 分类树加载失败时，错误提示与"重试"固定显示在面板顶部（不居中、不冒充空状态）
+
 ## 分层
 
 ```
-shared/dictionary/store.ts                    useDictionaryStore：分类、字典、字典项和校验；资源管理和系统管理共用
-shared/dictionary/item-tree.ts                字典项按上级组成树（树形表格的行）、级别、一项连同下级；最多三级
+shared/dictionary/
+├─ api.ts                                     字典分类、字典与字典项的 8 个接口及 zod 校验
+├─ queries.ts                                 Vue Query 缓存键、查询与写操作（含会话核对）
+├─ tree.ts                                    分类树查找、首个字典、重名/重码校验纯函数
+└─ item-tree.ts                               按 pdm（上级代码）组装树形表格行、算级别与子树集合；最多三级
 features/dictionary/
-├─ composables/useDictionaryEditor.ts         分类、字典的新增与重命名（名称弹窗）
-├─ composables/useDictionaryItemForm.ts       字典项的新增、添加子项与修改（表单弹窗）
-└─ components/DictionaryNav.tsx               导航列：搜索、新增分类、分类 → 字典两级树、删除确认
+├─ composables/useDictionaryEditor.ts         分类、字典的新增与重命名（名称弹窗，直连后端）
+├─ composables/useDictionaryItemForm.ts       字典项的新增、添加子项与修改（表单弹窗，直连后端）
+└─ components/DictionaryNav.tsx               导航列：后端搜索、新增分类、分类 → 字典两级树、删除确认
    components/DictionaryNameDialog.tsx        分类、字典的名称弹窗（新增字典时有所属分类）
    components/DictionaryItems.tsx             右栏：字典标题、新增字典项、字典项树形表格、表单弹窗
 pages/system-management/DictionarySection.tsx 字典项管理栏目：一张面板、两栏或单栏、选中的字典（查询参数 dict）
 features/resource-management/
-├─ query-config.ts                            控件类型、默认配置、哪些控件要关联字典
-├─ store.ts 的 useQueryConfigStore            按资源 ID、字段代码保存的配置
-├─ composables/useQueryConfig.ts              查询配置的拥有者：字段、即时写入的配置、关联字典、字段名称的改名队列、属性规范的导入
-└─ components/QueryConfigPanel.tsx            查询配置面板（每行即时生效）
+├─ query-config.ts                            控件类型枚举（SELECT/INPUT/AREA/DATE）与中文标签
+├─ api.ts / queries.ts                        layer/config、update-status、bind-dict 及改名/导入的缓存同步
+├─ composables/useQueryConfig.ts              查询配置的拥有者：字段配置、并发启停、关联/解绑字典、改名队列、属性规范导入
+└─ components/QueryConfigPanel.tsx            查询配置面板（每行即时生效，控件列只读）
    components/FieldNameCell.tsx               字段名称：编辑按钮、行内输入框
-   components/DictionaryPickDialog.tsx        关联字典的弹窗：左边单选字典，右边预览字典项
+   components/DictionaryPickDialog.tsx        关联字典弹窗：打开时按需加载字典树与预览，所有已关联字段均可解除关联
 ```
 
-字典 store 放在 shared：查询配置要读字典名称、关联弹窗要列出字典，features 之间不能互相导入。
+字典接口与查询层放在 `shared/dictionary`：系统管理维护字典，资源管理关联弹窗读取字典树和预览，features 之间不能互相导入。
 
 ## 字典
 
@@ -90,15 +111,13 @@ features/resource-management/
 ## 查询配置
 
 - 资源列表操作列：查看、查询配置、数据下载（原"下载"）
-- 字段来自资源详情的 `attributes`（`GET /resource-management/layer/struct`，和"查看"共用查询缓存）；配置按字段代码对应
-- 没配置过的字段：字段类型含 date 或 time（不分大小写）的用日期，其余用输入框；默认启用、不关联
-- 没有全局的编辑和保存，每行即时生效（用户 2026-12-02，见 [resource-management.md](resource-management.md) 文末）：字段名称行内改、写后端；控件类型、启用、关联字典直接改、写内存
-- 关联字典：每行一直有关联按钮，弹窗打开时选中当前关联的字典并滚到看得见，"确定关联"立即生效；"解除关联"只在已关联、控件不是下拉时出现；改成下拉而还没关联字典时先弹出关联，选定才生效；关联的字典后来被删除时按未关联显示，下拉控件的"未关联"用警告色
-- 头部：只有"返回"
-- 导入：表格上方的区块标题"属性结构描述表"旁边，改名保存中不能导入，导入中不能离开和修改（2026-11-30 从查看迁来）
-- "配置字典项"：去系统管理的字典项管理，已关联时带上 `dict` 选中那个字典，未关联时只进入字典项管理；导入中不能去
+- 字段与配置来自 `GET /resource-management/layer/config?id=`（不再从 `layer/struct` 拼接内存配置）；按 `attrId` 标识每一行
+- 没有全局的编辑和保存，每行即时生效：控件类型由后端只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），字段名称行内改（按需读 `layer/struct` 后走 `PUT layer/edit-struct` 整表提交），启用状态调 `POST layer/config/update-status`（按 `attrId` 防重、不同字段可并发），关联/解除关联字典调 `POST layer/config/bind-dict`
+- 关联字典：每行一直有关联按钮，弹窗打开时才读取 `/zd-category/tree` 和选中字典的 `/type/item/list`，预选当前关联的字典并滚到看得见；所有已关联字段均可点击"解除关联"；提交后刷新 `layer/config`，控件类型与 `dictName` 以后端返回为准；控件是 `SELECT` 但未关联时"未关联"标签用警告色
+- 头部：只有"返回"；导入中或关联提交中不能离开
+- 导入：表格上方的区块标题"属性结构描述表"旁边，改名、关联保存中或字段加载失败时不能导入，导入中不能离开和修改；导入成功后刷新 `layer/config`、`layer/struct`、列表与年份
+- "配置字典项"：去系统管理的字典项管理，已关联时带上 `dict` 选中那个字典，未关联时只进入字典项管理；导入中不能去。跳转前通过 `useResourceReturnStore` 暂存资源管理的目录选中、筛选、分页和当前查询配置目标，字典项管理面板标题右侧展示「返回查询配置」按钮；在字典项管理内切换字典时保持可见，点击后返回原资源的查询配置页并完整恢复上下文；若未点击返回而离开字典项管理或切换会话则自动清空来源
 
 ## 待办
 
-- 后端接口：字典分类、字典、字典项的增删改查，查询配置的读取和保存；有了以后 store 换成查询和写操作（`api.ts`、`queries.ts`），字典被删除时查询配置的处理按后端定
-- 数据查询的属性条件还是 `features/data-query/layer-fields.ts` 里写死的字段；查询配置有后端以后再决定是否改由它驱动（控件类型已经对齐）
+- 数据查询的属性条件还是 `features/data-query/layer-fields.ts` 里写死的字段；后续按需决定是否改由 `layer/config` 驱动

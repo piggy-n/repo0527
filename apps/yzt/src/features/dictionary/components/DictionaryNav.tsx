@@ -1,6 +1,6 @@
 import { Plus, Search } from '@element-plus/icons-vue';
 import { useEventListener } from '@vueuse/core';
-import { ElButton, ElInput, ElMessage, ElMessageBox, ElTree, type TreeInstance } from 'element-plus';
+import { ElAlert, ElButton, ElInput, ElMessage, ElMessageBox, ElTree, type TreeInstance } from 'element-plus';
 import {
   computed,
   defineComponent,
@@ -13,18 +13,21 @@ import {
   type VNodeChild,
   watch
 } from 'vue';
-import { useDictionaryStore } from '@/shared/dictionary/store';
+import { useSessionGuard } from '@/shared/auth/session-guard';
+import type { DictionaryCategory } from '@/shared/dictionary/api';
+import { useDeleteDictionaryNodeMutation, useDictionaryTreeQuery } from '@/shared/dictionary/queries';
+import { findDictionary } from '@/shared/dictionary/tree';
+import { ApiError } from '@/shared/http/errors';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
 import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { useDictionaryEditor } from '../composables/useDictionaryEditor';
 import styles from './Dictionary.module.scss';
 
-/** 导航树的节点：分类下面是字典，字典是末级，带字典项的个数 */
+/** 导航树的节点：分类下面是字典，字典是末级 */
 interface NavNode {
   id: string;
   name: string;
   kind: 'category' | 'dictionary';
-  count?: number;
   children?: NavNode[];
 }
 
@@ -78,12 +81,13 @@ function nodeElement(root: unknown, id: string): HTMLElement | undefined {
 }
 
 /**
- * 字典项管理左侧的导航：搜索、新增分类、分类 → 字典两级树。分类行悬停出现新增字典、重命名、删除；
- * 字典行尾是字典项个数，悬停换成重命名、删除。点字典选中，点分类只展开收起；选中由外面持有（selected）
+ * 字典项管理左侧的导航：搜索（直连后端 /zd-category/tree?keyword=）、新增分类、分类 → 字典两级树。
+ * 点字典选中，点分类只展开收起；选中由外面持有（selected）
  */
 export const DictionaryNav = defineComponent({
   name: 'DictionaryNav',
   props: {
+    categories: { type: Array as PropType<readonly DictionaryCategory[]>, required: true },
     owner: { type: Object as PropType<ReturnType<typeof useDictionaryEditor>>, required: true },
     selected: { type: String as PropType<string | null>, default: null }
   },
@@ -95,38 +99,35 @@ export const DictionaryNav = defineComponent({
   // after：树下面的内容（单栏、一个字典都没有时放"暂无字典"和新增字典）
   slots: Object as SlotsType<{ after?: () => VNodeChild }>,
   setup(props, { emit, expose, slots }) {
-    const store = useDictionaryStore();
+    const sessionGuard = useSessionGuard();
+    const deleteMutation = useDeleteDictionaryNodeMutation();
     const tree = ref<TreeInstance>();
     const scroll = ref<HTMLElement>();
     const query = ref('');
+    const removing = ref(false);
     // 在 Element 的树之前接住树行上的按键
     useEventListener(scroll, 'keydown', onTreeKeydown, { capture: true });
-    const keyword = computed(() => query.value.trim().toLowerCase());
+    const keyword = computed(() => query.value.trim());
+    // 非空搜索词走后端 /zd-category/tree?keyword=；为空时直接用全量分类树
+    const searchQuery = useDictionaryTreeQuery(keyword, () => keyword.value !== '');
     // 收起的分类：不搜索时一份；搜索时另记一份，换关键字或清空时丢掉，清空后恢复搜索前的展开
     const collapsed = reactive(new Set<string>());
     const searchCollapsed = reactive(new Set<string>());
     watch(keyword, () => searchCollapsed.clear());
 
-    // 匹配字典名或分类名；命中分类名时列出它的全部字典
-    const nodes = computed<NavNode[]>(() => {
-      const word = keyword.value;
-      return store.categories.flatMap(category => {
-        const categoryHit = word !== '' && category.name.toLowerCase().includes(word);
-        const dictionaries = category.dictionaries.filter(
-          dictionary => word === '' || categoryHit || dictionary.name.toLowerCase().includes(word)
-        );
-        if (word !== '' && !categoryHit && dictionaries.length === 0) {
-          return [];
-        }
-        const children = dictionaries.map<NavNode>(dictionary => ({
+    const activeCategories = computed(() => (keyword.value ? (searchQuery.data.value ?? []) : props.categories));
+    const nodes = computed<NavNode[]>(() =>
+      activeCategories.value.map(category => ({
+        id: category.id,
+        name: category.name,
+        kind: 'category' as const,
+        children: category.dictionaries.map<NavNode>(dictionary => ({
           id: dictionary.id,
           name: dictionary.name,
-          kind: 'dictionary',
-          count: dictionary.items.length
-        }));
-        return [{ id: category.id, name: category.name, kind: 'category' as const, children }];
-      });
-    });
+          kind: 'dictionary'
+        }))
+      }))
+    );
     const expandedKeys = computed(() =>
       nodes.value
         .filter(node => (keyword.value ? !searchCollapsed.has(node.id) : !collapsed.has(node.id)))
@@ -156,7 +157,7 @@ export const DictionaryNav = defineComponent({
 
     /** 展开所在分类（搜索时那份收起记录也去掉），只滚动导航自己的滚动区让它露出来；不动搜索 */
     async function show(id: string) {
-      const location = store.findDictionary(id);
+      const location = findDictionary(props.categories, id);
       if (location) {
         collapsed.delete(location.category.id);
         searchCollapsed.delete(location.category.id);
@@ -171,7 +172,7 @@ export const DictionaryNav = defineComponent({
 
     /** 让新增的字典或分类露出来：被搜索滤掉时先清空搜索 */
     function reveal(id: string) {
-      const hidden = store.findDictionary(id) ? !visible(id) : !nodes.value.some(node => node.id === id);
+      const hidden = findDictionary(props.categories, id) ? !visible(id) : !nodes.value.some(node => node.id === id);
       if (hidden) {
         query.value = '';
       }
@@ -226,24 +227,25 @@ export const DictionaryNav = defineComponent({
     }
 
     async function removeCategory(id: string) {
-      const category = store.categories.find(entry => entry.id === id);
-      if (confirmingRemoval || !category) {
+      const category = props.categories.find(entry => entry.id === id);
+      if (confirmingRemoval || removing.value || !category || category.dictionaries.length > 0) {
         return;
       }
-      const count = category.dictionaries.length;
-      const message =
-        count > 0
-          ? `确定删除分类「${category.name}」吗？其中的 ${count} 个字典和它们的字典项会一起删除，删除后不能恢复。`
-          : `确定删除分类「${category.name}」吗？删除后不能恢复。`;
-      if (!(await confirmRemoval('删除分类', message))) {
+      const token = sessionGuard.capture();
+      const message = `确定删除分类「${category.name}」吗？删除后不能恢复。`;
+      if (!(await confirmRemoval('删除分类', message)) || !sessionGuard.isCurrent(token)) {
         return;
       }
       const selected = props.selected;
-      const hadSelected = selected !== null && store.findDictionary(selected)?.category.id === id;
-      // 删完焦点落到后一个分类，没有就前一个，不随删除按钮一起消失
-      const index = store.categories.findIndex(entry => entry.id === id);
-      const next = store.categories[index + 1] ?? store.categories[index - 1];
-      if (store.removeCategory(id)) {
+      const hadSelected = selected !== null && findDictionary(props.categories, selected)?.category.id === id;
+      const index = props.categories.findIndex(entry => entry.id === id);
+      const next = props.categories[index + 1] ?? props.categories[index - 1];
+      removing.value = true;
+      try {
+        await deleteMutation.mutateAsync({ id, token });
+        if (unmounted || !sessionGuard.isCurrent(token)) {
+          return;
+        }
         collapsed.delete(id);
         ElMessage.success('分类已删除');
         if (hadSelected) {
@@ -252,36 +254,59 @@ export const DictionaryNav = defineComponent({
         if (next) {
           void focusRow(next.id);
         }
+      } catch (cause) {
+        if (!unmounted && sessionGuard.isCurrent(token)) {
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+        }
+      } finally {
+        if (sessionGuard.isCurrent(token)) {
+          removing.value = false;
+        }
       }
     }
 
     async function removeDictionary(id: string) {
-      const before = store.findDictionary(id);
-      if (confirmingRemoval || !before) {
+      const before = findDictionary(props.categories, id);
+      if (confirmingRemoval || removing.value || !before) {
         return;
       }
-      const count = before.dictionary.items.length;
-      const message =
-        count > 0
-          ? `确定删除字典「${before.dictionary.name}」吗？其中的 ${count} 个字典项会一起删除，删除后不能恢复。`
-          : `确定删除字典「${before.dictionary.name}」吗？删除后不能恢复。`;
-      if (!(await confirmRemoval('删除字典', message))) {
+      const token = sessionGuard.capture();
+      // 后端删除字典不级联：若下有字典项会返回「该分类下存在字典项，无法删除」，在下方错误提示展示
+      const message = `确定删除字典「${before.dictionary.name}」吗？删除后不能恢复。`;
+      if (!(await confirmRemoval('删除字典', message)) || !sessionGuard.isCurrent(token)) {
         return;
       }
-      // 等确认的时候字典可能变了，按现在的顺序找相邻的
-      const location = store.findDictionary(id);
+      const location = findDictionary(props.categories, id);
       const siblings = location?.category.dictionaries ?? [];
       const index = siblings.findIndex(dictionary => dictionary.id === id);
       const neighbor = siblings[index + 1] ?? siblings[index - 1];
-      if (store.removeDictionary(id)) {
-        ElMessage.success('字典已删除');
-        if (id === props.selected) {
-          emit('removed', id, neighbor?.id ?? null);
+      const wasSelected = id === props.selected;
+      removing.value = true;
+      try {
+        await deleteMutation.mutateAsync({
+          id,
+          token,
+          onWritten: () => {
+            if (!unmounted && wasSelected) {
+              emit('removed', id, neighbor?.id ?? null);
+            }
+          }
+        });
+        if (unmounted || !sessionGuard.isCurrent(token)) {
+          return;
         }
-        // 焦点落到相邻的字典（被搜索滤掉时落到所在分类），不随删除按钮一起消失
+        ElMessage.success('字典已删除');
         const focus = neighbor && visible(neighbor.id) ? neighbor.id : location?.category.id;
         if (focus) {
           void focusRow(focus);
+        }
+      } catch (cause) {
+        if (!unmounted && sessionGuard.isCurrent(token)) {
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+        }
+      } finally {
+        if (sessionGuard.isCurrent(token)) {
+          removing.value = false;
         }
       }
     }
@@ -295,9 +320,10 @@ export const DictionaryNav = defineComponent({
     }
 
     function renderNode({ data }: { data: NavNode }) {
+      const disabled = removing.value || props.owner.pending.value;
       if (data.kind === 'dictionary') {
         return (
-          <TreeRow name={data.name} count={data.count}>
+          <TreeRow name={data.name}>
             {{
               actions: () => [
                 <TreeAction
@@ -305,6 +331,7 @@ export const DictionaryNav = defineComponent({
                   icon="tree-node-edit"
                   label="重命名"
                   ariaLabel={`重命名${data.name}`}
+                  disabled={disabled}
                   onClick={() => props.owner.open('rename-dictionary', data.id)}
                 />,
                 <TreeAction
@@ -313,6 +340,7 @@ export const DictionaryNav = defineComponent({
                   label="删除"
                   ariaLabel={`删除${data.name}`}
                   danger
+                  disabled={disabled}
                   onClick={() => void removeDictionary(data.id)}
                 />
               ]
@@ -320,6 +348,8 @@ export const DictionaryNav = defineComponent({
           </TreeRow>
         );
       }
+      // 后端不级联删除分类（有子分类报「请先删除子分类」），有下级字典时不显示删除按钮，同资源目录树
+      const hasChildren = (props.categories.find(entry => entry.id === data.id)?.dictionaries.length ?? 0) > 0;
       return (
         <TreeRow name={data.name} icon="menu-dictionary">
           {{
@@ -329,6 +359,7 @@ export const DictionaryNav = defineComponent({
                 icon="tree-node-add"
                 label="新增字典"
                 ariaLabel={`在${data.name}新增字典`}
+                disabled={disabled}
                 onClick={() => props.owner.open('add-dictionary', data.id)}
               />,
               <TreeAction
@@ -336,16 +367,20 @@ export const DictionaryNav = defineComponent({
                 icon="tree-node-edit"
                 label="重命名"
                 ariaLabel={`重命名${data.name}`}
+                disabled={disabled}
                 onClick={() => props.owner.open('rename-category', data.id)}
               />,
-              <TreeAction
-                key="remove"
-                icon="trash"
-                label="删除"
-                ariaLabel={`删除${data.name}`}
-                danger
-                onClick={() => void removeCategory(data.id)}
-              />
+              !hasChildren && (
+                <TreeAction
+                  key="remove"
+                  icon="trash"
+                  label="删除"
+                  ariaLabel={`删除${data.name}`}
+                  danger
+                  disabled={disabled}
+                  onClick={() => void removeCategory(data.id)}
+                />
+              )
             ]
           }}
         </TreeRow>
@@ -365,10 +400,23 @@ export const DictionaryNav = defineComponent({
             clearable
             aria-label="搜索字典"
           />
-          <ElButton type="primary" icon={Plus} onClick={() => props.owner.open('add-category')}>
+          <ElButton
+            type="primary"
+            icon={Plus}
+            disabled={removing.value || props.owner.pending.value}
+            onClick={() => props.owner.open('add-category')}
+          >
             新增分类
           </ElButton>
         </div>
+        {keyword.value !== '' && searchQuery.isError.value && (
+          <ElAlert class={styles.notice} type="error" closable={false}>
+            搜索失败
+            <ElButton link type="primary" onClick={() => void searchQuery.refetch()}>
+              重试
+            </ElButton>
+          </ElAlert>
+        )}
         <div ref={scroll} class={styles.navScroll}>
           {nodes.value.length > 0 ? [
             <ElTree

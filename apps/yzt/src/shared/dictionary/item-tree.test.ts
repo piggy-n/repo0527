@@ -1,19 +1,26 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import type { DictionaryItem } from './api';
 import { dictionaryItemBranch, dictionaryItemLevel, type DictionaryItemNode, dictionaryItemTree } from './item-tree';
-import type { DictionaryItem } from './store';
 
-const item = (id: string, parentId: string | null = null): DictionaryItem => ({
+const item = (id: string, code: string, parentCode: string | null = null): DictionaryItem => ({
   id,
-  parentId,
+  categoryId: 'dict-1',
+  parentCode,
   name: id,
-  code: id,
+  code,
   sort: 1,
   remark: ''
 });
 
-// 耕地[水田、水浇地[渠灌地]]、林地
-const items = [item('耕地'), item('水田', '耕地'), item('林地'), item('水浇地', '耕地'), item('渠灌地', '水浇地')];
+// 耕地(01)[水田(0101)、水浇地(0102)[渠灌地(010201)]]、林地(03)
+const items = [
+  item('耕地', '01'),
+  item('水田', '0101', '01'),
+  item('林地', '03'),
+  item('水浇地', '0102', '01'),
+  item('渠灌地', '010201', '0102')
+];
 
 // 只留名称、级别和下级，看树的形状
 type Shape = [string, number, Shape[]?];
@@ -21,7 +28,7 @@ const shape = (nodes: readonly DictionaryItemNode[]): Shape[] =>
   nodes.map(node => (node.children ? [node.name, node.level, shape(node.children)] : [node.name, node.level]));
 
 describe('dictionaryItemTree', () => {
-  it('按上级组成树，同级保持原来的先后，级别从 1 开始；没有下级的行不带 children', () => {
+  it('按上级代码（pdm）组成树，同级保持原来的先后，级别从 1 开始；没有下级的行不带 children', () => {
     const tree = dictionaryItemTree(items);
 
     expect(shape(tree)).toEqual([

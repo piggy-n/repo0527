@@ -1,14 +1,16 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { ResourceDirectory } from './api';
 import {
   ancestorPath,
-  directoryNames,
+  directoryIds,
+  findAddedDirectory,
   findDirectory,
-  findDirectoryByName,
   isResourceNode,
   nextSort,
-  resourceNodes
+  resourceNodes,
+  siblingDirectories
 } from './directory-tree';
 
 // 基础库 → 土地资源 → 变更调查、城市细化监测；空数组的下级也是资源节点；顶层的三区三线没有下级
@@ -39,19 +41,47 @@ describe('资源目录树', () => {
     expect(resourceNodes(TREE).map(node => node.id)).toEqual(['change', 'urban', 'water', 'three']);
   });
 
-  it('按 ID、按名称找节点和它的上级；上级路径不含自己，顶层是空字符串', () => {
+  it('按 ID 找节点和它的上级；上级路径不含自己，顶层是空字符串', () => {
     const urban = findDirectory(TREE, 'urban');
     expect(urban?.ancestors.map(node => node.id)).toEqual(['base', 'land']);
     expect(ancestorPath(urban)).toBe('基础库 / 土地资源');
     expect(ancestorPath(findDirectory(TREE, 'three'))).toBe('');
     expect(ancestorPath(undefined)).toBe('');
     expect(findDirectory(TREE, 'missing')).toBeUndefined();
-    expect(findDirectoryByName(TREE, '变更调查')?.node.id).toBe('change');
-    expect(findDirectoryByName(TREE, '变更调查')?.ancestors.map(node => node.name)).toEqual(['基础库', '土地资源']);
   });
 
-  it('全树名称', () => {
-    expect([...directoryNames(TREE)]).toEqual(['基础库', '土地资源', '变更调查', '城市细化监测', '水资源', '三区三线']);
+  it('按父级获取同级目录，按既有 ID 集合精准定位父子重名或跨级重名的新增节点', () => {
+    expect(siblingDirectories(TREE, null).map(node => node.id)).toEqual(['base', 'three']);
+    expect(siblingDirectories(TREE, 'base').map(node => node.id)).toEqual(['land', 'water']);
+    expect(siblingDirectories(TREE, 'missing')).toEqual([]);
+
+    const before = directoryIds(TREE);
+    expect([...before]).toEqual(['base', 'land', 'change', 'urban', 'water', 'three']);
+    // 模拟在「基础库」下新增与父级同名的「基础库」，以及在「三区三线」下新增与跨级同名的「水资源」
+    const base = required(TREE[0], '基础库');
+    const three = required(TREE[1], '三区三线');
+    const after: ResourceDirectory[] = [
+      {
+        ...base,
+        children: [...(base.children ?? []), { id: 'new-dup-parent', name: '基础库', parentId: 'base' }]
+      },
+      {
+        ...three,
+        children: [{ id: 'new-dup-cross', name: '水资源', parentId: 'three' }]
+      },
+      { id: 'new-top', name: '水资源', parentId: null }
+    ];
+    const dupParent = findAddedDirectory(after, 'base', '基础库', before);
+    expect(dupParent?.node.id).toBe('new-dup-parent');
+    expect(dupParent?.ancestors.map(node => node.id)).toEqual(['base']);
+
+    const dupCross = findAddedDirectory(after, 'three', '水资源', before);
+    expect(dupCross?.node.id).toBe('new-dup-cross');
+    expect(dupCross?.ancestors.map(node => node.id)).toEqual(['three']);
+
+    const dupTop = findAddedDirectory(after, null, '水资源', before);
+    expect(dupTop?.node.id).toBe('new-top');
+    expect(dupTop?.ancestors).toEqual([]);
   });
 
   it('新增排在同级最后：最大的 sort 加 1；没有同级或都没有 sort 时是 0', () => {

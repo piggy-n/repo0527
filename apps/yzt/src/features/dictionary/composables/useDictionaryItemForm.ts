@@ -1,5 +1,11 @@
-import { computed, reactive, readonly, shallowRef } from 'vue';
-import { type DictionaryItem, useDictionaryStore } from '@/shared/dictionary/store';
+import { computed, type MaybeRefOrGetter, onScopeDispose, reactive, readonly, ref, shallowRef, toValue, watch } from 'vue';
+import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useSessionStore } from '@/shared/auth/session-store';
+import type { DictionaryItem } from '@/shared/dictionary/api';
+import { DICTIONARY_ITEM_MAX_LEVEL, dictionaryItemLevel } from '@/shared/dictionary/item-tree';
+import { useAddDictionaryItemMutation, useEditDictionaryItemMutation } from '@/shared/dictionary/queries';
+import { itemCodeTaken } from '@/shared/dictionary/tree';
+import { ApiError } from '@/shared/http/errors';
 
 /** 字典项弹窗的输入；排序清空时是 null，由表单校验拦下 */
 export interface DictionaryItemFormModel {
@@ -9,78 +15,157 @@ export interface DictionaryItemFormModel {
   remark: string;
 }
 
-// 新增时记上级（null 是一级），修改时记字典项 ID
+// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID、原 pdm 与是否有子项
 type FormTarget =
-  | { kind: 'add'; dictionaryId: string; parentId: string | null }
-  | { kind: 'edit'; dictionaryId: string; itemId: string };
+  | { kind: 'add'; dictionaryId: string; parentId: string | null; parentCode: string | null }
+  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null; hasChildren: boolean };
 
-/** 字典项的新增、添加子项与修改：弹窗的目标和输入在这里，校验规则由组件的表单负责，写入交给字典 store；不渲染、不提示 */
-export function useDictionaryItemForm() {
-  const store = useDictionaryStore();
+/** 字典项的新增、添加子项与修改：弹窗的目标、输入、提交态与错误在这里，写入调用后端接口；不渲染、不提示 */
+export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly DictionaryItem[]>) {
+  const session = useSessionStore();
+  const sessionGuard = useSessionGuard();
+  const addMutation = useAddDictionaryItemMutation();
+  const editMutation = useEditDictionaryItemMutation();
   const target = shallowRef<FormTarget | null>(null);
   const form = reactive<DictionaryItemFormModel>({ name: '', code: '', sort: null, remark: '' });
+  const pending = ref(false);
+  const error = ref('');
+  let disposed = false;
 
-  const items = (dictionaryId: string) => store.findDictionary(dictionaryId)?.dictionary.items ?? [];
+  onScopeDispose(() => {
+    disposed = true;
+  });
+
+  watch(
+    () => session.token,
+    () => {
+      target.value = null;
+      pending.value = false;
+      error.value = '';
+    },
+    { flush: 'sync' }
+  );
 
   /** 添加子项时上级的路径（含上级自己），如"耕地 / 水浇地"；其余情况是空字符串 */
   const parentPath = computed(() => {
     const current = target.value;
-    if (current?.kind !== 'add' || current.parentId === null) {
+    if (current?.kind !== 'add' || current.parentCode === null) {
       return '';
     }
-    const byId = new Map(items(current.dictionaryId).map(item => [item.id, item]));
+    const byCode = new Map(toValue(items).map(item => [item.code, item]));
+    const visited = new Set<string>();
     const names: string[] = [];
-    for (let item = byId.get(current.parentId); item; item = item.parentId ? byId.get(item.parentId) : undefined) {
+    for (
+      let item = byCode.get(current.parentCode);
+      item && !visited.has(item.id);
+      item = item.parentCode ? byCode.get(item.parentCode) : undefined
+    ) {
+      visited.add(item.id);
       names.unshift(item.name);
     }
     return names.join(' / ');
   });
 
+  /** 修改有子项的字典项时锁定代码：后端不级联更新子项 pdm，修改父代码会导致子项从列表消失 */
+  const codeLocked = computed(() => target.value?.kind === 'edit' && target.value.hasChildren);
+
   // 新增时排序默认排在同级的最后
-  function nextSort(dictionaryId: string, parentId: string | null): number {
-    const siblings = items(dictionaryId).filter(item => item.parentId === parentId);
+  function nextSort(parentCode: string | null): number {
+    const siblings = toValue(items).filter(item => item.parentCode === parentCode);
     return siblings.reduce((max, item) => Math.max(max, item.sort), 0) + 1;
   }
 
-  /** 新增字典项；parentId 是上级，不传是一级 */
-  function openAdd(dictionaryId: string, parentId: string | null = null) {
-    target.value = { kind: 'add', dictionaryId, parentId };
-    Object.assign(form, { name: '', code: '', sort: nextSort(dictionaryId, parentId), remark: '' });
+  /** 新增字典项；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
+  function openAdd(dictionaryId: string, parent: DictionaryItem | null = null) {
+    if (disposed || pending.value) {
+      return;
+    }
+    if (parent !== null) {
+      const level = dictionaryItemLevel(toValue(items), parent.id);
+      if (level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
+        return;
+      }
+    }
+    const parentCode = parent?.code ?? null;
+    target.value = { kind: 'add', dictionaryId, parentId: parent?.id ?? null, parentCode };
+    error.value = '';
+    Object.assign(form, { name: '', code: '', sort: nextSort(parentCode), remark: '' });
   }
 
-  function openEdit(dictionaryId: string, item: DictionaryItem) {
-    target.value = { kind: 'edit', dictionaryId, itemId: item.id };
+  function openEdit(dictionaryId: string, item: DictionaryItem, hasChildren = false) {
+    if (disposed || pending.value) {
+      return;
+    }
+    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode, hasChildren };
+    error.value = '';
     Object.assign(form, { name: item.name, code: item.code, sort: item.sort, remark: item.remark });
   }
 
   function close() {
-    target.value = null;
+    if (!pending.value) {
+      target.value = null;
+      error.value = '';
+    }
   }
 
   /** 代码在当前字典里是否已被别的字典项使用 */
   function codeTaken(code: string): boolean {
     const current = target.value;
     const exceptId = current?.kind === 'edit' ? current.itemId : undefined;
-    return current !== null && store.itemCodeTaken(current.dictionaryId, code, exceptId);
+    return current !== null && itemCodeTaken(toValue(items), code, exceptId);
   }
 
-  /** 成功时关闭弹窗；字典、上级或字典项已被删除，输入不合规则时返回 false */
-  function submit(): boolean {
+  /** 成功时关闭弹窗并返回 true；失败保留弹窗并将原因写入 error */
+  async function submit(): Promise<boolean> {
     const current = target.value;
-    if (!current || form.sort === null) {
+    if (disposed || pending.value || !current || form.sort === null) {
       return false;
     }
-    const draft = { name: form.name, code: form.code, sort: form.sort, remark: form.remark };
-    const saved =
-      current.kind === 'add'
-        ? store.addItem(current.dictionaryId, draft, current.parentId) !== null
-        : store.updateItem(current.dictionaryId, current.itemId, draft);
-    if (!saved) {
+    const payload = {
+      categoryId: current.dictionaryId,
+      mc: form.name.trim(),
+      dm: form.code.trim(),
+      xh: form.sort,
+      bz: form.remark.trim(),
+      pdm: current.parentCode
+    };
+    const token = sessionGuard.capture();
+    pending.value = true;
+    error.value = '';
+    try {
+      if (current.kind === 'add') {
+        await addMutation.mutateAsync({ input: payload, token });
+      } else {
+        await editMutation.mutateAsync({ input: { id: current.itemId, ...payload }, token });
+      }
+      if (disposed || !sessionGuard.isCurrent(token)) {
+        return false;
+      }
+      target.value = null;
+      return true;
+    } catch (cause) {
+      if (!disposed && sessionGuard.isCurrent(token)) {
+        error.value = cause instanceof ApiError ? cause.message : '保存失败，请重试';
+      }
       return false;
+    } finally {
+      if (sessionGuard.isCurrent(token)) {
+        pending.value = false;
+      }
     }
-    close();
-    return true;
   }
 
-  return { target: readonly(target), form, parentPath, openAdd, openEdit, close, codeTaken, submit };
+  return {
+    target: readonly(target),
+    form,
+    parentPath,
+    codeLocked,
+    pending: readonly(pending),
+    error: readonly(error),
+    openAdd,
+    openEdit,
+    close,
+    codeTaken,
+    submit
+  };
 }

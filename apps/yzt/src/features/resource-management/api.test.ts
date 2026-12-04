@@ -4,10 +4,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
-  changeResourceDirectory, fetchResourceCount, fetchResourceDetail, fetchResourceDirectory, fetchResourcePage,
-  fetchResourceYears, setResourceStatus
+  bindResourceFieldDictionary, changeResourceDirectory, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, setResourceFieldStatus, setResourceStatus
 } from './api';
-import { resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from './test-data';
+import {
+  resourceConfigResponse, resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse
+} from './test-data';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -44,6 +46,92 @@ describe('资源启停接口', () => {
       HttpResponse.json({ code: 500, msg: '图层状态修改失败' })));
     await expect(setResourceStatus('layer-1', false)).rejects.toMatchObject({ kind: 'business', message: '图层状态修改失败' });
     expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+describe('资源查询配置接口', () => {
+  it('GET /layer/config 校验四种控件枚举和字符串启停，空白 dict 规范化为 null', async () => {
+    const received: (string | null)[] = [];
+    const base = resourceConfigResponse().data;
+    server.use(
+      mock.get('/backend/resource-management/layer/config', ({ request }) => {
+        received.push(new URL(request.url).searchParams.get('id'));
+        return HttpResponse.json({
+          code: 200,
+          data: [
+            ...base,
+            { ...base[1], attrId: 'attr-3', code: 'GXSJ', fieldType: 'Date', control: 'DATE', enable: 'true', dict: '' },
+            { ...base[1], attrId: 'attr-4', code: 'TBMJ', fieldType: 'Double', control: 'AREA', enable: 'false', dict: null },
+            { ...base[1], attrId: 'attr-5', code: 'DLBM', control: 'SELECT', enable: 'true', dict: 'dict-1', dictName: '地类编码' }
+          ]
+        });
+      })
+    );
+
+    const fields = await fetchResourceConfig('layer-1');
+
+    expect(received).toEqual(['layer-1']);
+    expect(fields.map(({ attrId, control, enabled, dictionaryId, dictionaryName }) => ({
+      attrId,
+      control,
+      enabled,
+      dictionaryId,
+      dictionaryName
+    }))).toEqual([
+      { attrId: 'attr-1', control: 'INPUT', enabled: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-2', control: 'INPUT', enabled: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-3', control: 'DATE', enabled: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-4', control: 'AREA', enabled: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-5', control: 'SELECT', enabled: true, dictionaryId: 'dict-1', dictionaryName: '地类编码' }
+    ]);
+  });
+
+  it('非法 control 或 enable 抛出 invalid-response', async () => {
+    const [first] = resourceConfigResponse().data;
+    server.use(
+      mock.get('/backend/resource-management/layer/config', () =>
+        HttpResponse.json({ code: 200, data: [{ ...first, control: 'UNKNOWN' }] }))
+    );
+    await expect(fetchResourceConfig('layer-1')).rejects.toMatchObject({ kind: 'invalid-response' });
+  });
+
+  it('update-status 用表单正文发送 attrId 和字符串 status；bind-dict 用 query 发送，解除关联 dict 为空串', async () => {
+    const statusWrites: unknown[] = [];
+    const bindWrites: unknown[] = [];
+    server.use(
+      mock.post('/backend/resource-management/layer/config/update-status', async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        statusWrites.push({
+          contentType: request.headers.get('content-type'),
+          attrId: form.get('attrId'),
+          status: form.get('status')
+        });
+        return HttpResponse.json({ code: 200, data: null });
+      }),
+      mock.post('/backend/resource-management/layer/config/bind-dict', async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        bindWrites.push({
+          attrId: query.get('attrId'),
+          dict: query.get('dict'),
+          body: await request.text()
+        });
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+
+    await setResourceFieldStatus('attr-1', true);
+    await setResourceFieldStatus('attr-1', false);
+    await bindResourceFieldDictionary('attr-1', 'dict-1');
+    await bindResourceFieldDictionary('attr-1', null);
+
+    expect(statusWrites).toEqual([
+      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', attrId: 'attr-1', status: 'true' },
+      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', attrId: 'attr-1', status: 'false' }
+    ]);
+    expect(bindWrites).toEqual([
+      { attrId: 'attr-1', dict: 'dict-1', body: '' },
+      { attrId: 'attr-1', dict: '', body: '' }
+    ]);
   });
 });
 
