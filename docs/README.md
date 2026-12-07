@@ -60,6 +60,7 @@ docs/
 │  ├─ city-dashboard.md       城市体检驾驶舱：范围、依赖评估、分步实施、性能基线
 │  ├─ dashboard.md            shared/dashboard：两个驾驶舱共用的外壳、入场约定、筛选、图表、地图、提示与导出
 │  ├─ land-space-dashboard.md 城市国土空间监测综合分析驾驶舱：数据口径、层级、联动、三张卡、与原驾驶舱的差异
+│  ├─ industry-space.md       产业空间迁移：核查结果、功能清单、后端配合、分步实施、进度
 │  └─ ai-chat.md              AI 对话：最小迁移的范围、接口与待办
 ├─ design/                    设计规范与主题落地
 │  ├─ color-and-typography.md 系统配色与字体规范（原文）
