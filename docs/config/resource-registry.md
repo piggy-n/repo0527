@@ -12,9 +12,9 @@
 | 按属性配色 | `src/features/resource-map/style-registry.ts` 的 `RESOURCE_STYLES` | 一个资源一行：`valueRule(字段, 字典)`，点层比面层少的取值用 `pickEntries` 只列实际有的；地类用 `landuse-code` 加 `only` | 0123、0124 |
 | 瓦片里的图层名例外 | `style-registry.ts` 的 `SOURCE_LAYER_EXCEPTIONS` | 默认等于 `<code>_<年份>`，不一样时登记，否则地图上什么也不画 | 0041 |
 | 标注字段 | `src/features/resource-map/label-fields.ts` 的 `ROWS`、`FIELD_NAMES` | 一个资源一行，第一个是默认字段；只列瓦片里有的、业务上看得懂的 | 0160 |
-| 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查，多值字段加分隔符 `separator`；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173 |
-| 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、隐藏的字段；见"详情字段怎么选" | 0047 |
-| 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | — |
+| 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查，多值字段加分隔符 `separator`；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173、0177 |
+| 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、隐藏的字段；见"详情字段怎么选" | 0047、0177 |
+| 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | 0177 |
 | 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边和徽标；见"叠加项怎么登记" | — |
 | 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
 | 默认符号 | `src/features/resource-map/resource-symbol-defaults.json` | 只由 `symbols:import` 写入（[storage.md](../modules/storage.md)"发布的默认符号"） | 0154 |
