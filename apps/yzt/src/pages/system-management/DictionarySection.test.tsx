@@ -49,6 +49,7 @@ interface MockBackend {
   categories: RawNode[];
   items: RawItem[];
   keywords: (string | null)[];
+  imports: { categoryId: string | null; multipart: boolean }[];
   state: {
     failTree: boolean;
     failSearch: boolean;
@@ -56,6 +57,7 @@ interface MockBackend {
     failWrite: boolean;
     holdSearch: Promise<void> | null;
     holdItems: Promise<void> | null;
+    holdImport: Promise<void> | null;
   };
   addCategory: (name: string) => string;
   addDictionary: (categoryId: string, name: string) => string;
@@ -68,13 +70,15 @@ function createBackend(): MockBackend {
   const categories: RawNode[] = [];
   const items: RawItem[] = [];
   const keywords: (string | null)[] = [];
+  const imports: MockBackend['imports'] = [];
   const state = {
     failTree: false,
     failSearch: false,
     failItems: false,
     failWrite: false,
     holdSearch: null as Promise<void> | null,
-    holdItems: null as Promise<void> | null
+    holdItems: null as Promise<void> | null,
+    holdImport: null as Promise<void> | null
   };
   let seq = 0;
   const nextId = (prefix: string) => `${prefix}-${++seq}`;
@@ -234,10 +238,26 @@ function createBackend(): MockBackend {
         items.splice(targetIndex, 1);
       }
       return HttpResponse.json({ code: 200, data: true });
+    }),
+    // 导入：模拟后端在分类下建一个"导入字典"，放一条字典项
+    mock.post('/backend/type/item/import', async ({ request }) => {
+      const categoryId = new URL(request.url).searchParams.get('categoryId');
+      // jsdom 里解析不了 multipart 正文，只核对类型；正文由生产冒烟检查
+      const multipart = request.headers.get('Content-Type')?.startsWith('multipart/form-data') ?? false;
+      imports.push({ categoryId, multipart });
+      if (state.holdImport) {
+        await state.holdImport;
+      }
+      if (state.failWrite) {
+        return HttpResponse.json({ code: 500, msg: '表头不正确' });
+      }
+      const dictionary = addDictionary(categoryId ?? '', '导入字典');
+      addItem(dictionary, '导入项', '99', 1);
+      return HttpResponse.json({ code: 200, data: null });
     })
   );
 
-  return { categories, items, keywords, state, addCategory, addDictionary, addItem, dictionaryId };
+  return { categories, items, keywords, imports, state, addCategory, addDictionary, addItem, dictionaryId };
 }
 
 const entry = (width: number) => ({ contentRect: { width, height: 600 }, contentBoxSize: [{ inlineSize: width }] });
@@ -427,7 +447,69 @@ async function search(value: string) {
   await settle();
 }
 
+// 选文件：给隐藏的文件输入框放上文件再发 change
+function chooseFile(name: string, content = '表格') {
+  const input = required(
+    document.querySelector<HTMLInputElement>('input[type="file"][aria-label="导入字典的 Excel 文件"]'),
+    '导入的文件输入框'
+  );
+  Object.defineProperty(input, 'files', { configurable: true, value: [new File([content], name)] });
+  input.dispatchEvent(new Event('change'));
+}
+
 describe('字典项管理', () => {
+  it('分类行尾的导入：选文件后按分类 ID 上传，导入中转圈、不能再点；成功提示并刷新树和字典项', async () => {
+    const { backend } = await mountAt({}, seedLand);
+    const success = vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    const picker = required(
+      document.querySelector<HTMLInputElement>('input[type="file"][aria-label="导入字典的 Excel 文件"]'),
+      '导入的文件输入框'
+    );
+    expect(picker.accept).toBe('.xlsx,.xls');
+    const pick = vi.spyOn(picker, 'click').mockImplementation(() => undefined);
+    let release: (() => void) | undefined;
+    backend.state.holdImport = new Promise(resolve => {
+      release = resolve;
+    });
+
+    await click(document, '导入到林业');
+    expect(pick).toHaveBeenCalledTimes(1);
+    // 点导入不会展开收起分类
+    expect(isExpanded('林业')).toBe(true);
+    chooseFile('林种.xlsx');
+    await vi.waitFor(() => expect(backend.imports).toHaveLength(1));
+    const forest = required(backend.categories.find(category => category.name === '林业'), '林业').id;
+    expect(backend.imports).toEqual([{ categoryId: forest, multipart: true }]);
+    expect(button(document, '导入到林业')?.getAttribute('aria-disabled')).toBe('true');
+    await click(document, '导入到林业');
+    expect(pick).toHaveBeenCalledTimes(1);
+
+    release?.();
+    await settle();
+    expect(success).toHaveBeenCalledWith('导入成功');
+    expect(treeNames()).toContain('导入字典');
+    expect(button(document, '导入到林业')?.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('导入：不是 Excel 的文件不上传；后端失败时提示原因', async () => {
+    const { backend } = await mountAt({}, seedLand);
+    const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+
+    await click(document, '导入到国土调查');
+    chooseFile('地类.csv');
+    await settle();
+    expect(backend.imports).toEqual([]);
+    expect(error).toHaveBeenLastCalledWith('请选择 .xlsx 或 .xls 文件');
+
+    backend.state.failWrite = true;
+    await click(document, '导入到国土调查');
+    chooseFile('地类.xls');
+    await settle();
+    expect(backend.imports).toHaveLength(1);
+    expect(error).toHaveBeenLastCalledWith('表头不正确');
+  });
+
   it('没有分类时：一张"字典项管理"面板，只有"暂无字典分类"和新增分类；侧栏当前项是字典项管理', async () => {
     await mountAt();
 

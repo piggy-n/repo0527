@@ -30,6 +30,9 @@ interface Backend {
   detailYear: number | null;
   imported: boolean;
   imports: { fields: { key: string; name: string | null; value: string | number[] }[]; query: string; contentType: string; token: string | undefined }[];
+  // 字典导入：query 里的分类 ID 和收到的表单
+  dictImports: { categoryId: string | null; fields: { key: string; name: string | null; value: string | number[] }[] }[];
+  holdDictImport?: Promise<void>;
   writes: string[];
   reads: string[];
   pages: { resource: string; pageNum: number; pageSize: number; layerName?: string; year?: string }[];
@@ -76,7 +79,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
   resourceBackend: [async ({ context }, use) => {
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
-      writes: [], reads: [], pages: [], counts: [], imports: [], detailYear: 2025, imported: false,
+      writes: [], reads: [], pages: [], counts: [], imports: [], dictImports: [], detailYear: 2025, imported: false,
       empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], structs: [], renamed: new Map(),
       fieldStatuses: [], fieldBinds: [], failDictionaryTree: false, resourceSorts: [], resourceRenames: [] };
     const enabled = new Map<string, string>();
@@ -426,6 +429,27 @@ const test = base.extend<{ resourceBackend: Backend }>({
               }
             }
           }
+        }
+        data = null;
+      } else if (endpoint === '/type/item/import' && request.method() === 'POST') {
+        const incoming = new Request(request.url(), {
+          method: 'POST', headers: { 'Content-Type': request.headers()['content-type'] }, body: request.postDataBuffer()!
+        });
+        // oxlint-disable-next-line typescript/no-deprecated -- 仅解析固定测试样本，不为测试引入 multipart 服务端依赖
+        const form = await incoming.formData();
+        const fields = await Promise.all(Array.from(form, async ([key, value]) => ({ key,
+          name: typeof value === 'string' ? null : value.name,
+          value: typeof value === 'string' ? value : [...new Uint8Array(await value.arrayBuffer())]
+        })));
+        const categoryId = url.searchParams.get('categoryId');
+        backend.dictImports.push({ categoryId, fields });
+        await backend.holdDictImport;
+        fail = backend.failWrite;
+        if (!fail) {
+          // 模拟后端：在分类下建一个导入的字典
+          dictSeq += 1;
+          const parent = dictCategories.find(entry => entry.id === categoryId);
+          parent?.children.push({ id: `dict-${dictSeq}`, name: '导入字典', parentId: categoryId, children: [] });
         }
         data = null;
       } else if (endpoint === '/type/item/list') {
@@ -1750,4 +1774,43 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('记录');
   await expect(page.locator('.el-pager .is-active')).toHaveText('2');
   await expect(page.locator('.el-table__row').first()).toContainText('耕地后备资源记录21');
+});
+
+test('字典项管理：分类行尾的导入直接选 Excel 上传（原生 multipart、带分类 ID），导入中转圈，成功后树里出现导入的字典', async ({
+  page,
+  resourceBackend
+}, testInfo) => {
+  await enter(page);
+  await page.goto('/system-management/dictionary');
+  await page.getByRole('button', { name: '新增分类', exact: true }).click();
+  const categoryDialog = page.getByRole('dialog', { name: '新增分类', exact: true });
+  await categoryDialog.getByRole('textbox').first().fill('test1');
+  await categoryDialog.getByRole('button', { name: '保存', exact: true }).click();
+  const row = page.locator('.el-tree-node__content', { hasText: 'test1' });
+  await row.hover();
+  const importButton = page.getByRole('button', { name: '导入到test1', exact: true });
+  await expect(importButton).toBeVisible();
+  await importButton.hover();
+  await expect(page.getByRole('tooltip').filter({ hasText: '导入' })).toBeVisible();
+  await row.screenshot({ path: testInfo.outputPath('dictionary-category-import.png') });
+
+  let release: (() => void) | undefined;
+  resourceBackend.holdDictImport = new Promise(resolve => {
+    release = resolve;
+  });
+  const chosen = page.waitForEvent('filechooser');
+  await importButton.click();
+  const chooser = await chosen;
+  expect(chooser.isMultiple()).toBe(false);
+  const bytes = [80, 75, 3, 4, 9];
+  await chooser.setFiles({ name: '字典.XLSX', mimeType: 'application/octet-stream', buffer: Buffer.from(bytes) });
+  await expect.poll(() => resourceBackend.dictImports.length).toBe(1);
+  const [received] = resourceBackend.dictImports;
+  expect(received?.categoryId).toMatch(/^cat-/);
+  expect(received?.fields).toEqual([{ key: 'file', name: '字典.XLSX', value: bytes }]);
+  await expect(importButton).toHaveAttribute('aria-disabled', 'true');
+  release?.();
+  await expect(page.locator('.el-message').filter({ hasText: '导入成功' })).toBeVisible();
+  await expect(page.locator('.el-tree-node__content', { hasText: '导入字典' })).toBeVisible();
+  await expect(importButton).not.toHaveAttribute('aria-disabled', 'true');
 });

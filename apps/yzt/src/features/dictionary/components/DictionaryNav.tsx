@@ -18,10 +18,12 @@ import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { DictionaryCategory } from '@/shared/dictionary/api';
 import { useDeleteDictionaryNodeMutation, useDictionaryTreeQuery } from '@/shared/dictionary/queries';
 import { findDictionary } from '@/shared/dictionary/tree';
+import { EXCEL_ACCEPT } from '@/shared/file-transfer/excel';
 import { ApiError } from '@/shared/http/errors';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
 import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { useDictionaryEditor } from '../composables/useDictionaryEditor';
+import { useDictionaryImport } from '../composables/useDictionaryImport';
 import styles from './Dictionary.module.scss';
 
 /** 导航树的节点：分类下面是字典，字典是末级 */
@@ -106,6 +108,10 @@ export const DictionaryNav = defineComponent({
     const scroll = ref<HTMLElement>();
     const query = ref('');
     const removing = ref(false);
+    const importer = useDictionaryImport();
+    const fileInput = ref<HTMLInputElement>();
+    // 点了导入、等着选文件的分类
+    let importTarget: string | null = null;
     // 在 Element 的树之前接住树行上的按键
     useEventListener(scroll, 'keydown', onTreeKeydown, { capture: true });
     const keyword = computed(() => query.value.trim());
@@ -345,6 +351,32 @@ export const DictionaryNav = defineComponent({
       void nextTick(applyTreeState);
     }
 
+    function pickImportFile(categoryId: string) {
+      importTarget = categoryId;
+      fileInput.value?.click();
+    }
+
+    // 选好文件马上上传；清空输入框，同一个文件可以再选
+    async function onImportFile(event: Event) {
+      const input = event.target;
+      if (!(input instanceof HTMLInputElement)) {
+        return;
+      }
+      const file = input.files?.[0];
+      const categoryId = importTarget;
+      input.value = '';
+      importTarget = null;
+      if (!file || categoryId === null) {
+        return;
+      }
+      const result = await importer.start(categoryId, file);
+      if (result?.kind === 'done') {
+        ElMessage.success('导入成功');
+      } else if (result?.kind === 'error') {
+        ElMessage.error(result.message);
+      }
+    }
+
     function renderNode({ data }: { data: NavNode }) {
       const disabled = removing.value || props.owner.pending.value;
       if (data.kind === 'dictionary') {
@@ -387,6 +419,15 @@ export const DictionaryNav = defineComponent({
                 ariaLabel={`在${data.name}新增字典`}
                 disabled={disabled}
                 onClick={() => props.owner.open('add-dictionary', data.id)}
+              />,
+              <TreeAction
+                key="import"
+                icon="file-upload"
+                label="导入"
+                ariaLabel={`导入到${data.name}`}
+                busy={importer.isImporting(data.id)}
+                disabled={disabled}
+                onClick={() => pickImportFile(data.id)}
               />,
               <TreeAction
                 key="rename"
@@ -443,6 +484,14 @@ export const DictionaryNav = defineComponent({
             </ElButton>
           </ElAlert>
         )}
+        <input
+          ref={fileInput}
+          hidden
+          type="file"
+          accept={EXCEL_ACCEPT}
+          aria-label="导入字典的 Excel 文件"
+          onChange={(event: Event) => void onImportFile(event)}
+        />
         <div ref={scroll} class={styles.navScroll}>
           {nodes.value.length > 0 ? [
             <ElTree

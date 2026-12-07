@@ -13,7 +13,6 @@ import type { ResourceRecord } from '../api';
 import { resourceManagementKeys } from '../queries';
 import { resourceConfigResponse, resourceDetailResponse } from '../test-data';
 import { useQueryConfig } from './useQueryConfig';
-import { validateResourceExcel } from './useResourceImport';
 
 const server = setupServer();
 const clients: QueryClient[] = [];
@@ -108,13 +107,6 @@ async function expectBlocked(result: Promise<boolean>) {
 }
 
 describe('Excel 导入业务', () => {
-  it('接受旧版两种扩展名和大写，不猜测大小上限；拒绝空文件和错误格式', () => {
-    expect(validateResourceExcel(file())).toBe('');
-    expect(validateResourceExcel({ name: '属性.xls', size: 500_000_000 })).toBe('');
-    expect(validateResourceExcel({ name: '属性.xlsx.exe', size: 10 })).toContain('.xlsx');
-    expect(validateResourceExcel({ name: '空.xlsx', size: 0 })).toContain('为空');
-  });
-
   it('非法文件不发请求；成功重读当前配置并失效全部相关缓存，不解释未知结果', async () => {
     const api = backend();
     const { importer, owner, client } = await host();

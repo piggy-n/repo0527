@@ -159,3 +159,14 @@ export function editDictionaryItem(input: DictionaryItemEditInput) {
 export function deleteDictionaryItem(id: string) {
   return http.post('/type/item/delete', undefined, { query: { id }, schema: z.unknown(), silent: true });
 }
+
+/** 把 Excel 导入到一个分类（categoryId 是分类节点的 ID）；返回结构没有实测，只判断业务码 */
+export function importDictionaryItems(categoryId: string, file: File) {
+  const body = new FormData();
+  body.append('file', file);
+  return http.post('/type/item/import', body, {
+    query: { categoryId },
+    schema: z.unknown().transform(() => undefined),
+    silent: true
+  });
+}

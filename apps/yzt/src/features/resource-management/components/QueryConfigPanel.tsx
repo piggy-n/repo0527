@@ -12,6 +12,7 @@ import {
 } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { EXCEL_ACCEPT } from '@/shared/file-transfer/excel';
 import type { QueryConfigRow, useQueryConfig } from '../composables/useQueryConfig';
 import { QUERY_CONTROL_LABELS } from '../query-config';
 import { FieldNameCell } from './FieldNameCell';
@@ -145,7 +146,7 @@ export const QueryConfigPanel = defineComponent({
             ref={fileInput}
             hidden
             type="file"
-            accept=".xlsx,.xls"
+            accept={EXCEL_ACCEPT}
             aria-label="属性规范 Excel 文件"
             disabled={disabled}
             onChange={selectFile}
