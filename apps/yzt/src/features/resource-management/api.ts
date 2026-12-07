@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { http, type TransferProgress } from '@/shared/http/client';
 
-// 按实际目录接口校验；空分组和叶子的 children 都可能为 null，层级由所在位置决定
+// 按实际目录接口校验；层级不限，children 为 null 或空数组的是资源节点（见 directory-tree.ts）
 const resourceDirectorySchema = z.object({
   id: z.string().min(1),
   name: z.string(),
@@ -9,6 +9,7 @@ const resourceDirectorySchema = z.object({
   parentId: z.string().nullish(),
   icon: z.string().nullish(),
   iconSelected: z.string().nullish(),
+  sort: z.number().nullish(),
   get children(): z.ZodOptional<z.ZodNullable<z.ZodArray<typeof resourceDirectorySchema>>> {
     return z.array(resourceDirectorySchema).nullable().optional();
   }
@@ -57,7 +58,7 @@ const resourcePageSchema = z.object({
 export type ResourcePage = z.infer<typeof resourcePageSchema>;
 
 export interface ResourcePageParams {
-  /** 二级目录名称，接口不接收目录 ID */
+  /** 资源节点的目录 ID */
   resource: string;
   pageNum: number;
   pageSize: number;
@@ -80,9 +81,17 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 目录写入的业务参数；成功只消费公共信封，不假设尚未确认的 data 形状 */
+/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
+export function fetchResourceCount(id: string, signal?: AbortSignal) {
+  return fetchResourcePage({ resource: id, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
+}
+
+/**
+ * 目录写入的业务参数；成功只消费公共信封，不假设尚未确认的 data 形状。
+ * parentId 为 null 表示顶层；新增的 sort 决定在同级里的位置（后端按 sort 排序，2026-11-29 实测）
+ */
 export type ResourceDirectoryChange =
-  | { kind: 'add'; parentId: string; name: string }
+  | { kind: 'add'; parentId: string | null; name: string; sort: number }
   | { kind: 'rename'; id: string; name: string }
   | { kind: 'remove'; id: string };
 
@@ -95,7 +104,7 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
       code: change.name,
       parentId: change.parentId,
       public: false,
-      sort: 0,
+      sort: change.sort,
       children: []
     };
     return http.post('/resource-management/menu/add', body, options);
@@ -104,6 +113,76 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
     return http.post('/resource-management/menu/edit', { id: change.id, name: change.name }, options);
   }
   return http.post('/resource-management/menu/delete', undefined, { ...options, query: { id: change.id } });
+}
+
+// 调入资源的可选树（2026-11-30 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
+// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；目录有 children，没有 ID，code 可能是 null
+const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string() });
+
+const transferDirectorySchema = z.object({
+  code: z.string().nullable(),
+  name: z.string(),
+  get children(): z.ZodArray<z.ZodUnion<[typeof transferDirectorySchema, typeof transferResourceSchema]>> {
+    return z.array(z.union([transferDirectorySchema, transferResourceSchema]));
+  }
+});
+
+export type TransferResource = z.infer<typeof transferResourceSchema>;
+export type TransferDirectory = z.infer<typeof transferDirectorySchema>;
+export type TransferNode = TransferDirectory | TransferResource;
+
+/** 能调入目标资源节点的资源：后端去掉了目标本身（目标有下级时连同下级），没有资源的目录也在里面 */
+export function fetchTransferTree(targetId: string, signal?: AbortSignal) {
+  return http.get('/resource-management/select/tree', {
+    query: { id: targetId },
+    schema: z.array(transferDirectorySchema),
+    signal,
+    silent: true
+  });
+}
+
+/**
+ * 把资源（可选树里的 code）调到目标资源节点下，同一图层的各个年份一起调。后端按请求参数读取
+ * （空正文报"请求参数缺失:id"），按接口文档用表单正文；成功只消费公共信封
+ */
+export function transferResources(targetId: string, codes: readonly string[]) {
+  const body = new URLSearchParams({ id: targetId, codes: codes.join(',') });
+  return http.post('/resource-management/select/resource', body, { schema: z.unknown(), silent: true });
+}
+
+// 资源节点下的资源（图层），顺序就是后端的排序；code 同调入资源的 code（如 csxhjctb_lctl）
+// 实测（2026-12-07）每项还有 sort（排过才有值，返回已按它排好），界面只按返回的顺序，不读它
+const directoryResourceSchema = z.object({ code: z.string().min(1), name: z.string() });
+
+export type DirectoryResource = z.infer<typeof directoryResourceSchema>;
+
+/** 资源节点下的资源，按后端的顺序 */
+export function fetchDirectoryResources(id: string, signal?: AbortSignal) {
+  return http.get('/resource-management/resource/tree', {
+    query: { id },
+    // 没有资源时 data 是 null
+    schema: z.array(directoryResourceSchema).nullable().transform(list => list ?? []),
+    signal,
+    silent: true
+  });
+}
+
+/** 提交资源节点下资源的整个顺序，sort 从 1 开始 */
+export function sortDirectoryResources(menuId: string, codes: readonly string[]) {
+  const body = codes.map((code, index) => ({ code, sort: index + 1 }));
+  return http.put(`/resource-management/resource/sort/${encodeURIComponent(menuId)}`, body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 修改资源名称：编码和新名称都在 query 里，没有正文 */
+export function renameResource(code: string, name: string) {
+  return http.post('/resource-management/resource/name/update', undefined, {
+    query: { code, name },
+    schema: z.unknown(),
+    silent: true
+  });
 }
 
 // 属性仅 name 可编辑；其余字段及尚未识别的扩展字段原样往返，不能在校验时剥离
@@ -138,7 +217,7 @@ const resourceDetailSchema = z.object({
 
 export type ResourceDetail = z.infer<typeof resourceDetailSchema>;
 
-/** 详情和属性同源读取；校验响应身份，不能把另一资源的结构当作当前编辑目标 */
+/** 详情和属性同源读取；校验响应身份，不能把另一资源的结构当作正在看的资源 */
 export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   return http.get('/resource-management/layer/struct', {
     query: { id },
@@ -148,16 +227,13 @@ export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   });
 }
 
-export interface ResourceDetailChange {
-  id: string;
-  resourceName: string;
-  attributes: ResourceAttribute[];
-}
-
-/** 保存数据分类和字段名称：资源 ID 和分类在 query 里，属性数组是正文（shared/http 两者可以同时传，不需要旧项目的兼容写法） */
-export function saveResourceDetail(change: ResourceDetailChange) {
-  return http.put('/resource-management/layer/edit-struct', change.attributes, {
-    query: { id: change.id, resourceName: change.resourceName },
+/**
+ * 保存属性结构（查询配置改字段名称用）：资源 ID 和数据分类在 query 里，全部属性是正文。后端没有单字段的接口，
+ * edit-attribute 靠 attrId 定位，而实测很多字段的 attrId 是 null，只能整表提交
+ */
+export function saveResourceStruct(id: string, resourceName: string, attributes: readonly ResourceAttribute[]) {
+  return http.put('/resource-management/layer/edit-struct', attributes, {
+    query: { id, resourceName },
     schema: z.unknown(),
     silent: true
   });
@@ -167,6 +243,57 @@ export function saveResourceDetail(change: ResourceDetailChange) {
 export function setResourceStatus(id: string, enabled: boolean) {
   return http.post('/resource-management/layer/status', undefined, {
     query: { id, status: enabled ? 'true' : 'false' },
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+// 2026-12-03 实测 /resource-management/layer/config：enable 为字符串布尔值，取消关联后 dict 可能为 " " 或 ""
+const resourceFieldConfigSchema = z.object({
+  attrId: z.string().min(1),
+  name: z.string().nullable(),
+  code: z.string(),
+  fieldType: z.string(),
+  enable: z.enum(['true', 'false']),
+  control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
+  dict: z.string().nullable(),
+  dictName: z.string().nullable()
+}).transform(row => ({
+  attrId: row.attrId,
+  name: row.name,
+  code: row.code,
+  fieldType: row.fieldType,
+  enabled: row.enable === 'true',
+  control: row.control,
+  dictionaryId: row.dict?.trim() || null,
+  dictionaryName: row.dictName?.trim() || null
+}));
+
+export type ResourceFieldConfig = z.infer<typeof resourceFieldConfigSchema>;
+
+/** 获取资源的查询字段配置列表 */
+export function fetchResourceConfig(id: string, signal?: AbortSignal) {
+  return http.get('/resource-management/layer/config', {
+    query: { id },
+    schema: z.array(resourceFieldConfigSchema),
+    signal,
+    silent: true
+  });
+}
+
+/** 字段启用或禁用；2026-12-03 实测后端按请求参数读取（传 JSON 报请求参数缺失:attrId），用表单正文发送 */
+export function setResourceFieldStatus(attrId: string, enabled: boolean) {
+  const body = new URLSearchParams({ attrId, status: enabled ? 'true' : 'false' });
+  return http.post('/resource-management/layer/config/update-status', body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 字段关联或取消关联字典；取消关联时 dict 传空串，后端同步更新 control 和 dictName */
+export function bindResourceFieldDictionary(attrId: string, dictionaryId: string | null) {
+  return http.post('/resource-management/layer/config/bind-dict', undefined, {
+    query: { attrId, dict: dictionaryId ?? '' },
     schema: z.unknown(),
     silent: true
   });

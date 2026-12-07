@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import type { CalculationParams, IndicatorApi } from '@/features/monitoring-indicators/api';
+import { type CalculationParams, type IndicatorApi, resultPackageName } from '@/features/monitoring-indicators/api';
 import {
   type CalculationProgress,
   calculationResultValue,
@@ -241,7 +241,15 @@ export function createDemoApi(): { readonly api: IndicatorApi; readonly switches
           throw new Error(`样例里没有 ${id} 的成果`);
         }
         return { analysisId: id, value: item.result, layers: resultLayersOf(item.layers) };
-      }, signal)
+      }, signal),
+    exportResult: (target, signal) =>
+      respond(
+        () => ({
+          blob: new Blob([`${target.name}（样例）`], { type: 'application/zip' }),
+          fileName: resultPackageName(target.name)
+        }),
+        signal
+      )
   };
   return { api, switches };
 }

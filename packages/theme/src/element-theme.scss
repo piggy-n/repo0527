@@ -121,6 +121,11 @@
   font-weight: var(--font-weight-semibold);
 }
 
+// 鼠标点过的节点不留 Element 的焦点底色：点目录节点只展开收起，留着底色像第二个选中；键盘焦点、悬停照常（2026-11-29）
+.el-tree-node:not(.is-current):focus:not(:focus-visible) > .el-tree-node__content:not(:hover) {
+  background-color: transparent;
+}
+
 // 一级分组之间多留一点间距
 .el-tree > .el-tree-node + .el-tree-node {
   margin-top: 4px;
@@ -163,6 +168,12 @@ $tree-node: '.el-tree > .el-tree-node';
 .el-table__body .cell:empty::before {
   content: '-';
   color: var(--color-text-placeholder);
+}
+
+// 关闭表格单元格的悬停底色过渡：行数少于 100 时 Element 默认加 0.25s 1ms 过渡，
+// 行重排（排序、接口顺序变化）时 Chromium 绘制层会把浅蓝悬停底色残留到非悬停行上（见 docs/design/theme.md）
+.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none;
 }
 
 // 表格骨架屏（shared/table 的 TableSkeleton，放在 empty 插槽里）：撑满空状态区域，Element 默认只占一半宽度、行高 60；
@@ -316,6 +327,28 @@ $tree-node: '.el-tree > .el-tree-node';
 .el-checkbox.checkbox-quiet .el-checkbox__inner,
 .el-checkbox.checkbox-quiet .el-checkbox__inner::after {
   transition: none;
+}
+
+// 锁住的复选框：外观同 Element 的禁用复选框，但不用节点的 disabled（那样整行不能用键盘到达）；
+// 整棵树锁住给 ElTree 加 tree-checkbox-locked，点了由使用方还原
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox .el-checkbox__inner {
+  border-color: var(--el-checkbox-disabled-border-color);
+  background-color: var(--el-checkbox-disabled-input-fill);
+  cursor: not-allowed;
+}
+
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner,
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox .el-checkbox__input.is-indeterminate .el-checkbox__inner {
+  border-color: var(--el-checkbox-disabled-checked-input-border-color);
+  background-color: var(--el-checkbox-disabled-checked-input-fill);
+}
+
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox.is-checked .el-checkbox__inner::after {
+  border-color: var(--el-checkbox-disabled-checked-icon-color);
+}
+
+.el-tree.tree-checkbox-locked .el-tree-node__content > .el-checkbox .el-checkbox__input.is-indeterminate .el-checkbox__inner::before {
+  background-color: var(--el-checkbox-disabled-checked-icon-color);
 }
 
 // 不带下拉箭头的选择框，点击照常弹出选项（地图页"已选择图层"的年份）；用法 <ElSelect class="select-no-arrow">

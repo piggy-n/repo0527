@@ -38,6 +38,7 @@ function fakeApi(change: Partial<IndicatorApi> = {}) {
     startCalculation: vi.fn<IndicatorApi['startCalculation']>(() => Promise.resolve()),
     fetchProgress: vi.fn<IndicatorApi['fetchProgress']>(() => Promise.resolve(progress(100))),
     fetchResult: vi.fn<IndicatorApi['fetchResult']>(() => Promise.reject(new Error('没有成果'))),
+    exportResult: vi.fn<IndicatorApi['exportResult']>(() => Promise.reject(new Error('没有成果'))),
     ...change
   };
 }

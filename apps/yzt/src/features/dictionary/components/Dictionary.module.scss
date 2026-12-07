@@ -1,0 +1,129 @@
+// 字典项管理（docs/modules/dictionary.md）：左边导航列、右边字典项区，由 pages/system-management/DictionarySection 排版
+
+// 导航列：顶行搜索和新增分类，下面是树，在自己的区域里滚动
+.nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 0;
+}
+
+.navBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+
+  :global(.el-input) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  :global(.el-button) {
+    flex: none;
+  }
+}
+
+.navScroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+
+// 树的行由 shared/tree-row 的 TreeRow 排版
+.tree {
+  flex: none;
+  min-width: 0;
+}
+
+// 没有字典的分类也是分组的样子（Element 只给有下级的行加粗、用标题色）
+.categoryNode > :global(.el-tree-node__content) {
+  color: var(--color-text-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.navNone {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.notice {
+  flex: none;
+}
+
+.dialogNotice {
+  margin-bottom: var(--space-md);
+}
+
+// 字典项区：第一行是字典标题（高 32，和导航的搜索框对齐），下面表格占满
+.items {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-width: 0;
+  min-height: 0;
+}
+
+.itemsHead {
+  flex: none;
+  min-height: 32px;
+}
+
+// 单栏时只有加号的新增字典项：32 × 32
+.iconButton:global(.el-button) {
+  width: 32px;
+  padding: 0;
+}
+
+.table {
+  flex: 1;
+  min-height: 140px;
+  width: 100%;
+}
+
+// 一级字典项的名称半粗、用标题色，和下级分开
+.rootName {
+  color: var(--color-text-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+// 三级（末级）的名称用辅助文字色，和二级分开；设计图是灰色斜体，中文字体没有斜体，只取颜色
+.lastLevelName {
+  color: var(--color-text-secondary);
+}
+
+// 添加子项时表单里的上级路径（只读）
+.parentPath {
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.confirmText {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.nameDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.categorySelect {
+  width: 100%;
+}
+
+.itemDialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.itemForm :global(.el-input-number) {
+  width: 160px;
+}

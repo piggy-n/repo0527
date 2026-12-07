@@ -1,7 +1,8 @@
 import { hashKey } from '@tanstack/vue-query';
 import { computed, nextTick, onScopeDispose, reactive, readonly, ref, shallowRef, watch } from 'vue';
+import type { ResourcePageParams } from '../api';
+import { resourceNodes } from '../directory-tree';
 import {
-  type ResourcePageRequest,
   useResourceDirectoryQuery,
   useResourcePageQuery,
   useResourceYearsQuery
@@ -13,28 +14,57 @@ export interface ResourceFilters {
   year: string;
 }
 
+/** 资源列表的界面上下文快照：跨页跳转到字典项管理后返回时恢复目录、筛选和分页 */
+export interface ResourceListSnapshot {
+  directoryId: string | null;
+  filterForm: ResourceFilters;
+  appliedFilters: ResourceFilters;
+  pageNum: number;
+  pageSize: number;
+  total: number;
+}
+
 const emptyFilters = (): ResourceFilters => ({ name: '', year: '' });
+
+function buildRequest(
+  resource: string,
+  pageNum: number,
+  pageSize: number,
+  filters: ResourceFilters
+): ResourcePageParams {
+  return {
+    resource,
+    pageNum,
+    pageSize,
+    // 空字符串表示不筛选，不传给后端；后端不去掉首尾空格
+    layerName: filters.name.trim() || undefined,
+    year: filters.year || undefined
+  };
+}
 
 /**
  * 资源列表的界面状态：当前目录、筛选、分页，以及它们之间的联动；接口数据只在查询缓存里。不渲染、不跳转、不提示。
  * 和文件管理的 useFileList 同一套做法，多了两件事：目录来自接口（会被新增、改名、删除），后端会修正越界的页码
  */
-export function useResourceList() {
+export function useResourceList(initial?: ResourceListSnapshot) {
   const directoryQuery = useResourceDirectoryQuery();
   const yearsQuery = useResourceYearsQuery();
-  const directoryId = ref<string | null>(null);
-  const pageNum = ref(1);
-  const pageSize = ref(20);
-  const filterForm = reactive(emptyFilters());
-  const appliedFilters = ref(emptyFilters());
-  // 只能选二级目录；一级分组的 children 为 null 时（如"三区三线"）没有可选的目录
-  const directories = computed(() => directoryQuery.data.value?.flatMap(group => group.children ?? []) ?? []);
+  const directoryId = ref<string | null>(initial?.directoryId ?? null);
+  const pageNum = ref(initial?.pageNum ?? 1);
+  const pageSize = ref(initial?.pageSize ?? 20);
+  const filterForm = reactive(initial ? { ...initial.filterForm } : emptyFilters());
+  const appliedFilters = ref(initial ? { ...initial.appliedFilters } : emptyFilters());
+  // 只能选资源节点（没有下级的节点，任意层级）；目录节点只用来归组
+  const directories = computed(() => resourceNodes(directoryQuery.data.value ?? []));
   const selectedDirectory = computed(() => directories.value.find(node => node.id === directoryId.value) ?? null);
 
-  // 首次加载、当前目录被删除时选第一个二级目录；没有时为 null，列表不请求
+  // 首次加载、当前节点被删除或有了下级（变成目录节点）时选第一个资源节点；目录尚未返回时不覆盖恢复来的目录 ID
   watch(
-    directories,
-    nodes => {
+    [() => directoryQuery.data.value !== undefined, directories],
+    ([loaded, nodes]) => {
+      if (!loaded) {
+        return;
+      }
       if (!nodes.some(node => node.id === directoryId.value)) {
         directoryId.value = nodes[0]?.id ?? null;
       }
@@ -42,11 +72,18 @@ export function useResourceList() {
     { immediate: true, flush: 'sync' }
   );
 
-  // 换目录或当前目录改了名（接口按名称查询）时清空筛选、回到第一页；别的目录变化不打断当前的筛选和翻页
+  // 换目录时清空筛选、回到第一页；冷缓存恢复后首次解析到原目录不清空，重命名当前目录或其他目录变化不打断（接口按目录 ID 查询）
+  let pendingRestoreId: string | null =
+    initial?.directoryId && selectedDirectory.value?.id !== initial.directoryId ? initial.directoryId : null;
   watch(
-    () => [selectedDirectory.value?.id, selectedDirectory.value?.name] as const,
-    ([id, name], [previousId, previousName]) => {
-      if (id !== previousId || name !== previousName) {
+    () => selectedDirectory.value?.id,
+    (id, previousId) => {
+      if (previousId === undefined && id !== undefined && id === pendingRestoreId) {
+        pendingRestoreId = null;
+        return;
+      }
+      pendingRestoreId = null;
+      if (id !== previousId) {
         Object.assign(filterForm, emptyFilters());
         appliedFilters.value = emptyFilters();
         pageNum.value = 1;
@@ -55,28 +92,18 @@ export function useResourceList() {
     { flush: 'sync' }
   );
 
-  const request = computed<ResourcePageRequest | null>(() => {
+  const request = computed<ResourcePageParams | null>(() => {
     const directory = selectedDirectory.value;
     if (!directory) {
       return null;
     }
-    return {
-      directoryId: directory.id,
-      params: {
-        resource: directory.name,
-        pageNum: pageNum.value,
-        pageSize: pageSize.value,
-        // 空字符串表示不筛选，不传给后端；后端不去掉首尾空格
-        layerName: appliedFilters.value.name.trim() || undefined,
-        year: appliedFilters.value.year || undefined
-      }
-    };
+    return buildRequest(directory.id, pageNum.value, pageSize.value, appliedFilters.value);
   });
   const requestKey = computed(() => hashKey([request.value]));
   // 页码以外的条件（目录、筛选、每页条数），作为下面记录总数的键
   const conditionKey = computed(() => {
     const current = request.value;
-    return hashKey([current && { ...current, params: { ...current.params, pageNum: undefined } }]);
+    return hashKey([current && { ...current, pageNum: undefined }]);
   });
   const query = useResourcePageQuery(request);
 
@@ -84,15 +111,16 @@ export function useResourceList() {
   const displayedPage = computed(() => {
     const entry = query.data.value;
     const current = request.value;
-    const sameDirectory =
-      current !== null &&
-      entry?.request?.directoryId === current.directoryId &&
-      entry.request.params.resource === current.params.resource;
+    const sameDirectory = current !== null && entry?.params?.resource === current.resource;
     return sameDirectory ? entry.page : undefined;
   });
   const resources = computed(() => displayedPage.value?.list ?? []);
   // 每组条件的总数，交给分页器时优先用它；理由同 useFileList：翻页失败或先显示旧缓存时，分页器会把页码压回去
   const knownTotals = reactive(new Map<string, number>());
+  if (initial?.directoryId && initial.total > 0) {
+    const initialRequest = buildRequest(initial.directoryId, initial.pageNum, initial.pageSize, initial.appliedFilters);
+    knownTotals.set(hashKey([{ ...initialRequest, pageNum: undefined }]), initial.total);
+  }
   const total = computed(() => {
     if (!request.value) {
       return 0;
@@ -106,7 +134,7 @@ export function useResourceList() {
     [query.data, query.isPlaceholderData, query.isFetching, query.isSuccess],
     ([entry, isPlaceholder, isFetching, isSuccess]) => {
       const current = request.value;
-      if (!current || !entry || isPlaceholder || hashKey([entry.request]) !== requestKey.value) {
+      if (!current || !entry || isPlaceholder || hashKey([entry.params]) !== requestKey.value) {
         return;
       }
       if (isFetching || !isSuccess) {
@@ -119,7 +147,7 @@ export function useResourceList() {
       // 没有数据时 pages 是 0，仍停在第 1 页
       const returnedPage = Math.min(entry.page.pageNum, Math.max(entry.page.pages, 1));
       if (returnedPage !== pageNum.value) {
-        query.rememberPage({ ...current, params: { ...current.params, pageNum: returnedPage } }, entry.page);
+        query.rememberPage({ ...current, pageNum: returnedPage }, entry.page);
         pageNum.value = returnedPage;
       }
     },
@@ -167,6 +195,7 @@ export function useResourceList() {
     }
   }
 
+  /** 只接受资源节点；目录节点和不存在的 ID 忽略 */
   function selectDirectory(id: string) {
     if (directories.value.some(node => node.id === id)) {
       directoryId.value = id;
@@ -193,6 +222,18 @@ export function useResourceList() {
     pageNum.value = 1;
   }
 
+  /** 生成当前目录、筛选与分页快照，供跨页返回时恢复 */
+  function snapshot(): ResourceListSnapshot {
+    return {
+      directoryId: directoryId.value,
+      filterForm: { ...filterForm },
+      appliedFilters: { ...appliedFilters.value },
+      pageNum: pageNum.value,
+      pageSize: pageSize.value,
+      total: total.value
+    };
+  }
+
   return {
     directoryQuery,
     yearsQuery,
@@ -211,6 +252,7 @@ export function useResourceList() {
     selectDirectory,
     search,
     resetFilters,
-    changePageSize
+    changePageSize,
+    snapshot
   };
 }

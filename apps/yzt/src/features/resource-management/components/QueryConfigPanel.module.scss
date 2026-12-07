@@ -1,0 +1,100 @@
+.panel > header {
+  flex-wrap: wrap;
+}
+
+.notice {
+  flex: none;
+  margin-bottom: var(--space-md);
+}
+
+// 属性表区块占满剩下的高度，表格在内部滚动；排版同原来的资源详情
+.attributes {
+  flex: 1;
+  min-height: 0;
+
+  // 标题行：标题、"导入"和格式提示紧挨着，放不下时换行
+  > :first-child {
+    flex: none;
+    flex-wrap: wrap;
+    align-self: flex-start;
+    max-width: 100%;
+  }
+
+  > :last-child {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+}
+
+.table {
+  flex: 1;
+  min-height: 140px;
+  width: 100%;
+}
+
+.importHint,
+.importStatus {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.importHint {
+  white-space: nowrap;
+}
+
+.importStatus {
+  margin: 0 0 var(--space-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.importError {
+  color: var(--color-danger);
+}
+
+.importSuccess {
+  color: var(--color-success);
+}
+
+// 关联的字典名称和关联按钮在一行，名称长时省略
+.dictionaryCell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.dictionaryTag {
+  min-width: 0;
+  max-width: 100%;
+
+  :global(.el-tag__content) {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+
+// 只有图标的小按钮，宽高一致
+.linkButton {
+  flex: none;
+  width: 24px;
+  padding: 0;
+}
+
+// 同资源详情：窄屏时标题独占一行，按钮在下一行，上下留白
+@media (max-width: 560px) {
+  .panel > header {
+    padding-top: var(--space-sm);
+    padding-bottom: var(--space-sm);
+  }
+
+  .panel > header > :first-child {
+    flex-basis: 100%;
+  }
+}

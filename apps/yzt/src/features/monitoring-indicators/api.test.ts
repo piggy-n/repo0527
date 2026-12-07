@@ -283,3 +283,52 @@ describe('指标成果', () => {
     await expect(indicatorApi.fetchResult('x')).rejects.toMatchObject({ kind: 'invalid-response' });
   });
 });
+
+describe('成果数据包', () => {
+  it('POST 按 query 里的记录 ID 读取，不带正文：文件名先用响应头，没有时用指标名称', async () => {
+    const ids: (string | null)[] = [];
+    server.use(
+      mock.post('/backend/api/analysis/export', async ({ request }) => {
+        const id = new URL(request.url).searchParams.get('id');
+        ids.push(id);
+        expect(await request.text()).toBe('');
+        const headers: Record<string, string> = { 'Content-Type': 'application/zip' };
+        if (id === 'named') {
+          headers['Content-Disposition'] = `attachment; filename*=UTF-8''${encodeURIComponent('幼儿园成果.zip')}`;
+        }
+        return new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers });
+      })
+    );
+    const signal = new AbortController().signal;
+    const named = await indicatorApi.exportResult({ id: 'named', name: '每万人拥有幼儿园班数' }, signal);
+    const plain = await indicatorApi.exportResult({ id: 'plain', name: '每万人拥有幼儿园班数' }, signal);
+    expect(ids).toEqual(['named', 'plain']);
+    expect(named.fileName).toBe('幼儿园成果.zip');
+    expect(plain.fileName).toBe('每万人拥有幼儿园班数成果数据包.zip');
+    expect(plain.blob.size).toBe(4);
+  });
+
+  it('名称里单位的斜杠换成下划线，后备文件名不被当成路径截断', async () => {
+    server.use(
+      mock.post('/backend/api/analysis/export', () =>
+        new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': 'application/zip' } })
+      )
+    );
+    const file = await indicatorApi.exportResult(
+      { id: 'x', name: '城区道路网密度（km/km²）' },
+      new AbortController().signal
+    );
+    expect(file.fileName).toBe('城区道路网密度（km_km²）成果数据包.zip');
+  });
+
+  it('后端返回失败的信封时按业务码报错', async () => {
+    server.use(
+      mock.post('/backend/api/analysis/export', () =>
+        HttpResponse.json({ success: false, code: 40000, data: null, msg: '上传的文件中没有 .gdb 文件' })
+      )
+    );
+    await expect(
+      indicatorApi.exportResult({ id: 'x', name: '指标' }, new AbortController().signal)
+    ).rejects.toMatchObject({ kind: 'business', message: '上传的文件中没有 .gdb 文件' });
+  });
+});

@@ -11,7 +11,7 @@ import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { configureHttp } from '@/shared/http/configure';
 import type { ResourceRecord } from '../api';
 import { useResourceDetail } from '../composables/useResourceDetail';
-import { resourceDetailResponse, resourceDirectoryResponse } from '../test-data';
+import { resourceDetailResponse } from '../test-data';
 import { ResourceDetailPanel } from './ResourceDetailPanel';
 
 const server = setupServer();
@@ -53,20 +53,19 @@ async function openDetail() {
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
-  const directories = resourceDirectoryResponse().data;
   let owner: ReturnType<typeof useResourceDetail> | undefined;
   const wrapper = mount(
     defineComponent(() => {
-      const detail = useResourceDetail(directories);
+      const detail = useResourceDetail();
       owner = detail;
-      return () => <ResourceDetailPanel owner={detail} directories={directories} />;
+      return () => <ResourceDetailPanel owner={detail} />;
     }),
     { global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]] } }
   );
   if (!owner) {
     throw new Error('详情的拥有者没有创建');
   }
-  owner.open(row, 'land');
+  owner.open(row);
   await vi.waitFor(() => expect(wrapper.text()).toContain('图斑名称'));
   return { wrapper, owner };
 }
@@ -82,12 +81,18 @@ describe('ResourceDetailPanel', () => {
     expect(nameCells[0]?.element.children).toHaveLength(0);
   });
 
-  it('编辑时名称是输入框，空名称的输入框为空', async () => {
+  it('只读：头部只有返回，没有修改、导入和输入框；数据分类是文字；返回回到列表', async () => {
     const { wrapper, owner } = await openDetail();
-    owner.beginEdit();
-    await wrapper.vm.$nextTick();
 
-    const inputs = wrapper.findAll<HTMLInputElement>('.el-table__body input');
-    expect(inputs.map(input => input.element.value)).toEqual(['', '图斑名称']);
+    expect(wrapper.find('header').findAll('button').map(button => button.text())).toEqual(['返回']);
+    expect(wrapper.findAll('button').map(button => button.text())).not.toContain('导入');
+    expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+    expect(wrapper.findAll('input')).toHaveLength(0);
+    expect(wrapper.find('footer').exists()).toBe(false);
+    expect(wrapper.find('header').text()).toContain('2025 · 查看');
+    expect(wrapper.text()).toContain('数据分类土地资源');
+
+    await wrapper.find('header button').trigger('click');
+    expect(owner.target.value).toBeNull();
   });
 });

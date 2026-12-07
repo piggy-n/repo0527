@@ -2,11 +2,12 @@ import { Connection } from '@element-plus/icons-vue';
 import { MxPanel, MxSplitLayout } from '@mx/ui';
 import { ElAlert, ElButton, ElMessage, ElPagination } from 'element-plus';
 import { computed, defineComponent } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { onBeforeRouteLeave, useRouter } from 'vue-router';
 import type { ResourceRecord } from '@/features/resource-management/api';
 import { DataApplicationDialog } from '@/features/resource-management/components/DataApplicationDialog';
 import { DataExtractionDialog } from '@/features/resource-management/components/DataExtractionDialog';
-import { DiscardChangesDialog } from '@/features/resource-management/components/DiscardChangesDialog';
+import { DictionaryPickDialog } from '@/features/resource-management/components/DictionaryPickDialog';
+import { QueryConfigPanel } from '@/features/resource-management/components/QueryConfigPanel';
 import { ResourceDetailPanel } from '@/features/resource-management/components/ResourceDetailPanel';
 import { ResourceDirectoryPanel } from '@/features/resource-management/components/ResourceDirectoryPanel';
 import { ResourceFilterBar } from '@/features/resource-management/components/ResourceFilterBar';
@@ -15,45 +16,80 @@ import { ResourceTable } from '@/features/resource-management/components/Resourc
 import { useDataApplication } from '@/features/resource-management/composables/useDataApplication';
 import { useDataExtraction } from '@/features/resource-management/composables/useDataExtraction';
 import { useLayerServices } from '@/features/resource-management/composables/useLayerServices';
+import { useQueryConfig } from '@/features/resource-management/composables/useQueryConfig';
 import { useResourceDetail } from '@/features/resource-management/composables/useResourceDetail';
 import { useResourceList } from '@/features/resource-management/composables/useResourceList';
 import { useResourceStatus } from '@/features/resource-management/composables/useResourceStatus';
+import { ancestorPath, findDirectory } from '@/features/resource-management/directory-tree';
+import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
+import { navigate } from '@/shared/router/navigate';
+import { RouteName } from '@/shared/router/route-names';
 import styles from './ResourceManagementPage.module.scss';
 
-/** 资源管理（管理员）：左侧资源目录；右侧是资源列表，查看时换成详情。写入成功后由查询缓存刷新数据 */
+/**
+ * 资源管理（管理员）：左侧资源目录（维护和调入资源在行尾）；右侧是资源列表，查看时换成只读的详情，
+ * 查询配置时换成字段的查询配置（每行即时生效，导入也在这里）。写入成功后由查询缓存刷新数据
+ */
 export const ResourceManagementPage = defineComponent({
   name: 'ResourceManagementPage',
   setup() {
-    const list = useResourceList();
+    const router = useRouter();
+    const returnStore = useResourceReturnStore();
+    const restored = returnStore.consumeRestore();
+    const list = useResourceList(restored?.list);
     const { directoryQuery, yearsQuery } = list;
-    const detail = useResourceDetail(() => directoryQuery.data.value ?? []);
+    const detail = useResourceDetail();
+    const queryConfig = useQueryConfig(restored?.target);
     // 列表出错或刷新中时显示的状态可能已过时，不能启停
     const status = useResourceStatus(list.resources, () => !list.isError.value && !list.refreshing.value);
     const services = useLayerServices();
     const extraction = useDataExtraction();
     const application = useDataApplication();
     const session = useSessionStore();
-    // 离开页面前确认未保存的修改；会话已结束（退出、过期）时直接放行，回到登录页
-    onBeforeRouteLeave(() => !session.isActive() || detail.allowLeave());
-    // 当前目录所在的一级分组，作为标题的说明
-    const parent = computed(() =>
-      directoryQuery.data.value?.find(group => group.children?.some(child => child.id === list.directoryId.value))
-    );
-    // 编辑、保存、导入期间不能改目录
-    const maintenanceDisabled = computed(
-      () => detail.editing.value || detail.pending.value || detail.importer.pending.value
-    );
+    // 查询配置导入中不能离开；会话已结束（退出、过期）时直接放行，回到登录页
+    onBeforeRouteLeave(() => !session.isActive() || queryConfig.allowLeave());
+    // 当前资源节点的上级路径（如"基础库 / 土地资源"），作为标题的说明
+    const parentPath = computed(() => {
+      const id = list.directoryId.value;
+      return id ? ancestorPath(findDirectory(directoryQuery.data.value ?? [], id)) : '';
+    });
+    // 查询配置导入期间不能改目录
+    const maintenanceDisabled = computed(() => queryConfig.importer.pending.value);
 
-    // 切换目录时先关闭详情；有未保存的修改时等用户确认
-    async function beforeSelect(id: string): Promise<boolean> {
-      return id === list.directoryId.value || detail.close();
+    // 切换目录时先关闭详情和查询配置（导入中不切）。两者同一时间只开一个
+    function beforeSelect(id: string): boolean {
+      if (id === list.directoryId.value) {
+        return true;
+      }
+      detail.close();
+      return queryConfig.close();
     }
 
-    function view(row: ResourceRecord) {
-      if (list.directoryId.value) {
-        detail.open(row, list.directoryId.value);
+    // 去系统管理的字典项管理，选中关联的字典并暂存查询配置上下文以便返回恢复；离开前的确认由路由守卫负责
+    async function configureDictionary(dictionaryId: string | null) {
+      const currentTarget = queryConfig.target.value;
+      if (currentTarget) {
+        returnStore.save({
+          list: list.snapshot(),
+          target: { id: currentTarget.id, name: currentTarget.name, year: currentTarget.year }
+        });
       }
+      const query = dictionaryId ? { dict: dictionaryId } : {};
+      if (!(await navigate(router, { name: RouteName.systemManagementDictionaries, query }))) {
+        returnStore.clear();
+      }
+    }
+
+    function renderMain() {
+      if (detail.target.value) {
+        return <ResourceDetailPanel owner={detail} />;
+      }
+      return queryConfig.target.value ? (
+        <QueryConfigPanel owner={queryConfig} onConfigureDictionary={id => void configureDictionary(id)} />
+      ) : (
+        renderList()
+      );
     }
 
     async function toggleStatus(row: ResourceRecord) {
@@ -70,7 +106,7 @@ export const ResourceManagementPage = defineComponent({
         <MxPanel
           headerTone="muted"
           title={list.selectedDirectory.value?.name ?? '资源列表'}
-          description={parent.value?.name}
+          description={parentPath.value || undefined}
         >
           {{
             actions: () => (
@@ -107,7 +143,8 @@ export const ResourceManagementPage = defineComponent({
                 serviceCount={services.count}
                 onToggle={row => void toggleStatus(row)}
                 onRetry={() => void list.refresh()}
-                onView={view}
+                onView={detail.open}
+                onConfigure={queryConfig.open}
                 onApply={application.start}
                 onListServices={services.openList}
                 onAddService={services.openForm}
@@ -138,28 +175,21 @@ export const ResourceManagementPage = defineComponent({
         <MxSplitLayout asideLabel="资源目录">
           {{
             aside: () => (
-              <MxPanel headerTone="muted" title="资源目录">
-                <ResourceDirectoryPanel
-                  nodes={directoryQuery.data.value ?? []}
-                  selected={list.directoryId.value ?? undefined}
-                  loading={directoryQuery.isLoading.value}
-                  error={directoryQuery.isError.value}
-                  maintenanceDisabled={maintenanceDisabled.value}
-                  beforeSelect={beforeSelect}
-                  onSelect={list.selectDirectory}
-                  onRetry={() => void directoryQuery.refetch()}
-                />
-              </MxPanel>
+              <ResourceDirectoryPanel
+                nodes={directoryQuery.data.value ?? []}
+                selected={list.directoryId.value ?? undefined}
+                loading={directoryQuery.isLoading.value}
+                error={directoryQuery.isError.value}
+                maintenanceDisabled={maintenanceDisabled.value}
+                beforeSelect={beforeSelect}
+                onSelect={list.selectDirectory}
+                onRetry={() => void directoryQuery.refetch()}
+              />
             ),
-            default: () =>
-              detail.target.value ? (
-                <ResourceDetailPanel owner={detail} directories={directoryQuery.data.value ?? []} />
-              ) : (
-                renderList()
-              )
+            default: renderMain
           }}
         </MxSplitLayout>
-        <DiscardChangesDialog owner={detail} />
+        <DictionaryPickDialog owner={queryConfig} />
         <ResourceServiceDialogs owner={services} />
         <DataExtractionDialog owner={extraction} />
         <DataApplicationDialog owner={application} />

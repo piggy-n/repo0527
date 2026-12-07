@@ -1,17 +1,9 @@
 import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, toValue, watch } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import { useSessionStore } from '@/shared/auth/session-store';
+import { validateExcelFile } from '@/shared/file-transfer/excel';
 import { ApiError } from '@/shared/http/errors';
-import type { ResourceDetail } from '../api';
 import { useResourceImportMutation } from '../queries';
-
-/** 只校验扩展名和空文件；大小、表头和图层匹配交给后端，等拿到契约再定 */
-export function validateResourceExcel(file: Pick<File, 'name' | 'size'>): string {
-  if (!/\.(xlsx|xls)$/i.test(file.name)) {
-    return '请选择 .xlsx 或 .xls 文件';
-  }
-  return file.size > 0 ? '' : '文件为空，请重新选择';
-}
 
 /** sending：发送中；processing：已发完，等服务端处理 */
 export type ImportStage = 'idle' | 'sending' | 'processing' | 'success' | 'error';
@@ -31,12 +23,17 @@ function failureMessage(cause: unknown): string {
   return UNCERTAIN_FAILURES.has(cause.kind) ? '导入结果未确认，请核对属性后重试' : cause.message;
 }
 
+export interface ImportTarget {
+  id: string;
+  year: number | null;
+}
+
 /**
  * 属性规范 Excel 的导入（服务端写操作）：不自动重试，也不随页面销毁取消；界面只显示当前会话、当前资源的结果。
- * available 为 false（编辑中、保存中、详情加载失败）时不导入
+ * available 为 false（查询配置编辑中、字段加载失败）时不导入
  */
 export function useResourceImport(
-  detail: MaybeRefOrGetter<ResourceDetail | undefined>,
+  detail: MaybeRefOrGetter<ImportTarget | undefined>,
   available: MaybeRefOrGetter<boolean>
 ) {
   const mutation = useResourceImportMutation();
@@ -71,7 +68,7 @@ export function useResourceImport(
     if (disposed || pending.value || !toValue(available) || !current) {
       return false;
     }
-    message.value = validateResourceExcel(file);
+    message.value = validateExcelFile(file);
     if (message.value) {
       stage.value = 'error';
       return false;

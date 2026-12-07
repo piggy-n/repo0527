@@ -4,10 +4,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
-  changeResourceDirectory, fetchResourceDetail, fetchResourceDirectory, fetchResourcePage, fetchResourceYears,
-  saveResourceDetail, setResourceStatus
+  bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, setResourceFieldStatus, setResourceStatus
 } from './api';
-import { resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from './test-data';
+import {
+  resourceConfigResponse, resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse
+} from './test-data';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -47,8 +49,94 @@ describe('资源启停接口', () => {
   });
 });
 
+describe('资源查询配置接口', () => {
+  it('GET /layer/config 校验四种控件枚举和字符串启停，空白 dict 规范化为 null', async () => {
+    const received: (string | null)[] = [];
+    const base = resourceConfigResponse().data;
+    server.use(
+      mock.get('/backend/resource-management/layer/config', ({ request }) => {
+        received.push(new URL(request.url).searchParams.get('id'));
+        return HttpResponse.json({
+          code: 200,
+          data: [
+            ...base,
+            { ...base[1], attrId: 'attr-3', code: 'GXSJ', fieldType: 'Date', control: 'DATE', enable: 'true', dict: '' },
+            { ...base[1], attrId: 'attr-4', code: 'TBMJ', fieldType: 'Double', control: 'AREA', enable: 'false', dict: null },
+            { ...base[1], attrId: 'attr-5', code: 'DLBM', control: 'SELECT', enable: 'true', dict: 'dict-1', dictName: '地类编码' }
+          ]
+        });
+      })
+    );
+
+    const fields = await fetchResourceConfig('layer-1');
+
+    expect(received).toEqual(['layer-1']);
+    expect(fields.map(({ attrId, control, enabled, dictionaryId, dictionaryName }) => ({
+      attrId,
+      control,
+      enabled,
+      dictionaryId,
+      dictionaryName
+    }))).toEqual([
+      { attrId: 'attr-1', control: 'INPUT', enabled: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-2', control: 'INPUT', enabled: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-3', control: 'DATE', enabled: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-4', control: 'AREA', enabled: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-5', control: 'SELECT', enabled: true, dictionaryId: 'dict-1', dictionaryName: '地类编码' }
+    ]);
+  });
+
+  it('非法 control 或 enable 抛出 invalid-response', async () => {
+    const [first] = resourceConfigResponse().data;
+    server.use(
+      mock.get('/backend/resource-management/layer/config', () =>
+        HttpResponse.json({ code: 200, data: [{ ...first, control: 'UNKNOWN' }] }))
+    );
+    await expect(fetchResourceConfig('layer-1')).rejects.toMatchObject({ kind: 'invalid-response' });
+  });
+
+  it('update-status 用表单正文发送 attrId 和字符串 status；bind-dict 用 query 发送，解除关联 dict 为空串', async () => {
+    const statusWrites: unknown[] = [];
+    const bindWrites: unknown[] = [];
+    server.use(
+      mock.post('/backend/resource-management/layer/config/update-status', async ({ request }) => {
+        const form = new URLSearchParams(await request.text());
+        statusWrites.push({
+          contentType: request.headers.get('content-type'),
+          attrId: form.get('attrId'),
+          status: form.get('status')
+        });
+        return HttpResponse.json({ code: 200, data: null });
+      }),
+      mock.post('/backend/resource-management/layer/config/bind-dict', async ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        bindWrites.push({
+          attrId: query.get('attrId'),
+          dict: query.get('dict'),
+          body: await request.text()
+        });
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+
+    await setResourceFieldStatus('attr-1', true);
+    await setResourceFieldStatus('attr-1', false);
+    await bindResourceFieldDictionary('attr-1', 'dict-1');
+    await bindResourceFieldDictionary('attr-1', null);
+
+    expect(statusWrites).toEqual([
+      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', attrId: 'attr-1', status: 'true' },
+      { contentType: 'application/x-www-form-urlencoded;charset=utf-8', attrId: 'attr-1', status: 'false' }
+    ]);
+    expect(bindWrites).toEqual([
+      { attrId: 'attr-1', dict: 'dict-1', body: '' },
+      { attrId: 'attr-1', dict: '', body: '' }
+    ]);
+  });
+});
+
 describe('资源详情接口', () => {
-  it('GET 用 query ID，保留属性的 null 和扩展字段；PUT 同时传编码参数和数组正文', async () => {
+  it('GET 用 query ID，保留属性的 null 和扩展字段', async () => {
     const id = '资源 / &?';
     const received: unknown[] = [];
     const response = resourceDetailResponse(id);
@@ -56,19 +144,14 @@ describe('资源详情接口', () => {
       mock.get('/backend/resource-management/layer/struct', ({ request }) => {
         received.push(new URL(request.url).searchParams.get('id'));
         return HttpResponse.json(response);
-      }),
-      mock.put('/backend/resource-management/layer/edit-struct', async ({ request }) => {
-        received.push({ query: Object.fromEntries(new URL(request.url).searchParams), body: await request.json() });
-        return HttpResponse.json({ code: 200 });
       })
     );
     const detail = await fetchResourceDetail(id);
     expect(detail.attributes).toEqual(response.data.attributes);
-    await saveResourceDetail({ id, resourceName: '水 / &? 资源', attributes: detail.attributes });
-    expect(received).toEqual([id, { query: { id, resourceName: '水 / &? 资源' }, body: response.data.attributes }]);
+    expect(received).toEqual([id]);
   });
 
-  it('错误身份和损坏的属性不能进入编辑缓存，空属性表合法', async () => {
+  it('错误身份和损坏的属性不能进入缓存，空属性表合法', async () => {
     server.use(mock.get('/backend/resource-management/layer/struct', () =>
       HttpResponse.json(resourceDetailResponse('other'))));
     await expect(fetchResourceDetail('layer-1')).rejects.toMatchObject({ kind: 'invalid-response' });
@@ -79,26 +162,17 @@ describe('资源详情接口', () => {
       HttpResponse.json({ code: 200, data: { ...resourceDetailResponse().data, attributes: [] } })));
     expect((await fetchResourceDetail('layer-1')).attributes).toEqual([]);
   });
-
-  it('保存失败沿用服务端原因，不弹全局重复提示', async () => {
-    const onError = vi.fn<() => void>();
-    configureHttp({ onError });
-    server.use(mock.put('/backend/resource-management/layer/edit-struct', () =>
-      HttpResponse.json({ code: 500, msg: '属性保存失败' })));
-    await expect(saveResourceDetail({ id: 'layer-1', resourceName: '土地资源', attributes: [] }))
-      .rejects.toMatchObject({ kind: 'business', message: '属性保存失败' });
-    expect(onError).not.toHaveBeenCalled();
-  });
 });
 
 describe('资源目录写接口', () => {
-  it('新增传完整旧业务参数，重命名仅传 id/name，删除使用 query 且无 body', async () => {
+  it('新增传完整旧业务参数（顶层的上级是 null），重命名仅传 id/name，删除使用 query 且无 body', async () => {
     const received: unknown[] = [];
     server.use(mock.post('/backend/resource-management/menu/:action', async ({ request, params }) => {
       received.push({ action: params.action, query: new URL(request.url).searchParams.get('id'), body: await request.text() });
       return HttpResponse.json({ code: 200, data: null });
     }));
-    await changeResourceDirectory({ kind: 'add', parentId: 'base', name: '水 / 土资源' });
+    await changeResourceDirectory({ kind: 'add', parentId: 'base', name: '水 / 土资源', sort: 3 });
+    await changeResourceDirectory({ kind: 'add', parentId: null, name: '顶层目录', sort: 0 });
     await changeResourceDirectory({ kind: 'rename', id: 'land', name: '新名称' });
     await changeResourceDirectory({ kind: 'remove', id: '目录 / &?' });
     expect(received).toEqual([
@@ -110,9 +184,14 @@ describe('资源目录写接口', () => {
           code: '水 / 土资源',
           parentId: 'base',
           public: false,
-          sort: 0,
+          sort: 3,
           children: []
         })
+      },
+      {
+        action: 'add',
+        query: null,
+        body: JSON.stringify({ name: '顶层目录', code: '顶层目录', parentId: null, public: false, sort: 0, children: [] })
       },
       { action: 'edit', query: null, body: JSON.stringify({ id: 'land', name: '新名称' }) },
       { action: 'delete', query: '目录 / &?', body: '' }
@@ -123,10 +202,10 @@ describe('资源目录写接口', () => {
     const onError = vi.fn<() => void>();
     configureHttp({ onError });
     server.use(mock.post('/backend/resource-management/menu/add', () => HttpResponse.json({ code: 200 })));
-    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录' })).resolves.toBeUndefined();
+    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录', sort: 0 })).resolves.toBeUndefined();
     server.use(mock.post('/backend/resource-management/menu/add', () =>
       HttpResponse.json({ code: 500, msg: '同名目录不允许新增' })));
-    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录' }))
+    await expect(changeResourceDirectory({ kind: 'add', parentId: 'base', name: '新目录', sort: 0 }))
       .rejects.toMatchObject({ kind: 'business', message: '同名目录不允许新增' });
     expect(onError).not.toHaveBeenCalled();
   });
@@ -153,7 +232,7 @@ describe('资源管理读取接口', () => {
     ]);
   });
 
-  it('列表通过 POST JSON 传目录名称、页码与筛选，沿用 shared 的鉴权头', async () => {
+  it('列表通过 POST JSON 传目录 ID、页码与筛选，沿用 shared 的鉴权头', async () => {
     const received: unknown[] = [];
     configureHttp({ getHeaders: () => ({ Authorization: 'test-resource-session' }) });
     server.use(mock.post('/backend/resource-management/layer/page', async ({ request }) => {
@@ -166,13 +245,16 @@ describe('资源管理读取接口', () => {
       return HttpResponse.json(resourcePageResponse({ pageNum: 2 }));
     }));
 
-    await fetchResourcePage({ resource: '土地资源', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' });
-    await fetchResourcePage({ resource: '水资源', pageNum: 1, pageSize: 20, layerName: undefined, year: undefined });
+    await fetchResourcePage({ resource: 'land', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' });
+    await fetchResourcePage({ resource: 'water', pageNum: 1, pageSize: 20, layerName: undefined, year: undefined });
+    await expect(fetchResourceCount('land')).resolves.toBe(24);
 
     expect(received).toEqual([
-      { body: { resource: '土地资源', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' },
+      { body: { resource: 'land', pageNum: 2, pageSize: 10, layerName: '地类图斑', year: '2024' },
         query: '', authorization: 'test-resource-session', contentType: 'application/json' },
-      { body: { resource: '水资源', pageNum: 1, pageSize: 20 },
+      { body: { resource: 'water', pageNum: 1, pageSize: 20 },
+        query: '', authorization: 'test-resource-session', contentType: 'application/json' },
+      { body: { resource: 'land', pageNum: 1, pageSize: 1 },
         query: '', authorization: 'test-resource-session', contentType: 'application/json' }
     ]);
   });
@@ -180,7 +262,7 @@ describe('资源管理读取接口', () => {
   it('解析数字年份、布尔切片和字符串启停，不把 false 字符串当真', async () => {
     server.use(mock.post('/backend/resource-management/layer/page', () => HttpResponse.json(resourcePageResponse())));
 
-    const page = await fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 });
+    const page = await fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 });
 
     expect(page).toMatchObject({ total: 24, pageNum: 1, pageSize: 10, pages: 3 });
     expect(page.list[0]).toEqual({
@@ -194,12 +276,12 @@ describe('资源管理读取接口', () => {
   it('保留后端修正后的 pageNum，接受 pages=0 的空结果', async () => {
     server.use(mock.post('/backend/resource-management/layer/page', () =>
       HttpResponse.json(resourcePageResponse({ pageNum: 999, total: 21 }))));
-    await expect(fetchResourcePage({ resource: '土地资源', pageNum: 999, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'land', pageNum: 999, pageSize: 10 }))
       .resolves.toMatchObject({ pageNum: 3, pages: 3, total: 21, list: [{ id: '土地资源-21' }] });
 
     server.use(mock.post('/backend/resource-management/layer/page', () =>
       HttpResponse.json(resourcePageResponse({ total: 0 }))));
-    await expect(fetchResourcePage({ resource: '气象', pageNum: 1, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'weather', pageNum: 1, pageSize: 10 }))
       .resolves.toEqual({ pageNum: 1, pageSize: 10, pages: 0, total: 0, list: [] });
   });
 
@@ -217,7 +299,7 @@ describe('资源管理读取接口', () => {
     server.use(mock.post('/backend/resource-management/layer/page', () => HttpResponse.json({
       ...response, data: { ...response.data, list: [{ ...response.data.list[0], enable: 'unknown' }] }
     })));
-    await expect(fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 }))
+    await expect(fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 }))
       .rejects.toMatchObject({ kind: 'invalid-response' });
   });
 
@@ -239,7 +321,7 @@ describe('资源管理读取接口', () => {
   it.each([
     ['目录', fetchResourceDirectory],
     ['年份', fetchResourceYears],
-    ['列表', (signal: AbortSignal) => fetchResourcePage({ resource: '土地资源', pageNum: 1, pageSize: 10 }, signal)]
+    ['列表', (signal: AbortSignal) => fetchResourcePage({ resource: 'land', pageNum: 1, pageSize: 10 }, signal)]
   ] as const)('%s 传递取消信号，不产生普通错误或会话提示', async (_name, fetchData) => {
     const onError = vi.fn<() => void>();
     const onUnauthorized = vi.fn<() => void>();
@@ -250,5 +332,20 @@ describe('资源管理读取接口', () => {
     await expect(fetchData(controller.signal)).rejects.toMatchObject({ kind: 'canceled' });
     expect(onError).not.toHaveBeenCalled();
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
+describe('目录下的资源', () => {
+  it('按后端顺序只取编码和名称，没有资源时 data 是 null 当作空列表', async () => {
+    const ids: (string | null)[] = [];
+    server.use(mock.get('/backend/resource-management/resource/tree', ({ request }) => {
+      const id = new URL(request.url).searchParams.get('id');
+      ids.push(id);
+      const data = id === 'empty' ? null : [{ code: 'b', name: '乙', sort: 1 }, { code: 'a', name: '甲', sort: null }];
+      return HttpResponse.json({ success: true, code: 200, data, msg: '请求成功' });
+    }));
+    await expect(fetchDirectoryResources('full')).resolves.toEqual([{ code: 'b', name: '乙' }, { code: 'a', name: '甲' }]);
+    await expect(fetchDirectoryResources('empty')).resolves.toEqual([]);
+    expect(ids).toEqual(['full', 'empty']);
   });
 });

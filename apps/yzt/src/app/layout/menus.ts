@@ -81,7 +81,7 @@ export const navItems: readonly NavItem[] = [
     label: '系统管理',
     icon: 'nav-system',
     route: RouteName.systemManagement,
-    alsoActiveOn: [RouteName.systemManagementReports]
+    alsoActiveOn: [RouteName.systemManagementReports, RouteName.systemManagementDictionaries]
   },
   {
     kind: 'menu',

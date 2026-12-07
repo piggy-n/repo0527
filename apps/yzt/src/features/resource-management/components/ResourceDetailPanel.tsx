@@ -1,22 +1,10 @@
-import { ArrowDown, ArrowLeft, ArrowUp, EditPen } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowLeft, ArrowUp } from '@element-plus/icons-vue';
 import { useMediaQuery } from '@vueuse/core';
 import { MxPanel, MxSection, MxTitle } from '@mx/ui';
-import {
-  ElAlert,
-  ElButton,
-  ElInput,
-  ElMessage,
-  ElOption,
-  ElOptionGroup,
-  ElPopover,
-  ElSelect,
-  ElSkeleton,
-  ElTable,
-  ElTableColumn
-} from 'element-plus';
+import { ElAlert, ElButton, ElPopover, ElSkeleton, ElTable, ElTableColumn } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
-import type { ResourceAttribute, ResourceDetail, ResourceDirectory } from '../api';
+import type { ResourceAttribute, ResourceDetail } from '../api';
 import type { useResourceDetail } from '../composables/useResourceDetail';
 import styles from './ResourceDetailPanel.module.scss';
 
@@ -74,38 +62,37 @@ function layerItems(data: ResourceDetail): MetadataItems {
   ];
 }
 
-/** 资源详情：在主区里替换列表显示；修改入口在头部，草稿、保存和导入都由拥有者（useResourceDetail）处理 */
+// 没有名称时不渲染，单元格由表格的全局样式显示 -
+function renderAttributeName({ row }: { row: ResourceAttribute }) {
+  return row.name ? <span class={styles.attributeName}>{row.name}</span> : null;
+}
+
+function renderAttributes(attributes: ResourceAttribute[]) {
+  return (
+    <MxSection class={styles.attributes} title="属性结构描述表">
+      <ElTable class={styles.attributeTable} height="100%" data={attributes} emptyText="暂无属性结构">
+        <ElTableColumn label="字段名称" minWidth="200">
+          {{ default: renderAttributeName }}
+        </ElTableColumn>
+        <ElTableColumn prop="code" label="字段代码" minWidth="130" />
+        <ElTableColumn prop="fieldType" label="字段类型" minWidth="100" />
+        <ElTableColumn prop="fieldLength" label="字段长度" width="100" />
+      </ElTable>
+    </MxSection>
+  );
+}
+
+/** 资源详情（只读）：在主区里替换列表显示，头部只有返回；属性规范的导入在查询配置里 */
 export const ResourceDetailPanel = defineComponent({
   name: 'ResourceDetailPanel',
   props: {
-    owner: { type: Object as PropType<ResourceDetailOwner>, required: true },
-    directories: { type: Array as PropType<ResourceDirectory[]>, required: true }
+    owner: { type: Object as PropType<ResourceDetailOwner>, required: true }
   },
   setup(props) {
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
-    const showSaving = useDelayedFlag(() => props.owner.pending.value);
     const compact = useMediaQuery(COMPACT_DETAIL_QUERY);
     // 窄屏、矮屏时展开着的那一组元数据
     const expanded = ref<string | null>(null);
-    const fileInput = ref<HTMLInputElement>();
-
-    // 选了文件直接上传；清空输入框，失败后能再选同一个文件
-    function selectFile(event: Event) {
-      if (!(event.target instanceof HTMLInputElement)) {
-        return;
-      }
-      const file = event.target.files?.[0];
-      event.target.value = '';
-      if (file) {
-        void props.owner.importer.upload(file);
-      }
-    }
-
-    async function save() {
-      if (await props.owner.save()) {
-        ElMessage.success('资源属性已保存');
-      }
-    }
 
     function renderMetadataSection(title: string, items: MetadataItems) {
       const collapsed = compact.value && expanded.value !== title;
@@ -131,139 +118,11 @@ export const ResourceDetailPanel = defineComponent({
       );
     }
 
-    function renderCategory(data: ResourceDetail) {
-      const { owner } = props;
-      if (!owner.editing.value) {
-        return <span>{data.resourceName || EMPTY_VALUE}</span>;
-      }
-      return (
-        <>
-          <ElSelect
-            class={styles.categorySelect}
-            modelValue={owner.draft.value?.category?.id}
-            placeholder="请选择数据分类"
-            aria-label="数据分类"
-            disabled={owner.pending.value}
-            onUpdate:modelValue={owner.setCategory}
-          >
-            {props.directories.map(group => (
-              <ElOptionGroup key={group.id} label={group.name}>
-                {(group.children ?? []).map(node => (
-                  <ElOption key={node.id} label={`${group.name} / ${node.name}`} value={node.id} />
-                ))}
-              </ElOptionGroup>
-            ))}
-          </ElSelect>
-          {!owner.draft.value?.category && (
-            <p class={styles.hint}>当前分类「{data.resourceName || '未提供'}」未唯一匹配目录，请选择后保存</p>
-          )}
-        </>
-      );
-    }
-
-    function importText(): string {
-      const { stage, percent, message } = props.owner.importer;
-      if (stage.value === 'sending') {
-        return percent.value === null ? '正在上传…' : `正在上传 ${percent.value}%`;
-      }
-      return stage.value === 'processing' ? '文件已发送，正在处理…' : message.value;
-    }
-
-    function renderImportStatus() {
-      const { stage } = props.owner.importer;
-      const text = importText();
-      if (!text) {
-        return null;
-      }
-      return (
-        <p
-          class={[
-            styles.importStatus,
-            stage.value === 'error' && styles.importError,
-            stage.value === 'success' && styles.importSuccess
-          ]}
-          role={stage.value === 'error' ? 'alert' : 'status'}
-          title={text}
-        >
-          {text}
-        </p>
-      );
-    }
-
-    function renderImportEntry() {
-      const { owner } = props;
-      // 编辑、保存、导入中和详情加载失败时不能导入
-      const disabled =
-        owner.editing.value || owner.pending.value || owner.importer.pending.value || owner.query.isError.value;
-      return (
-        <>
-          <input
-            ref={fileInput}
-            hidden
-            type="file"
-            accept=".xlsx,.xls"
-            aria-label="属性规范 Excel 文件"
-            disabled={disabled}
-            onChange={selectFile}
-          />
-          <ElButton link type="primary" disabled={disabled} onClick={() => fileInput.value?.click()}>
-            导入
-          </ElButton>
-          <span class={styles.importHint}>（支持 .xlsx、.xls）</span>
-        </>
-      );
-    }
-
-    // 编辑时是输入框；查看时没有名称就不渲染，单元格由表格的全局样式显示 -
-    function renderAttributeName({ row, $index }: { row: ResourceAttribute; $index: number }) {
-      const { owner } = props;
-      if (!owner.editing.value) {
-        return row.name ? <span class={styles.attributeName}>{row.name}</span> : null;
-      }
-      return (
-        <ElInput
-          aria-label={`${row.code}字段名称`}
-          modelValue={row.name ?? ''}
-          disabled={owner.pending.value}
-          onUpdate:modelValue={value => owner.setName($index, value)}
-          placeholder="可为空"
-        />
-      );
-    }
-
-    function renderAttributes(attributes: ResourceAttribute[]) {
-      return (
-        <MxSection class={styles.attributes} title="属性结构描述表">
-          {{
-            extra: renderImportEntry,
-            default: () => (
-              <>
-                {renderImportStatus()}
-                <ElTable class={styles.attributeTable} height="100%" data={attributes} emptyText="暂无属性结构">
-                  <ElTableColumn label="字段名称" minWidth="200">
-                    {{ default: renderAttributeName }}
-                  </ElTableColumn>
-                  <ElTableColumn prop="code" label="字段代码" minWidth="130" />
-                  <ElTableColumn prop="fieldType" label="字段类型" minWidth="100" />
-                  <ElTableColumn prop="fieldLength" label="字段长度" width="100" />
-                </ElTable>
-              </>
-            )
-          }}
-        </MxSection>
-      );
-    }
-
     function renderBody() {
       const { owner } = props;
-      // 编辑时显示开始编辑那一刻的详情，后台刷新不覆盖输入
-      const data = owner.draft.value?.base ?? owner.detail.value;
-      const attributes = owner.draft.value?.attributes ?? data?.attributes ?? [];
+      const data = owner.detail.value;
       return (
         <>
-          {owner.error.value && (
-            <ElAlert class={styles.notice} type="error" title={owner.error.value} closable={false} />
-          )}
           {owner.query.isError.value && (
             <ElAlert class={styles.notice} type="error" closable={false}>
               资源详情加载失败{data ? '，当前显示上次结果' : ''}
@@ -276,65 +135,14 @@ export const ResourceDetailPanel = defineComponent({
             <>
               <div class={styles.categoryRow}>
                 <MxTitle level="section">数据分类</MxTitle>
-                {renderCategory(data)}
+                <span>{data.resourceName || EMPTY_VALUE}</span>
               </div>
               {renderMetadataSection('数据集元数据', datasetItems(data))}
               {renderMetadataSection('空间要素图层元数据', layerItems(data))}
-              {renderAttributes(attributes)}
+              {renderAttributes(data.attributes)}
             </>
           )}
           {!data && showLoading.value && <ElSkeleton rows={8} animated aria-label="正在加载资源详情" />}
-        </>
-      );
-    }
-
-    // 按钮各包一层 span：间距只由 MxPanel 的头部和底栏决定，不叠加 Element 相邻按钮的外边距
-    function renderActions() {
-      const { owner } = props;
-      const writing = owner.pending.value || owner.importer.pending.value;
-      const loaded = owner.detail.value !== undefined && !owner.query.isError.value;
-      return (
-        <>
-          <span>
-            <ElButton icon={ArrowLeft} disabled={writing} onClick={() => void owner.close()}>
-              返回
-            </ElButton>
-          </span>
-          {!owner.editing.value && (
-            <span>
-              <ElButton
-                type="primary"
-                icon={EditPen}
-                disabled={!loaded || owner.importer.pending.value}
-                onClick={owner.beginEdit}
-              >
-                修改
-              </ElButton>
-            </span>
-          )}
-        </>
-      );
-    }
-
-    function renderFooter() {
-      const { owner } = props;
-      return (
-        <>
-          <span>
-            <ElButton disabled={owner.pending.value} onClick={() => void owner.cancelEdit()}>
-              取消编辑
-            </ElButton>
-          </span>
-          <span>
-            <ElButton
-              type="primary"
-              loading={showSaving.value}
-              disabled={!owner.dirty.value || owner.pending.value}
-              onClick={() => void save()}
-            >
-              保存
-            </ElButton>
-          </span>
         </>
       );
     }
@@ -347,14 +155,16 @@ export const ResourceDetailPanel = defineComponent({
           headerTone="muted"
           class={styles.panel}
           title={target?.name ?? '资源详情'}
-          description={`${target?.year ?? '年份未提供'} · ${owner.editing.value ? '编辑' : '查看'}`}
+          description={`${target?.year ?? '年份未提供'} · 查看`}
           data-resource-detail
         >
           {{
-            actions: renderActions,
-            default: renderBody,
-            // 查看时不留空的底栏
-            footer: owner.editing.value ? renderFooter : undefined
+            actions: () => (
+              <ElButton icon={ArrowLeft} onClick={owner.close}>
+                返回
+              </ElButton>
+            ),
+            default: renderBody
           }}
         </MxPanel>
       );

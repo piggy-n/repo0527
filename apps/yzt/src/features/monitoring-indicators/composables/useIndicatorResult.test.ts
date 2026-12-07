@@ -44,7 +44,8 @@ function host(fetchResult: IndicatorApi['fetchResult'] = id => Promise.resolve(r
     verifyCalculation: () => Promise.resolve(false),
     startCalculation: () => Promise.resolve(),
     fetchProgress: () => Promise.resolve(null),
-    fetchResult: fetchResultMock
+    fetchResult: fetchResultMock,
+    exportResult: () => Promise.reject(new Error('没有成果'))
   };
   const fitBounds = vi.fn<CameraControl['fitBounds']>();
   const camera: CameraControl = {

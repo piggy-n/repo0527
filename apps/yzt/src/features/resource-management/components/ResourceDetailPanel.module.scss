@@ -1,4 +1,4 @@
-// 头部放不下"返回 / 修改"时换行
+// 头部放不下标题和"返回"时换行
 .panel > header {
   flex-wrap: wrap;
 }
@@ -20,14 +20,6 @@
   > :first-child {
     flex: none;
   }
-
-  > .hint {
-    flex-basis: 100%;
-  }
-}
-
-.categorySelect {
-  width: min(100%, 360px);
 }
 
 .metadataSection {
@@ -84,12 +76,9 @@
   flex: 1;
   min-height: 0;
 
-  // 标题行：标题、"导入"和格式提示放不下时换行
+  // 标题行不随区块拉高
   > :first-child {
     flex: none;
-    flex-wrap: wrap;
-    align-self: flex-start;
-    max-width: 100%;
   }
 
   > :last-child {
@@ -109,41 +98,9 @@
   overflow-wrap: anywhere;
 }
 
-.importHint,
-.importStatus {
-  flex: none;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
-.importHint {
-  white-space: nowrap;
-}
-
-.importStatus {
-  margin: 0 0 var(--space-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.importError {
-  color: var(--color-danger);
-}
-
-.importSuccess {
-  color: var(--color-success);
-}
-
 .notice {
   flex: none;
   margin-bottom: var(--space-md);
-}
-
-.hint {
-  flex: none;
-  margin: var(--space-md) 0 0;
-  color: var(--color-text-secondary);
 }
 
 @media (max-width: 900px) {

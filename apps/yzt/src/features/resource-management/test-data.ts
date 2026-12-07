@@ -115,6 +115,67 @@ export function resourceDetailResponse(id = 'layer-1') {
   };
 }
 
+export interface RawFieldConfigRecord {
+  attrId: string;
+  name: string | null;
+  code: string;
+  fieldType: string;
+  fieldLength: string;
+  fieldPlaces: string | null;
+  rangeValue: string | null;
+  condition: string | null;
+  remark: string | null;
+  property: string | null;
+  year: number | null;
+  enable: string;
+  dict: string | null;
+  control: string;
+  dictName: string | null;
+}
+
+/** 2026-12-03 实测的 /resource-management/layer/config 字段配置样本 */
+export function resourceConfigResponse(): { code: number; data: RawFieldConfigRecord[] } {
+  return {
+    code: 200,
+    data: [
+      {
+        attrId: 'attr-1',
+        name: null,
+        code: 'BSM',
+        fieldType: 'Long',
+        fieldLength: '10',
+        fieldPlaces: null,
+        rangeValue: null,
+        condition: null,
+        remark: null,
+        property: 'DLTB',
+        year: 2025,
+        enable: 'true',
+        dict: null,
+        control: 'INPUT',
+        dictName: null
+      },
+      {
+        attrId: 'attr-2',
+        name: '图斑名称',
+        code: 'TBMC',
+        fieldType: 'String',
+        fieldLength: '100',
+        fieldPlaces: null,
+        rangeValue: null,
+        condition: 'M',
+        remark: '保留备注',
+        property: 'DLTB',
+        year: 2025,
+        enable: 'false',
+        dict: ' ',
+        control: 'INPUT',
+        dictName: null
+      }
+    ]
+  };
+}
+
 export function resourceRecordResponse(index: number, resource = '土地资源') {
   return {
     id: `${resource}-${index}`,

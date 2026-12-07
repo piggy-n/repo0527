@@ -53,6 +53,7 @@ docs/
 │  ├─ file-management.md      文件管理：迁移边界、上传交互与验证
 │  ├─ resource-management.md  资源管理：目录、详情、Excel、自助取数、下载申请
 │  ├─ system-management.md    系统管理、数据下载与消息：分层、申请与消息的数据层、待联调
+│  ├─ dictionary.md           字典项管理与资源的查询配置：用户决定、和设计图的差异、分层、待办
 │  ├─ data-query.md           数据查询（四合一）：资源图层面板、年份标签、每个图层的筛选条件、四种范围、按图层的结果
 │  ├─ monitoring-indicators.md 城市国土空间监测指标
 │  ├─ monitoring-statistics.md 城市国土空间监测基本统计

@@ -119,6 +119,8 @@ return http.post('/resource-management/layer/create-attribute-by-excel', body, {
 
 上述结果 schema 由各 feature 按真实响应确定，不能根据旧代码的宽松兜底猜测。2026-10-21 用户说明后端不可达，明确允许文件管理上传暂时只判断 code，未知 data 主动丢弃，不解释成功数量或部分失败；该例外不改变资源管理的契约。公共测试使用本地固定契约，不冒充真实接口验证。
 
+Excel 导入（资源管理查询配置、字典分类导入）的文件选择框类型和校验共用 `excel.ts`：`EXCEL_ACCEPT` 是 `.xlsx,.xls`，`validateExcelFile` 只看扩展名（不分大小写）和是否为空，大小、表头交给后端（2026-12-07 从资源管理移来）。
+
 ### 3. 文件与错误规则
 
 - 文件名优先解析 Content-Disposition 的 `filename*`，其次 `filename`，再用业务提供的后备名称；保留中文，移除路径和控制字符，处理无效编码；列表 name 已含扩展名，不重复追加

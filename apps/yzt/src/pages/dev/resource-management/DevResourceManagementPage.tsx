@@ -47,7 +47,7 @@ const ROWS: ResourceRecord[] = [
 
 const directories = (names: string[]): ResourceDirectory[] => names.map(name => ({ id: name, name }));
 
-// 固定的目录，覆盖全部目录图标；前两项带别的目录的旧图标文件名，看按名称指定的图标是否生效
+// 固定的目录，演示三层嵌套和顶层资源节点
 const DIRECTORIES: ResourceDirectory[] = [
   {
     id: '基础库',
@@ -55,7 +55,8 @@ const DIRECTORIES: ResourceDirectory[] = [
     children: [
       { id: '城市国土空间监测', name: '城市国土空间监测', icon: '土地资源@1x.png' },
       { id: '国土变更', name: '国土变更', icon: '土地资源@1x.png' },
-      ...directories(['土地资源', '地质/矿产资源', '海洋资源', '水资源', '森林资源', '草原资源', '湿地资源', '荒漠', '国家公园'])
+      { id: '土地资源', name: '土地资源', children: directories(['变更调查', '城市细化监测']) },
+      ...directories(['地质/矿产资源', '海洋资源', '水资源', '森林资源', '草原资源', '湿地资源', '荒漠', '国家公园'])
     ]
   },
   { id: '公共库', name: '公共库', children: directories(['气象', '水利', '生态']) },
@@ -134,14 +135,13 @@ export const DevResourceManagementPage = defineComponent({
           <MxSplitLayout asideLabel="资源目录">
             {{
               aside: () => (
-                <MxPanel headerTone="muted" title="资源目录">
-                  <ResourceDirectoryPanel
-                    nodes={DIRECTORIES}
-                    selected={selectedDirectory.value}
-                    maintenanceDisabled
-                    onSelect={(id: string) => (selectedDirectory.value = id)}
-                  />
-                </MxPanel>
+                <ResourceDirectoryPanel
+                  nodes={DIRECTORIES}
+                  selected={selectedDirectory.value}
+                  maintenanceDisabled
+                  sample
+                  onSelect={(id: string) => (selectedDirectory.value = id)}
+                />
               ),
               default: () => (
                 <MxPanel headerTone="muted" title="资源列表" description="组件样例">
@@ -159,6 +159,7 @@ export const DevResourceManagementPage = defineComponent({
                         serviceCount={services.count}
                         onToggle={() => ElMessage.info('样例不启停图层')}
                         onView={() => ElMessage.info('样例不打开详情')}
+                        onConfigure={() => ElMessage.info('样例不打开查询配置')}
                         onRetry={() => undefined}
                         onApply={application.start}
                         onListServices={services.openList}

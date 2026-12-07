@@ -9,6 +9,7 @@ import { useIndicatorCalculation } from '@/features/monitoring-indicators/compos
 import { useIndicatorConditions } from '@/features/monitoring-indicators/composables/useIndicatorConditions';
 import { useIndicatorResult } from '@/features/monitoring-indicators/composables/useIndicatorResult';
 import { useIndicatorTree } from '@/features/monitoring-indicators/composables/useIndicatorTree';
+import { useResultExport } from '@/features/monitoring-indicators/composables/useResultExport';
 import { RESULT_GROUP } from '@/features/monitoring-indicators/result-layers';
 import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
@@ -54,6 +55,8 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
     const calculationTree = useIndicatorTree({ api, source: 'calculation', mode: 'multiple', conditions });
     const resultTree = useIndicatorTree({ api, source: 'result', mode: 'single', conditions });
     const calculation = useIndicatorCalculation({ api, sessionGuard: props.sessionGuard });
+    // 成果数据包：左侧指标后面和右侧成果的标题栏共用
+    const exporter = useResultExport(api);
     const result = useIndicatorResult({
       api,
       indicator: () => resultTree.picked.value[0] ?? null,
@@ -147,6 +150,7 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
               calculationTree={calculationTree}
               resultTree={resultTree}
               calculation={calculation}
+              exporter={exporter}
               collapsed={!sides.left.value}
               onUpdate:tab={changeTab}
               onUpdate:collapsed={changeCollapsed}
@@ -154,7 +158,7 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
           </div>
           {tab.value === 'result' && (
             <div key="lane" class={styles.lane}>
-              <IndicatorResultPanel result={result} visible={sides.right.value} />
+              <IndicatorResultPanel result={result} exporter={exporter} visible={sides.right.value} />
             </div>
           )}
           {tab.value === 'calculation' && (

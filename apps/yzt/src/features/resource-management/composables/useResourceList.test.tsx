@@ -5,10 +5,12 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
 import { configureHttp } from '@/shared/http/configure';
+import { required } from '@/shared/testing/required';
 import type { ResourcePageParams } from '../api';
+import { findDirectory } from '../directory-tree';
 import { resourceManagementKeys } from '../queries';
 import { resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse } from '../test-data';
-import { useResourceList } from './useResourceList';
+import { type ResourceListSnapshot, useResourceList } from './useResourceList';
 
 const server = setupServer();
 const clients: QueryClient[] = [];
@@ -28,7 +30,8 @@ beforeEach(() => {
     mock.post('/backend/resource-management/layer/page', async ({ request }) => {
       const params = await request.json() as ResourcePageParams;
       requests.push(params);
-      return HttpResponse.json(resourcePageResponse({ ...params, total }));
+      const resource = findDirectory(tree.data, params.resource)?.node.name ?? params.resource;
+      return HttpResponse.json(resourcePageResponse({ ...params, resource, total }));
     })
   );
 });
@@ -47,10 +50,10 @@ function createClient() {
   return client;
 }
 
-function mountList(queryClient = createClient()) {
+function mountList(queryClient = createClient(), initial?: ResourceListSnapshot) {
   let list!: ReturnType<typeof useResourceList>;
   const host = defineComponent(() => {
-    list = useResourceList();
+    list = useResourceList(initial);
     return () => null;
   });
   const wrapper = mount(host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
@@ -75,7 +78,8 @@ function holdPages() {
   server.use(mock.post('/backend/resource-management/layer/page', async ({ request }) => {
     const params = await request.json() as ResourcePageParams;
     requests.push(params);
-    const response = resourcePageResponse({ ...params, total });
+    const resource = findDirectory(tree.data, params.resource)?.node.name ?? params.resource;
+    const response = resourcePageResponse({ ...params, resource, total });
     let entry!: HeldPage;
     const body = await new Promise<JsonBodyType>(resolve => {
       const cleanup = () => resolve(response);
@@ -93,7 +97,7 @@ function holdPages() {
 }
 
 describe('useResourceList 的目录、年份与筛选', () => {
-  it('目录返回前不请求列表，默认选择第一个二级目录；年份独立读取', async () => {
+  it('目录返回前不请求列表，默认选择第一个资源节点；年份独立读取', async () => {
     let releaseTree!: () => void;
     server.use(mock.get('/backend/resource-center/tree', async () => {
       await new Promise<void>(resolve => {
@@ -109,13 +113,13 @@ describe('useResourceList 的目录、年份与筛选', () => {
     releaseTree();
 
     await vi.waitFor(() => expect(list.resources.value).toHaveLength(20));
-    expect(requests).toEqual([{ resource: '土地资源', pageNum: 1, pageSize: 20 }]);
+    expect(requests).toEqual([{ resource: 'land', pageNum: 1, pageSize: 20 }]);
     expect(list.directoryId.value).toBe('land');
     expect(list.total.value).toBe(48);
   });
 
-  it('只有顶层空分组时不查询列表，也不允许手动刷新发出无目录请求', async () => {
-    tree.data = tree.data.filter(node => node.id === 'three');
+  it('没有目录时不查询列表，也不允许手动刷新发出无目录请求', async () => {
+    tree.data = [];
     const { list } = mountList();
     await vi.waitFor(() => expect(list.directoryQuery.isSuccess.value).toBe(true));
     list.selectDirectory('three');
@@ -154,14 +158,14 @@ describe('useResourceList 的目录、年份与筛选', () => {
     expect(requests).toHaveLength(2);
     list.search();
     await vi.waitFor(() => expect(requests.at(-1)).toEqual({
-      resource: '土地资源', pageNum: 1, pageSize: 20, layerName: '地类图斑', year: '2024'
+      resource: 'land', pageNum: 1, pageSize: 20, layerName: '地类图斑', year: '2024'
     }));
     list.resetFilters();
-    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: '土地资源', pageNum: 1, pageSize: 20 }));
+    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: 'land', pageNum: 1, pageSize: 20 }));
     expect(list.filterForm).toEqual({ name: '', year: '' });
   });
 
-  it('切换目录重置草稿、已提交筛选和页码，但保留每页条数；不选择顶层或不存在的节点', async () => {
+  it('切换目录重置草稿、已提交筛选和页码，但保留每页条数；不选择目录节点或不存在的节点', async () => {
     const { list } = await loadList();
     list.changePageSize(5);
     list.filterForm.name = '图斑';
@@ -172,19 +176,20 @@ describe('useResourceList 的目录、年份与筛选', () => {
     list.selectDirectory('water');
     expect(list.resources.value).toEqual([]);
     expect(list.total.value).toBe(0);
-    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: '水资源', pageNum: 1, pageSize: 5 }));
+    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: 'water', pageNum: 1, pageSize: 5 }));
     expect(list.filterForm).toEqual({ name: '', year: '' });
     list.selectDirectory('base');
     list.selectDirectory('missing');
     expect(list.directoryId.value).toBe('water');
   });
 
-  it('当前目录重命名后使用新名称并重置；其他目录变化不重置当前条件', async () => {
+  it('当前目录重命名后按目录 ID 保留筛选和页码，不重置当前条件；其他目录变化同样不打断', async () => {
     const { list } = await loadList();
     list.filterForm.name = '图斑';
     list.search();
     list.pageNum.value = 2;
     await vi.waitFor(() => expect(requests.at(-1)?.pageNum).toBe(2));
+    const countBeforeRename = requests.length;
     const other = tree.data[0]?.children?.[1];
     if (other) {
       other.name = '新水资源';
@@ -197,9 +202,36 @@ describe('useResourceList 的目录、年份与筛选', () => {
       selected.name = '新土地资源';
     }
     await list.directoryQuery.refetch();
-    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: '新土地资源', pageNum: 1, pageSize: 20 }));
     expect(list.directoryId.value).toBe('land');
-    expect(list.filterForm).toEqual({ name: '', year: '' });
+    expect(list.selectedDirectory.value?.name).toBe('新土地资源');
+    expect(list.pageNum.value).toBe(2);
+    expect(list.filterForm.name).toBe('图斑');
+    expect(list.snapshot().appliedFilters.name).toBe('图斑');
+    expect(requests).toHaveLength(countBeforeRename);
+  });
+
+  it('多级目录：任意层级的资源节点都能选，顶层没有下级的也是资源节点；目录节点不能选', async () => {
+    Object.assign(required(tree.data[0]?.children?.[0], '土地资源节点'), {
+      children: [{ id: 'change', name: '变更调查', parentId: 'land', children: null }]
+    });
+    const { list } = mountList();
+    await vi.waitFor(() => expect(list.directoryId.value).toBe('change'));
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('change'));
+    list.selectDirectory('land');
+    expect(list.directoryId.value).toBe('change');
+    list.selectDirectory('three');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('three'));
+    expect(list.selectedDirectory.value?.name).toBe('三区三线');
+  });
+
+  it('当前节点有了下级（变成目录节点）时改选第一个资源节点', async () => {
+    const { list } = await loadList();
+    Object.assign(required(tree.data[0]?.children?.[0], '土地资源节点'), {
+      children: [{ id: 'change', name: '变更调查', parentId: 'land', children: null }]
+    });
+    await list.directoryQuery.refetch();
+    expect(list.directoryId.value).toBe('change');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('change'));
   });
 
   it('当前目录消失后选择第一个有效目录，全部消失后停止列表查询', async () => {
@@ -230,7 +262,7 @@ describe('useResourceList 的目录、年份与筛选', () => {
     expect(list.pageNum.value).toBe(2);
     expect(list.filterForm.name).toBe('未提交草稿');
     list.changePageSize(10);
-    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: '土地资源', pageNum: 1, pageSize: 10 }));
+    await vi.waitFor(() => expect(requests.at(-1)).toEqual({ resource: 'land', pageNum: 1, pageSize: 10 }));
   });
 });
 
@@ -368,6 +400,7 @@ describe('useResourceList 的缓存、加载与页码', () => {
     list.selectDirectory('water');
     expect(list.resources.value).toEqual([]);
     await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect(held[0]?.params.resource).toBe('water');
     expect(list.resources.value).toEqual([]);
     expect(queryClient.getQueryCache().findAll({ queryKey: resourceManagementKeys.pages() })
       .filter(query => query.queryKey[2] !== null)).toHaveLength(2);
@@ -379,9 +412,7 @@ describe('useResourceList 的缓存、加载与页码', () => {
     await vi.waitFor(() => expect(held).toHaveLength(1));
     list.selectDirectory('water');
     await vi.waitFor(() => expect(held).toHaveLength(2));
-    const oldKey = resourceManagementKeys.page({ directoryId: 'land', params: {
-      resource: '土地资源', pageNum: 1, pageSize: 20
-    } });
+    const oldKey = resourceManagementKeys.page({ resource: 'land', pageNum: 1, pageSize: 20 });
     expect(queryClient.getQueryState(oldKey)?.fetchStatus).toBe('idle');
     held[1]?.reply(resourcePageResponse({ resource: '水资源', total: 2 }));
     await vi.waitFor(() => expect(list.resources.value).toHaveLength(2));
@@ -452,7 +483,7 @@ describe('useResourceList 的缓存、加载与页码', () => {
     list.selectDirectory('water');
     const pending = list.refresh();
     await vi.waitFor(() => expect(held).toHaveLength(1));
-    expect(held[0]?.params.resource).toBe('水资源');
+    expect(held[0]?.params.resource).toBe('water');
     list.selectDirectory('land');
     await vi.waitFor(() => expect(held).toHaveLength(2));
     expect(list.resources.value[0]?.resourceName).toBe('土地资源');
@@ -475,5 +506,61 @@ describe('useResourceList 的缓存、加载与页码', () => {
     expect(client.getQueryData(resourceManagementKeys.directory())).toBeDefined();
     expect(client.getQueryData(resourceManagementKeys.years())).toBeDefined();
     await nextTick();
+  });
+
+  it('快照恢复：无论目录缓存热或冷，均保留选中的目录、筛选草稿、分页条数与页码；目录消失时回退到第一个节点', async () => {
+    const first = await loadList();
+    first.list.selectDirectory('water');
+    await vi.waitFor(() => expect(requests.at(-1)?.resource).toBe('water'));
+    first.list.filterForm.name = '水库';
+    first.list.filterForm.year = '2024';
+    first.list.search();
+    await vi.waitFor(() => expect(requests.at(-1)).toMatchObject({ resource: 'water', layerName: '水库', year: '2024' }));
+    first.list.changePageSize(10);
+    await vi.waitFor(() => expect(requests.at(-1)?.pageSize).toBe(10));
+    first.list.pageNum.value = 3;
+    await vi.waitFor(() => expect(requests.at(-1)?.pageNum).toBe(3));
+    // 未点查询的筛选草稿也应一起保留
+    first.list.filterForm.name = '未提交草稿';
+    const saved = first.list.snapshot();
+    first.wrapper.unmount();
+
+    // 冷缓存恢复（全新 QueryClient，目录异步返回）：不丢失目录 ID、筛选和页码
+    let releaseTree!: () => void;
+    server.use(
+      mock.get('/backend/resource-center/tree', async () => {
+        await new Promise<void>(resolve => {
+          releaseTree = resolve;
+          releases.add(resolve);
+        });
+        return HttpResponse.json(tree);
+      })
+    );
+    requests = [];
+    const cold = mountList(createClient(), saved);
+    expect(cold.list.directoryId.value).toBe('water');
+    expect(cold.list.pageNum.value).toBe(3);
+    expect(cold.list.pageSize.value).toBe(10);
+    expect(cold.list.filterForm).toEqual({ name: '未提交草稿', year: '2024' });
+    await vi.waitFor(() => expect(releaseTree).toBeDefined());
+    releaseTree();
+    await vi.waitFor(() =>
+      expect(requests.at(-1)).toEqual({ resource: 'water', pageNum: 3, pageSize: 10, layerName: '水库', year: '2024' })
+    );
+    expect(cold.list.selectedDirectory.value?.id).toBe('water');
+    expect(cold.list.filterForm).toEqual({ name: '未提交草稿', year: '2024' });
+    expect(cold.list.total.value).toBe(48);
+    // 之后正常切目录仍清空筛选并回第 1 页
+    cold.list.selectDirectory('land');
+    expect(cold.list.pageNum.value).toBe(1);
+    expect(cold.list.filterForm).toEqual({ name: '', year: '' });
+    cold.wrapper.unmount();
+
+    // 恢复的目录已不存在时，回退到第一个有效资源节点并清空筛选与页码
+    server.use(mock.get('/backend/resource-center/tree', () => HttpResponse.json(tree)));
+    const fallback = mountList(createClient(), { ...saved, directoryId: 'deleted-dir' });
+    await vi.waitFor(() => expect(fallback.list.directoryId.value).toBe('land'));
+    expect(fallback.list.pageNum.value).toBe(1);
+    expect(fallback.list.filterForm).toEqual({ name: '', year: '' });
   });
 });

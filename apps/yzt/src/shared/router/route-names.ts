@@ -31,7 +31,8 @@ export const RouteName = {
   resourceApplication: 'resource-application',
   resourceApplicationReports: 'resource-application-reports',
   systemManagement: 'system-management',
-  systemManagementReports: 'system-management-reports'
+  systemManagementReports: 'system-management-reports',
+  systemManagementDictionaries: 'system-management-dictionaries'
 } as const;
 
 export type RouteName = (typeof RouteName)[keyof typeof RouteName];

@@ -1,0 +1,66 @@
+// 一张面板：浅灰标题栏写"字典项管理"，正文不留内边距；导航列连内边距 320，右边一条竖线从标题栏下沿画到底，
+// 字典项区占满剩下的宽度（docs/modules/dictionary.md）
+.body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.navColumn {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  width: 320px;
+  min-height: 0;
+  padding: var(--space-lg);
+  border-right: 1px solid var(--color-border-light);
+}
+
+.mainColumn {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--space-lg);
+}
+
+// 单栏：导航列占满宽度，不画竖线；选了字典时只藏起来（一直挂着，保留搜索和收起状态）
+.single .navColumn {
+  flex: 1;
+  width: auto;
+  border-right: 0;
+}
+
+.hidden {
+  display: none;
+}
+
+.empty {
+  flex: 1;
+}
+
+.state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  color: var(--color-text-secondary);
+}
+
+// flush 面板内联错误提示放在顶部，由外层容器提供左右和顶部留白
+.notice {
+  flex: none;
+  padding: var(--space-lg) var(--space-lg) 0;
+}
+
+.panelBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}

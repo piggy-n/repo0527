@@ -10,7 +10,7 @@ import { LAYER_SERVICE_LABELS, type LayerServiceKind } from '../layer-services';
 import { ResourceStatusSwitch } from './ResourceStatusSwitch';
 import styles from './ResourceManagement.module.scss';
 
-/** 资源列表：加载状态，查看详情、启停、附属服务和下载申请的入口；开关显示的值始终来自查询缓存里的记录 */
+/** 资源列表：加载状态，查看详情、查询配置、启停、附属服务和数据下载申请的入口；开关显示的值始终来自查询缓存里的记录 */
 export const ResourceTable = defineComponent({
   name: 'ResourceTable',
   directives: { loading: vLoading },
@@ -26,6 +26,7 @@ export const ResourceTable = defineComponent({
   emits: {
     retry: () => true,
     view: (_row: ResourceRecord) => true,
+    configure: (_row: ResourceRecord) => true,
     toggle: (_row: ResourceRecord) => true,
     apply: (_row: ResourceRecord) => true,
     listServices: (_row: ResourceRecord, _kind: LayerServiceKind) => true,
@@ -130,15 +131,18 @@ export const ResourceTable = defineComponent({
                   )
                 }}
               </ElTableColumn>,
-              <ElTableColumn label="操作" width="120" fixed={compact.value ? false : 'right'} align="center">
+              <ElTableColumn label="操作" width="220" fixed={compact.value ? false : 'right'} align="center">
                 {{
                   default: ({ row }: { row: ResourceRecord }) => (
                     <>
                       <ElButton link type="primary" onClick={() => emit('view', row)}>
                         查看
                       </ElButton>
+                      <ElButton link type="primary" onClick={() => emit('configure', row)}>
+                        查询配置
+                      </ElButton>
                       <ElButton link type="primary" onClick={() => emit('apply', row)}>
-                        下载
+                        数据下载
                       </ElButton>
                     </>
                   )

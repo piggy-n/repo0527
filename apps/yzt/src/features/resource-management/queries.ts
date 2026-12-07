@@ -2,34 +2,42 @@ import { type Query, skipToken, useMutation, useQuery, useQueryClient } from '@t
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
+import { ApiError } from '@/shared/http/errors';
 import {
+  bindResourceFieldDictionary,
   changeResourceDirectory,
   createDataApplication,
   type DataApplication,
+  type DirectoryResource,
+  fetchDirectoryResources,
+  fetchResourceConfig,
+  fetchResourceCount,
   fetchResourceDetail,
   fetchResourceDirectory,
   fetchResourcePage,
   fetchResourceYears,
+  fetchTransferTree,
   importResourceExcel,
+  type ResourceAttribute,
   type ResourceDetail,
-  type ResourceDetailChange,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
+  type ResourceFieldConfig,
   type ResourcePage,
   type ResourcePageParams,
-  saveResourceDetail,
-  setResourceStatus
+  renameResource,
+  saveResourceStruct,
+  sortDirectoryResources,
+  setResourceFieldStatus,
+  setResourceStatus,
+  type TransferDirectory,
+  transferResources
 } from './api';
-
-/** 列表请求：目录 ID 区分同名目录的缓存，params 里是这次请求用的目录名称（接口只接收名称） */
-export interface ResourcePageRequest {
-  directoryId: string;
-  params: ResourcePageParams;
-}
+import { arrange } from './resource-order';
 
 /** 带上所属请求的一页结果，见 useResourcePageQuery 的 select */
 export interface ResourcePageEntry {
-  request: ResourcePageRequest | null;
+  params: ResourcePageParams | null;
   page: ResourcePage;
 }
 
@@ -41,9 +49,17 @@ export const resourceManagementKeys = {
   directory: () => [...resourceManagementKeys.all, 'directory'] as const,
   years: () => [...resourceManagementKeys.all, 'years'] as const,
   pages: () => [...resourceManagementKeys.all, 'page'] as const,
-  page: (request: ResourcePageRequest | null) => [...resourceManagementKeys.pages(), request] as const,
+  page: (params: ResourcePageParams | null) => [...resourceManagementKeys.pages(), params] as const,
   details: () => [...resourceManagementKeys.all, 'detail'] as const,
-  detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const
+  detail: (id: string | null) => [...resourceManagementKeys.details(), id] as const,
+  configs: () => [...resourceManagementKeys.all, 'config'] as const,
+  config: (id: string | null) => [...resourceManagementKeys.configs(), id] as const,
+  transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
+  transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const,
+  counts: () => [...resourceManagementKeys.all, 'count'] as const,
+  count: (id: string | null) => [...resourceManagementKeys.counts(), id] as const,
+  resourceLists: () => [...resourceManagementKeys.all, 'resources'] as const,
+  resourceList: (id: string | null) => [...resourceManagementKeys.resourceLists(), id] as const
 };
 
 /** 资源目录；当前选中的目录由列表的拥有者从缓存推导 */
@@ -62,34 +78,31 @@ export function useResourceYearsQuery() {
   });
 }
 
-/** 没有可选的二级目录时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录或目录改名时不保留 */
-export function useResourcePageQuery(request: MaybeRefOrGetter<ResourcePageRequest | null>) {
+/** 没有选中资源节点时不请求；同一目录内换条件、翻页时保留上一次的数据，换目录时不保留 */
+export function useResourcePageQuery(params: MaybeRefOrGetter<ResourcePageParams | null>) {
   const queryClient = useQueryClient();
   const query = useQuery(computed(() => {
-    const current = toValue(request);
+    const current = toValue(params);
     return {
       queryKey: resourceManagementKeys.page(current),
-      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourcePage(current.params, signal) : skipToken,
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourcePage(current, signal) : skipToken,
       placeholderData: (previous: ResourcePage | undefined, previousQuery: ResourcePageQuery | undefined) => {
         // 这组条件失败过、又没有缓存：重试时不再拿别的页占位，否则失败提示下面显示的是另一页
         const state = queryClient.getQueryState(resourceManagementKeys.page(current));
         if (state && state.data === undefined && state.errorUpdatedAt > 0) {
           return undefined;
         }
-        const previousRequest = previousQuery?.queryKey[2];
-        const sameDirectory =
-          current !== null &&
-          previousRequest?.directoryId === current.directoryId &&
-          previousRequest.params.resource === current.params.resource;
+        const previousParams = previousQuery?.queryKey[2];
+        const sameDirectory = current !== null && previousParams?.resource === current.resource;
         return sameDirectory ? previous : undefined;
       },
       // key 变化后 data 要到下一轮调度才换成新 key 的结果；标上所属请求，旧结果不能修正新目录的页码和总数
-      select: (page: ResourcePage): ResourcePageEntry => ({ request: current, page })
+      select: (page: ResourcePage): ResourcePageEntry => ({ params: current, page })
     };
   }));
 
   /** 后端把越界的页码修正到最后一页时，把这页结果登记到修正后的 key 下：切过去时直接显示，不再请求一次 */
-  function rememberPage(current: ResourcePageRequest, page: ResourcePage) {
+  function rememberPage(current: ResourcePageParams, page: ResourcePage) {
     queryClient.setQueryData(resourceManagementKeys.page(current), page);
   }
 
@@ -106,6 +119,69 @@ export function useResourceDetailQuery(id: MaybeRefOrGetter<string | null>) {
       select: (detail: ResourceDetail) => ({ id: current, detail })
     };
   }));
+}
+
+/** 资源查询字段配置；不借用其他资源的数据占位，结果标上所属 ID（同 useResourceDetailQuery 的 select） */
+export function useResourceConfigQuery(id: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(id);
+    return {
+      queryKey: resourceManagementKeys.config(current),
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchResourceConfig(current, signal) : skipToken,
+      select: (fields: ResourceFieldConfig[]) => ({ id: current, fields })
+    };
+  }));
+}
+
+/**
+ * 调入资源的可选树，只在弹窗打开时读取；关了不留缓存（gcTime 0），再打开时重新读，不先显示别人可能已经调走的资源。
+ * 结果标上所属目标（同 useResourcePageQuery 的 select）
+ */
+export function useTransferTreeQuery(targetId: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(targetId);
+    return {
+      queryKey: resourceManagementKeys.transferTree(current),
+      queryFn: current ? ({ signal }: { signal: AbortSignal }) => fetchTransferTree(current, signal) : skipToken,
+      gcTime: 0,
+      select: (tree: TransferDirectory[]) => ({ targetId: current, tree })
+    };
+  }));
+}
+
+/**
+ * 资源节点下的资源条数（按目录 ID，同列表），决定目录行尾显示哪些操作；不是资源节点时传 null，不请求。
+ * 结果标上所属目录 ID（同 useResourcePageQuery 的 select），切换节点当轮不把旧节点的条数当成新节点的
+ */
+export function useResourceCountQuery(id: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(id);
+    return {
+      queryKey: resourceManagementKeys.count(current),
+      queryFn: current === null ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchResourceCount(current, signal),
+      select: (count: number) => ({ id: current, count })
+    };
+  }));
+}
+
+/** 资源节点下的资源（目录设置里排序、改名）；不是资源节点时传 null。结果标上所属目录 ID（同 useResourcePageQuery 的 select） */
+export function useDirectoryResourcesQuery(id: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(id);
+    return {
+      queryKey: resourceManagementKeys.resourceList(current),
+      queryFn: current === null ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchDirectoryResources(current, signal),
+      select: (resources: DirectoryResource[]) => ({ id: current, resources })
+    };
+  }));
+}
+
+/** 别处查到的资源条数（删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+export function useResourceCountCache() {
+  const queryClient = useQueryClient();
+  return (id: string, count: number) => {
+    queryClient.setQueryData(resourceManagementKeys.count(id), count);
+  };
 }
 
 // 下面的写操作都不传 signal：请求发出后后端就会执行，组件卸载也不取消。
@@ -142,35 +218,116 @@ export function useResourceDirectoryMutation() {
   });
 }
 
-interface DetailSubmission {
-  change: ResourceDetailChange;
-  token: string | undefined;
-}
-
-/** 保存资源详情（分类与字段名称）；成功后刷新这个资源的详情和列表 */
-export function useResourceDetailMutation() {
-  const queryClient = useQueryClient();
-  const sessionGuard = useSessionGuard();
-  return useMutation({
-    mutationFn: ({ change, token }: DetailSubmission) => {
-      sessionGuard.assertCurrent(token);
-      return saveResourceDetail(change);
-    },
-    onSuccess: async (_data, { change, token }) => {
-      if (sessionGuard.isCurrent(token)) {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(change.id) }),
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() })
-        ]);
-      }
-    }
-  });
-}
-
 interface StatusSubmission {
   id: string;
   enabled: boolean;
   token: string | undefined;
+}
+
+interface FieldNameSubmission {
+  id: string;
+  /** 这次改的字段名称，按字段代码；null 是清空 */
+  names: Readonly<Record<string, string | null>>;
+  token: string | undefined;
+}
+
+// 换掉一个属性的名称，其余字段（含没识别的扩展字段）原样带回
+function withName(attribute: ResourceAttribute, name: string | null): ResourceAttribute {
+  return { ...attribute, name };
+}
+
+/**
+ * 改字段名称：后端只有整表接口，每次提交前重新读取最新详情再整表提交、只换这几个字段的名称
+ * （避免导入后缓存过时覆盖新增属性）；找不到待改代码时报错不静默提交。
+ * 成功后先把提交的名称写进缓存（名称不闪回旧的），再在后台刷新详情与查询配置。同一资源一次只发一个，由调用方排队（useQueryConfig）
+ */
+export function useFieldNameMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
+      sessionGuard.assertCurrent(token);
+      const detail = await fetchResourceDetail(id);
+      sessionGuard.assertCurrent(token);
+      const codes = new Set(detail.attributes.map(attribute => attribute.code));
+      const missing = Object.keys(names).find(code => !codes.has(code));
+      if (missing !== undefined) {
+        throw new ApiError({ kind: 'business', message: '属性结构里找不到该字段，请刷新后重试' });
+      }
+      const attributes = detail.attributes.map(attribute =>
+        Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
+      );
+      await saveResourceStruct(id, detail.resourceName, attributes);
+      return { detail, attributes };
+    },
+    onSuccess: ({ detail, attributes }, { id, names, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      const detailKey = resourceManagementKeys.detail(id);
+      const configKey = resourceManagementKeys.config(id);
+      queryClient.setQueryData<ResourceDetail>(detailKey, { ...detail, attributes });
+      queryClient.setQueryData<ResourceFieldConfig[]>(configKey, fields =>
+        fields?.map(field =>
+          Object.hasOwn(names, field.code) ? { ...field, name: names[field.code] ?? null } : field
+        )
+      );
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+      void queryClient.invalidateQueries({ queryKey: configKey });
+    }
+  });
+}
+
+interface FieldStatusSubmission {
+  layerId: string;
+  attrId: string;
+  enabled: boolean;
+  token: string | undefined;
+}
+
+/** 字段启用或禁用，不同字段可并发；成功后原地更新该行缓存状态，避免整表重拉时受后端顺序漂移影响 */
+export function useFieldStatusMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, enabled, token }: FieldStatusSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return setResourceFieldStatus(attrId, enabled);
+    },
+    onSuccess: (_data, { layerId, attrId, enabled, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<ResourceFieldConfig[]>(
+        resourceManagementKeys.config(layerId),
+        fields => fields?.map(field => (field.attrId === attrId ? { ...field, enabled } : field))
+      );
+    }
+  });
+}
+
+interface BindDictionarySubmission {
+  layerId: string;
+  attrId: string;
+  dictionaryId: string | null;
+  token: string | undefined;
+}
+
+/** 字段关联或取消关联字典；成功后重新读取该资源的查询配置（后端同步更新 control 与 dictName） */
+export function useBindFieldDictionaryMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, dictionaryId, token }: BindDictionarySubmission) => {
+      sessionGuard.assertCurrent(token);
+      return bindResourceFieldDictionary(attrId, dictionaryId);
+    },
+    onSuccess: async (_data, { layerId, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await queryClient.invalidateQueries({ queryKey: resourceManagementKeys.config(layerId) });
+      }
+    }
+  });
 }
 
 /** 启用或停用图层，不同图层可以同时进行；成功后重新读取后端的状态，不原地修改列表缓存 */
@@ -199,7 +356,7 @@ interface ImportSubmission {
   onProgress: (value: TransferProgress) => void;
 }
 
-/** 导入 Excel；请求不带图层 ID，影响哪些图层不知道，成功后刷新本模块全部列表、详情和年份 */
+/** 导入 Excel；请求不带图层 ID，影响哪些图层不知道，成功后刷新本模块全部列表、详情、查询配置和年份 */
 export function useResourceImportMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -213,9 +370,98 @@ export function useResourceImportMutation() {
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.configs() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.years() })
         ]);
       }
+    }
+  });
+}
+
+interface TransferSubmission {
+  targetId: string;
+  codes: string[];
+  token: string | undefined;
+}
+
+/**
+ * 调入资源：资源换了所属的资源节点，成功后刷新全部列表（目标和原来所在的目录）、详情（所属资源）和
+ * 各节点的资源条数（行尾操作跟着变）；可选树随弹窗关闭丢弃
+ */
+export function useResourceTransferMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ targetId, codes, token }: TransferSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return transferResources(targetId, codes);
+    },
+    onSuccess: async (_data, { token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        // 条数在后台刷新、不等：每个资源节点一个请求，确定按钮不跟着等，调入的结果看列表就够了
+        void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.counts() });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.resourceLists() }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() })
+        ]);
+      }
+    }
+  });
+}
+
+interface ResourceSortSubmission {
+  menuId: string;
+  codes: readonly string[];
+  token: string | undefined;
+}
+
+/** 提交资源节点下资源的顺序；成功后把这份顺序写进缓存，列表在后台刷新（列表按排序显示） */
+export function useResourceSortMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ menuId, codes, token }: ResourceSortSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return sortDirectoryResources(menuId, codes);
+    },
+    onSuccess: (_data, { menuId, codes, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<DirectoryResource[]>(resourceManagementKeys.resourceList(menuId), resources =>
+        resources && arrange(resources, codes)
+      );
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() });
+    }
+  });
+}
+
+interface ResourceRenameSubmission {
+  menuId: string;
+  code: string;
+  name: string;
+  token: string | undefined;
+}
+
+/** 修改资源名称；成功后写进这个目录的缓存，列表、详情、调入的可选树在后台刷新 */
+export function useResourceRenameMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ code, name, token }: ResourceRenameSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return renameResource(code, name);
+    },
+    onSuccess: (_data, { menuId, code, name, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<DirectoryResource[]>(resourceManagementKeys.resourceList(menuId), resources =>
+        resources?.map(item => (item.code === code ? { ...item, name } : item))
+      );
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() });
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() });
     }
   });
 }

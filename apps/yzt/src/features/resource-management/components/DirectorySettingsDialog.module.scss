@@ -1,0 +1,92 @@
+// 目录设置（DirectorySettingsDialog）：灰底的目录卡片 + 资源列表；窄屏时卡片的按钮换到名称下一行
+
+.dialog {
+  width: min(640px, calc(100vw - 32px));
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+}
+
+// 目录卡片：左边名称、上级路径两行，右边三个按钮和它垂直居中
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-md) var(--space-lg);
+  padding: var(--space-md) var(--space-md) var(--space-md) var(--space-lg);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-page);
+}
+
+.main {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.name {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 28px;
+}
+
+.nameText {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-title);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.nameEdit {
+  max-width: 280px;
+}
+
+.error {
+  margin-top: 2px;
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+}
+
+.path {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: var(--space-sm);
+}
+
+.actionWrap {
+  display: inline-flex;
+}
+
+// 窄屏：按钮换成小号（组件里按同一条件传 size），三个平分名称下面的一整行
+@media (max-width: 480px) {
+  .actions {
+    flex: 1 1 100%;
+  }
+
+  .actionWrap {
+    flex: 1;
+    min-width: 0;
+
+    > :global(.el-button) {
+      width: 100%;
+    }
+  }
+}

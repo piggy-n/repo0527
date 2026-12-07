@@ -24,7 +24,7 @@ import { RegionCascader } from './RegionCascader';
 // 日期面板按天比较：传进来的是当天零点的 Date，表单里是带时分秒的字符串
 const day = (value: Date | string) => (typeof value === 'string' ? value : formatDateTime(value)).slice(0, 10);
 
-/** 资源列表"下载"的数据申请：提交后等待审核，审核通过的数据在申请列表里下载 */
+/** 资源列表"数据下载"的数据申请：提交后等待审核，审核通过的数据在申请列表里下载 */
 export const DataApplicationDialog = defineComponent({
   name: 'DataApplicationDialog',
   props: {

@@ -2,7 +2,7 @@ import type { RouteRecordRaw } from 'vue-router';
 import { describe, expect, it } from 'vitest';
 import { Role } from '@/shared/auth/roles';
 import { RouteName } from '@/shared/router/route-names';
-import { applicationsRouteProps, auditRouteProps, routes } from './routes';
+import { applicationsRouteProps, auditRouteProps, dictionariesRouteProps, routes } from './routes';
 
 function flatten(records: readonly RouteRecordRaw[]): RouteRecordRaw[] {
   return records.flatMap(record => [record, ...flatten(record.children ?? [])]);
@@ -75,6 +75,7 @@ describe('路由表', () => {
       [RouteName.resourceManagement]: [Role.admin],
       [RouteName.systemManagement]: [Role.admin],
       [RouteName.systemManagementReports]: [Role.admin],
+      [RouteName.systemManagementDictionaries]: [Role.admin],
       [RouteName.resourceApplication]: [Role.user],
       [RouteName.resourceApplicationReports]: [Role.user]
     });
@@ -100,6 +101,23 @@ describe('路由表', () => {
       applyId: 'apply-1'
     });
     expect(applicationsRouteProps({ query: { apply: '' } })).toEqual({ section: 'applications', applyId: null });
+  });
+
+  it('系统管理的字典项管理把查询参数 dict 交给页面；空值和写了几次的不认', () => {
+    expect(records.find(({ name }) => name === RouteName.systemManagementDictionaries)?.props).toBe(
+      dictionariesRouteProps
+    );
+
+    expect(dictionariesRouteProps({ query: { dict: 'dictionary-1' } })).toEqual({
+      section: 'dictionaries',
+      dictionaryId: 'dictionary-1'
+    });
+    expect(dictionariesRouteProps({ query: {} })).toEqual({ section: 'dictionaries', dictionaryId: null });
+    expect(dictionariesRouteProps({ query: { dict: '' } })).toEqual({ section: 'dictionaries', dictionaryId: null });
+    expect(dictionariesRouteProps({ query: { dict: ['a', 'b'] } })).toEqual({
+      section: 'dictionaries',
+      dictionaryId: null
+    });
   });
 
   it('两个驾驶舱都在业务布局外独立懒加载，所有登录角色可访问且离开即释放', () => {

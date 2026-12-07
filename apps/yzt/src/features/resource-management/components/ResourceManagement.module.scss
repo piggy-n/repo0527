@@ -1,56 +1,12 @@
-.treeRow {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: var(--space-sm);
-  height: 100%;
-  padding-right: var(--space-sm);
-}
-
-.treeIcon {
+// 资源目录树：行由 shared/tree-row 的 TreeRow 排版
+.tree {
   flex: none;
-  color: var(--color-text-secondary);
 }
 
-.selected .treeIcon {
-  color: var(--color-primary);
-}
-
-.treeName {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.treeActions {
-  display: flex;
-  flex: none;
-  gap: var(--space-xs);
-  opacity: 0;
-  pointer-events: none;
-}
-
-// 整行悬浮与键盘焦点显示操作；点击后的普通焦点、选中态不保留操作图标
-.tree :global(.el-tree-node__content:hover) > .treeRow .treeActions,
-.tree :global(.el-tree-node:focus-visible) > :global(.el-tree-node__content) .treeActions,
-.treeRow:has(:focus-visible) .treeActions {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.treeActions :global(.el-button + .el-button) {
-  margin-left: 0;
-}
-
-// 触屏没有悬浮，操作一直显示；不用 any-pointer：接着触屏或虚拟触控设备、主要用鼠标时也成立，所有行都会显示
-@media (hover: none) {
-  .treeActions {
-    opacity: 1;
-    pointer-events: auto;
-  }
+// 新增目录弹窗的上级路径，只读
+.parentPath {
+  color: var(--color-text-regular);
+  overflow-wrap: anywhere;
 }
 
 .state {
