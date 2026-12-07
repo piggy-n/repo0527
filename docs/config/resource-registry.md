@@ -9,13 +9,13 @@
 | 内容 | 文件（`apps/yzt/` 下） | 规则 | ADR |
 |---|---|---|---|
 | 分类字典：取值、名称、颜色 | `src/features/resource-map/class-dictionaries.ts` | 一个字典最多 10 项（配色板 10 种颜色，`fromPalette`）；同一取值在点层、面层同色 | 0123 |
-| 按属性配色 | `src/features/resource-map/style-registry.ts` 的 `RESOURCE_STYLES` | 一个资源一行：`valueRule(字段, 字典)`，点层比面层少的取值用 `pickEntries` 只列实际有的；地类用 `landuse-code` 加 `only` | 0123、0124 |
+| 按属性配色 | `src/features/resource-map/style-registry.ts` 的 `RESOURCE_STYLES` | 一个资源一行：`valueRule(字段, 字典)`，点层比面层少的取值用 `pickEntries` 只列实际有的；地类用 `landuse-code` 加 `only` | 0123、0124、0178 |
 | 瓦片里的图层名例外 | `style-registry.ts` 的 `SOURCE_LAYER_EXCEPTIONS` | 默认等于 `<code>_<年份>`，不一样时登记，否则地图上什么也不画 | 0041 |
 | 标注字段 | `src/features/resource-map/label-fields.ts` 的 `ROWS`、`FIELD_NAMES` | 一个资源一行，第一个是默认字段；只列瓦片里有的、业务上看得懂的 | 0160 |
 | 过滤的字段 | 分类字段不用登记（有分类就能按它过滤）；别的字段在 `src/features/resource-map/filter-fields.ts` 的 `REGISTERED_FIELDS` | 一个资源一行：属性名、叫法、取值（瓦片里的值），取值来自探查，多值字段加分隔符 `separator`；只登记取值不多、业务上看得懂的分类字段（类型、等别、权属性质），代码要有人确认过的名称 | 0173、0177 |
 | 详情字段 | `src/features/resource-map/detail-fields.ts` 的 `ROWS`，取值的格式在 `field-format.ts` | 一个资源一行：标题、分类、字段的先后和叫法、必显、格式、隐藏的字段；见"详情字段怎么选" | 0047、0177 |
 | 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | 0177 |
-| 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边和徽标；见"叠加项怎么登记" | — |
+| 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边（徽标要登记才画）；见"叠加项怎么登记" | 0178 |
 | 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
 | 默认符号 | `src/features/resource-map/resource-symbol-defaults.json` | 只由 `symbols:import` 写入（[storage.md](../modules/storage.md)"发布的默认符号"） | 0154 |
 | 规则清单 | `style-registry.test.ts` 的 `RULE_CODES`，`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`，`tools/probe-resource-classes/tile-check.test.ts` 里 `rules` 的个数 | 加、删分类规则时三处一起改，测试保证和登记表一致 | 0123 |
@@ -79,6 +79,7 @@ ADR 0123 第 2 节的规则，加上几次探查的经验：
 - 先看有没有同类的资源已经分了类：同一份数据的点层、面层共用一个字典（产业面、产业点共用 `INDUSTRY_SPACE_TYPES`）；已有字典里有同样的编码就复用，不另起颜色
 - 字段的先后：编码（如 `cc`，和名称 `ccn` 一一对应）先于类型名称（`type` 这类），再其次是别的字段
 - 取值 2～10 个：配色板只有 10 种颜色。多于 10 个时用统一样式，或者只挑主要的几类、其余归"其他"（要用户定）
+- 图例、样式设置、过滤不列"其他"和"未列出的取值"的：那一行写 `hideOther: true`（产业面、产业点，ADR 0178）；地图照旧按兜底色画没对上字典的要素，按字段过滤时它们跟着不勾的取值一起不画；只对按取值分类的规则有效，地类的"未匹配的地类"不受影响
 - 一个取值占 95% 以上、或者只有一个取值：统一样式（产业空间（宿迁）面 97% 是工业空间）
 - 不用这些字段：
   - 城市监测图层里的 `dlbm`、`dlmc`：那是变更前的地类，不是这个图层的类别
@@ -157,7 +158,7 @@ ADR 0173 的规则：
 
 ### 叠加项怎么登记
 
-按另一个属性的取值，在资源本来的符号上再叠一条描边和一个徽标（产业面的"空置"：按利用状态）。填充照旧按当前的配色和专题，图例里在类别后面多一行，样式设置里多一块。在 `value-overlays.ts` 的 `VALUE_OVERLAYS` 登记，一个资源一行，几项按图例上的先后：
+按另一个属性的取值，在资源本来的符号上再叠一条描边，登记了徽标时再叠一个徽标（产业面的利用状态：在用、在建、空置三种轮廓，ADR 0178）。填充照旧按当前的配色和专题，图例里在类别后面多一行，样式设置里多一块。在 `value-overlays.ts` 的 `VALUE_OVERLAYS` 登记，一个资源一行，几项按图例上的先后：
 
 | 项 | 写法 | 不写时 |
 |---|---|---|
@@ -167,10 +168,11 @@ ADR 0173 的规则：
 | `values` | 命中的取值（探查确认过的），等于其中一个就叠加 | 必填 |
 | `separator` | 多值属性的分隔符，含其中一项就叠加，同过滤的多值字段 | 整个取值相等才命中 |
 | `outline` | 描边 `{ color, width, dash }`，宽度写档位或像素；`null` 不画 | `OVERLAY_COLOR`（`#D6004A`）的 XL 档（2.4 像素）虚线 |
-| `badge` | 徽标 `{ shape, color, text? }`；`null` 不画 | `OVERLAY_COLOR` 的圆，中间是名称的第一个字 |
+| `badge` | 徽标 `{ shape, color, text? }`；`null` 不画 | 不画 |
+| `casing` | `false` 时描边下面不衬白线 | 衬白线 |
 
-- 地图上：描边下面衬一条比它宽 2 像素的白色实线，两层同一条中线、往图斑里收，不压到相邻的图斑；徽标直径 16，不随级别变，放在每块瓦片里的不可达极点，字是白色普惠体中粗 10 号，不参与碰撞
-- 图层：`resources-<code>-overlay-<id>-casing`、`resources-<code>-overlay-<id>`、`resources-<code>-overlay-<id>-badge`，接在资源自己的图层后面，过滤、级别、透明度跟着资源；不是资源本身的图层（`isResourceBodyLayer` 为 false），点在描边、徽标上也选中这个图斑，框选的估数不算
+- 地图上：描边下面衬一条比它宽 2 像素的白色实线（`casing: false` 时不衬），两层同一条中线、往图斑里收，不压到相邻的图斑；徽标直径 16，不随级别变，放在每块瓦片里的不可达极点，字是白色普惠体中粗 10 号，不参与碰撞
+- 图层：`resources-<code>-overlay-<id>-casing`（衬白线时）、`resources-<code>-overlay-<id>`、`resources-<code>-overlay-<id>-badge`（有徽标时），接在资源自己的图层后面，过滤、级别、透明度跟着资源；不是资源本身的图层（`isResourceBodyLayer` 为 false），点在描边、徽标上也选中这个图斑，框选的估数不算
 - 只叠在面上：点、线登记了也不画
 - 同一属性上几项的取值不重叠，一个要素最多命中一项，免得几个徽标叠在同一处；写了 `separator` 的多值属性上，取值不同的几项也会命中同一个要素，同一个多值属性只登记一项
 - 能改的（`OVERLAY_FIELDS`）：描边是线型、颜色、宽度，徽标只有颜色；改动记在符号覆盖的 `overlays`，和样式方式、专题无关
