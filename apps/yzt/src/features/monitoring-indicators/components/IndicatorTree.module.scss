@@ -170,7 +170,7 @@
 }
 
 // 展示树的导出叠在计算结果上，靠右对齐：悬停这一行、键盘焦点在行内、导出中时出现并盖住数值，不改变行的排布；
-// 隐藏时只是透明，仍能用 Tab 聚焦；触屏没有悬停，按钮常显在数值后面
+// 隐藏时只是透明、点不到（触屏笔记本点数值不会误触下载），仍能用 Tab 聚焦；触屏没有悬停，按钮常显在数值后面
 .resultCell {
   position: relative;
   display: inline-flex;
@@ -191,6 +191,7 @@
     top: 0;
     right: 0;
     opacity: 0;
+    pointer-events: none;
   }
 
   .row:hover .resultCell,
@@ -198,6 +199,7 @@
   .exporting {
     > .export {
       opacity: 1;
+      pointer-events: auto;
     }
 
     > .result {

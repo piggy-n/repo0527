@@ -113,6 +113,7 @@ features/resource-management/
 
 - 分类行尾的“导入”（图标 `file-upload`，提示“导入”）直接打开文件选择框（`.xlsx`、`.xls`，校验用 `shared/file-transfer/excel` 的 `validateExcelFile`，和资源管理查询配置的导入共用），选好马上上传：`POST /type/item/import?categoryId=<分类 ID>`，表单字段 `file`；成功提示“导入成功”，刷新全部树和字典项列表（导入可能新增字典，也可能改已有字典的项）；失败提示后端的原因，请求可能已到达却没收到结果（断网、超时）时提示“导入结果未确认，请刷新后核对”
 - 逻辑在 `features/dictionary/composables/useDictionaryImport`：按分类防重复（导入中按钮转圈、点了不响应），写操作不随页面销毁取消，页面销毁、换会话后不再报告结果
+- 导入中这一行的操作一直显示（`TreeRow` 的 `open`；选文件时鼠标已离开这一行），这个分类不能删（空分类才有删除）；成功后展开这个分类，收起时也展开
 - 返回结构和 Excel 模板都没有实测（只判断业务码），没对真实后端提交过
 
 ## 查询配置

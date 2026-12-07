@@ -265,7 +265,14 @@ export const DictionaryNav = defineComponent({
 
     async function removeCategory(id: string) {
       const category = props.categories.find(entry => entry.id === id);
-      if (confirmingRemoval || removing.value || !category || category.dictionaries.length > 0) {
+      // 正在往这个分类导入时不能删
+      if (
+        confirmingRemoval ||
+        removing.value ||
+        !category ||
+        category.dictionaries.length > 0 ||
+        importer.isImporting(id)
+      ) {
         return;
       }
       const token = sessionGuard.capture();
@@ -371,6 +378,9 @@ export const DictionaryNav = defineComponent({
       }
       const result = await importer.start(categoryId, file);
       if (result?.kind === 'done') {
+        // 展开这个分类，导入的字典露出来
+        collapsed.delete(categoryId);
+        searchCollapsed.delete(categoryId);
         ElMessage.success('导入成功');
       } else if (result?.kind === 'error') {
         ElMessage.error(result.message);
@@ -408,8 +418,10 @@ export const DictionaryNav = defineComponent({
       }
       // 后端将分类与字典存在同一张表且不级联删除（有下级字典时返回「请先删除子分类」），有下级字典时不显示删除按钮，同资源目录树
       const hasChildren = (props.categories.find(entry => entry.id === data.id)?.dictionaries.length ?? 0) > 0;
+      // 导入中操作一直显示，鼠标在系统的选择文件窗口里移走后也能看到转圈
+      const importing = importer.isImporting(data.id);
       return (
-        <TreeRow name={data.name} icon="menu-dictionary">
+        <TreeRow name={data.name} icon="menu-dictionary" open={importing}>
           {{
             actions: () => [
               <TreeAction
@@ -425,7 +437,7 @@ export const DictionaryNav = defineComponent({
                 icon="file-upload"
                 label="导入"
                 ariaLabel={`导入到${data.name}`}
-                busy={importer.isImporting(data.id)}
+                busy={importing}
                 disabled={disabled}
                 onClick={() => pickImportFile(data.id)}
               />,
@@ -444,7 +456,7 @@ export const DictionaryNav = defineComponent({
                   label="删除"
                   ariaLabel={`删除${data.name}`}
                   danger
-                  disabled={disabled}
+                  disabled={disabled || importing}
                   onClick={() => void removeCategory(data.id)}
                 />
               )

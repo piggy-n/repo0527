@@ -300,12 +300,25 @@ describe('成果数据包', () => {
       })
     );
     const signal = new AbortController().signal;
-    const named = await indicatorApi.exportResult({ id: 'named', name: '每万人拥有幼儿园班数' }, signal, () => undefined);
-    const plain = await indicatorApi.exportResult({ id: 'plain', name: '每万人拥有幼儿园班数' }, signal, () => undefined);
+    const named = await indicatorApi.exportResult({ id: 'named', name: '每万人拥有幼儿园班数' }, signal);
+    const plain = await indicatorApi.exportResult({ id: 'plain', name: '每万人拥有幼儿园班数' }, signal);
     expect(ids).toEqual(['named', 'plain']);
     expect(named.fileName).toBe('幼儿园成果.zip');
     expect(plain.fileName).toBe('每万人拥有幼儿园班数成果数据包.zip');
     expect(plain.blob.size).toBe(4);
+  });
+
+  it('名称里单位的斜杠换成下划线，后备文件名不被当成路径截断', async () => {
+    server.use(
+      mock.post('/backend/api/analysis/export', () =>
+        new HttpResponse(new Uint8Array([80, 75, 3, 4]), { headers: { 'Content-Type': 'application/zip' } })
+      )
+    );
+    const file = await indicatorApi.exportResult(
+      { id: 'x', name: '城区道路网密度（km/km²）' },
+      new AbortController().signal
+    );
+    expect(file.fileName).toBe('城区道路网密度（km_km²）成果数据包.zip');
   });
 
   it('后端返回失败的信封时按业务码报错', async () => {
@@ -315,7 +328,7 @@ describe('成果数据包', () => {
       )
     );
     await expect(
-      indicatorApi.exportResult({ id: 'x', name: '指标' }, new AbortController().signal, () => undefined)
+      indicatorApi.exportResult({ id: 'x', name: '指标' }, new AbortController().signal)
     ).rejects.toMatchObject({ kind: 'business', message: '上传的文件中没有 .gdb 文件' });
   });
 });

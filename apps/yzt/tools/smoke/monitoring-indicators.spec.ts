@@ -181,6 +181,10 @@ test('导出成果数据包：指标后面悬停才出现，成果标题栏常�
   await inList.click();
   await expect(inResult).toHaveAttribute('aria-disabled', 'true');
   await expect(inList).toHaveAttribute('aria-disabled', 'true');
+  // 鼠标离开这一行，导出中的转圈仍盖在数值上
+  await page.mouse.move(0, 0);
+  await expect(cover).toHaveCSS('opacity', '1');
+  await expect(value).toBeHidden();
   // 导出中按钮是 aria-disabled，Playwright 不会去点；直接派发点击，确认不再发请求
   await inResult.dispatchEvent('click');
   // 点导出不改选择

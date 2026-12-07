@@ -176,7 +176,7 @@ export function useDirectoryResourcesQuery(id: MaybeRefOrGetter<string | null>) 
   }));
 }
 
-/** 别处查到的资源条数（新增下级、删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+/** 别处查到的资源条数（删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
 export function useResourceCountCache() {
   const queryClient = useQueryClient();
   return (id: string, count: number) => {

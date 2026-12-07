@@ -165,7 +165,7 @@ describe('SpaceMonitoringIndicatorsPage', () => {
     expect(wrapper.findAll(EXPORT).map(button => button.attributes('aria-disabled'))).toEqual([undefined, undefined]);
   });
 
-  it('导出失败时提示后端的原因，可以再点', async () => {
+  it('导出失败时提示指标名称和后端的原因，可以再点', async () => {
     const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
     exportResult.mockRejectedValue(new ApiError({ kind: 'business', message: '成果数据包不存在' }));
     const wrapper = await mountPage();
@@ -174,7 +174,7 @@ describe('SpaceMonitoringIndicatorsPage', () => {
     await flushPromises();
     await wrapper.findAll(EXPORT)[1]?.trigger('click');
     await flushPromises();
-    expect(error).toHaveBeenCalledWith('成果数据包不存在');
+    expect(error).toHaveBeenCalledWith(`「${INDICATOR}」导出失败：成果数据包不存在`);
     expect(wrapper.findAll(EXPORT)[1]?.attributes('aria-disabled')).toBeUndefined();
   });
 

@@ -1809,8 +1809,16 @@ test('字典项管理：分类行尾的导入直接选 Excel 上传（原生 mul
   expect(received?.categoryId).toMatch(/^cat-/);
   expect(received?.fields).toEqual([{ key: 'file', name: '字典.XLSX', value: bytes }]);
   await expect(importButton).toHaveAttribute('aria-disabled', 'true');
+  // 鼠标离开这一行，行尾操作不收起，转圈仍看得到；空分类导入中不能删
+  await page.mouse.move(0, 0);
+  const actionsWidth = async () => (await importButton.locator('xpath=../..').boundingBox())?.width ?? 0;
+  expect(await actionsWidth()).toBeGreaterThan(20);
+  await expect(page.getByRole('button', { name: '删除test1', exact: true })).toBeDisabled();
+  await row.screenshot({ path: testInfo.outputPath('dictionary-category-importing.png') });
   release?.();
   await expect(page.locator('.el-message').filter({ hasText: '导入成功' })).toBeVisible();
   await expect(page.locator('.el-tree-node__content', { hasText: '导入字典' })).toBeVisible();
   await expect(importButton).not.toHaveAttribute('aria-disabled', 'true');
+  // 导入完成、鼠标不在行上：行尾操作收起
+  await expect.poll(actionsWidth).toBeLessThan(1);
 });

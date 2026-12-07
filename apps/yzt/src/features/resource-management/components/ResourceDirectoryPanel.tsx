@@ -54,7 +54,6 @@ export const ResourceDirectoryPanel = defineComponent({
     const transfer = useResourceTransfer();
     const showLoading = useDelayedFlag(() => props.loading);
     const showSaving = useDelayedFlag(editor.pending);
-    const showChecking = useDelayedFlag(() => editor.check.value.state === 'checking');
     // 写入中（含调入资源）、编辑查询配置或导入期间不能维护；还有进行中的维护（删除前查资源条数、等确认）时也不能再开一次
     const entriesDisabled = () =>
       editor.pending.value || transfer.pending.value || props.maintenanceDisabled || editor.target.value !== null;
@@ -360,7 +359,6 @@ export const ResourceDirectoryPanel = defineComponent({
 
     function renderDialog() {
       const target = editor.target.value;
-      const check = editor.check.value;
       return (
         <ElDialog
           class={[styles.dialog, 'dialog-panel-header']}
@@ -385,7 +383,7 @@ export const ResourceDirectoryPanel = defineComponent({
             default: () => (
               <ElForm labelPosition="top">
                 {target?.kind === 'add' && (
-                  <ElFormItem label="上级目录" error={check.state === 'blocked' ? check.message : ''}>
+                  <ElFormItem label="上级目录">
                     <span class={styles.parentPath}>{editor.parentPath.value}</span>
                   </ElFormItem>
                 )}
@@ -419,7 +417,7 @@ export const ResourceDirectoryPanel = defineComponent({
                 <ElButton
                   type="primary"
                   disabled={!editor.canSubmit.value}
-                  loading={showSaving.value || showChecking.value}
+                  loading={showSaving.value}
                   onClick={() => void submit()}
                 >
                   保存

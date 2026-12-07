@@ -58,6 +58,7 @@ interface MockBackend {
     holdSearch: Promise<void> | null;
     holdItems: Promise<void> | null;
     holdImport: Promise<void> | null;
+    breakImport: boolean;
   };
   addCategory: (name: string) => string;
   addDictionary: (categoryId: string, name: string) => string;
@@ -78,7 +79,8 @@ function createBackend(): MockBackend {
     failWrite: false,
     holdSearch: null as Promise<void> | null,
     holdItems: null as Promise<void> | null,
-    holdImport: null as Promise<void> | null
+    holdImport: null as Promise<void> | null,
+    breakImport: false
   };
   let seq = 0;
   const nextId = (prefix: string) => `${prefix}-${++seq}`;
@@ -239,7 +241,7 @@ function createBackend(): MockBackend {
       }
       return HttpResponse.json({ code: 200, data: true });
     }),
-    // 导入：模拟后端在分类下建一个"导入字典"，放一条字典项
+    // 导入：模拟后端往分类的第一个字典加一条"已有字典的导入项"，再建一个"导入字典"放一条字典项
     mock.post('/backend/type/item/import', async ({ request }) => {
       const categoryId = new URL(request.url).searchParams.get('categoryId');
       // jsdom 里解析不了 multipart 正文，只核对类型；正文由生产冒烟检查
@@ -250,6 +252,13 @@ function createBackend(): MockBackend {
       }
       if (state.failWrite) {
         return HttpResponse.json({ code: 500, msg: '表头不正确' });
+      }
+      if (state.breakImport) {
+        return HttpResponse.error();
+      }
+      const existing = categories.find(category => category.id === categoryId)?.children?.[0];
+      if (existing) {
+        addItem(existing.id, '已有字典的导入项', '98', 9);
       }
       const dictionary = addDictionary(categoryId ?? '', '导入字典');
       addItem(dictionary, '导入项', '99', 1);
@@ -472,6 +481,11 @@ describe('字典项管理', () => {
       release = resolve;
     });
 
+    // 右边看着林业的"林种"
+    required(treeNode('林种')?.querySelector<HTMLElement>('.el-tree-node__content'), '林种').click();
+    await settle();
+    expect(itemNames()).toEqual([]);
+
     await click(document, '导入到林业');
     expect(pick).toHaveBeenCalledTimes(1);
     // 点导入不会展开收起分类
@@ -481,6 +495,8 @@ describe('字典项管理', () => {
     const forest = required(backend.categories.find(category => category.name === '林业'), '林业').id;
     expect(backend.imports).toEqual([{ categoryId: forest, multipart: true }]);
     expect(button(document, '导入到林业')?.getAttribute('aria-disabled')).toBe('true');
+    // 导入中操作一直显示：鼠标在选择文件窗口里已经离开这一行
+    expect(required(treeNode('林业'), '林业').querySelector('[class*="_open_"]')).not.toBeNull();
     await click(document, '导入到林业');
     expect(pick).toHaveBeenCalledTimes(1);
 
@@ -488,7 +504,58 @@ describe('字典项管理', () => {
     await settle();
     expect(success).toHaveBeenCalledWith('导入成功');
     expect(treeNames()).toContain('导入字典');
+    expect(itemNames()).toEqual(['已有字典的导入项']);
     expect(button(document, '导入到林业')?.getAttribute('aria-disabled')).toBeNull();
+    expect(required(treeNode('林业'), '林业').querySelector('[class*="_open_"]')).toBeNull();
+  });
+
+  it('往空分类导入期间不能删除这个分类', async () => {
+    const { backend } = await mountAt({}, seeded => {
+      seedLand(seeded);
+      seeded.addCategory('水利');
+    });
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    const confirm = vi.spyOn(ElMessageBox, 'confirm');
+    let release: (() => void) | undefined;
+    backend.state.holdImport = new Promise(resolve => {
+      release = resolve;
+    });
+    expect(button(document, '删除水利')?.disabled).toBe(false);
+
+    await click(document, '导入到水利');
+    chooseFile('水利.xlsx');
+    await vi.waitFor(() => expect(backend.imports).toHaveLength(1));
+    expect(button(document, '删除水利')?.disabled).toBe(true);
+    await click(document, '删除水利');
+    expect(confirm).not.toHaveBeenCalled();
+
+    release?.();
+    await settle();
+    // 导入了字典，不再是空分类，删除按钮不显示
+    expect(button(document, '删除水利')).toBeUndefined();
+  });
+
+  it('导入到收起的分类：成功后展开它；结果不明（网络中断）时提示刷新核对', async () => {
+    const { backend } = await mountAt({}, seedLand);
+    const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+    required(treeNode('林业')?.querySelector<HTMLElement>('.el-tree-node__content'), '林业').click();
+    await settle();
+    expect(isExpanded('林业')).toBe(false);
+
+    backend.state.breakImport = true;
+    await click(document, '导入到林业');
+    chooseFile('林种.xlsx');
+    await settle();
+    expect(error).toHaveBeenLastCalledWith('导入结果未确认，请刷新后核对');
+    expect(isExpanded('林业')).toBe(false);
+
+    backend.state.breakImport = false;
+    await click(document, '导入到林业');
+    chooseFile('林种.xlsx');
+    await settle();
+    expect(isExpanded('林业')).toBe(true);
+    expect(treeNames()).toContain('导入字典');
   });
 
   it('导入：不是 Excel 的文件不上传；后端失败时提示原因', async () => {

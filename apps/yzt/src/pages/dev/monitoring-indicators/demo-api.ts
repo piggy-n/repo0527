@@ -1,5 +1,5 @@
 import { reactive } from 'vue';
-import type { CalculationParams, IndicatorApi } from '@/features/monitoring-indicators/api';
+import { type CalculationParams, type IndicatorApi, resultPackageName } from '@/features/monitoring-indicators/api';
 import {
   type CalculationProgress,
   calculationResultValue,
@@ -246,7 +246,7 @@ export function createDemoApi(): { readonly api: IndicatorApi; readonly switches
       respond(
         () => ({
           blob: new Blob([`${target.name}（样例）`], { type: 'application/zip' }),
-          fileName: `${target.name}成果数据包.zip`
+          fileName: resultPackageName(target.name)
         }),
         signal
       )

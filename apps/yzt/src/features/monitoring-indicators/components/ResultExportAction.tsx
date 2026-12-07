@@ -6,7 +6,7 @@ import type { IndicatorLeaf } from '../indicator-tree';
 
 /**
  * 导出指标的成果数据包（左侧指标后面、右侧成果的标题栏）：图标按钮，点击不冒泡；
- * 导出中转圈、不能再点，没有成果记录时置灰；失败时提示原因
+ * 导出中转圈、不能再点，没有成果记录时置灰（两处都不渲染这种指标）；失败时提示是哪个指标和原因
  */
 export const ResultExportAction = defineComponent({
   name: 'ResultExportAction',
@@ -21,8 +21,9 @@ export const ResultExportAction = defineComponent({
         return;
       }
       const result = await props.exporter.start({ id: dataId, name });
+      // 带上指标名称：可能已经换了指标，或几个指标同时在导出
       if (result?.kind === 'error') {
-        ElMessage.error(result.message);
+        ElMessage.error(`「${name}」导出失败：${result.message}`);
       }
     }
 

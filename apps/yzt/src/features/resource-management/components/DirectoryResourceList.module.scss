@@ -13,8 +13,8 @@
   min-height: 28px;
 }
 
-// 标题只占文字宽，数量紧跟在后面，工具栏靠右
-.title {
+// 标题只占文字宽，数量紧跟在后面，工具栏靠右；带上父级，不靠样式表的先后压过 MxTitle 自己的 flex
+.head > .title {
   flex: none;
 }
 
@@ -27,7 +27,7 @@
   background-color: var(--color-neutral-bg);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  line-height: 18px;
+  line-height: var(--line-height-compact);
   text-align: center;
 }
 

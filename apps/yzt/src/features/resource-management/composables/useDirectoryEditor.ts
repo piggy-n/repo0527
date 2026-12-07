@@ -20,7 +20,7 @@ type DirectoryTarget =
   | { kind: 'add'; id: string | null; name: string; token: string | undefined }
   | { kind: 'rename' | 'remove'; id: string; name: string; token: string | undefined };
 
-/** 资源条数的检查：给资源节点新增下级、删除资源节点前，要确认它下面没有资源 */
+/** 资源条数的检查：删除资源节点前，要确认它下面没有资源 */
 type ResourceCheck =
   | { state: 'none' }
   | { state: 'checking' }
@@ -101,10 +101,6 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
 
   // 删除前资源节点下有资源时拦下；查询失败时也拦下，再点一次删除重试
   async function checkResources(node: ResourceDirectory) {
-    if (!isResourceNode(node)) {
-      check.value = { state: 'none' };
-      return;
-    }
     const signal = checks.next();
     check.value = { state: 'checking' };
     try {

@@ -140,7 +140,8 @@ export const IndicatorResultPanel = defineComponent({
           >
             {{
               actions: () => [
-                props.exporter && (
+                // 没有成果记录时不显示，同左侧列表
+                props.exporter && state.indicator.dataId !== null && (
                   <ResultExportAction key="export" exporter={props.exporter} indicator={state.indicator} />
                 ),
                 <ElButton

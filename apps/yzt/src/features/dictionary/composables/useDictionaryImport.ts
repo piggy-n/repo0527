@@ -67,6 +67,10 @@ export function useDictionaryImport() {
     }
     const token = sessionGuard.capture();
     const isCurrent = () => !disposed && sessionGuard.isCurrent(token);
+    // 未登录时不开始：否则收尾时核对不过，这个分类会一直显示导入中
+    if (!isCurrent()) {
+      return null;
+    }
     mark(categoryId, true);
     try {
       await mutation.mutateAsync({ categoryId, file, token });
