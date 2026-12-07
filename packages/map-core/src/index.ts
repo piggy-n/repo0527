@@ -13,14 +13,7 @@ export {
   type CompactTileProtocol,
   createCompactTileProtocol
 } from './maplibre/compact-protocol';
-export {
-  createTiandituTerrain,
-  type MapTerrain,
-  TERRAIN_SOURCE_ID,
-  TIANDITU_TERRAIN_PROTOCOL,
-  type TerrainTileProtocol,
-  type TiandituTerrain
-} from './maplibre/terrain';
+export { createTileTerrain, type MapTerrain, TERRAIN_SOURCE_ID } from './maplibre/terrain';
 export type {
   CameraEventData,
   GestureHandlerLike,
@@ -214,14 +207,13 @@ export {
   type TileImageType
 } from './tiles/arcgis-compact';
 export {
-  decodeTiandituTerrain,
-  encodeTerrarium,
-  type FetchTerrainTile,
-  TIANDITU_TERRAIN_MAX_LEVEL,
-  TIANDITU_TERRAIN_MIN_LEVEL,
-  tiandituTerrainUrl,
-  TiandituTerrainReader
-} from './tiles/tianditu-terrain';
+  decodeTerrarium,
+  type LoadTerrainTile,
+  type LoadTerrainTileJson,
+  type TerrainTileJson,
+  TerrariumTileReader,
+  type TerrariumTileReaderOptions
+} from './tiles/terrarium-tiles';
 export {
   BROWSE_TOOL,
   type Gestures,

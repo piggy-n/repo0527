@@ -7,24 +7,23 @@ async function loadPageTerrain() {
   return pageTerrain;
 }
 
-describe('pageTerrain（ADR 0170）', () => {
-  it('部署没有配地形时为 null，不请求天地图', async () => {
+describe('pageTerrain（ADR 0170、0183）', () => {
+  it('部署没有配地形时为 null', async () => {
     vi.stubEnv('VITE_SCENE_TERRAIN', 'none');
     const pageTerrain = await loadPageTerrain();
 
     expect(pageTerrain()).toBeNull();
   });
 
-  it('配了天地图的地形时给出 raster-dem 数据源（经自定义协议），一个页面只建一个', async () => {
-    vi.stubEnv('VITE_TIANDITU_ENABLED', 'true');
-    vi.stubEnv('VITE_TIANDITU_KEY', 'a'.repeat(32));
-    vi.stubEnv('VITE_SCENE_TERRAIN', 'tianditu');
+  it('配了静态瓦片时给出读 TileJSON 的 raster-dem 数据源，地址按页面解析，一个页面只建一个', async () => {
+    vi.stubEnv('VITE_SCENE_TERRAIN', 'tiles');
+    vi.stubEnv('VITE_SCENE_TERRAIN_URL', '/terrain/jiangsu-alos/tiles.json');
     const pageTerrain = await loadPageTerrain();
 
     const terrain = pageTerrain();
-    expect(terrain?.source).toMatchObject({
+    expect(terrain?.source).toEqual({
       type: 'raster-dem',
-      tiles: ['tianditu-terrain://{z}/{x}/{y}'],
+      url: `${location.origin}/terrain/jiangsu-alos/tiles.json`,
       encoding: 'terrarium'
     });
     expect(pageTerrain()).toBe(terrain);
