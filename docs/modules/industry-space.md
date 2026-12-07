@@ -401,7 +401,7 @@
 - [x] 开发服务器映射 `/terrain/*` 到 `local/terrain/`，`local-files.md` 登记 `c2363dd4`
 - [x] `deployment.md`：先部署瓦片再部署前端（本次提交）
 - [x] ADR 0183：静态地形（取代 ADR 0170 第 3 节，改第 4 节的取值）（本次提交）
-- [ ] 级别 3 通过
+- [x] 级别 3 通过（2026-12-07：typecheck、lint；pnpm test 应用 5199 个用例、各包全过；build、build:intranet；冒烟 63 个通过、6 个按 .env 跳过。冒烟的公共夹具补了平地地形 `b8827c4f`，见 commands.md）
 - [ ] （用户）把瓦片挪到主目录的 `local/`，部署到 180、15.111、内网
 - [ ] （用户）在显卡机器上看地形和模型贴地
 
