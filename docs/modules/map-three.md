@@ -472,16 +472,16 @@ pnpm --filter yzt measure:3d --only jkq- --repeat 1 --upload-mb none --cull-wind
 - 拾取—投影往返的误差在测试里小于 1 像素：墨卡托 z17、地球 z10.5、过渡段 z11.6 都测了。
 - 打不打得到地面、点在不在地球背面、相机高度用 MapLibre 相机的变换（`map._camera.transform`）：6.12 没有公开的方法，前两项在类型里标了 `@internal`。只在 `MapLike` 的 `CameraTransformLike` 里声明、经 `cameraTransform()` 一处读取，换投影时整个换掉、每次现取；升级 MapLibre 时由契约测试发现变化。
 
-## 贴地和地形（ADR 0170）
+## 贴地和地形（ADR 0170、0183）
 
-- **贴地**：会话的瓦片集、泼溅写了 `ground`（模型里一处地面的经纬度和真实椭球高）时，`MapLibreScene` 算出平移量 `表面高 − ground.height`，交给渲染器的 `addTileset`、`addSplat`（`offset`），`offsetOf(id)` 读回。没有地形时表面是 0 米；有地形时是地面点处的地形高度（注入的 `MapTerrain.heightAt`，读取器自己取 12 级的瓦片），取到以后才交给渲染器，取不到时按 0 米并报告错误。`ground` 变了重新加载。
+- **贴地**：会话的瓦片集、泼溅写了 `ground`（模型里一处地面的经纬度和真实椭球高）时，`MapLibreScene` 算出平移量 `表面高 − ground.height`，交给渲染器的 `addTileset`、`addSplat`（`offset`），`offsetOf(id)` 读回。没有地形时表面是 0 米；有地形时是地面点处的地形高度（注入的 `MapTerrain.heightAt`，读取器自己取最细一级的瓦片），取到以后才交给渲染器，取不到时按 0 米并报告错误。`ground` 变了重新加载。
 - **渲染器里**：瓦片集的根节点沿局部系的 y 移动"抬高量 + 平移"；泼溅在调度器的组外面套一层平移的组（库画的时候用世界矩阵），调度器的组仍是真实的摆放，包围盒、裁剪盒按它算。
 - **对外仍是真实高度**（同抬高，ADR 0147 第 4 节）：拾取减回平移；投影只在抬高（含隔离）期间加上那个模型的抬高量和平移，其余时候不加（不知道这个位置属于哪个模型，现在只有漫游投影带高度的点）。
 - **建议的相机**：按球心离地面点的高度算（`tilesetCamera` 的高度用 `球心高 − ground.height`），有地形时相机的中心也在地形上。
 - **裁剪盒**（倾斜摄影在泼溅的范围里不画）：`ClipBox` 带上泼溅的平移，平面按泼溅画出来的位置放；判断重叠时球心按两者平移之差挪动。同一处的模型写同一个地面点，两者平移相同。
 - **漫游**：`MapLibreRoam` 的 `shift` 是抬高（含隔离）的那个模型的抬高量加平移，第一人称的相机按它换算；抬高量按画面上的最低处（真实最低处加平移）算；开始步行时地图的相机高度、画面中心的地面高度（`getCenterElevation`）减掉平移才是真实高度。室内、地下的模型清单里不能写地面点，现在漫游时平移只有泼溅有。
-- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。数据源、协议和读取器见 [map-core.md](map-core.md)"天地图地形"。
-- 开关在 `.env`：`VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`（[config/env.md](../config/env.md)）；地面点怎么估见 [config/3dt-manifest.md](../config/3dt-manifest.md)"贴地的参照"。
+- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。地形是静态的 terrarium 瓦片（ADR 0183），数据源和读取器见 [map-core.md](map-core.md)"静态地形瓦片"。
+- 开关在 `.env`：`VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`、`VITE_SCENE_TERRAIN_URL`（[config/env.md](../config/env.md)）；地面点怎么估见 [config/3dt-manifest.md](../config/3dt-manifest.md)"贴地的参照"。
 
 ## GL 上下文丢失
 

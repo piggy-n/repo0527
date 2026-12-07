@@ -136,12 +136,13 @@
 - 甲：仓库里加一个 Node 工具（`apps/yzt/tools/terrain-tiles/`，脚本如 `pnpm terrain:tiles`）。
   - 直接读 ENVI 原始 int16，按行块读，8 GB 的机器也够；不需要 GDAL、Python。
   - 按墨卡托瓦片双线性重采样，低级别按面积平均；高度取整到米，编码成 terrarium；整到米以后蓝色通道全是 0，压缩得好。
-  - 编码复用 map-core 现成的 `encodeTerrarium`；PNG 用 Node 自带的 zlib 写。
+  - 编码在工具里自己写（整米的 terrarium 只要几行），天地图的 `encodeTerrarium` 跟着读取器一起删掉；PNG 用 Node 自带的 zlib 写。
   - 输出 `terrain/jiangsu-alos/{z}/{x}/{y}.png` 和一个说明文件（范围、级别、编码、来源）。
 - 乙：有 GDAL 的机器上用 `gdalwarp` 转墨卡托，再用 `rio rgbify` 出 MBTiles、解成目录。这台机器没有 GDAL 和 Python，也不好复现。
 - 级别：5～12 级，12 级在北纬 32° 约 32 米一个像素，和数据精度相当；更高的级别由 MapLibre 放大。
 - 规模：按全省外包框估算，12 级约 3,960 块，全部约 5,400 块；平原多、压缩好，估计一两百 MB，生成后实测。
 - 推荐把外包框里的瓦片全部生成，不按省界裁出空洞；数据源写 `bounds`，框外的不请求，不出 404。
+- 实际做法和生成结果见 [ADR 0183](../adr/0183-static-terrain-tiles.md)：12 级按墨卡托行数算是 83 行、约 6,700 块（上面的估算没算纬度的拉伸），低的级别由细一级合成。
 
 **部署到 180**（用户在自己的终端执行，这台机器常连不上 180）：
 
@@ -392,14 +393,14 @@
 
 **阶段 4：地形**（级别 3，可以和 1～3b 同时在另一个会话做）
 
-- [ ] 转换工具 `terrain:tiles`：读 ENVI 的 `.gd`，小于 -20 米改成 0，生成 terrarium 瓦片；`docs/commands.md` 登记
-- [ ] 生成全省瓦片放 `local/terrain/`，看高程分布再定 -20 米这条线
-- [ ] map-core 的静态瓦片地形和 `heightAt`
-- [ ] `VITE_SCENE_TERRAIN` 改成 `none` / 静态瓦片，加 `VITE_SCENE_TERRAIN_URL`；`.env`、`.env.intranet` 都开，`test.env` 关；三维默认开启
-- [ ] 去掉天地图的地形（读取器、协议、测试、文档的那一节）
-- [ ] 开发服务器映射 `/terrain/*` 到 `local/terrain/`，`local-files.md` 登记
-- [ ] `deployment.md`：先部署瓦片再部署前端
-- [ ] ADR：静态地形（取代 ADR 0170 第 3 节，改第 4 节的取值）
+- [x] 转换工具 `terrain:tiles`：读 ENVI 的 `.gd`，小于 -20 米改成 0，生成 terrarium 瓦片；`docs/commands.md` 登记 `be554a02`
+- [x] 生成全省瓦片放 `local/terrain/`，看高程分布再定 -20 米这条线（2026-12-07：8,939 块、223 MB，在这个 worktree 的 `local/terrain/jiangsu-alos/`；-20 米以下只占 0.009%，保留这条线，分布见 ADR 0183）
+- [x] map-core 的静态瓦片地形和 `heightAt` `c2363dd4`
+- [x] `VITE_SCENE_TERRAIN` 改成 `none` / `tiles`，加 `VITE_SCENE_TERRAIN_URL`；`.env` 开、内网继承，`test.env` 关；三维默认开启 `c2363dd4`
+- [x] 去掉天地图的地形（读取器、协议、测试、文档的那一节）`c2363dd4`，文档在本次提交
+- [x] 开发服务器映射 `/terrain/*` 到 `local/terrain/`，`local-files.md` 登记 `c2363dd4`
+- [x] `deployment.md`：先部署瓦片再部署前端（本次提交）
+- [x] ADR 0183：静态地形（取代 ADR 0170 第 3 节，改第 4 节的取值）（本次提交）
 - [ ] 级别 3 通过
 - [ ] （用户）把瓦片挪到主目录的 `local/`，部署到 180、15.111、内网
 - [ ] （用户）在显卡机器上看地形和模型贴地

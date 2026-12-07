@@ -10,6 +10,7 @@
 |---|---|---|
 | `local/3dt/` | 三维模型数据，层级和服务器上相同：`<市>/3dtiles/<模型名>/`、`<市>/lcc2/<目录>/`（[3dt-manifest.md](3dt-manifest.md)"目录层级"），不含清单 | 开发服务器映射到 `/3dt/*`；线上由 nginx 提供（[deployment.md](../deployment.md)） |
 | `local/basemap/` | 服务器底图（ArcGIS 紧凑缓存）的一部分，层级和地址相同：`<前缀>/_alllayers/L<级别>/R<行>C<列>.bundle` 和同名的 `.bundlx`，`<前缀>/` 对应服务器上缓存的 `Layers/`（下文"服务器底图"） | 开发服务器映射到 `/basemap/*`，缺的文件回 404；线上由 nginx 提供 |
+| `local/terrain/` | 三维地形的静态瓦片，层级和服务器上相同：`jiangsu-alos/{z}/{x}/{y}.png` 和 `tiles.json`，由 `pnpm --filter yzt terrain:tiles` 生成（ADR 0183） | 开发服务器映射到 `/terrain/*`，缺的文件回 404；线上由 nginx 提供（[deployment.md](../deployment.md)"地形瓦片单独部署"） |
 | `local/design/` | 可以打开的交互原型，每个主题只留最新版 | 开发服务器映射到 `/design.local/*` |
 | `local/design-src/` | 原型的构建脚本和检查截图 | 手动运行、查看，开发服务器不提供 |
 | `local/probe/` | 后端探查结果：`resource-classes/` 是 `probe:resource-classes` 的默认输出，其他目录是用 `--out` 存下的某一轮 | [commands.md](../commands.md) |

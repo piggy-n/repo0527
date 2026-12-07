@@ -26,6 +26,7 @@
 | 三维的性能实测、高斯泼溅的预算（显卡机器上，ADR 0149 L.3） | `pnpm --filter yzt measure:3d` |
 | 算 LCC2 模型在清单里的摆放（ADR 0149） | `pnpm --filter yzt lcc2:register <索引> --datum <米>` |
 | 估计三维模型贴地的参照点（ADR 0170） | `pnpm --filter yzt 3dt:ground [模型 ID ...] --origin <服务器>` |
+| 由 DEM 生成三维地形的静态瓦片（ADR 0183） | `pnpm --filter yzt terrain:tiles --input <DEM.gd>` |
 | 探查资源的分类字段、瓦片是否合并（只读，要能连后端） | `pnpm --filter yzt probe:resource-classes` |
 | 生成自定义监测范围的验收文件 | `pnpm --filter yzt scope-files:generate` |
 | 把调好的图例样式作为默认（先用控制台片段导出，ADR 0154） | `pnpm --filter yzt symbols:import <导出文件>`，确认后加 `--write` |
@@ -273,6 +274,19 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
 - 读不了 Draco、meshopt 压缩和量化过的网格（会说出来），glTF 1.0 的 b3dm 也不读
 - 本机连不到 `192.168.15.111`、`192.168.153.194` 时，要在能访问的机器上运行，把输出带回来
 - 有模型读失败时退出码 1，其余照常打印
+
+### `pnpm --filter yzt terrain:tiles --input <DEM.gd>`
+
+**作用**：由 ENVI 的 DEM（单波段 int16 小端、经纬度，同名 `.hdr` 是头文件）生成三维地形的 terrarium 瓦片（ADR 0183）：`<输出>/{z}/{x}/{y}.png` 和 `tiles.json`。最后打印各级的块数、大小和 DEM 的负值分布。
+
+**什么时候用**：换了 DEM、改了级别或噪声线（`--floor`）时。现在的数据是 `JS_ALOS_DEM\jiangsu_alos.gd`（ALOS AW3D30，同名的 `.tif` 是彩色渲染图，不能用），格式和核查见 [industry-space.md](modules/industry-space.md)"地形"。
+
+**执行了什么**：Node 运行 `tools/terrain-tiles/cli.ts`，不用 GDAL、Python。按瓦片行一次读几百行 DEM（不把 1 GB 的文件读进内存）；最细一级（默认 12）按每个像素的经纬度双线性取值，像素 i 在瓦片的 i/256 处（和 MapLibre 读 raster-dem 的方式一致），低于 `--floor`（默认 -20 米）的值当噪声改成 0；粗的级别由细一级按 1:2:1 的 3 × 3 加权平均合成（一直到 `--min-zoom`，默认 5），每级只留最近三行。高度取整到米、编码成 terrarium 的 RGB PNG（B 全是 0，每行挑压缩得最好的过滤）。DEM 范围以外的像素是 0 米。`tiles.json` 写 `tiles`（`--url` 加 `/{z}/{x}/{y}.png`，默认 `/terrain/jiangsu-alos`）、级别、`bounds`、`encoding`、`tileSize` 和署名 `© JAXA`。
+
+**注意事项**：
+- 默认输出到 `local/terrain/jiangsu-alos`（`YZT_LOCAL_DIR` 生效；worktree 里没设时是它自己的 `local/`，生成后挪到主目录），`--output` 可以改；已有的同名文件直接覆盖，不删目录里别的文件
+- MapLibre 不按 TileJSON 的地址解析相对的瓦片地址，所以 `tiles` 是站点上的绝对路径：部署路径不是 `/terrain/jiangsu-alos` 时用 `--url` 重新生成，或者只改 `tiles.json`
+- 部署见 [deployment.md](deployment.md)"地形瓦片单独部署"
 
 ### `pnpm --filter yzt probe:resource-classes`
 
