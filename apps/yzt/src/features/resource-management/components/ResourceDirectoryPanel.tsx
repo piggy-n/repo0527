@@ -301,15 +301,10 @@ export const ResourceDirectoryPanel = defineComponent({
       }
     }
 
-    // 顶层节点（根节点）不显示前置图标，其余资源节点显示（用户 2026-12-06）
+    // 节点名称前都不放图标（用户 2026-12-07）
     function renderNode({ data }: { data: ResourceDirectory }) {
-      const root = props.nodes.some(node => node.id === data.id);
       return (
-        <TreeRow
-          name={data.name}
-          icon={isResourceNode(data) && !root ? 'resource-default' : undefined}
-          open={settingsId.value === data.id}
-        >
+        <TreeRow name={data.name} open={settingsId.value === data.id}>
           {{
             actions: () => (
               <TreeAction

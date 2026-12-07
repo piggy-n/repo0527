@@ -3,6 +3,7 @@ import { MxTitle } from '@mx/ui';
 import { ElButton, ElDialog, ElInput, ElMessage, ElTooltip, type InputInstance } from 'element-plus';
 import { computed, defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TreeAction } from '@/shared/tree-row/TreeRow';
 import { DIRECTORY_NAME_MAX_LENGTH, type useDirectoryEditor } from '../composables/useDirectoryEditor';
 import type { useDirectoryResources } from '../composables/useDirectoryResources';
@@ -13,6 +14,8 @@ import styles from './DirectorySettingsDialog.module.scss';
 
 /** 从设置里开的另一个弹窗：先关设置，关完再开（不叠两层） */
 export type DirectorySettingsAction = 'transfer' | 'add' | 'remove';
+
+const BUTTON_TYPES = { transfer: undefined, add: 'primary', remove: 'danger' } as const;
 
 // 和样式里的窄屏同一条件：按钮换小号才在一行放得下三个
 const NARROW_QUERY = '(max-width: 480px)';
@@ -70,7 +73,6 @@ export const DirectorySettingsDialog = defineComponent({
         return { transfer: null, add: null, remove: null };
       }
       const amount = resourceCount.value;
-      const root = location.ancestors.length === 0;
       const hasResources = typeof amount === 'number' && amount > 0;
       const loading = amount === 'loading' ? '正在读取资源条数' : null;
       if (!resource.value) {
@@ -78,8 +80,8 @@ export const DirectorySettingsDialog = defineComponent({
       }
       return {
         transfer: null,
-        // 顶层节点总能新增下级；其他资源节点有资源时不能（它会变成目录节点，资源就看不见了）
-        add: root ? null : (loading ?? (hasResources ? '目录下有资源' : null)),
+        // 有资源时也能新增下级（用户 2026-12-07）：之后它是目录节点，原来的资源在树里看不到，要先调走
+        add: null,
         remove: loading ?? (hasResources ? '目录下有资源' : null)
       };
     });
@@ -184,11 +186,11 @@ export const DirectorySettingsDialog = defineComponent({
     function renderAction(kind: DirectorySettingsAction, icon: IconName, label: string) {
       const reason = blocked.value[kind];
       return (
-        <ElTooltip key={kind} content={reason ?? ''} disabled={!reason} placement="top">
+        <ElTooltip key={kind} {...MAP_TOOLTIP_PROPS} content={reason ?? ''} disabled={!reason} placement="top">
           {/* 置灰的按钮不发鼠标事件，包一层才能看到原因 */}
           <span class={styles.actionWrap}>
             <ElButton
-              type={kind === 'remove' ? 'danger' : undefined}
+              type={BUTTON_TYPES[kind]}
               size={narrow.value ? 'small' : 'default'}
               plain={kind === 'remove'}
               disabled={props.disabled || reason !== null}
@@ -232,7 +234,7 @@ export const DirectorySettingsDialog = defineComponent({
         class={[styles.dialog, 'dialog-panel-header']}
         modelValue={props.modelValue}
         title="目录设置"
-        alignCenter
+        top="10vh"
         appendToBody
         closeOnClickModal={false}
         onUpdate:modelValue={(open: boolean) => emit('update:modelValue', open)}

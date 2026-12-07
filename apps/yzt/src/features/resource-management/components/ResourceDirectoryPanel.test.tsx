@@ -228,20 +228,19 @@ describe('资源目录面板', () => {
     expect(selections).toEqual(['urban']);
   });
 
-  it('前置图标只在非顶层的资源节点上：目录节点、顶层的资源节点（三区三线）都没有；每行行尾只有一个设置', async () => {
+  it('节点名称前都没有图标；每行行尾只有一个设置', async () => {
     backend();
     mountPanel();
     await flushPromises();
-    expect(['基础库', '土地资源', '三区三线'].map(rowIcon)).toEqual([null, null, null]);
-    const leafIcons = ['变更调查', '城市细化监测', '海洋资源'].map(name => required(rowIcon(name), `${name}图标`));
-    expect(new Set(leafIcons.map(icon => icon.innerHTML)).size).toBe(1);
+    const names = ['基础库', '土地资源', '变更调查', '城市细化监测', '海洋资源', '三区三线'];
+    expect(names.map(rowIcon)).toEqual(names.map(() => null));
     for (const name of ['基础库', '变更调查', '三区三线']) {
       expect([...content(name).querySelectorAll('button[aria-label]')].map(item => item.getAttribute('aria-label')))
         .toEqual([`设置${name}`]);
     }
   });
 
-  it('设置里做不了的置灰：目录节点不能调入、不能删；有资源的不能新增下级、不能删，列出资源；顶层节点总能新增下级', async () => {
+  it('设置里做不了的置灰：目录节点不能调入、不能删；有资源的不能删，列出资源；新增下级总能点', async () => {
     const api = backend();
     api.totals.set('three', 5);
     mountPanel();
@@ -254,9 +253,12 @@ describe('资源目录面板', () => {
     await closeSettings();
 
     await openSettings('变更调查');
-    // 条数读到之前新增下级、删除先置灰
+    // 条数读到之前删除先置灰，读到有资源仍置灰；新增下级一直能点
+    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: false });
     await vi.waitFor(() => expect(settings().textContent).toContain('村级调查区'));
-    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: false, 删除: false });
+    await vi.waitFor(() => expect(api.requested).toContain('change'));
+    await flushPromises();
+    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: false });
     expect(settings().textContent).toContain('基础库 / 土地资源');
     await closeSettings();
 
@@ -311,13 +313,12 @@ describe('资源目录面板', () => {
     expect(shownDialog('新增下级目录')).toBeUndefined();
   });
 
-  it('顶层的资源节点有资源时也能新增下级：不查条数、不拦下', async () => {
+  it('有资源的资源节点也能新增下级：新增弹窗不再查条数、不拦下', async () => {
     const api = backend();
-    api.totals.set('three', 5);
     mountPanel();
     await flushPromises();
-    await openSettings('三区三线');
-    await vi.waitFor(() => expect(api.requested).toContain('three'));
+    await openSettings('变更调查');
+    await vi.waitFor(() => expect(api.requested).toContain('change'));
     const counted = api.requested.length;
     dialogButton(settings(), '新增下级').click();
     const add = await vi.waitFor(() => required(shownDialog('新增下级目录'), '新增下级目录弹窗'));

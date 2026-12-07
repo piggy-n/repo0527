@@ -99,8 +99,8 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     return current.kind !== 'rename' || (trimmed !== '' && trimmed !== current.name);
   });
 
-  // 资源节点下有资源时拦下；查询失败时也拦下：新增时关闭弹窗重新打开再试，删除时再点一次删除
-  async function checkResources(node: ResourceDirectory, kind: DirectoryEditKind) {
+  // 删除前资源节点下有资源时拦下；查询失败时也拦下，再点一次删除重试
+  async function checkResources(node: ResourceDirectory) {
     if (!isResourceNode(node)) {
       check.value = { state: 'none' };
       return;
@@ -114,12 +114,11 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
       if (signal.aborted) {
         return;
       }
-      const message = `「${node.name}」有 ${count} 条资源${kind === 'remove' ? '，不能删除' : ''}`;
+      const message = `「${node.name}」有 ${count} 条资源，不能删除`;
       check.value = count > 0 ? { state: 'blocked', message } : { state: 'clear' };
     } catch {
       if (!signal.aborted) {
-        const retry = kind === 'remove' ? '请重试' : '请关闭后重试';
-        check.value = { state: 'blocked', message: `资源条数查询失败，${retry}` };
+        check.value = { state: 'blocked', message: '资源条数查询失败，请重试' };
       }
     }
   }
@@ -145,10 +144,9 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     name.value = kind === 'rename' ? (location?.node.name ?? '') : '';
     error.value = '';
     check.value = { state: 'none' };
-    // 顶层节点（根节点）总能新增下级（用户 2026-12-06），不查资源条数
-    const rootAdd = kind === 'add' && location?.ancestors.length === 0;
-    if (location && kind !== 'rename' && !rootAdd) {
-      await checkResources(location.node, kind);
+    // 任何节点都能新增下级（用户 2026-12-07），只有删除查资源条数
+    if (location && kind === 'remove') {
+      await checkResources(location.node);
     }
     return true;
   }

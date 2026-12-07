@@ -241,10 +241,10 @@ describe('目录维护流程', () => {
     expect(await editor.submit()).toBe(true);
     expect(api.writes.at(-1)?.body).toMatchObject({ name: '海洋资源', parentId: 'base', sort: 5 });
 
-    // 没有资源的资源节点也能加下级，加完它就成了目录节点
+    // 资源节点也能加下级（不查资源条数），加完它就成了目录节点
     await editor.open('add', 'water');
     expect(editor.parentPath.value).toBe('基础库 / 水资源');
-    expect(editor.check.value).toEqual({ state: 'clear' });
+    expect(editor.check.value).toEqual({ state: 'none' });
     editor.setName('地下水');
     expect(await editor.submit()).toBe(true);
     expect(api.writes.at(-1)?.body).toMatchObject({ name: '地下水', parentId: 'water', sort: 0 });
@@ -254,14 +254,15 @@ describe('目录维护流程', () => {
     expect(editor.target.value).toBeNull();
   });
 
-  it('上级是有资源的资源节点时不能新增；有资源的不能删，有下级的目录节点不能删', async () => {
+  it('有资源的资源节点也能新增下级，不查条数；有资源的不能删，有下级的目录节点不能删', async () => {
     const api = backend();
     const { editor } = await loaded();
+    const pagesBefore = api.pages.length;
     await editor.open('add', 'land');
-    expect(editor.check.value).toEqual({ state: 'blocked', message: '「土地资源」有 24 条资源' });
-    expect(editor.canSubmit.value).toBe(false);
+    expect(editor.check.value).toEqual({ state: 'none' });
+    expect(api.pages).toHaveLength(pagesBefore);
     editor.setName('下级');
-    expect(await editor.submit()).toBe(false);
+    expect(editor.canSubmit.value).toBe(true);
     editor.close();
 
     await editor.open('remove', 'land');
@@ -299,13 +300,10 @@ describe('目录维护流程', () => {
     expect(list.resources.value).toEqual([]);
   });
 
-  it('资源条数查询失败时拦下，新增要关闭重试、删除再点一次；删除确认期间节点有了下级不能提交', async () => {
+  it('删除前资源条数查询失败时拦下，再点一次删除重试；删除确认期间节点有了下级不能提交', async () => {
     const api = backend();
     const { editor, client } = await loaded();
     api.failCount(true);
-    await editor.open('add', 'water');
-    expect(editor.check.value).toEqual({ state: 'blocked', message: '资源条数查询失败，请关闭后重试' });
-    editor.close();
     await editor.open('remove', 'water');
     expect(editor.check.value).toEqual({ state: 'blocked', message: '资源条数查询失败，请重试' });
     editor.close();
@@ -342,7 +340,7 @@ describe('目录维护流程', () => {
     const api = backend();
     const { editor } = await loaded();
     api.holdCount();
-    const opening = editor.open('add', 'land');
+    const opening = editor.open('remove', 'land');
     expect(editor.check.value).toEqual({ state: 'checking' });
     expect(editor.canSubmit.value).toBe(false);
     editor.close();

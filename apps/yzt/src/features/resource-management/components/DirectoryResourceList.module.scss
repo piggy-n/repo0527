@@ -13,8 +13,26 @@
   min-height: 28px;
 }
 
+// 标题只占文字宽，数量紧跟在后面，工具栏靠右
+.title {
+  flex: none;
+}
+
+// 数量同树行尾的项数（TreeRow 的 count）：灰底胶囊
 .count {
+  min-width: 22px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background-color: var(--color-neutral-bg);
   color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+  text-align: center;
+}
+
+.tools {
+  margin-left: auto;
 }
 
 .saving {

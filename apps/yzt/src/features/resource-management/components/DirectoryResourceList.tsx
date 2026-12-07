@@ -175,10 +175,11 @@ export const DirectoryResourceList = defineComponent({
     return () => (
       <section class={styles.root}>
         <div class={styles.head}>
-          <MxTitle>资源</MxTitle>
+          <MxTitle class={styles.title}>资源</MxTitle>
           {items.value && <span class={styles.count}>{items.value.length}</span>}
           {showSorting.value && <span class={styles.saving}>正在保存</span>}
           <PanelToolbar
+            class={styles.tools}
             items={tools.value}
             label="资源排序"
             onAction={(key: string) => {

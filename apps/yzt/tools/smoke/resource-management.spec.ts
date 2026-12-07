@@ -590,14 +590,8 @@ test('目录整行悬浮时出现设置、移出后隐藏且不占宽；键盘�
   await expect(settingsDialog(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(settingsDialog(page)).not.toBeVisible();
-  // 统一图标只在非顶层的资源节点上：有下级的目录节点、顶层的三区三线都没有
-  const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
-  await expect(icon('基础库')).toHaveCount(0);
-  await expect(icon('耕地保护区')).toHaveCount(0);
-  await expect(icon('三区三线')).toHaveCount(0);
-  await expect(icon('湿地资源')).toHaveCount(1);
-  await expect(icon('国家公园')).toHaveCount(1);
-  expect(await icon('湿地资源').innerHTML()).toEqual(await icon('国家公园').innerHTML());
+  // 节点名称前都没有图标（用户 2026-12-07）
+  await expect(page.locator('.el-tree [class*="_row_"] > svg')).toHaveCount(0);
   const dataRow = page.locator('.el-table__row').first();
   const height = (await dataRow.boundingBox())!.height;
   expect(height).toBeGreaterThanOrEqual(48);
@@ -645,8 +639,6 @@ test('目录维护：设置里新增下级、改名、删除，和设置弹窗�
   await enter(page);
   await expect(page.locator('.el-table__row')).toHaveCount(20);
   await expect(page.getByRole('button', { name: '刷新', exact: true })).toHaveCount(0);
-  // 21 个节点里 4 个有下级的目录节点、顶层的三区三线无图标，16 个非顶层的资源节点显示统一图标
-  await expect(page.locator('.el-tree [class*="_row_"] > svg')).toHaveCount(16);
   // 目录节点：调入资源、删除置灰，新增下级可用，没有资源列表
   await openSettings(page, '基础库');
   await expect(settingsButton(page, '调入资源')).toBeDisabled();
@@ -712,10 +704,10 @@ test('目录维护：设置里新增下级、改名、删除，和设置弹窗�
   await expect(settingsDialog(page).locator('[class*="_nameText_"]')).toHaveText('土地调查');
   await expect(page.locator('h2').filter({ hasText: '土地调查' })).toBeVisible();
   await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('旧草稿');
-  // 有资源的资源节点：新增下级、删除置灰，调入资源可用；悬停置灰的按钮看到原因
+  // 有资源的资源节点：删除置灰，调入资源、新增下级可用；悬停置灰的按钮看到原因
   await landCounted();
   await expect(settingsButton(page, '调入资源')).toBeEnabled();
-  await expect(settingsButton(page, '新增下级')).toBeDisabled();
+  await expect(settingsButton(page, '新增下级')).toBeEnabled();
   await expect(settingsButton(page, '删除')).toBeDisabled();
   await settingsButton(page, '删除').locator('xpath=..').hover();
   await expect(page.getByRole('tooltip').filter({ hasText: '目录下有资源' })).toBeVisible();
@@ -833,19 +825,19 @@ test('目录设置里的资源：按住手柄拖、上移下移置顶置底即�
   }
 });
 
-test('多级目录：第三级能选中、图标跟着高亮；收起选中所在的目录不弹开；目录树没有复选框', async ({ page, resourceBackend }) => {
+test('多级目录：第三级能选中、名称跟着高亮；收起选中所在的目录不弹开；目录树没有复选框', async ({ page, resourceBackend }) => {
   await enter(page);
   const current = page.locator('.el-tree-node.is-current > .el-tree-node__content');
-  const icon = (name: string) => treeRow(page, name).locator('[class*="_row_"] > svg');
-  // 先选二级再选三级：文字、底色、统一图标都跟着新节点高亮，上一个节点恢复灰色，右侧换成新节点的资源
+  const label = (name: string) => treeRow(page, name).locator('[class*="_name_"]');
+  // 先选二级再选三级：文字、底色跟着新节点高亮，上一个节点恢复，右侧换成新节点的资源
   await treeRow(page, '海洋资源').click();
   await expect(page.locator('h2').filter({ hasText: '海洋资源' })).toBeVisible();
   await treeRow(page, '耕地后备资源').click();
   await expect(current).toHaveText('耕地后备资源');
   await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
   await expect(page.getByText('主题库 / 耕地保护区', { exact: true })).toBeVisible();
-  await expect(icon('耕地后备资源')).toHaveCSS('color', 'rgb(89, 126, 247)');
-  await expect(icon('海洋资源')).toHaveCSS('color', 'rgb(138, 148, 166)');
+  await expect(label('耕地后备资源')).toHaveCSS('color', 'rgb(89, 126, 247)');
+  await expect(label('海洋资源')).not.toHaveCSS('color', 'rgb(89, 126, 247)');
   expect(resourceBackend.pages.at(-1)?.resource).toBe('topic-1-1');
   // 点目录节点只收起，选中不变，也不会因为恢复高亮又展开
   await treeRow(page, '耕地保护区').click();
