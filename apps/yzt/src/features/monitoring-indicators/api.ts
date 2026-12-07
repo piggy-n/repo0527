@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type DownloadedFile, fetchFile } from '@/shared/file-transfer';
 import { http } from '@/shared/http/client';
 import { calculationResultValue, calculationRowStatus, type CalculationProgress } from './calculation';
 import {
@@ -27,6 +28,12 @@ export interface CalculationParams {
   readonly analysisCode: string;
 }
 
+/** 要导出成果数据包的指标：id 是展示树上的记录 ID，名称用作没有文件名时的后备 */
+export interface ResultExportTarget {
+  readonly id: string;
+  readonly name: string;
+}
+
 /** 指标页用到的接口；拥有者通过它请求，组件样例换成固定数据的实现 */
 export interface IndicatorApi {
   fetchTree(
@@ -41,6 +48,8 @@ export interface IndicatorApi {
   fetchProgress(params: CalculationParams, signal?: AbortSignal): Promise<CalculationProgress | null>;
   /** 一个指标的成果，id 是展示树上的记录 ID */
   fetchResult(id: string, signal?: AbortSignal): Promise<IndicatorResult>;
+  /** 一个指标的成果数据包 */
+  exportResult(target: ResultExportTarget, signal: AbortSignal): Promise<DownloadedFile>;
 }
 
 interface RawIndicatorNode {
@@ -205,11 +214,31 @@ function fetchResult(id: string, signal?: AbortSignal) {
   return http.get('/api/analysis/indicate', { query: { id }, schema: resultSchema, signal, silent: true });
 }
 
+/**
+ * 成果数据包；文件名优先用响应头，没有时用指标名称。失败由导出按钮提示。
+ * 需求写的是 GET，实测（2026-12-07）GET 返回 405，只接受 POST，id 仍在 query、没有正文
+ */
+function exportResult(target: ResultExportTarget, signal: AbortSignal) {
+  return fetchFile('/api/analysis/export', {
+    method: 'post',
+    query: { id: target.id },
+    fallbackName: resultPackageName(target.name),
+    signal,
+    silent: true
+  });
+}
+
+/** 成果数据包的后备文件名：名称里单位的斜杠（如 km/km²）换成下划线，否则清理文件名时会当成路径截掉前面 */
+export function resultPackageName(name: string): string {
+  return `${name.replace(/[\\/]/g, '_')}成果数据包.zip`;
+}
+
 /** 真实接口 */
 export const indicatorApi: IndicatorApi = {
   fetchTree,
   verifyCalculation,
   startCalculation,
   fetchProgress,
-  fetchResult
+  fetchResult,
+  exportResult
 };

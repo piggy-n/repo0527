@@ -15,6 +15,7 @@ import {
 import { computed, defineComponent, type PropType, ref, type VNode } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { IndicatorTree as IndicatorTreeOwner } from '../composables/useIndicatorTree';
+import type { ResultExport } from '../composables/useResultExport';
 import {
   filterIndicatorTree,
   INDICATOR_CATEGORIES,
@@ -26,6 +27,7 @@ import {
   type IndicatorTreeNode
 } from '../indicator-tree';
 import styles from './IndicatorTree.module.scss';
+import { ResultExportAction } from './ResultExportAction';
 
 const STATUS_TAGS: Readonly<Record<IndicatorStatus, 'info' | 'primary' | 'success' | 'danger'>> = {
   pending: 'info',
@@ -79,7 +81,9 @@ export const IndicatorTree = defineComponent({
   directives: { loading: vLoading },
   props: {
     tree: { type: Object as PropType<IndicatorTreeOwner>, required: true },
-    variant: { type: String as PropType<'calculation' | 'result'>, required: true }
+    variant: { type: String as PropType<'calculation' | 'result'>, required: true },
+    // 展示树：导出成果数据包（悬停这一行时盖在计算结果上）
+    exporter: { type: Object as PropType<ResultExport | null>, default: null }
   },
   setup(props) {
     const keyword = ref('');
@@ -105,6 +109,22 @@ export const IndicatorTree = defineComponent({
       collapsed.value = next;
     };
 
+    // 计算结果和导出叠在同一格：悬停这一行时导出按钮盖住数值
+    const renderResultCell = (leaf: IndicatorLeaf) => {
+      const { exporter } = props;
+      if (!exporter || leaf.dataId === null) {
+        return renderResult(leaf);
+      }
+      return (
+        <span class={[styles.resultCell, exporter.isDownloading(leaf.dataId) && styles.exporting]}>
+          {renderResult(leaf)}
+          <span class={styles.export}>
+            <ResultExportAction exporter={exporter} indicator={leaf} />
+          </span>
+        </span>
+      );
+    };
+
     const renderLeaf = (leaf: IndicatorLeaf) => (
       <li key={leaf.code} class={[styles.row, leaf.disabled && styles.disabled]}>
         <span class={styles.arrowPad} />
@@ -116,7 +136,7 @@ export const IndicatorTree = defineComponent({
         >
           <span title={leaf.name}>{leaf.name}</span>
         </ElCheckbox>
-        {props.variant === 'calculation' ? renderStatus(leaf) : renderResult(leaf)}
+        {props.variant === 'calculation' ? renderStatus(leaf) : renderResultCell(leaf)}
       </li>
     );
 

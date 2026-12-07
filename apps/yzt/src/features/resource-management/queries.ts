@@ -8,6 +8,8 @@ import {
   changeResourceDirectory,
   createDataApplication,
   type DataApplication,
+  type DirectoryResource,
+  fetchDirectoryResources,
   fetchResourceConfig,
   fetchResourceCount,
   fetchResourceDetail,
@@ -23,12 +25,15 @@ import {
   type ResourceFieldConfig,
   type ResourcePage,
   type ResourcePageParams,
+  renameResource,
   saveResourceStruct,
+  sortDirectoryResources,
   setResourceFieldStatus,
   setResourceStatus,
   type TransferDirectory,
   transferResources
 } from './api';
+import { arrange } from './resource-order';
 
 /** 带上所属请求的一页结果，见 useResourcePageQuery 的 select */
 export interface ResourcePageEntry {
@@ -52,7 +57,9 @@ export const resourceManagementKeys = {
   transferTrees: () => [...resourceManagementKeys.all, 'transfer-tree'] as const,
   transferTree: (targetId: string | null) => [...resourceManagementKeys.transferTrees(), targetId] as const,
   counts: () => [...resourceManagementKeys.all, 'count'] as const,
-  count: (id: string | null) => [...resourceManagementKeys.counts(), id] as const
+  count: (id: string | null) => [...resourceManagementKeys.counts(), id] as const,
+  resourceLists: () => [...resourceManagementKeys.all, 'resources'] as const,
+  resourceList: (id: string | null) => [...resourceManagementKeys.resourceLists(), id] as const
 };
 
 /** 资源目录；当前选中的目录由列表的拥有者从缓存推导 */
@@ -157,7 +164,19 @@ export function useResourceCountQuery(id: MaybeRefOrGetter<string | null>) {
   }));
 }
 
-/** 别处查到的资源条数（新增下级、删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+/** 资源节点下的资源（目录设置里排序、改名）；不是资源节点时传 null。结果标上所属目录 ID（同 useResourcePageQuery 的 select） */
+export function useDirectoryResourcesQuery(id: MaybeRefOrGetter<string | null>) {
+  return useQuery(computed(() => {
+    const current = toValue(id);
+    return {
+      queryKey: resourceManagementKeys.resourceList(current),
+      queryFn: current === null ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchDirectoryResources(current, signal),
+      select: (resources: DirectoryResource[]) => ({ id: current, resources })
+    };
+  }));
+}
+
+/** 别处查到的资源条数（删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
 export function useResourceCountCache() {
   const queryClient = useQueryClient();
   return (id: string, count: number) => {
@@ -382,10 +401,67 @@ export function useResourceTransferMutation() {
         // 条数在后台刷新、不等：每个资源节点一个请求，确定按钮不跟着等，调入的结果看列表就够了
         void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.counts() });
         await Promise.all([
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.resourceLists() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
           queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() })
         ]);
       }
+    }
+  });
+}
+
+interface ResourceSortSubmission {
+  menuId: string;
+  codes: readonly string[];
+  token: string | undefined;
+}
+
+/** 提交资源节点下资源的顺序；成功后把这份顺序写进缓存，列表在后台刷新（列表按排序显示） */
+export function useResourceSortMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ menuId, codes, token }: ResourceSortSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return sortDirectoryResources(menuId, codes);
+    },
+    onSuccess: (_data, { menuId, codes, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<DirectoryResource[]>(resourceManagementKeys.resourceList(menuId), resources =>
+        resources && arrange(resources, codes)
+      );
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() });
+    }
+  });
+}
+
+interface ResourceRenameSubmission {
+  menuId: string;
+  code: string;
+  name: string;
+  token: string | undefined;
+}
+
+/** 修改资源名称；成功后写进这个目录的缓存，列表、详情、调入的可选树在后台刷新 */
+export function useResourceRenameMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ code, name, token }: ResourceRenameSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return renameResource(code, name);
+    },
+    onSuccess: (_data, { menuId, code, name, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<DirectoryResource[]>(resourceManagementKeys.resourceList(menuId), resources =>
+        resources?.map(item => (item.code === code ? { ...item, name } : item))
+      );
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() });
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() });
     }
   });
 }

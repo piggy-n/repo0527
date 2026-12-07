@@ -150,6 +150,41 @@ export function transferResources(targetId: string, codes: readonly string[]) {
   return http.post('/resource-management/select/resource', body, { schema: z.unknown(), silent: true });
 }
 
+// 资源节点下的资源（图层），顺序就是后端的排序；code 同调入资源的 code（如 csxhjctb_lctl）
+// 实测（2026-12-07）每项还有 sort（排过才有值，返回已按它排好），界面只按返回的顺序，不读它
+const directoryResourceSchema = z.object({ code: z.string().min(1), name: z.string() });
+
+export type DirectoryResource = z.infer<typeof directoryResourceSchema>;
+
+/** 资源节点下的资源，按后端的顺序 */
+export function fetchDirectoryResources(id: string, signal?: AbortSignal) {
+  return http.get('/resource-management/resource/tree', {
+    query: { id },
+    // 没有资源时 data 是 null
+    schema: z.array(directoryResourceSchema).nullable().transform(list => list ?? []),
+    signal,
+    silent: true
+  });
+}
+
+/** 提交资源节点下资源的整个顺序，sort 从 1 开始 */
+export function sortDirectoryResources(menuId: string, codes: readonly string[]) {
+  const body = codes.map((code, index) => ({ code, sort: index + 1 }));
+  return http.put(`/resource-management/resource/sort/${encodeURIComponent(menuId)}`, body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 修改资源名称：编码和新名称都在 query 里，没有正文 */
+export function renameResource(code: string, name: string) {
+  return http.post('/resource-management/resource/name/update', undefined, {
+    query: { code, name },
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
 // 属性仅 name 可编辑；其余字段及尚未识别的扩展字段原样往返，不能在校验时剥离
 const resourceAttributeSchema = z.looseObject({
   attrId: z.string().nullable(),

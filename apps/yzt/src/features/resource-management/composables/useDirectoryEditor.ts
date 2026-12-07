@@ -20,7 +20,7 @@ type DirectoryTarget =
   | { kind: 'add'; id: string | null; name: string; token: string | undefined }
   | { kind: 'rename' | 'remove'; id: string; name: string; token: string | undefined };
 
-/** 资源条数的检查：给资源节点新增下级、删除资源节点前，要确认它下面没有资源 */
+/** 资源条数的检查：删除资源节点前，要确认它下面没有资源 */
 type ResourceCheck =
   | { state: 'none' }
   | { state: 'checking' }
@@ -99,12 +99,8 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     return current.kind !== 'rename' || (trimmed !== '' && trimmed !== current.name);
   });
 
-  // 资源节点下有资源时拦下；查询失败时也拦下：新增时关闭弹窗重新打开再试，删除时再点一次删除
-  async function checkResources(node: ResourceDirectory, kind: DirectoryEditKind) {
-    if (!isResourceNode(node)) {
-      check.value = { state: 'none' };
-      return;
-    }
+  // 删除前资源节点下有资源时拦下；查询失败时也拦下，再点一次删除重试
+  async function checkResources(node: ResourceDirectory) {
     const signal = checks.next();
     check.value = { state: 'checking' };
     try {
@@ -114,12 +110,11 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
       if (signal.aborted) {
         return;
       }
-      const message = `「${node.name}」有 ${count} 条资源${kind === 'remove' ? '，不能删除' : ''}`;
+      const message = `「${node.name}」有 ${count} 条资源，不能删除`;
       check.value = count > 0 ? { state: 'blocked', message } : { state: 'clear' };
     } catch {
       if (!signal.aborted) {
-        const retry = kind === 'remove' ? '请重试' : '请关闭后重试';
-        check.value = { state: 'blocked', message: `资源条数查询失败，${retry}` };
+        check.value = { state: 'blocked', message: '资源条数查询失败，请重试' };
       }
     }
   }
@@ -145,8 +140,9 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     name.value = kind === 'rename' ? (location?.node.name ?? '') : '';
     error.value = '';
     check.value = { state: 'none' };
-    if (location && kind !== 'rename') {
-      await checkResources(location.node, kind);
+    // 任何节点都能新增下级（用户 2026-12-07），只有删除查资源条数
+    if (location && kind === 'remove') {
+      await checkResources(location.node);
     }
     return true;
   }

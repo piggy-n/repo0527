@@ -5,8 +5,10 @@ import { ElButton, ElCheckbox, ElColorPicker, ElSkeleton } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { IndicatorResultOwner, ResultLayerView } from '../composables/useIndicatorResult';
+import type { ResultExport } from '../composables/useResultExport';
 import { FLAG_SYMBOL_COLOR } from '../result-layers';
 import styles from './IndicatorResultPanel.module.scss';
+import { ResultExportAction } from './ResultExportAction';
 
 // 取色的预设，同旧页面的图层色板
 const PREDEFINE = ['#597EF7', '#59C0F7', '#10B981', '#F2B84B', '#7C8CC4', '#76B7A3', '#8B9DB5', '#C9A96E'];
@@ -19,6 +21,8 @@ export const IndicatorResultPanel = defineComponent({
   name: 'IndicatorResultPanel',
   props: {
     result: { type: Object as PropType<IndicatorResultOwner>, required: true },
+    // 标题栏收起按钮旁常驻的导出成果数据包
+    exporter: { type: Object as PropType<ResultExport | null>, default: null },
     /** 窄屏时让给左边，只隐藏不卸载 */
     visible: { type: Boolean, default: true }
   },
@@ -135,15 +139,20 @@ export const IndicatorResultPanel = defineComponent({
             class={styles.shell}
           >
             {{
-              actions: () => (
+              actions: () => [
+                // 没有成果记录时不显示，同左侧列表
+                props.exporter && state.indicator.dataId !== null && (
+                  <ResultExportAction key="export" exporter={props.exporter} indicator={state.indicator} />
+                ),
                 <ElButton
+                  key="collapse"
                   link
                   icon={collapsed.value ? ArrowDown : ArrowUp}
                   aria-label={collapsed.value ? '展开指标成果' : '收起指标成果'}
                   aria-expanded={!collapsed.value}
                   onClick={() => (collapsed.value = !collapsed.value)}
                 />
-              ),
+              ],
               default: () => (collapsed.value ? null : <div class={styles.content}>{renderContent()}</div>)
             }}
           </MxPanel>

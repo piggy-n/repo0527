@@ -209,7 +209,8 @@ packages/icons/
 | `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间查询的框选、shp 文件导入（2026-10-28 加入；多边形沿用 `geometry-polygon`） |
 | `vertex-edit` / `undo` / `trash` | `edit` / `arrow-back-up` / `trash` | 自定义范围弹窗的编辑节点、撤销、删除节点（2026-10-31 加入，ADR 0121）；`trash` 也是树的行尾删除 |
 | `tree-node-add` / `tree-node-edit` | `plus` / `pencil`（描边 1.5，和 `trash` 一致；`layer-add` 也是加号，但描边 2、按图层面板的用途起名，不复用） | 资源目录树、字典分类树的行尾新增、编辑（2026-11-29，需求要求编辑换成笔画更简洁的图标），见 [theme.md](../design/theme.md)"树的行尾操作"；`tree-node-edit` 也是资源模块"编辑"按钮的图标（2026-12-01） |
-| `tree-node-transfer` | `folder-symlink`（描边 1.5） | 资源目录树资源节点行尾的调入资源（2026-12-01），箭头进文件夹；`folder-down` 的箭头在外面朝下，像下载，没用 |
+| `tree-node-transfer` | `folder-symlink`（描边 1.5） | 资源目录的调入资源（2026-12-01 在行尾，2026-12-07 起在目录设置弹窗里），箭头进文件夹；`folder-down` 的箭头在外面朝下，像下载，没用 |
+| `tree-node-settings` | `settings`（描边 1.5） | 资源目录树的行尾设置（2026-12-07），打开目录设置弹窗 |
 | `layer-add` / `layer-remove` | `plus` / `x`（2026-11-22 用户确认添加换成加号：原来是勾，和已加入的绿勾 `layer-added` 同一个图形，分不清动作和状态，`layer-added` 2026-11-24 换成复选框后删掉；2026-11-15 定的勾和叉先后取代过改绘的地图加减、简约的加减号）；`layer-remove` 的图形和 `close` 相同，按用途另起名字，以后换图形只改这两个文件；描边 2（2026-11-16 用户要求加粗，比别的面板图标粗） | 资源图层面板的添加到当前地图、从当前地图移除（ADR 0157）：资源的标题和分类的行尾、图层的行尾、右键菜单（图层工具栏最右的移除 2026-11-24 换成过滤，ADR 0173） |
 | `tree-expand-all` / `tree-collapse-all` | 自绘，仿 `selector`：箭头向外、向内 | 资源的全部展开、全部收起（ADR 0157），和上移、下移的三角区分开 |
 | `move-top` / `move-bottom` | 自制：和 `move-up` / `move-down` 同样的实心三角，加一条到头的横线 | 图层的置顶、置底（ADR 0157） |

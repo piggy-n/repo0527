@@ -27,6 +27,8 @@
 }
 
 :global(.el-table__row:hover) .action,
+:global([data-name-row]:hover) .action,
+:global([data-name-row][aria-selected='true']) .action,
 .action:has(:focus-visible),
 .saving {
   opacity: 1;

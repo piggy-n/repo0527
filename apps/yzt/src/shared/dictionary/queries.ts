@@ -15,7 +15,8 @@ import {
   editDictionaryItem,
   editDictionaryNode,
   fetchDictionaryItems,
-  fetchDictionaryTree
+  fetchDictionaryTree,
+  importDictionaryItems
 } from './api';
 
 /** 字典模块的 query key 只在这里拼；字典项管理和资源查询配置共用缓存 */
@@ -175,6 +176,32 @@ export function useDeleteDictionaryItemMutation() {
     onSuccess: async (_data, { categoryId, token }) => {
       if (sessionGuard.isCurrent(token)) {
         await queryClient.invalidateQueries({ queryKey: dictionaryKeys.items(categoryId) });
+      }
+    }
+  });
+}
+
+interface ImportSubmission {
+  categoryId: string;
+  file: File;
+  token: string | undefined;
+}
+
+/** 把 Excel 导入到一个分类；成功后刷新全部树和字典项列表（导入可能新增字典，也可能改已有字典的项） */
+export function useImportDictionaryItemsMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ categoryId, file, token }: ImportSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return importDictionaryItems(categoryId, file);
+    },
+    onSuccess: async (_data, { token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: dictionaryKeys.trees() }),
+          queryClient.invalidateQueries({ queryKey: dictionaryKeys.itemsAll() })
+        ]);
       }
     }
   });

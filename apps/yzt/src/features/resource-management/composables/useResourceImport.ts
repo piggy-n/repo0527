@@ -1,16 +1,9 @@
 import { computed, type MaybeRefOrGetter, onScopeDispose, readonly, ref, toValue, watch } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import { useSessionStore } from '@/shared/auth/session-store';
+import { validateExcelFile } from '@/shared/file-transfer/excel';
 import { ApiError } from '@/shared/http/errors';
 import { useResourceImportMutation } from '../queries';
-
-/** 只校验扩展名和空文件；大小、表头和图层匹配交给后端，等拿到契约再定 */
-export function validateResourceExcel(file: Pick<File, 'name' | 'size'>): string {
-  if (!/\.(xlsx|xls)$/i.test(file.name)) {
-    return '请选择 .xlsx 或 .xls 文件';
-  }
-  return file.size > 0 ? '' : '文件为空，请重新选择';
-}
 
 /** sending：发送中；processing：已发完，等服务端处理 */
 export type ImportStage = 'idle' | 'sending' | 'processing' | 'success' | 'error';
@@ -75,7 +68,7 @@ export function useResourceImport(
     if (disposed || pending.value || !toValue(available) || !current) {
       return false;
     }
-    message.value = validateResourceExcel(file);
+    message.value = validateExcelFile(file);
     if (message.value) {
       stage.value = 'error';
       return false;
