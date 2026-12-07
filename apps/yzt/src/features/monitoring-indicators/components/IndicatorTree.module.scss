@@ -169,6 +169,31 @@
   line-height: var(--line-height-compact);
 }
 
+// 展示树的导出：悬停这一行、键盘焦点在行内、导出中时出现，平时收成 0 宽、不占宽度（同树的行尾操作）；触屏常显
+.export {
+  display: inline-flex;
+  flex: none;
+  width: 0;
+  margin-left: -6px;
+  overflow: hidden;
+}
+
+.row:hover > .export,
+.row:has(:focus-visible) > .export,
+.exporting {
+  width: auto;
+  margin-left: 0;
+  overflow: visible;
+}
+
+@media (hover: none) {
+  .export {
+    width: auto;
+    margin-left: 0;
+    overflow: visible;
+  }
+}
+
 // 展示树的计算结果：主色、12 字号，放不下时省略
 .result {
   flex: none;

@@ -65,6 +65,12 @@ pages/dev/monitoring-indicators/    组件样例：正式页面换上固定数�
 - 一个点图层画旗子（`indicator-result-flag`，第一次用到时画），不能改色；面板里画同样的旗子
 - 改色先比较颜色值（取色器给 `rgb()`，默认色是 `#RRGGBB`）：确认的颜色等于默认色时算恢复默认
 
+## 成果数据包导出（2026-12-07）
+
+- 两个入口共用页面上的一份 `useResultExport`（`shared/file-transfer` 的 `useRowDownloads`，按记录 ID 防重复，页面销毁、换会话时中止），按钮是 `ResultExportAction`（`TreeAction`，图标 `dashboard-download`，提示“导出成果数据包”，导出中转圈、不能再点，点击不冒泡，失败时提示后端的原因）：展示树里计算结果后面，悬停这一行、键盘焦点在行内、导出中时出现，平时收成 0 宽，触屏常显；右侧“指标成果”标题栏收起按钮左边常驻
+- 接口：需求写的是 `GET /api/analysis/export?id=`，实测（2026-12-07，192.168.1.180）GET 返回 405“请求方法不正确”，只接受 POST；按 POST 发，id 仍在 query、没有正文。id 是展示树的记录 ID（`dataId`）。文件名先用响应头，没有时用“指标名称成果数据包.zip”
+- 实测的那条（南京市 2026“每万人拥有幼儿园班数”）返回业务错误“上传的文件中没有 .gdb 文件”，还没拿到过成功的文件，见 [backlog](../backlog.md)
+
 ## 组件样例
 
 `/dev/monitoring-indicators` 渲染正式的 `SpaceMonitoringIndicatorsPage`，传入 `createDemoApi()` 的接口和总是有效的会话核对，外面包一层独立的查询缓存。顶栏可以切换接口延迟（0、500、2000 毫秒）和指标树失败、指标树为空、进度查询失败、成果加载失败；第 i 个提交的指标在开始后 6 + 5i 秒算完，名字带"避难"的失败并写回计算树。样例的成果没有瓦片数据，地图上只有定位。

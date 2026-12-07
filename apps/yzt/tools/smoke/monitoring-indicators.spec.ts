@@ -6,6 +6,10 @@ interface Backend {
   calculations: unknown[];
   // 成果瓦片的路径（不含 /backend）
   tiles: string[];
+  // 导出成果数据包：请求方法和 query 里的 id
+  exports: { method: string; id: string | null }[];
+  // 导出等着放行
+  holdExport: Promise<void> | null;
 }
 
 // 本地接口样本：字段按 2026-10-28 只读核对的真实接口（docs/archive/migration.md）
@@ -45,7 +49,7 @@ const progress = {
 // 产物测试只使用本地接口样本，不导入源码；没有列出的接口交给公共夹具
 const test = base.extend<{ backend: Backend }>({
   backend: [async ({ context }, use) => {
-    const backend: Backend = { calculations: [], tiles: [] };
+    const backend: Backend = { calculations: [], tiles: [], exports: [], holdExport: null };
     await context.route('**/backend/api/analysis/**', async route => {
       const request = route.request();
       const endpoint = new URL(request.url()).pathname.slice('/backend'.length);
@@ -53,6 +57,17 @@ const test = base.extend<{ backend: Backend }>({
         // 空瓦片：只确认地址，地图上没有要素
         backend.tiles.push(endpoint);
         await route.fulfill({ status: 200, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
+        return;
+      }
+      if (endpoint === '/api/analysis/export') {
+        backend.exports.push({ method: request.method(), id: new URL(request.url()).searchParams.get('id') });
+        await backend.holdExport;
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/octet-stream',
+          headers: { 'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent('幼儿园成果.zip')}` },
+          body: Buffer.from([80, 75, 5, 6, ...Array<number>(18).fill(0)])
+        });
         return;
       }
       let data: unknown;
@@ -126,4 +141,43 @@ test('勾选指标开始计算，进度查到全部完成；展示页签选中�
   const boundaries = page.locator('[data-map-options="boundaries"]');
   await expect(boundaries.locator('.el-checkbox')).toHaveText(['省', '市', '县']);
   await expect(boundaries.locator('.el-checkbox.is-checked')).toHaveCount(3);
+});
+
+test('导出成果数据包：指标后面悬停才出现，成果标题栏常驻；POST 带记录 ID，导出中转圈、不重复，浏览器拿到文件', async ({ page, backend }, testInfo) => {
+  await openIndicators(page);
+  const panel = page.locator('[data-indicator-panel]');
+  await panel.getByRole('tab', { name: '指标展示' }).click();
+  await check(page, '社区小学步行10分钟覆盖率（%）');
+  const result = page.locator('[data-indicator-result]');
+  await expect(result).toContainText('40.04%');
+  const name = '导出社区小学步行10分钟覆盖率（%）的成果数据包';
+  const inResult = result.getByRole('button', { name, exact: true });
+  const inList = panel.getByRole('button', { name, exact: true });
+  await expect(inResult).toBeVisible();
+  // 列表里的平时收成 0 宽，悬停这一行才出现
+  const row = inList.locator('xpath=ancestor::li[1]');
+  await page.mouse.move(0, 0);
+  expect((await inList.locator('xpath=../..').boundingBox())?.width ?? 0).toBeLessThan(1);
+  await row.hover();
+  await expect(inList).toBeVisible();
+  await row.screenshot({ path: testInfo.outputPath('indicator-row-export.png') });
+
+  let release: (() => void) | undefined;
+  backend.holdExport = new Promise(resolve => {
+    release = resolve;
+  });
+  const download = page.waitForEvent('download');
+  await inList.click();
+  await expect(inResult).toHaveAttribute('aria-disabled', 'true');
+  await expect(inList).toHaveAttribute('aria-disabled', 'true');
+  // 导出中按钮是 aria-disabled，Playwright 不会去点；直接派发点击，确认不再发请求
+  await inResult.dispatchEvent('click');
+  // 点导出不改选择
+  await expect(panel.locator('.el-checkbox.is-checked:visible')).toHaveCount(1);
+  await result.screenshot({ path: testInfo.outputPath('indicator-result-exporting.png') });
+  release?.();
+  expect((await download).suggestedFilename()).toBe('幼儿园成果.zip');
+  expect(backend.exports).toEqual([{ method: 'POST', id: ANALYSIS_ID }]);
+  await expect(inResult).not.toHaveAttribute('aria-disabled', 'true');
+  await result.screenshot({ path: testInfo.outputPath('indicator-result-export.png') });
 });

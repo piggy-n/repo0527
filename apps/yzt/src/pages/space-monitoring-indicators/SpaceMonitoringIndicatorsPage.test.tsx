@@ -1,12 +1,13 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { DOMWrapper, flushPromises, mount, type VueWrapper } from '@vue/test-utils';
-import { ElMessageBox, type MessageBoxData } from 'element-plus';
+import { ElMessage, ElMessageBox, type MessageBoxData } from 'element-plus';
 import { createPinia } from 'pinia';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { IndicatorApi } from '@/features/monitoring-indicators/api';
 import type { IndicatorLeaf, IndicatorTreeNode } from '@/features/monitoring-indicators/indicator-tree';
 import { resultLayersOf } from '@/features/monitoring-indicators/result-layers';
 import type { SessionGuard } from '@/shared/auth/session-guard';
+import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
 import { SpaceMonitoringIndicatorsPage } from './SpaceMonitoringIndicatorsPage';
 
@@ -25,6 +26,9 @@ const treeOf = (dataId: string | null): IndicatorTreeNode[] => [
   { kind: 'group', code: 'A', name: '教育便利性', children: [leaf('A-32', '社区小学步行10分钟覆盖率（%）', dataId)] }
 ];
 
+// 成果数据包：每个用例自己决定返回
+const exportResult = vi.fn<IndicatorApi['exportResult']>();
+
 const API: IndicatorApi = {
   fetchTree: source => Promise.resolve(treeOf(source === 'result' ? 'e3472ce215e0420baec22477cb48721b' : null)),
   verifyCalculation: () => Promise.resolve(false),
@@ -35,12 +39,14 @@ const API: IndicatorApi = {
       analysisId: id,
       value: '40.04%',
       layers: resultLayersOf([{ key: 'xxp', name: '社区小学', geometry: 'point' }])
-    })
+    }),
+  exportResult: (...args) => exportResult(...args)
 };
 
 const GUARD: SessionGuard = { capture: () => 'session', isCurrent: () => true, assertCurrent: () => undefined };
 
 afterEach(() => {
+  exportResult.mockReset();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.innerHTML = '';
@@ -109,7 +115,69 @@ const tabNamed = (wrapper: VueWrapper, name: string) =>
     `${name}页签`
   );
 
+// 记下交给浏览器保存的文件名；jsdom 没有 URL.createObjectURL
+function stubSave() {
+  const saved: string[] = [];
+  class TestURL extends URL {
+    static override createObjectURL = () => 'blob:test';
+    static override revokeObjectURL = () => undefined;
+  }
+  vi.stubGlobal('URL', TestURL);
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+    saved.push(this.download);
+  });
+  return saved;
+}
+
+const INDICATOR = '社区小学步行10分钟覆盖率（%）';
+const EXPORT = `button[aria-label="导出${INDICATOR}的成果数据包"]`;
+
 describe('SpaceMonitoringIndicatorsPage', () => {
+  it('指标后面和成果标题栏都能导出成果数据包：按记录 ID 请求，导出中两处都转圈、不重复，点了不改选择', async () => {
+    const saved = stubSave();
+    let finish: (() => void) | undefined;
+    exportResult.mockImplementation(
+      ({ name }) =>
+        new Promise(resolve => {
+          finish = () => resolve({ blob: new Blob(['zip']), fileName: `${name}.zip` });
+        })
+    );
+    const wrapper = await mountPage();
+    await tabNamed(wrapper, '指标展示').trigger('click');
+    await check(wrapper, INDICATOR);
+    await flushPromises();
+    const [inList, inResult] = wrapper.findAll(EXPORT);
+    expect(required(inResult, '成果标题栏的导出').element.closest('[data-indicator-result]')).not.toBeNull();
+    expect(required(inList, '指标后面的导出').element.closest('[data-indicator-result]')).toBeNull();
+
+    await required(inList, '指标后面的导出').trigger('click');
+    expect(exportResult).toHaveBeenCalledTimes(1);
+    expect(exportResult.mock.calls[0]?.[0]).toEqual({ id: 'e3472ce215e0420baec22477cb48721b', name: INDICATOR });
+    expect(wrapper.findAll(EXPORT).map(button => button.attributes('aria-disabled'))).toEqual(['true', 'true']);
+    await required(inResult, '成果标题栏的导出').trigger('click');
+    expect(exportResult).toHaveBeenCalledTimes(1);
+    // 点导出不会取消勾选，成果还在
+    expect(wrapper.find('[data-indicator-result]').exists()).toBe(true);
+
+    finish?.();
+    await flushPromises();
+    expect(saved).toEqual([`${INDICATOR}.zip`]);
+    expect(wrapper.findAll(EXPORT).map(button => button.attributes('aria-disabled'))).toEqual([undefined, undefined]);
+  });
+
+  it('导出失败时提示后端的原因，可以再点', async () => {
+    const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
+    exportResult.mockRejectedValue(new ApiError({ kind: 'business', message: '成果数据包不存在' }));
+    const wrapper = await mountPage();
+    await tabNamed(wrapper, '指标展示').trigger('click');
+    await check(wrapper, INDICATOR);
+    await flushPromises();
+    await wrapper.findAll(EXPORT)[1]?.trigger('click');
+    await flushPromises();
+    expect(error).toHaveBeenCalledWith('成果数据包不存在');
+    expect(wrapper.findAll(EXPORT)[1]?.attributes('aria-disabled')).toBeUndefined();
+  });
+
   it('宽屏时指标面板和进度一起显示', async () => {
     const wrapper = await mountPage();
     await startCalculation(wrapper);

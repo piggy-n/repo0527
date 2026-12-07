@@ -54,7 +54,8 @@ function mountPanel() {
     verifyCalculation,
     startCalculation,
     fetchProgress: () => Promise.resolve(null),
-    fetchResult: () => Promise.reject(new Error('没有成果'))
+    fetchResult: () => Promise.reject(new Error('没有成果')),
+    exportResult: () => Promise.reject(new Error('没有成果'))
   };
   const tab = ref<IndicatorTab>('calculation');
   let owners:

@@ -8,6 +8,7 @@ import type { CalculationRequest } from '../calculation';
 import type { IndicatorCalculation } from '../composables/useIndicatorCalculation';
 import type { IndicatorConditions } from '../composables/useIndicatorConditions';
 import type { IndicatorTree as IndicatorTreeOwner } from '../composables/useIndicatorTree';
+import type { ResultExport } from '../composables/useResultExport';
 import styles from './IndicatorPanel.module.scss';
 import { IndicatorTree } from './IndicatorTree';
 
@@ -40,6 +41,8 @@ export const IndicatorPanel = defineComponent({
     calculationTree: { type: Object as PropType<IndicatorTreeOwner>, required: true },
     resultTree: { type: Object as PropType<IndicatorTreeOwner>, required: true },
     calculation: { type: Object as PropType<IndicatorCalculation>, required: true },
+    // 展示树指标后面的导出成果数据包
+    exporter: { type: Object as PropType<ResultExport | null>, default: null },
     collapsed: { type: Boolean, default: false }
   },
   emits: {
@@ -214,7 +217,7 @@ export const IndicatorPanel = defineComponent({
                     <IndicatorTree tree={props.calculationTree} variant="calculation" />
                   </div>
                   <div class={styles.tree} v-show={!calculating}>
-                    <IndicatorTree tree={props.resultTree} variant="result" />
+                    <IndicatorTree tree={props.resultTree} variant="result" exporter={props.exporter} />
                   </div>
                 </div>
               ),

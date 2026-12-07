@@ -34,7 +34,8 @@ function host(mode: IndicatorPickMode, fetchTree: IndicatorApi['fetchTree'] = (_
     verifyCalculation: () => Promise.resolve(false),
     startCalculation: () => Promise.resolve(),
     fetchProgress: () => Promise.resolve(null),
-    fetchResult: () => Promise.reject(new Error('没有成果'))
+    fetchResult: () => Promise.reject(new Error('没有成果')),
+    exportResult: () => Promise.reject(new Error('没有成果'))
   };
   let owner: { tree: IndicatorTree; conditions: IndicatorConditions } | undefined;
   const Host = defineComponent({

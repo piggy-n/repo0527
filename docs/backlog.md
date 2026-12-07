@@ -11,6 +11,7 @@
 
 - AI 对话：全部接口未联调（schema、SSE 字段、登录账号来源、部署地址、Excel 下载鉴权、会话 ID），恢复临时静默的提示，清单见 [ai-chat](modules/ai-chat.md)"待办"
 - 监测指标：`calculate` 开始计算没有成功样本；成果瓦片后端返回"目录不存在"，地图上看不到指标图层；综合分析指标能否计算未知
+- 监测指标导出成果数据包：`POST /api/analysis/export`（需求写 GET，后端只认 POST）实测返回“上传的文件中没有 .gdb 文件”，还没有成功样本；字典分类导入 `POST /type/item/import` 没对真实后端提交过，模板和返回待确认，见 [monitoring-indicators](modules/monitoring-indicators.md)、[dictionary](modules/dictionary.md)
 - 基本统计：`create-table` 没有成功样本；四种新报表后端没有状态字段，`tableTypeList` 只有两种，补上后核对字段名、选项和水路网的 `levelList`（[迁移记录](archive/migration.md)"其余四种报表"），再收紧 schema 里的可选字段
 - 数据查询：三种导出未登录时报"系统异常"，已登录的文件流没有实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；城镇村等用地换成 `bgdc_czcdyd_2025` 后条件字段、结果列沿用 2022 年的，待核对；查询页去掉 `sourceLayer` 后待真实后端验收
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
