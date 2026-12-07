@@ -139,7 +139,7 @@ export const DevResourceManagementPage = defineComponent({
                   nodes={DIRECTORIES}
                   selected={selectedDirectory.value}
                   maintenanceDisabled
-                  skipCounts
+                  sample
                   onSelect={(id: string) => (selectedDirectory.value = id)}
                 />
               ),

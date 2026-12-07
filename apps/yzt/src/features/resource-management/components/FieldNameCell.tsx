@@ -4,7 +4,8 @@ import { TreeAction } from '@/shared/tree-row/TreeRow';
 import styles from './FieldNameCell.module.scss';
 
 /**
- * 查询配置表格里的字段名称：名称后面跟编辑按钮（悬停这一行、键盘焦点时出现，保存中和触屏常显），点了整格换成输入框；
+ * 可改的名称（查询配置的字段名称、目录设置里的资源名称）：名称后面跟编辑按钮（悬停这一行、键盘焦点时出现，
+ * 保存中和触屏常显；行不是表格行时给行加 data-name-row），点了整格换成输入框；
  * 回车或点到别处提交，Esc 取消，回车、Esc 后焦点回到编辑按钮。保存中按钮转圈、不能再改；提交交给拥有者
  */
 export const FieldNameCell = defineComponent({
@@ -13,7 +14,10 @@ export const FieldNameCell = defineComponent({
     name: { type: String as PropType<string | null>, default: null },
     code: { type: String, required: true },
     saving: Boolean,
-    disabled: Boolean
+    disabled: Boolean,
+    // 输入框的读屏名称里名称的叫法
+    noun: { type: String, default: '字段名称' },
+    maxlength: Number
   },
   emits: {
     commit: (_value: string) => true
@@ -61,6 +65,8 @@ export const FieldNameCell = defineComponent({
       if (event.key === 'Enter' && !event.isComposing) {
         finish(true, true);
       } else if (event.key === 'Escape') {
+        // 只退出改名，不关外面的弹窗（目录设置）
+        event.stopPropagation();
         finish(false, true);
       }
     }
@@ -73,7 +79,8 @@ export const FieldNameCell = defineComponent({
             ref={input}
             class={styles.input}
             modelValue={draft.value}
-            aria-label={`${props.code}的字段名称`}
+            aria-label={`${props.code}的${props.noun}`}
+            maxlength={props.maxlength}
             onUpdate:modelValue={(value: string) => {
               draft.value = value;
             }}

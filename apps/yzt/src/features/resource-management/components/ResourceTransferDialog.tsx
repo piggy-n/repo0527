@@ -30,7 +30,9 @@ export const ResourceTransferDialog = defineComponent({
   },
   emits: {
     // 调入完成，targetId 是调到的资源节点
-    transferred: (_targetId: string) => true
+    transferred: (_targetId: string) => true,
+    // 关闭动画结束（从目录设置打开时回到设置）
+    closed: () => true
   },
   setup(props, { emit }) {
     const tree = ref<TreeInstance>();
@@ -181,6 +183,7 @@ export const ResourceTransferDialog = defineComponent({
               owner.close();
             }
           }}
+          onClosed={() => emit('closed')}
         >
           {{
             header: () => <MxTitle level="panel">调入资源</MxTitle>,

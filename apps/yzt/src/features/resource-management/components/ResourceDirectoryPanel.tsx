@@ -15,18 +15,19 @@ import {
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, reactive, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
-import { TreeRow } from '@/shared/tree-row/TreeRow';
+import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { ResourceDirectory } from '../api';
 import { DIRECTORY_NAME_MAX_LENGTH, useDirectoryEditor } from '../composables/useDirectoryEditor';
+import { useDirectoryResources } from '../composables/useDirectoryResources';
 import { useResourceTransfer } from '../composables/useResourceTransfer';
 import { directoryIds, findAddedDirectory, findDirectory, isResourceNode } from '../directory-tree';
-import { DirectoryActions } from './DirectoryActions';
+import { type DirectorySettingsAction, DirectorySettingsDialog } from './DirectorySettingsDialog';
 import { ResourceTransferDialog } from './ResourceTransferDialog';
 import styles from './ResourceManagement.module.scss';
 
 /**
- * 资源目录面板：多级目录树、行内维护和调入资源，选中只跟随 props.selected；
- * 交互见 docs/modules/resource-management.md 的"多级目录""调入资源"
+ * 资源目录面板：多级目录树，行尾的"设置"打开目录设置（改名、调入资源、新增下级、删除、资源的排序和改名），
+ * 选中只跟随 props.selected；交互见 docs/modules/resource-management.md 的"多级目录""目录设置"
  */
 export const ResourceDirectoryPanel = defineComponent({
   name: 'ResourceDirectoryPanel',
@@ -39,8 +40,8 @@ export const ResourceDirectoryPanel = defineComponent({
     maintenanceDisabled: Boolean,
     // 切换前的检查（例如查询配置导入中），返回 false 时不切换
     beforeSelect: Function as PropType<(id: string) => boolean | Promise<boolean>>,
-    // 组件样例：不读资源条数（不请求接口）
-    skipCounts: Boolean
+    // 组件样例：目录设置不读资源条数和资源（不请求接口）
+    sample: Boolean
   },
   emits: {
     select: (_id: string) => true,
@@ -72,13 +73,24 @@ export const ResourceDirectoryPanel = defineComponent({
       visit(props.nodes);
       return ids;
     });
-    const dialogTitle = computed(() => {
-      const target = editor.target.value;
-      if (target?.kind === 'add') {
-        return target.id === null ? '新增目录' : '新增下级目录';
-      }
-      return target?.kind === 'rename' ? '编辑目录' : '';
-    });
+    const dialogTitle = computed(() => (editor.target.value?.id === null ? '新增目录' : '新增下级目录'));
+
+    // 目录设置：同一时间只开一个弹窗。从设置里开新增下级、调入资源、删除时先关设置、关完再开，
+    // 那个弹窗关完（完成或取消）再回到设置；删除成功不回
+    const settingsId = ref<string | null>(null);
+    const settingsOpen = ref(false);
+    let nextAction: DirectorySettingsAction | null = null;
+    let returning = false;
+    const settingsLocation = computed(() =>
+      settingsId.value === null ? null : (findDirectory(props.nodes, settingsId.value) ?? null)
+    );
+    const resources = useDirectoryResources(
+      () => {
+        const location = settingsLocation.value;
+        return location && isResourceNode(location.node) && !props.sample ? location.node.id : null;
+      },
+      message => ElMessage.error(message)
+    );
 
     // 树重建（增删改名）后恢复高亮
     watch(
@@ -145,33 +157,92 @@ export const ResourceDirectoryPanel = defineComponent({
 
     // 删除没有输入弹窗：先开始一次维护（记下节点快照、查资源条数），没有资源再确认、提交；
     // 已有进行中的维护时不开始，查完以后再核对还是这一次、组件还在
-    async function remove(id: string) {
+    // 返回是否删掉了
+    async function remove(id: string): Promise<boolean> {
       if (confirmingRemoval || !(await editor.open('remove', id))) {
-        return;
+        return false;
       }
       const target = editor.target.value;
       const check = editor.check.value;
       if (unmounted || target?.kind !== 'remove' || target.id !== id) {
-        return;
+        return false;
       }
       if (check.state !== 'clear') {
         if (check.state === 'blocked') {
           ElMessage.warning(check.message);
         }
         editor.close();
-        return;
+        return false;
       }
       if (!(await confirmRemoval(target.name))) {
         editor.close();
-        return;
+        return false;
       }
       // submit 仍会核对节点快照、会话和组件是否已卸载，确认框不负责这些
-      if (await editor.submit()) {
+      const removed = await editor.submit();
+      if (removed) {
         ElMessage.success('目录已删除');
       } else if (editor.error.value) {
         ElMessage.error(editor.error.value);
       }
       editor.close();
+      return removed;
+    }
+
+    function openSettings(id: string) {
+      if (entriesDisabled()) {
+        return;
+      }
+      nextAction = null;
+      returning = false;
+      settingsId.value = id;
+      settingsOpen.value = true;
+    }
+
+    function startSettingsAction(kind: DirectorySettingsAction) {
+      nextAction = kind;
+      settingsOpen.value = false;
+    }
+
+    // 设置关完：用户关的就结束；要开别的弹窗时现在开
+    async function onSettingsClosed() {
+      const kind = nextAction;
+      const id = settingsId.value;
+      nextAction = null;
+      if (kind === null || id === null || unmounted) {
+        settingsId.value = null;
+        return;
+      }
+      returning = true;
+      if (kind === 'add') {
+        // 开不了（别的维护进行中）就直接回到设置；开了以后等新增弹窗关完
+        if (!(await editor.open('add', id))) {
+          returnToSettings();
+        }
+      } else if (kind === 'transfer') {
+        startTransfer(id);
+        if (transfer.target.value === null) {
+          returnToSettings();
+        }
+      } else if (await remove(id)) {
+        returning = false;
+        settingsId.value = null;
+      } else {
+        returnToSettings();
+      }
+    }
+
+    // 从设置开的弹窗关完：节点还在就回到设置
+    function returnToSettings() {
+      if (!returning) {
+        return;
+      }
+      returning = false;
+      if (!unmounted && settingsLocation.value) {
+        settingsOpen.value = true;
+      } else {
+        settingsId.value = null;
+      }
     }
 
     async function submit() {
@@ -230,19 +301,23 @@ export const ResourceDirectoryPanel = defineComponent({
       }
     }
 
+    // 顶层节点（根节点）不显示前置图标，其余资源节点显示（用户 2026-12-06）
     function renderNode({ data }: { data: ResourceDirectory }) {
+      const root = props.nodes.some(node => node.id === data.id);
       return (
-        <TreeRow name={data.name} icon={isResourceNode(data) ? 'resource-default' : undefined}>
+        <TreeRow
+          name={data.name}
+          icon={isResourceNode(data) && !root ? 'resource-default' : undefined}
+          open={settingsId.value === data.id}
+        >
           {{
             actions: () => (
-              <DirectoryActions
-                node={data}
+              <TreeAction
+                icon="tree-node-settings"
+                label="设置"
+                ariaLabel={`设置${data.name}`}
                 disabled={entriesDisabled()}
-                skipCounts={props.skipCounts}
-                onAdd={() => void editor.open('add', data.id)}
-                onTransfer={() => startTransfer(data.id)}
-                onEdit={() => void editor.open('rename', data.id)}
-                onRemove={() => void remove(data.id)}
+                onClick={() => openSettings(data.id)}
               />
             )
           }}
@@ -294,7 +369,8 @@ export const ResourceDirectoryPanel = defineComponent({
       return (
         <ElDialog
           class={[styles.dialog, 'dialog-panel-header']}
-          modelValue={target !== null && target.kind !== 'remove'}
+          // 改名在目录设置里就地改，这里只有新增
+          modelValue={target?.kind === 'add'}
           title={dialogTitle.value}
           destroyOnClose
           appendToBody
@@ -307,6 +383,7 @@ export const ResourceDirectoryPanel = defineComponent({
               editor.close();
             }
           }}
+          onClosed={returnToSettings}
         >
           {{
             header: () => <MxTitle level="panel">{dialogTitle.value}</MxTitle>,
@@ -383,7 +460,26 @@ export const ResourceDirectoryPanel = defineComponent({
             ),
             props.nodes.length > 0 ? renderTree() : renderEmpty(),
             renderDialog(),
-            <ResourceTransferDialog key="transfer" owner={transfer} onTransferred={id => void transferred(id)} />
+            <ResourceTransferDialog
+              key="transfer"
+              owner={transfer}
+              onTransferred={id => void transferred(id)}
+              onClosed={returnToSettings}
+            />,
+            <DirectorySettingsDialog
+              key="settings"
+              modelValue={settingsOpen.value}
+              location={settingsLocation.value}
+              editor={editor}
+              resources={resources}
+              disabled={entriesDisabled()}
+              sample={props.sample}
+              onUpdate:modelValue={(open: boolean) => {
+                settingsOpen.value = open;
+              }}
+              onAction={startSettingsAction}
+              onClosed={() => void onSettingsClosed()}
+            />
           ]
         }}
       </MxPanel>

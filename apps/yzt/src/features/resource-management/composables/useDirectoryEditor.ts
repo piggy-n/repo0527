@@ -145,7 +145,9 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     name.value = kind === 'rename' ? (location?.node.name ?? '') : '';
     error.value = '';
     check.value = { state: 'none' };
-    if (location && kind !== 'rename') {
+    // 顶层节点（根节点）总能新增下级（用户 2026-12-06），不查资源条数
+    const rootAdd = kind === 'add' && location?.ancestors.length === 0;
+    if (location && kind !== 'rename' && !rootAdd) {
       await checkResources(location.node, kind);
     }
     return true;

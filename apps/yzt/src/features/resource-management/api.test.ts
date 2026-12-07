@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
-  bindResourceFieldDictionary, changeResourceDirectory, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
+  bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
   fetchResourceDirectory, fetchResourcePage, fetchResourceYears, setResourceFieldStatus, setResourceStatus
 } from './api';
 import {
@@ -332,5 +332,20 @@ describe('资源管理读取接口', () => {
     await expect(fetchData(controller.signal)).rejects.toMatchObject({ kind: 'canceled' });
     expect(onError).not.toHaveBeenCalled();
     expect(onUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
+describe('目录下的资源', () => {
+  it('按后端顺序只取编码和名称，没有资源时 data 是 null 当作空列表', async () => {
+    const ids: (string | null)[] = [];
+    server.use(mock.get('/backend/resource-management/resource/tree', ({ request }) => {
+      const id = new URL(request.url).searchParams.get('id');
+      ids.push(id);
+      const data = id === 'empty' ? null : [{ code: 'b', name: '乙', sort: 1 }, { code: 'a', name: '甲', sort: null }];
+      return HttpResponse.json({ success: true, code: 200, data, msg: '请求成功' });
+    }));
+    await expect(fetchDirectoryResources('full')).resolves.toEqual([{ code: 'b', name: '乙' }, { code: 'a', name: '甲' }]);
+    await expect(fetchDirectoryResources('empty')).resolves.toEqual([]);
+    expect(ids).toEqual(['full', 'empty']);
   });
 });

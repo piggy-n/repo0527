@@ -12,7 +12,6 @@ import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { required } from '@/shared/testing/required';
 import type { ResourceDirectory } from '../api';
-import { resourceManagementKeys } from '../queries';
 import { resourcePageResponse } from '../test-data';
 import { ResourceDirectoryPanel } from './ResourceDirectoryPanel';
 
@@ -52,6 +51,7 @@ function tree(): ResourceDirectory[] {
 // 资源条数按目录 ID（change 26 条，其余没有），请求可以挂起、可以按目录 ID 失败；调入资源后目标有了资源
 function backend() {
   const deleted: string[] = [];
+  const renamed: unknown[] = [];
   const transfers: (string | null)[] = [];
   const totals = new Map([['change', 26]]);
   const failing = new Set<string>();
@@ -59,6 +59,16 @@ function backend() {
   let countGate: Promise<void> | undefined;
   let releaseCount: (() => void) | undefined;
   server.use(
+    mock.get('/backend/resource-management/resource/tree', ({ request }) => {
+      const id = new URL(request.url).searchParams.get('id') ?? '';
+      requested.push(`resources:${id}`);
+      const data = id === 'change' ? [{ code: 'bgdc_dltb', name: '地类图斑' }, { code: 'bgdc_cjdcq', name: '村级调查区' }] : [];
+      return HttpResponse.json({ code: 200, data });
+    }),
+    mock.post('/backend/resource-management/menu/edit', async ({ request }) => {
+      renamed.push(await request.json());
+      return HttpResponse.json({ code: 200, data: true });
+    }),
     mock.post('/backend/resource-management/layer/page', async ({ request }) => {
       const params = await request.json() as { resource: string; pageNum: number; pageSize: number };
       requested.push(params.resource);
@@ -89,6 +99,7 @@ function backend() {
   );
   return {
     deleted,
+    renamed,
     transfers,
     totals,
     requested,
@@ -103,7 +114,7 @@ function backend() {
 }
 
 /** 和页面一样：选中由外面持有，面板发出 select 后才换 */
-function mountPanel(options: { maintenanceDisabled?: boolean; skipCounts?: boolean } = {}) {
+function mountPanel(options: { maintenanceDisabled?: boolean; sample?: boolean } = {}) {
   const pinia = createPinia();
   setActivePinia(pinia);
   useSessionStore().start({
@@ -123,7 +134,7 @@ function mountPanel(options: { maintenanceDisabled?: boolean; skipCounts?: boole
             nodes: nodes.value,
             selected: selected.value,
             maintenanceDisabled: options.maintenanceDisabled ?? false,
-            skipCounts: options.skipCounts ?? false,
+            sample: options.sample ?? false,
             onSelect: (id: string) => {
               selections.push(id);
               selected.value = id;
@@ -131,7 +142,14 @@ function mountPanel(options: { maintenanceDisabled?: boolean; skipCounts?: boole
           }),
         default: () => null
       })),
-    { global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]] }, attachTo: document.body }
+    {
+      global: {
+        plugins: [pinia, [VueQueryPlugin, { queryClient: client }]],
+        // 弹窗互斥要等 ElDialog 的 closed（离场动画结束），默认的 transition 存根不发
+        stubs: { transition: false }
+      },
+      attachTo: document.body
+    }
   );
   return { wrapper, selected, selections, nodes };
 }
@@ -149,12 +167,39 @@ const node = (name: string) => required(content(name).parentElement, `节点${na
 const button = (label: string) =>
   required(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), `按钮${label}`);
 
-// 一行的行尾操作，读屏名称去掉节点名称（"在X新增下级""调入资源到X"）
-const actions = (name: string) =>
-  [...content(name).querySelectorAll('button[aria-label]')].map(item =>
-    (item.getAttribute('aria-label') ?? '').replace(name, '').replace(/^在|到$/g, ''));
-
 const current = () => document.querySelector('.el-tree-node.is-current > .el-tree-node__content')?.textContent?.trim();
+
+// 显示着的弹窗（关着的 ElDialog 留在 DOM 里、外层 display: none）
+const shownDialog = (title: string) =>
+  [...document.querySelectorAll<HTMLElement>('.el-dialog')].find(
+    dialog =>
+      dialog.querySelector('.el-dialog__header')?.textContent?.includes(title) &&
+      dialog.closest<HTMLElement>('.el-overlay')?.style.display !== 'none'
+  );
+
+const settings = () => required(shownDialog('目录设置'), '目录设置弹窗');
+
+const dialogButton = (dialog: HTMLElement, text: string) =>
+  required(
+    [...dialog.querySelectorAll<HTMLButtonElement>('button')].find(item => item.textContent?.trim() === text),
+    `按钮${text}`
+  );
+
+// 目录卡片的三个按钮能不能点
+const settingsActions = () =>
+  Object.fromEntries(['调入资源', '新增下级', '删除'].map(text => [text, !dialogButton(settings(), text).disabled]));
+
+async function openSettings(name: string) {
+  button(`设置${name}`).click();
+  await vi.waitFor(() => expect(settings().textContent).toContain(name));
+}
+
+async function closeSettings() {
+  required(settings().querySelector<HTMLButtonElement>('.el-dialog__headerbtn'), '关闭').click();
+  await vi.waitFor(() => expect(shownDialog('目录设置')).toBeUndefined());
+}
+
+const rowIcon = (name: string) => content(name).querySelector('[class*="_row_"] > svg');
 
 describe('资源目录面板', () => {
   it('第三级的资源节点能选中，高亮跟着外面的选中走；点目录节点不选中，高亮留在原处', async () => {
@@ -181,84 +226,153 @@ describe('资源目录面板', () => {
     await flushPromises();
     expect(['基础库', '土地资源'].map(name => node(name).classList.contains('is-expanded'))).toEqual([false, true]);
     expect(selections).toEqual(['urban']);
-    // 仅末级资源节点统一显示前置图标，有下级的目录节点不显示图标
-    const rowIcon = (name: string) => content(name).querySelector('[class*="_row_"] > svg');
-    expect(['基础库', '土地资源'].map(rowIcon)).toEqual([null, null]);
-    const leafIcons = ['变更调查', '城市细化监测', '海洋资源', '三区三线'].map(name => required(rowIcon(name), `${name}图标`));
+  });
+
+  it('前置图标只在非顶层的资源节点上：目录节点、顶层的资源节点（三区三线）都没有；每行行尾只有一个设置', async () => {
+    backend();
+    mountPanel();
+    await flushPromises();
+    expect(['基础库', '土地资源', '三区三线'].map(rowIcon)).toEqual([null, null, null]);
+    const leafIcons = ['变更调查', '城市细化监测', '海洋资源'].map(name => required(rowIcon(name), `${name}图标`));
     expect(new Set(leafIcons.map(icon => icon.innerHTML)).size).toBe(1);
+    for (const name of ['基础库', '变更调查', '三区三线']) {
+      expect([...content(name).querySelectorAll('button[aria-label]')].map(item => item.getAttribute('aria-label')))
+        .toEqual([`设置${name}`]);
+    }
   });
 
-  it('做不了的操作不显示：目录节点不能删、不能调入资源；有资源的资源节点不能删、不能新增下级；空的资源节点都有', async () => {
+  it('设置里做不了的置灰：目录节点不能调入、不能删；有资源的不能新增下级、不能删，列出资源；顶层节点总能新增下级', async () => {
     const api = backend();
-    mountPanel();
-    await vi.waitFor(() => expect(actions('海洋资源')).toEqual(['新增下级', '调入资源', '编辑', '删除']));
-    expect(actions('基础库')).toEqual(['新增下级', '编辑']);
-    expect(actions('土地资源')).toEqual(['新增下级', '编辑']);
-    // 有资源的要等条数读到再看：读的期间这两个也不显示
-    const client = required(clients.at(-1), '查询客户端');
-    await vi.waitFor(() => expect(client.getQueryData(resourceManagementKeys.count('change'))).toBe(26));
-    await flushPromises();
-    expect(api.requested).toEqual(expect.arrayContaining(['change', 'urban', 'ocean', 'three']));
-    expect(actions('变更调查')).toEqual(['调入资源', '编辑']);
-    expect(actions('城市细化监测')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
-
-    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
-    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-    button('删除海洋资源').click();
-    await vi.waitFor(() => expect(api.deleted).toEqual(['ocean']));
-    expect(confirm).toHaveBeenCalledTimes(1);
-  });
-
-  it('资源条数还在读时资源节点先不显示新增下级、删除；读失败时显示，点了以后再查，查到有资源时随即不显示', async () => {
-    const api = backend();
-    api.holdCount();
-    api.failing.add('three');
-    mountPanel();
-    await flushPromises();
-    expect(actions('海洋资源')).toEqual(['调入资源', '编辑']);
-    expect(actions('基础库')).toEqual(['新增下级', '编辑']);
-    api.releaseCount();
-    await vi.waitFor(() => expect(actions('海洋资源')).toEqual(['新增下级', '调入资源', '编辑', '删除']));
-    expect(actions('三区三线')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
-    const warning = vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: () => undefined });
-    button('删除三区三线').click();
-    await vi.waitFor(() => expect(warning).toHaveBeenCalledWith('资源条数查询失败，请重试'));
-    expect(actions('三区三线')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
-
-    // 点了以后查到有资源：条数写回缓存，删除、新增下级随即不显示，不留一个点了就报错的按钮
-    api.failing.delete('three');
     api.totals.set('three', 5);
-    button('删除三区三线').click();
-    await vi.waitFor(() => expect(warning).toHaveBeenLastCalledWith('「三区三线」有 5 条资源，不能删除'));
-    await vi.waitFor(() => expect(actions('三区三线')).toEqual(['调入资源', '编辑']));
-    expect(api.deleted).toEqual([]);
+    mountPanel();
+    await flushPromises();
+
+    await openSettings('基础库');
+    expect(settingsActions()).toEqual({ 调入资源: false, 新增下级: true, 删除: false });
+    expect(settings().querySelector('[aria-label="资源"]')).toBeNull();
+    expect(settings().textContent).toContain('顶层目录');
+    await closeSettings();
+
+    await openSettings('变更调查');
+    // 条数读到之前新增下级、删除先置灰
+    await vi.waitFor(() => expect(settings().textContent).toContain('村级调查区'));
+    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: false, 删除: false });
+    expect(settings().textContent).toContain('基础库 / 土地资源');
+    await closeSettings();
+
+    await openSettings('海洋资源');
+    await vi.waitFor(() => expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: true }));
+    await closeSettings();
+
+    await openSettings('三区三线');
+    await vi.waitFor(() => expect(api.requested).toContain('three'));
+    await flushPromises();
+    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: false });
   });
 
-  it('资源节点行尾的调入资源：调到这一行，成功后选中它，行尾按新的条数变', async () => {
+  it('设置里删除：先关设置再确认；取消后回到设置，删除成功后不回', async () => {
+    const api = backend();
+    // 弹确认框时设置已经关了（不叠两层）
+    const settingsAtConfirm: boolean[] = [];
+    const confirm = vi.spyOn(ElMessageBox, 'confirm').mockImplementationOnce(() => {
+      settingsAtConfirm.push(shownDialog('目录设置') !== undefined);
+      return Promise.reject(new Error('cancel'));
+    });
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    mountPanel();
+    await flushPromises();
+    await openSettings('海洋资源');
+    await vi.waitFor(() => expect(settingsActions().删除).toBe(true));
+
+    dialogButton(settings(), '删除').click();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(settingsAtConfirm).toEqual([false]);
+    await vi.waitFor(() => expect(settings().textContent).toContain('海洋资源'));
+    expect(api.deleted).toEqual([]);
+
+    confirm.mockResolvedValueOnce('confirm' as MessageBoxData);
+    dialogButton(settings(), '删除').click();
+    await vi.waitFor(() => expect(api.deleted).toEqual(['ocean']));
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(shownDialog('目录设置')).toBeUndefined();
+  });
+
+  it('设置里新增下级：先关设置再开新增弹窗，取消后回到设置', async () => {
+    backend();
+    mountPanel();
+    await flushPromises();
+    await openSettings('基础库');
+    dialogButton(settings(), '新增下级').click();
+    const add = await vi.waitFor(() => required(shownDialog('新增下级目录'), '新增下级目录弹窗'));
+    expect(shownDialog('目录设置')).toBeUndefined();
+    expect(add.textContent).toContain('基础库');
+    dialogButton(add, '取消').click();
+    await vi.waitFor(() => expect(settings().textContent).toContain('基础库'));
+    expect(shownDialog('新增下级目录')).toBeUndefined();
+  });
+
+  it('顶层的资源节点有资源时也能新增下级：不查条数、不拦下', async () => {
+    const api = backend();
+    api.totals.set('three', 5);
+    mountPanel();
+    await flushPromises();
+    await openSettings('三区三线');
+    await vi.waitFor(() => expect(api.requested).toContain('three'));
+    const counted = api.requested.length;
+    dialogButton(settings(), '新增下级').click();
+    const add = await vi.waitFor(() => required(shownDialog('新增下级目录'), '新增下级目录弹窗'));
+    await flushPromises();
+    expect(add.textContent).not.toContain('条资源');
+    expect(api.requested).toHaveLength(counted);
+  });
+
+  it('设置里调入资源：先关设置再开调入，调入后选中这个节点、回到设置', async () => {
     const api = backend();
     const { selections } = mountPanel();
-    await vi.waitFor(() => expect(actions('三区三线')).toEqual(['新增下级', '调入资源', '编辑', '删除']));
+    await flushPromises();
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-    button('调入资源到三区三线').click();
-    await vi.waitFor(() => expect(document.body.textContent).toContain('河流'));
-    expect(document.body.textContent).toContain('调入到');
+    await openSettings('三区三线');
+    dialogButton(settings(), '调入资源').click();
+    const transfer = await vi.waitFor(() => required(shownDialog('调入资源'), '调入资源弹窗'));
+    await vi.waitFor(() => expect(transfer.textContent).toContain('河流'));
     required(
-      [...document.querySelectorAll<HTMLElement>('.el-dialog .el-tree-node__content')].find(
+      [...transfer.querySelectorAll<HTMLElement>('.el-tree-node__content')].find(
         item => item.textContent?.trim() === '河流'
       ),
       '河流这一行'
     ).click();
     await flushPromises();
-    required(
-      [...document.querySelectorAll<HTMLButtonElement>('.el-dialog button')].find(item => item.textContent?.trim() === '确定'),
-      '确定'
-    ).click();
+    dialogButton(transfer, '确定').click();
     await vi.waitFor(() => expect(selections).toEqual(['three']));
     expect(api.transfers).toEqual(['three']);
-    await vi.waitFor(() => expect(actions('三区三线')).toEqual(['调入资源', '编辑']));
+    await vi.waitFor(() => expect(settings().textContent).toContain('三区三线'));
   });
 
-  it('编辑查询配置等维护禁用时：新增目录、行操作都不能用，节点照常能用键盘到达；目录树没有复选框', async () => {
+  it('设置里就地改目录名称：回车提交，Esc 放弃', async () => {
+    const api = backend();
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    mountPanel();
+    await flushPromises();
+    await openSettings('海洋资源');
+    button('编辑海洋资源的名称').click();
+    const input = await vi.waitFor(() =>
+      required(settings().querySelector<HTMLInputElement>('input[aria-label="目录名称"]'), '名称输入框'));
+    input.value = '海洋';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(api.renamed).toEqual([{ id: 'ocean', name: '海洋' }]));
+
+    await vi.waitFor(() => expect(settings().querySelector('input[aria-label="目录名称"]')).toBeNull());
+    button('编辑海洋资源的名称').click();
+    const again = await vi.waitFor(() =>
+      required(settings().querySelector<HTMLInputElement>('input[aria-label="目录名称"]'), '名称输入框'));
+    again.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await vi.waitFor(() => expect(settings().querySelector('input[aria-label="目录名称"]')).toBeNull());
+    expect(api.renamed).toHaveLength(1);
+    expect(shownDialog('目录设置')).toBeDefined();
+  });
+
+  it('编辑查询配置等维护禁用时：新增目录、设置都不能用，节点照常能用键盘到达；目录树没有复选框', async () => {
     backend();
     mountPanel({ maintenanceDisabled: true });
     await flushPromises();
@@ -267,47 +381,36 @@ describe('资源目录面板', () => {
       '新增目录'
     );
     expect(add.disabled).toBe(true);
-    expect(button('编辑海洋资源').disabled).toBe(true);
+    expect(button('设置海洋资源').disabled).toBe(true);
     expect(node('海洋资源').classList.contains('is-focusable')).toBe(true);
-    // 目录树没有复选框：后端只支持调整资源的归属目录，在资源节点行尾调入
     expect(document.querySelector('.el-tree input[type="checkbox"]')).toBeNull();
   });
 
-  it('组件样例不读资源条数：不发请求，资源节点按没有资源显示', async () => {
+  it('组件样例：打开设置不读条数和资源（不发请求），资源节点按没有资源算', async () => {
     const api = backend();
-    mountPanel({ skipCounts: true });
+    mountPanel({ sample: true });
     await flushPromises();
-    expect(actions('变更调查')).toEqual(['新增下级', '调入资源', '编辑', '删除']);
-    expect(actions('土地资源')).toEqual(['新增下级', '编辑']);
+    await openSettings('变更调查');
+    await flushPromises();
+    expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: true });
     expect(api.requested).toEqual([]);
   });
 
-  it('删除前查资源条数期间：再点删除不会再开一次，其他维护入口不能用；卸载后不弹确认框', async () => {
+  it('删除前查资源条数期间卸载：不再弹确认框', async () => {
     const api = backend();
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockReturnValue(new Promise<MessageBoxData>(() => undefined));
     const { wrapper } = mountPanel();
-    // 删除要等条数读到、确定没有资源才出现
-    await vi.waitFor(() => expect(actions('海洋资源')).toContain('删除'));
-    api.holdCount();
-    button('删除海洋资源').click();
     await flushPromises();
-    expect(button('删除海洋资源').disabled).toBe(true);
-    expect(button('编辑三区三线').disabled).toBe(true);
-    button('删除海洋资源').click();
-    expect(confirm).not.toHaveBeenCalled();
-    api.releaseCount();
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
-
+    await openSettings('海洋资源');
+    await vi.waitFor(() => expect(settingsActions().删除).toBe(true));
+    api.holdCount();
+    dialogButton(settings(), '删除').click();
+    await vi.waitFor(() => expect(shownDialog('目录设置')).toBeUndefined());
+    await flushPromises();
     wrapper.unmount();
-    const second = mountPanel();
-    await vi.waitFor(() => expect(actions('三区三线')).toContain('删除'));
-    api.holdCount();
-    button('删除三区三线').click();
-    await flushPromises();
-    second.wrapper.unmount();
     api.releaseCount();
     await new Promise(resolve => setTimeout(resolve, 0));
     await flushPromises();
-    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(confirm).not.toHaveBeenCalled();
   });
 });
