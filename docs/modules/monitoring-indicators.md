@@ -67,7 +67,7 @@ pages/dev/monitoring-indicators/    组件样例：正式页面换上固定数�
 
 ## 成果数据包导出（2026-12-07）
 
-- 两个入口共用页面上的一份 `useResultExport`（`shared/file-transfer` 的 `useRowDownloads`，按记录 ID 防重复，页面销毁、换会话时中止），按钮是 `ResultExportAction`（`TreeAction`，图标 `dashboard-download`，提示“导出成果数据包”，导出中转圈、不能再点，点击不冒泡，失败时提示后端的原因）：展示树里计算结果后面，悬停这一行、键盘焦点在行内、导出中时出现，平时收成 0 宽，触屏常显；右侧“指标成果”标题栏收起按钮左边常驻
+- 两个入口共用页面上的一份 `useResultExport`（`shared/file-transfer` 的 `useRowDownloads`，按记录 ID 防重复，页面销毁、换会话时中止），按钮是 `ResultExportAction`（`TreeAction`，图标 `dashboard-download`，提示“导出成果数据包”，导出中转圈、不能再点，点击不冒泡，失败时提示后端的原因）：展示树里和计算结果叠在同一格、右边对齐，悬停这一行、键盘焦点在行内、导出中时出现并盖住数值（数值隐藏），平时透明，行的排布不变；触屏常显在数值后面；右侧“指标成果”标题栏收起按钮左边常驻
 - 接口：需求写的是 `GET /api/analysis/export?id=`，实测（2026-12-07，192.168.1.180）GET 返回 405“请求方法不正确”，只接受 POST；按 POST 发，id 仍在 query、没有正文。id 是展示树的记录 ID（`dataId`）。文件名先用响应头，没有时用“指标名称成果数据包.zip”
 - 实测的那条（南京市 2026“每万人拥有幼儿园班数”）返回业务错误“上传的文件中没有 .gdb 文件”，还没拿到过成功的文件，见 [backlog](../backlog.md)
 

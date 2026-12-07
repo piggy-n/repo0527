@@ -169,28 +169,46 @@
   line-height: var(--line-height-compact);
 }
 
-// 展示树的导出：悬停这一行、键盘焦点在行内、导出中时出现，平时收成 0 宽、不占宽度（同树的行尾操作）；触屏常显
-.export {
+// 展示树的导出叠在计算结果上，靠右对齐：悬停这一行、键盘焦点在行内、导出中时出现并盖住数值，不改变行的排布；
+// 隐藏时只是透明，仍能用 Tab 聚焦；触屏没有悬停，按钮常显在数值后面
+.resultCell {
+  position: relative;
   display: inline-flex;
   flex: none;
-  width: 0;
-  margin-left: -6px;
-  overflow: hidden;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 22px;
+  height: 22px;
 }
 
-.row:hover > .export,
-.row:has(:focus-visible) > .export,
-.exporting {
-  width: auto;
-  margin-left: 0;
-  overflow: visible;
+.export {
+  display: inline-flex;
+}
+
+@media (hover: hover) {
+  .export {
+    position: absolute;
+    top: 0;
+    right: 0;
+    opacity: 0;
+  }
+
+  .row:hover .resultCell,
+  .row:has(:focus-visible) .resultCell,
+  .exporting {
+    > .export {
+      opacity: 1;
+    }
+
+    > .result {
+      visibility: hidden;
+    }
+  }
 }
 
 @media (hover: none) {
-  .export {
-    width: auto;
-    margin-left: 0;
-    overflow: visible;
+  .resultCell {
+    gap: 6px;
   }
 }
 

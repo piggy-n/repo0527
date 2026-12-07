@@ -154,12 +154,23 @@ test('导出成果数据包：指标后面悬停才出现，成果标题栏常�
   const inResult = result.getByRole('button', { name, exact: true });
   const inList = panel.getByRole('button', { name, exact: true });
   await expect(inResult).toBeVisible();
-  // 列表里的平时收成 0 宽，悬停这一行才出现
+  // 列表里的平时透明、数值可见；悬停这一行时按钮盖住数值，数值隐藏
   const row = inList.locator('xpath=ancestor::li[1]');
+  const value = row.getByText('40.04%', { exact: true });
+  const cover = inList.locator('xpath=../..');
   await page.mouse.move(0, 0);
-  expect((await inList.locator('xpath=../..').boundingBox())?.width ?? 0).toBeLessThan(1);
+  await expect(cover).toHaveCSS('opacity', '0');
+  await expect(value).toBeVisible();
   await row.hover();
-  await expect(inList).toBeVisible();
+  await expect(cover).toHaveCSS('opacity', '1');
+  await expect(value).toBeHidden();
+  // 按钮和数值右边对齐，行的排布不变
+  const valueBox = await value.boundingBox();
+  const buttonBox = await inList.boundingBox();
+  if (!valueBox || !buttonBox) {
+    throw new Error('缺少数值或导出按钮的位置');
+  }
+  expect(buttonBox.x + buttonBox.width).toBeCloseTo(valueBox.x + valueBox.width, 0);
   await row.screenshot({ path: testInfo.outputPath('indicator-row-export.png') });
 
   let release: (() => void) | undefined;

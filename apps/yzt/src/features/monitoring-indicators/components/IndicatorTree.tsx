@@ -82,7 +82,7 @@ export const IndicatorTree = defineComponent({
   props: {
     tree: { type: Object as PropType<IndicatorTreeOwner>, required: true },
     variant: { type: String as PropType<'calculation' | 'result'>, required: true },
-    // 展示树：计算结果后面的导出成果数据包（悬停这一行时出现）
+    // 展示树：导出成果数据包（悬停这一行时盖在计算结果上）
     exporter: { type: Object as PropType<ResultExport | null>, default: null }
   },
   setup(props) {
@@ -109,14 +109,18 @@ export const IndicatorTree = defineComponent({
       collapsed.value = next;
     };
 
-    const renderExport = (leaf: IndicatorLeaf) => {
+    // 计算结果和导出叠在同一格：悬停这一行时导出按钮盖住数值
+    const renderResultCell = (leaf: IndicatorLeaf) => {
       const { exporter } = props;
-      if (props.variant !== 'result' || !exporter || leaf.dataId === null) {
-        return null;
+      if (!exporter || leaf.dataId === null) {
+        return renderResult(leaf);
       }
       return (
-        <span class={[styles.export, exporter.isDownloading(leaf.dataId) && styles.exporting]}>
-          <ResultExportAction exporter={exporter} indicator={leaf} />
+        <span class={[styles.resultCell, exporter.isDownloading(leaf.dataId) && styles.exporting]}>
+          {renderResult(leaf)}
+          <span class={styles.export}>
+            <ResultExportAction exporter={exporter} indicator={leaf} />
+          </span>
         </span>
       );
     };
@@ -132,8 +136,7 @@ export const IndicatorTree = defineComponent({
         >
           <span title={leaf.name}>{leaf.name}</span>
         </ElCheckbox>
-        {props.variant === 'calculation' ? renderStatus(leaf) : renderResult(leaf)}
-        {renderExport(leaf)}
+        {props.variant === 'calculation' ? renderStatus(leaf) : renderResultCell(leaf)}
       </li>
     );
 
