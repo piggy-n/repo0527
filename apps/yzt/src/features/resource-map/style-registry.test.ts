@@ -800,8 +800,16 @@ describe('产业面、产业点的专题', () => {
   it('产业面在产业阶段下按 stage 上色', () => {
     const layer = mainLayer(resource('csxhjctb_cya', 'fill'), resourceStyle('csxhjctb_cya'), { theme: 'stage' });
 
-    expect(fillColorOf(layer, { cc: '060101', stage: '未来产业' })).toBe(color('#7A4FC0'));
-    expect(fillColorOf(layer, { cc: '060101', stage: '传统产业' })).toBe(color('#2278BE'));
+    expect(fillColorOf(layer, { cc: '060101', stage: '未来产业' })).toBe(color('#7A4FD0'));
+    expect(fillColorOf(layer, { cc: '060101', stage: '传统产业' })).toBe(color('#6B7A8F'));
+  });
+
+  it('产业面在空间类型下按配色 PDF 上色', () => {
+    const layer = mainLayer(resource('csxhjctb_cya', 'fill'), resourceStyle('csxhjctb_cya'));
+
+    expect(fillColorOf(layer, { cc: '060101' })).toBe(color('#FFAA00'));
+    expect(fillColorOf(layer, { cc: '050801' })).toBe(color('#A85C22'));
+    expect(fillColorOf(layer, { cc: '08H228' })).toBe(color('#45C8C5'));
   });
 });
 

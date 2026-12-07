@@ -5,7 +5,7 @@ import {
   badgeRadiusOf,
   casingWidthOf,
   type CircleSwatch,
-  dashPixels,
+  dashedBoxSides,
   fillBox,
   type FillSwatch,
   fittedDashPixels,
@@ -29,17 +29,34 @@ import styles from './LegendSwatchIcon.module.scss';
 
 export type { SwatchSize } from '../legend-swatch-geometry';
 
-// 线型以线宽为单位（同 MapLibre 的 line-dasharray），换成 SVG 的 stroke-dasharray
-function dasharray(dash: readonly number[] | null, width: number): string | undefined {
-  return dashPixels(dash, width)?.join(' ');
-}
-
 /** 折线一段上的线型，SVG 的写法；规则见 fittedDashPixels */
 export function fittedDash(dash: readonly number[] | null, width: number, length: number): string | undefined {
   return fittedDashPixels(dash, width, length)?.join(' ');
 }
 
 const pointsText = (points: readonly Point[]) => points.map(([x, y]) => `${round(x)},${round(y)}`).join(' ');
+
+type Box = ReturnType<typeof fillBox> & { readonly rx: number };
+
+// 面的描边：实线是圆角矩形；有线型时四条边分开画，每条边的线型按边长缩放、两端是实的，四个角对称（dashedBoxSides）
+function renderOutline(swatch: FillSwatch, box: Box, width: number): VNode {
+  if (!swatch.outlineDash) {
+    return <rect {...box} fill="none" stroke={swatch.outline} stroke-width={round(width)} />;
+  }
+  const { outlineDash } = swatch;
+  const [color, alpha] = splitAlpha(swatch.outline);
+  const sides = dashedBoxSides(box, width).map(([from, to]) => (
+    <polyline
+      points={pointsText([from, to])}
+      fill="none"
+      stroke={color}
+      stroke-width={round(width)}
+      stroke-dasharray={fittedDash(outlineDash, width, Math.hypot(to[0] - from[0], to[1] - from[1]))}
+      data-side
+    />
+  ));
+  return <g opacity={alpha < 1 ? alpha : undefined}>{sides}</g>;
+}
 
 // 一组线：不透明时不设透明度
 function renderGroup(alpha: number, children: VNode[]): VNode {
@@ -269,15 +286,7 @@ export const LegendSwatchIcon = defineComponent({
         <rect {...box} fill={swatch.fill} data-piece />,
         pattern && <rect {...box} fill={`url(#${patternId})`} />,
         casing > 0 && <rect {...box} fill="none" stroke={swatch.casing} stroke-width={round(casing)} data-casing />,
-        outline > 0 && (
-          <rect
-            {...box}
-            fill="none"
-            stroke={swatch.outline}
-            stroke-width={round(outline)}
-            stroke-dasharray={dasharray(swatch.outlineDash, outline)}
-          />
-        ),
+        outline > 0 && renderOutline(swatch, box, outline),
         swatch.badge && renderBadge(swatch.badge, [width / 2, height / 2], badgeRadiusOf(height))
       ];
     };

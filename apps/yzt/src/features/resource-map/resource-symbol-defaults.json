@@ -17,7 +17,18 @@
       "fillColor": "rgba(217, 67, 63, 1)",
       "outlineColor": "rgba(217, 67, 63, 1)"
     },
-    "mode": "classified"
+    "mode": "classified",
+    "items": {
+      "050801": {
+        "outlineWidth": 0
+      },
+      "060101": {
+        "outlineWidth": 0
+      },
+      "08H228": {
+        "outlineWidth": 0
+      }
+    }
   },
   "csxhjctb_czzza": {
     "uniform": {

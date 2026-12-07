@@ -44,6 +44,38 @@ export function fillBox(swatch: FillSwatch, width: number, height: number) {
 }
 
 /**
+ * 有线型的框分成四条边画（中线的两端）：一整圈的虚线从一个角起算，四个角长短不一；分开以后每条边按自己的长度缩放线型、
+ * 两端落在实的部分（fittedDashPixels），对边一样长，四个角对称。上下两条各伸出半个线宽盖住拐角，左右两条夹在中间，
+ * 四条互不重叠，半透明时拐角不叠深
+ */
+export function dashedBoxSides(
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  lineWidth: number
+): [Point, Point][] {
+  const half = lineWidth / 2;
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  return [
+    [
+      [box.x - half, box.y],
+      [right + half, box.y]
+    ],
+    [
+      [right, box.y + half],
+      [right, bottom - half]
+    ],
+    [
+      [right + half, bottom],
+      [box.x - half, bottom]
+    ],
+    [
+      [box.x, bottom - half],
+      [box.x, box.y + half]
+    ]
+  ];
+}
+
+/**
  * 面中间徽标的半径：按预览框的高度，子图例 22 × 16 里是 4，四周露出虚线框。预览框里放不下徽标上的字（1 倍屏上 8 号的字
  * 糊成一团，2026-11-30 截图比较），只画形状，名称写在旁边
  */

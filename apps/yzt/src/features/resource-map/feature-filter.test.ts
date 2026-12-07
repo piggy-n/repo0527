@@ -120,20 +120,20 @@ describe('产业面、产业点的登记', () => {
     }
   });
 
-  it('产业面：产业类型 47 项按行业分类代码排，不在分类里的写法在最后；没有点层才有的修理业', () => {
-    expect(keysOf(fieldOf('csxhjctb_cya', 'status'))).toStrictEqual(['在用', '在建', '空置', OTHER_ITEM]);
-    expect(keysOf(fieldOf('csxhjctb_cya', 'stage'))).toStrictEqual(['传统产业', '战略性新兴产业', '未来产业', OTHER_ITEM]);
+  it('产业面：产业类型 47 项按行业分类代码排，不在分类里的写法在最后；没有点层才有的修理业；不列未列出的取值（hideOther）', () => {
+    expect(keysOf(fieldOf('csxhjctb_cya', 'status'))).toStrictEqual(['在用', '在建', '空置']);
+    expect(keysOf(fieldOf('csxhjctb_cya', 'stage'))).toStrictEqual(['传统产业', '战略性新兴产业', '未来产业']);
     const kinds = keysOf(fieldOf('csxhjctb_cya', 'type'));
-    expect(kinds).toHaveLength(48);
+    expect(kinds).toHaveLength(47);
     expect(kinds.slice(0, 3)).toStrictEqual(['农、林、牧、渔专业及辅助活动', '农副食品加工业', '食品制造业']);
-    expect(kinds.slice(-5)).toStrictEqual(['制造业', '专业设备制造业', '纺织、服装服饰业', '战略性新兴产业', OTHER_ITEM]);
+    expect(kinds.slice(-4)).toStrictEqual(['制造业', '专业设备制造业', '纺织、服装服饰业', '战略性新兴产业']);
     expect(kinds).not.toContain('金属制品、机械和设备修理业');
   });
 
   it('产业点：利用状态只有在用、空置，产业类型 31 项', () => {
-    expect(keysOf(fieldOf('csxhjctb_cyp', 'status'))).toStrictEqual(['在用', '空置', OTHER_ITEM]);
+    expect(keysOf(fieldOf('csxhjctb_cyp', 'status'))).toStrictEqual(['在用', '空置']);
     const kinds = keysOf(fieldOf('csxhjctb_cyp', 'type'));
-    expect(kinds).toHaveLength(32);
+    expect(kinds).toHaveLength(31);
     expect(kinds).toContain('金属制品、机械和设备修理业');
     expect(kinds).not.toContain('制造业');
   });
@@ -144,6 +144,13 @@ describe('产业面、产业点的登记', () => {
     expect(featurePasses('csxhjctb_cya', { type: ['制造业'] }, { type: '汽车制造业' })).toBe(false);
     expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '空置' })).toBe(true);
     expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '在用' })).toBe(false);
+  });
+
+  it('不列"其他""未列出的取值"（hideOther）：分类字段只有三类；字段有条件时，字典以外的取值跟着不画，没有条件时照画', () => {
+    expect(keysOf(fieldOf('csxhjctb_cya', CLASS_FIELD))).toStrictEqual(['060101', '050801', '08H228']);
+    expect(featurePasses('csxhjctb_cya', { status: ['在用', '在建'] }, { status: '待核实' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', { [CLASS_FIELD]: ['060101'] }, { cc: '新的代码' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', {}, { status: '待核实', cc: '新的代码' })).toBe(true);
   });
 });
 

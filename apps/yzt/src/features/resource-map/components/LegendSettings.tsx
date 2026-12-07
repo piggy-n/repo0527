@@ -4,10 +4,9 @@ import { ElButton, ElOption, ElRadioButton, ElRadioGroup, ElSelect } from 'eleme
 import { defineComponent, type PropType } from 'vue';
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
-import { classItems } from '../classification';
 import { type LegendEntry, type LegendOverlay, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
 import type { SymbolMode, SymbolTarget } from '../resource-symbols';
-import { resourceStyle, themeStyle } from '../style-registry';
+import { listedClassItems, resourceStyle, themeStyle } from '../style-registry';
 import type { ColorField } from '../symbols';
 import { OVERLAY_FIELDS } from '../value-overlays';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
@@ -38,11 +37,12 @@ function choicesOf(entry: LegendEntry): Choice[] {
   if (entry.kind === 'symbol') {
     return [];
   }
-  const rule = themeStyle(resourceStyle(entry.code), entry.theme)?.color;
-  if (!rule) {
+  const style = themeStyle(resourceStyle(entry.code), entry.theme);
+  const rule = style?.color;
+  if (!style || !rule) {
     return [];
   }
-  const items = classItems(rule);
+  const items = listedClassItems(style, rule);
   if (entry.kind === 'landuse') {
     const keys = new Set(items.map(item => item.key));
     return LANDUSE_ITEMS.filter(item => keys.has(item.key)).map(item => ({

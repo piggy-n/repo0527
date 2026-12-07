@@ -7,7 +7,7 @@ import { filterFieldsOf } from './filter-fields';
 import { overlayFieldOf } from './legend';
 import { maxHaloWidth, shapeImageId, shapeImages } from './point-shapes';
 import { validateCatalog } from './resource-layers';
-import { EMERGING, VACANT } from './test-overlays';
+import { BUILDING, EMERGING, VACANT } from './test-overlays';
 import type { ResourceLayerPart, ResourceSymbol } from './symbols';
 import {
   BADGE_RADIUS,
@@ -73,9 +73,11 @@ describe('命中的条件', () => {
 });
 
 describe('默认的描边和徽标', () => {
-  it('不写时是默认的：XL 档虚线（样式设置里是档位，不是自定义），圆形徽标中间是名称的第一个字，颜色都是叠加的红；null 是不画', () => {
+  it('描边不写时是默认的 XL 档虚线（样式设置里是档位，不是自定义），叠加的红；徽标不写时不画（面上不画徽标），登记了才画；null 是不画', () => {
     expect(overlayOutline(VACANT)).toStrictEqual({ color: OVERLAY_COLOR, width: 'XL', dash: 'dashed' });
     expect(DEFAULT_OVERLAY_OUTLINE.width).toBe('XL');
+    expect(overlayBadge({ ...VACANT, badge: undefined })).toBeNull();
+    expect(symbolOf({ ...VACANT, badge: undefined }, 'badge')).toBeNull();
     expect(overlayBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
     expect(overlayOutline({ ...VACANT, outline: null })).toBeNull();
     expect(overlayBadge({ ...VACANT, badge: null })).toBeNull();
@@ -154,6 +156,20 @@ describe('叠加项的图层', () => {
       'line-offset': 1.5
     });
     expect(solid.images).toStrictEqual({});
+  });
+
+  it('登记了不衬白线时只有描边一层，贴着图斑边往里收半个线宽；没登记徽标时没有徽标层', () => {
+    const { parts, images } = overlayLayers('fill', BUILDING, symbolOf(BUILDING, 'outline'), symbolOf(BUILDING, 'badge'));
+
+    expect(parts.map(part => part.suffix)).toStrictEqual(['overlay-building']);
+    // S 档 0.6 像素，点划线
+    expect(partOf(parts, 'overlay-building').paint).toStrictEqual({
+      'line-color': '#0000FF',
+      'line-width': 0.6,
+      'line-offset': 0.3,
+      'line-dasharray': [4, 2, 1, 2]
+    });
+    expect(images).toStrictEqual({});
   });
 
   it('无描边（宽度 0）时没有衬底和描边，只有徽标', () => {
@@ -274,5 +290,40 @@ describe('登记的叠加项', () => {
     );
 
     expect(problems).toStrictEqual([]);
+  });
+
+  it('产业面的利用状态按配色 PDF 画三种轮廓：在用实线、在建点划线、空置虚线，不衬白线、不画徽标', () => {
+    const looks = valueOverlaysOf('csxhjctb_cya').map(overlay => ({
+      label: overlay.label,
+      values: overlay.values,
+      outline: overlayOutline(overlay),
+      casing: overlay.casing,
+      badge: overlayBadge(overlay)
+    }));
+
+    expect(looks).toStrictEqual([
+      {
+        label: '在用',
+        values: ['在用'],
+        outline: { color: '#D4859B', width: 'S', dash: 'solid' },
+        casing: false,
+        badge: null
+      },
+      {
+        label: '在建',
+        values: ['在建'],
+        outline: { color: '#5A8AC2', width: 'S', dash: 'dashDot' },
+        casing: false,
+        badge: null
+      },
+      {
+        label: '空置',
+        values: ['空置'],
+        outline: { color: '#949BA4', width: 'M', dash: 'dashed' },
+        casing: false,
+        badge: null
+      }
+    ]);
+    expect(valueOverlaysOf('csxhjctb_cyp')).toStrictEqual([]);
   });
 });

@@ -94,6 +94,11 @@ export interface ResourceStyle {
   readonly symbols?: ResourceSymbolOverride;
   /** 基本专题的名称和另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
   readonly themes?: ResourceThemes;
+  /**
+   * 图例、样式设置、过滤不列兜底的"其他"和登记字段的"未列出的取值"（用户 2026-12-06，产业面、产业点先去掉）；
+   * 地图照旧按兜底色画没对上字典的要素，按字段过滤时它们跟着不勾的取值一起不画。地类的"未匹配的地类"不受影响
+   */
+  readonly hideOther?: boolean;
 }
 
 /** 资源的一个专题：另一套按属性配色。基本专题是 ResourceStyle.color */
@@ -172,8 +177,8 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_syfwya', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_syfwyp', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
-  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
-  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES }],
+  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
+  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],
@@ -227,6 +232,12 @@ const NO_STYLE: ResourceStyle = {};
 
 export function resourceStyle(code: string): ResourceStyle {
   return STYLES.get(code) ?? NO_STYLE;
+}
+
+/** 图例、样式设置、过滤列出的类别：登记了 hideOther 时去掉兜底的"其他"；地图的匹配仍用规则的全部取值 */
+export function listedClassItems(style: ResourceStyle, rule: ColorRule): readonly ClassItem[] {
+  const items = classItems(rule);
+  return style.hideOther && rule.kind === 'values' ? items.filter(item => item.key !== OTHER_ITEM) : items;
 }
 
 /** 新出现的资源的透明度：100%（ADR 0053 第 6 节；旧项目是 0.9）。已经存下的透明度保留原值 */

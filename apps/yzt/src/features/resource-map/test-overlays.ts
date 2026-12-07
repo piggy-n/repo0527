@@ -1,10 +1,27 @@
 import type { ValueOverlay, ValueOverlaysOf } from './value-overlays';
 
 // 测试用的叠加项登记：不依赖登记表里真实资源的数据。纯函数的测试直接注入 testOverlaysOf，
-// 组件、拥有者的测试用 vi.mock 把它接到 valueOverlaysOf 上
+// 组件、拥有者的测试用 vi.mock 把它接到 valueOverlaysOf 上。只从 value-overlays 导入类型：
+// mock 的工厂里导入这个文件，值导入会等着正在 mock 的模块，测试卡住
 
-/** 叠加"空置"：按 status 的取值，描边、徽标都用默认的 */
-export const VACANT: ValueOverlay = { id: 'vacant', label: '空置', property: 'status', values: ['空置'] };
+/** 叠加"空置"：按 status 的取值，默认的描边（衬白线），红底（OVERLAY_COLOR）写"空"的圆形徽标（徽标要登记才画） */
+export const VACANT: ValueOverlay = {
+  id: 'vacant',
+  label: '空置',
+  property: 'status',
+  values: ['空置'],
+  badge: { shape: 'circle', color: '#D6004A', text: '空' }
+};
+
+/** 叠加"在建"：按 status 的取值，蓝色点划线，不衬白线、不画徽标（同产业面的状态轮廓） */
+export const BUILDING: ValueOverlay = {
+  id: 'building',
+  label: '在建',
+  property: 'status',
+  values: ['在建'],
+  outline: { color: '#0000FF', width: 'S', dash: 'dashDot' },
+  casing: false
+};
 
 /** 叠加"新兴"：按 stage 的取值，红色实线、方形徽标不带字（和 test-themes.ts 的"阶段"专题同属性） */
 export const EMERGING: ValueOverlay = {

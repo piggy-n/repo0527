@@ -1,6 +1,6 @@
-import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
+import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { LANDUSE_GROUPS } from './landuse';
-import { resourceStyle } from './style-registry';
+import { listedClassItems, resourceStyle } from './style-registry';
 
 // 要素过滤能用的字段（ADR 0173）：分类字段由样式登记表的配色规则推出，取值、名称和图例一样；别的字段按 code 登记在这里，
 // 一个资源一行，取值来自 probe:resource-classes 的探查，字段的叫法和代码的名称由人确认后再登记
@@ -302,11 +302,12 @@ function landuseGroups(items: readonly ClassItem[]): FilterGroup[] {
 
 // 分类字段：按基本专题的配色规则的取值，不随当前专题变；地类写编码、按一级类分组。登记了专题的资源用基本专题的名称
 function classField(code: string): FilterField | null {
-  const { color: rule, themes } = resourceStyle(code);
+  const style = resourceStyle(code);
+  const { color: rule, themes } = style;
   if (!rule) {
     return null;
   }
-  const items = classItems(rule);
+  const items = listedClassItems(style, rule);
   if (rule.kind === 'values') {
     const label = themes?.label ?? '分类';
     return { id: CLASS_FIELD, label, values: items.map(({ key, label: name }) => ({ key, label: name })) };
@@ -323,11 +324,13 @@ export function filterFieldsOf(code: string): readonly FilterField[] {
   if (cached) {
     return cached;
   }
+  // 登记了 hideOther 的资源不列"未列出的取值"：这个字段有条件时，列表以外的取值跟着不画
+  const unlisted = resourceStyle(code).hideOther ? [] : [{ key: OTHER_ITEM, label: '未列出的取值' }];
   const registered = (REGISTERED_FIELDS.get(code) ?? []).map(
     ({ property, label, values }): FilterField => ({
       id: property,
       label,
-      values: [...values.map(value => ({ key: value, label: value })), { key: OTHER_ITEM, label: '未列出的取值' }]
+      values: [...values.map(value => ({ key: value, label: value })), ...unlisted]
     })
   );
   const classification = classField(code);

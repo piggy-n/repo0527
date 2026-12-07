@@ -1,6 +1,6 @@
 import { Color } from '@maplibre/maplibre-gl-style-spec';
 import type { Resource, ResourceGeometry } from './catalog';
-import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
+import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { type FeatureFilter, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { LANDUSE_GROUPS, LANDUSE_LEGACY_NAME_COLORS, LANDUSE_MEANINGS, type LanduseClass } from './landuse';
@@ -14,6 +14,7 @@ import {
 import {
   activeTheme,
   classSymbol,
+  listedClassItems,
   overlaySymbol,
   type ResourceStyle,
   resourceStyle,
@@ -29,6 +30,7 @@ import type { PointShape } from './point-shapes';
 import { isFillPattern, LINE_DASHES, type LineDash, type ResourceSymbol, sizePixels } from './symbols';
 import {
   OVERLAY_CASING_COLOR,
+  overlayCasing,
   type ValueOverlay,
   valueOverlaysOf,
   type ValueOverlaysOf
@@ -260,10 +262,14 @@ const NO_FRAME: FillSwatch = {
   outlineDash: null
 };
 
-/** 叠加项的预览：透明的面、叠加的描边（下面衬白色），中间是徽标（不写字）；不画的部分没有 */
-export function overlaySwatch(outline: ResourceSymbol | null, badge: ResourceSymbol | null): LegendSwatch {
+/** 叠加项的预览：透明的面、叠加的描边（登记了衬底时下面衬白色），中间是徽标（不写字）；不画的部分没有 */
+export function overlaySwatch(
+  outline: ResourceSymbol | null,
+  badge: ResourceSymbol | null,
+  cased: boolean = true
+): LegendSwatch {
   const frame = outline?.geometry === 'fill' ? fillSwatchOf(outline) : NO_FRAME;
-  const casing = frame.outlineWidth > 0 ? { casing: OVERLAY_CASING_COLOR } : {};
+  const casing = cased && frame.outlineWidth > 0 ? { casing: OVERLAY_CASING_COLOR } : {};
   const mark =
     badge?.geometry === 'circle'
       ? {
@@ -314,7 +320,7 @@ export function legendOverlays(
     }
     const { id, label } = overlay;
     const excluded = overlayExcluded(resource.code, overlay, filter);
-    return [{ id, label, swatch: overlaySwatch(outline, badge), excluded }];
+    return [{ id, label, swatch: overlaySwatch(outline, badge, overlayCasing(overlay)), excluded }];
   });
 }
 
@@ -346,7 +352,7 @@ export function legendEntry(
   const themes = choices.length > 0 ? { themes: choices, ...(theme === undefined ? {} : { theme }) } : {};
   const field = themeFieldOf(code, theme);
   const kept = field === null ? undefined : filter[field];
-  const items = classItems(rule);
+  const items = listedClassItems(style, rule);
   const isKept = (item: ClassItem) => kept === undefined || kept.includes(item.key);
   const values = items.map(item => ({
     key: item.key,

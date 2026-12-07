@@ -23,8 +23,8 @@ import {
   type SymbolSize
 } from './symbols';
 
-// 叠加项：按另一个字段的取值，在资源本来的符号上再叠一条描边和一个徽标（如产业面的"空置"）。填充照旧按当前的配色，
-// 命中的要素另外画；按 code 登记，一个资源一行。只叠在面上：点的徽标（放在点旁边的小标）还没做，点资源登记了也不画。
+// 叠加项：按另一个字段的取值，在资源本来的符号上再叠一条描边（如产业面的利用状态），可选地加一个徽标。填充照旧按当前的配色，
+// 命中的要素另外画；按 code 登记，一个资源一行。只叠在面上，面默认不画徽标；点的小标还没做，点资源登记了也不画。
 // 这里不导入样式登记表、过滤字段，它们都能导入这里，不形成导入环；条件和过滤共用 match-expression.ts 的写法
 
 /** 叠加的描边：画在图斑里面，下面衬一条白色实线，压在同色的填充上也看得见 */
@@ -56,7 +56,9 @@ export interface ValueOverlay {
   readonly separator?: string;
   /** 描边；不写是默认的描边（OVERLAY_COLOR 的 XL 档虚线），null 不画 */
   readonly outline?: OverlayOutline | null;
-  /** 徽标；不写是默认的徽标（OVERLAY_COLOR 的圆，中间是名称的第一个字），null 不画 */
+  /** 描边下面衬白色实线；不写时衬，false 不衬（产业面的状态轮廓） */
+  readonly casing?: boolean;
+  /** 徽标；不写、null 都不画（面上不画徽标，用户 2026-12-06） */
   readonly badge?: OverlayBadge | null;
 }
 
@@ -72,12 +74,37 @@ export const OVERLAY_COLOR = '#D6004A';
 /** 默认的描边：XL 档（2.4 像素）虚线；用档位，样式设置里选中的是 XL，不显示成自定义 */
 export const DEFAULT_OVERLAY_OUTLINE: OverlayOutline = { color: OVERLAY_COLOR, width: 'XL', dash: 'dashed' };
 
-// 按 code 登记：同一个属性的取值不重叠，免得几个徽标叠在同一处；多值属性上取值不同的几项也会命中同一个要素，只登记一项
-// 产业面的空置（用户 2026-11-30：红色虚线外框加地块中间的徽标）：180 实测利用状态在用 873、空置 37、在建 25；
-// 产业点的 2 个空置先不标（点的徽标还没做）
-const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([
-  ['csxhjctb_cya', [{ id: 'vacant', label: '空置', property: 'status', values: ['空置'] }]]
-]);
+// 按 code 登记：同一个属性的取值不重叠，免得几条描边叠在同一处；多值属性上取值不同的几项也会命中同一个要素，只登记一项。
+// 产业面的利用状态按《产业空间与单体建筑配色》画三种轮廓，不改填充、不衬白线、不画徽标（用户 2026-12-06）；
+// 线宽 PDF 是 0.5、0.6、0.7pt，先按 S、S、M 档。180 实测利用状态在用 873、在建 25、空置 37；产业点不标
+const INDUSTRY_STATUS: readonly ValueOverlay[] = [
+  {
+    id: 'inuse',
+    label: '在用',
+    property: 'status',
+    values: ['在用'],
+    outline: { color: '#D4859B', width: 'S', dash: 'solid' },
+    casing: false
+  },
+  {
+    id: 'construction',
+    label: '在建',
+    property: 'status',
+    values: ['在建'],
+    outline: { color: '#5A8AC2', width: 'S', dash: 'dashDot' },
+    casing: false
+  },
+  {
+    id: 'vacant',
+    label: '空置',
+    property: 'status',
+    values: ['空置'],
+    outline: { color: '#949BA4', width: 'M', dash: 'dashed' },
+    casing: false
+  }
+];
+
+const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([['csxhjctb_cya', INDUSTRY_STATUS]]);
 
 const NONE: readonly ValueOverlay[] = [];
 
@@ -96,13 +123,14 @@ export function overlayOutline(overlay: ValueOverlay): OverlayOutline | null {
   return overlay.outline === undefined ? DEFAULT_OVERLAY_OUTLINE : overlay.outline;
 }
 
-/** 叠加项的徽标：不写时是默认的圆，中间是名称的第一个字；null 是不画 */
+/** 叠加项的徽标：登记了才画 */
 export function overlayBadge(overlay: ValueOverlay): OverlayBadge | null {
-  if (overlay.badge !== undefined) {
-    return overlay.badge;
-  }
-  const [first] = overlay.label;
-  return { shape: 'circle', color: OVERLAY_COLOR, ...(first === undefined ? {} : { text: first }) };
+  return overlay.badge ?? null;
+}
+
+/** 描边下面衬不衬白线：不写时衬 */
+export function overlayCasing(overlay: ValueOverlay): boolean {
+  return overlay.casing ?? true;
 }
 
 /** 两个部分能调的字段：描边是面的描边方式、颜色、宽度，徽标只有颜色（带字时形状固定，免得字放歪） */
@@ -205,9 +233,9 @@ const NO_LAYERS: ResourceStyleLayers = { parts: [], images: {} };
 
 /**
  * 叠加项的图层（从下到上），接在资源自己的图层后面，过滤是命中的条件：
- * 描边宽度大于 0 时是白色实线的衬底和描边两层，都内收（MVT 的外环顺时针，正偏移朝内），不压到相邻的图斑，
- * 线型是常量、实线不设（ADR 0046）；徽标是一个 symbol 图层，SDF 形状（ADR 0159）和字都不参与碰撞，不挤掉标注，
- * 和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
+ * 描边宽度大于 0 时是白色实线的衬底（登记了 casing: false 时没有）和描边，都内收（MVT 的外环顺时针，正偏移朝内），
+ * 不压到相邻的图斑，线型是常量、实线不设（ADR 0046）；登记了徽标时是一个 symbol 图层，SDF 形状（ADR 0159）和字都
+ * 不参与碰撞，不挤掉标注，和资源的标注同在不可达极点时会叠在一起（标注打开时上移还没做）。只叠在面上：点、线为空
  */
 export function overlayLayers(
   geometry: ResourceGeometry,
@@ -223,31 +251,32 @@ export function overlayLayers(
   const parts: ResourceLayerPart[] = [];
   const width = outline?.geometry === 'fill' ? outlinePixels(outline) : 0;
   if (outline?.geometry === 'fill' && width > 0) {
+    const cased = overlayCasing(overlay);
     const casing = width + CASING_EXTRA;
-    // 描边和衬底同一条中线：衬底从图斑边上往里画满 casing，描边居中，两边各露出 1 像素
-    const offset = casing / 2;
+    // 描边和衬底同一条中线：衬底从图斑边上往里画满 casing，描边居中，两边各露出 1 像素；不衬时描边贴着图斑边往里画
+    const offset = (cased ? casing : width) / 2;
     const { dasharray } = LINE_DASHES[outline.outlineDash];
-    parts.push(
-      {
+    if (cased) {
+      parts.push({
         suffix: overlaySuffix(overlay.id, 'casing'),
         type: 'line',
         layout: {},
         paint: { 'line-color': OVERLAY_CASING_COLOR, 'line-width': casing, 'line-offset': offset },
         filter
+      });
+    }
+    parts.push({
+      suffix: overlaySuffix(overlay.id, 'outline'),
+      type: 'line',
+      layout: {},
+      paint: {
+        'line-color': outline.outlineColor,
+        'line-width': width,
+        'line-offset': offset,
+        ...(dasharray ? { 'line-dasharray': [...dasharray] } : {})
       },
-      {
-        suffix: overlaySuffix(overlay.id, 'outline'),
-        type: 'line',
-        layout: {},
-        paint: {
-          'line-color': outline.outlineColor,
-          'line-width': width,
-          'line-offset': offset,
-          ...(dasharray ? { 'line-dasharray': [...dasharray] } : {})
-        },
-        filter
-      }
-    );
+      filter
+    });
   }
   if (badge?.geometry !== 'circle') {
     return { parts, images: {} };
