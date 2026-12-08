@@ -8,7 +8,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { h, render, type VNode } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { Role } from '@/shared/auth/roles';
-import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { RouteName } from '@/shared/router/route-names';
@@ -320,8 +319,7 @@ async function settle() {
 async function mountAt(
   query: Record<string, string> = {},
   seed?: (backend: MockBackend) => void,
-  width = 1200,
-  beforeMount?: () => void
+  width = 1200
 ) {
   const resize = stubBodyWidth(width);
   const backend = createBackend();
@@ -332,7 +330,6 @@ async function mountAt(
     token: createTestJwtExpiringAt(Date.now() + 3600000),
     user: { loginName: 'admin', role: Role.admin }
   });
-  beforeMount?.();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
   vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
@@ -1121,55 +1118,5 @@ describe('字典项管理', () => {
     expect(router.currentRoute.value.name).toBe(RouteName.login);
     expect(push).toHaveBeenCalledTimes(1);
     expect(replace).not.toHaveBeenCalled();
-  });
-
-  it('从资源管理跳入时在标题右侧显示「返回查询配置」，切字典保留、点击返回带恢复标记；直接进入或切到他页不显示', async () => {
-    const sampleContext = {
-      list: {
-        directoryId: 'topic-1-1',
-        filterForm: { name: '记录', year: '2024' },
-        appliedFilters: { name: '记录', year: '2024' },
-        pageNum: 2,
-        pageSize: 10,
-        total: 11
-      },
-      target: { id: 'row-21', name: '耕地后备资源记录21', year: 2024 }
-    };
-
-    // 直接进入：不展示返回查询配置
-    const direct = await mountAt({}, seedLand);
-    expect(button(document, '返回查询配置')).toBeUndefined();
-    direct.wrapper.unmount();
-
-    // 从查询配置跳入：展示返回查询配置，切换字典仍保留，点击返回跳转资源管理并保留 pendingRestore
-    const fromConfig = await mountAt({}, seedLand, 1200, () => {
-      useResourceReturnStore().save(sampleContext);
-    });
-    const returnStore = useResourceReturnStore();
-    expect(button(document, '返回查询配置')).toBeDefined();
-    required(treeNode('权属性质')?.querySelector<HTMLElement>('.el-tree-node__content'), '权属性质').click();
-    await settle();
-    expect(button(document, '返回查询配置')).toBeDefined();
-
-    await click(document, '返回查询配置');
-    await settle();
-    expect(fromConfig.router.currentRoute.value.name).toBe(RouteName.resourceManagement);
-    expect(returnStore.pendingRestore).toBe(true);
-    expect(returnStore.consumeRestore()).toEqual(sampleContext);
-    expect(returnStore.context).toBeNull();
-    fromConfig.wrapper.unmount();
-
-    // 未点返回而切到其他页面：清空来源上下文，避免再次进入残留按钮
-    const abandoned = await mountAt({}, seedLand, 1200, () => {
-      useResourceReturnStore().save(sampleContext);
-    });
-    const abandonedStore = useResourceReturnStore();
-    await abandoned.router.push({ name: RouteName.fileManagement });
-    await settle();
-    expect(abandonedStore.context).toBeNull();
-    expect(abandonedStore.pendingRestore).toBe(false);
-    await abandoned.router.push({ name: RouteName.systemManagementDictionaries });
-    await settle();
-    expect(button(document, '返回查询配置')).toBeUndefined();
   });
 });

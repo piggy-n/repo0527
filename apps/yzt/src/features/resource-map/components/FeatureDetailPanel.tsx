@@ -2,7 +2,7 @@ import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import { ElIcon, ElTooltip } from 'element-plus';
-import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
+import { computed, defineComponent, Fragment, type PropType, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
@@ -142,24 +142,16 @@ export const FeatureDetailPanel = defineComponent({
     };
     const detailLoading = useDelayedFlag(() => props.pick.detail.value?.kind === 'loading');
     const relatedLoading = useDelayedFlag(() => props.related?.status.value?.kind === 'loading');
-    // 没有值的字段默认收起；展开后换了要素仍展开，面板关闭时恢复
-    const showEmpty = ref(false);
-
     // 挂接的汇总插在登记的字段后面；失败时值写"-"，字段下面一条出错的提示，可以重试
     const renderRows = (code: string, properties: Readonly<FeatureRecord>) => {
       const spec = props.specOf(code);
       const status = props.related?.status.value ?? null;
       const related = spec?.related && status ? relatedRows(spec.related, properties, status) : [];
-      const { filled, empty } = featureRows(code, properties, spec, related);
-      let summary = '';
-      if (!showEmpty.value) {
-        summary = filled.length > 0 ? `另有 ${empty.length} 个字段没有值` : `${empty.length} 个字段都没有值`;
-      }
-      const shown = showEmpty.value ? [...filled, ...empty] : filled;
+      const rows = featureRows(code, properties, spec, related);
       return (
         <>
           <dl key="rows" class={styles.rows}>
-            {shown.map(row => renderRow(row, relatedLoading.value))}
+            {rows.map(row => renderRow(row, relatedLoading.value))}
           </dl>
           {status?.kind === 'failed' && related.length > 0 && (
             <PanelNotice
@@ -169,19 +161,6 @@ export const FeatureDetailPanel = defineComponent({
               action="重试"
               onAction={() => props.related?.retry()}
             />
-          )}
-          {empty.length > 0 && (
-            <div key="empties" class={styles.empties}>
-              <span>{summary}</span>
-              <button
-                type="button"
-                class={styles.link}
-                aria-expanded={showEmpty.value}
-                onClick={() => (showEmpty.value = !showEmpty.value)}
-              >
-                {showEmpty.value ? '收起没有值的字段' : '显示'}
-              </button>
-            </div>
           )}
         </>
       );

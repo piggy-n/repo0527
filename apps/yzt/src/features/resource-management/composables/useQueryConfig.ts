@@ -5,6 +5,7 @@ import { ApiError } from '@/shared/http/errors';
 import type { ResourceFieldConfig, ResourceRecord } from '../api';
 import {
   useBindFieldDictionaryMutation,
+  useFieldImportantMutation,
   useFieldNameMutation,
   useFieldStatusMutation,
   useResourceConfigQuery
@@ -19,7 +20,7 @@ export interface ConfigTarget {
   year: number | null;
 }
 
-/** 表格的一行：控件类型、启停、关联字典均来自后端 /layer/config */
+/** 表格的一行：控件类型、启停、重要字段、关联字典均来自后端 /layer/config */
 export interface QueryConfigRow {
   attrId: string;
   code: string;
@@ -27,10 +28,12 @@ export interface QueryConfigRow {
   fieldType: string;
   control: QueryControl;
   enabled: boolean;
+  important: boolean;
   dictionaryId: string | null;
   dictionaryName: string | null;
   savingName: boolean;
   savingStatus: boolean;
+  savingImportant: boolean;
 }
 
 // 进行中的单字段改名操作：保存中马上显示新名称，用 Symbol 隔离旧会话的晚到结果
@@ -42,22 +45,25 @@ interface PendingName {
 
 /**
  * 资源的查询配置：每行即时生效。控件类型由后端只读返回（关联字典后变为 SELECT，取消关联恢复原控件）；
- * 字段启停、关联字典、字段名称和属性规范导入均直连后端，不渲染、不提示。
+ * 字段启停、重要字段、关联字典、字段名称和属性规范导入均直连后端，不渲染、不提示。
  * 交互见 docs/modules/dictionary.md 与 docs/modules/resource-management.md
  */
-export function useQueryConfig(initialTarget?: ConfigTarget) {
+export function useQueryConfig() {
   const session = useSessionStore();
   const sessionGuard = useSessionGuard();
   const nameMutation = useFieldNameMutation();
   const statusMutation = useFieldStatusMutation();
+  const importantMutation = useFieldImportantMutation();
   const bindMutation = useBindFieldDictionaryMutation();
-  const target = shallowRef<ConfigTarget | null>(initialTarget ? { ...initialTarget } : null);
+  const target = shallowRef<ConfigTarget | null>(null);
   // 正在关联字典的字段 attrId
   const linking = shallowRef<string | null>(null);
   const linkPending = ref(false);
   const linkError = ref('');
   // 按 attrId 记录进行中的启停操作，同 ID 防重复、不同 ID 可并发，用 Symbol 隔离旧会话的晚到结果（避免 reactive Map 包装对象）
   const statusOps = reactive(new Map<string, symbol>());
+  // 重要字段的开关同上，和启停分开记，同一行两个开关互不挡
+  const importantOps = reactive(new Map<string, symbol>());
   // 按 attrId 记录进行中的改名操作（离开了还在发送的，结果照样记到原来的资源上）
   const nameOps = shallowRef<ReadonlyMap<string, PendingName>>(new Map());
   let disposed = false;
@@ -86,7 +92,12 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
   );
   const importer = useResourceImport(
     importTarget,
-    () => !savingNames.value && !linkPending.value && statusOps.size === 0 && !query.isError.value
+    () =>
+      !savingNames.value &&
+      !linkPending.value &&
+      statusOps.size === 0 &&
+      importantOps.size === 0 &&
+      !query.isError.value
   );
 
   const rows = computed<QueryConfigRow[]>(() => {
@@ -106,10 +117,12 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
         fieldType: field.fieldType,
         control: field.control,
         enabled: field.enabled,
+        important: field.important,
         dictionaryId: field.dictionaryId,
         dictionaryName: field.dictionaryName,
         savingName,
-        savingStatus: statusOps.has(field.attrId)
+        savingStatus: statusOps.has(field.attrId),
+        savingImportant: importantOps.has(field.attrId)
       };
     });
   });
@@ -131,6 +144,7 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
       linkPending.value = false;
       linkError.value = '';
       statusOps.clear();
+      importantOps.clear();
       nameOps.value = new Map();
     },
     { flush: 'sync' }
@@ -184,6 +198,33 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     } finally {
       if (statusOps.get(attrId) === operation) {
         statusOps.delete(attrId);
+      }
+    }
+  }
+
+  /** 切换重要字段：同启停，按 attrId 防重复，不同字段可并发；失败返回错误文案，其余返回 null */
+  async function toggleImportant(attrId: string): Promise<string | null> {
+    const layerId = target.value?.id;
+    const row = rows.value.find(item => item.attrId === attrId);
+    if (!layerId || !row || disposed || importer.pending.value || query.isError.value || importantOps.has(attrId)) {
+      return null;
+    }
+    const token = sessionGuard.capture();
+    const operation = Symbol('field-important');
+    importantOps.set(attrId, operation);
+    try {
+      await importantMutation.mutateAsync({ layerId, attrId, important: !row.important, token });
+      return null;
+    } catch (cause) {
+      if (disposed || !sessionGuard.isCurrent(token)) {
+        return null;
+      }
+      const label = row.name || row.code;
+      const reason = cause instanceof ApiError ? cause.message : '请重试';
+      return `「${label}」重要字段修改失败：${reason}`;
+    } finally {
+      if (importantOps.get(attrId) === operation) {
+        importantOps.delete(attrId);
       }
     }
   }
@@ -308,6 +349,7 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     close,
     allowLeave,
     toggleEnabled,
+    toggleImportant,
     startLink,
     cancelLink,
     finishLink,

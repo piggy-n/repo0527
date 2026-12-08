@@ -64,6 +64,7 @@ async function mountPanel() {
     fail: false,
     writes: 0,
     nameWrites: [] as { attrId: string | null; name: string | null }[],
+    importantWrites: [] as { attrId: unknown; status: unknown }[],
     treeReads: 0
   };
   const dictNames = new Map([
@@ -80,6 +81,18 @@ async function mountPanel() {
       const target = configs.find(item => item.attrId === form.get('attrId'));
       if (target) {
         target.enable = form.get('status') ?? target.enable;
+      }
+      return HttpResponse.json({ code: 200, data: null });
+    }),
+    mock.post('/backend/resource-management/layer/config/important-status', async ({ request }) => {
+      const form = await request.formData();
+      state.importantWrites.push({ attrId: form.get('attrId'), status: form.get('status') });
+      if (state.fail) {
+        return HttpResponse.json({ code: 500, msg: '重要字段修改失败' });
+      }
+      const target = configs.find(item => item.attrId === form.get('attrId'));
+      if (target) {
+        target.enableImportant = form.get('status') === 'true' ? 'true' : 'false';
       }
       return HttpResponse.json({ code: 200, data: null });
     }),
@@ -160,16 +173,13 @@ async function mountPanel() {
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
   clients.push(client);
-  const configured: (string | null)[] = [];
   let owner!: ReturnType<typeof useQueryConfig>;
   mount(
     defineComponent(() => {
       owner = useQueryConfig();
       return () => (
         <>
-          {owner.target.value && (
-            <QueryConfigPanel owner={owner} onConfigureDictionary={id => configured.push(id)} />
-          )}
+          {owner.target.value && <QueryConfigPanel owner={owner} />}
           <DictionaryPickDialog owner={owner} />
         </>
       );
@@ -178,7 +188,7 @@ async function mountPanel() {
   );
   owner.open(resourceRow({ id: 'layer-1', name: '地类图斑' }));
   await vi.waitFor(() => expect(rows()).toHaveLength(4));
-  return { owner, configured, state, configs };
+  return { owner, state, configs };
 }
 
 function rows(root: ParentNode = document.querySelector('[data-query-config]') ?? document) {
@@ -198,6 +208,9 @@ async function click(root: ParentNode | null | undefined, name: string) {
   required(button(root, name), `按钮${name}`).click();
   await flushPromises();
 }
+
+const switchOf = (row: number, name: string) =>
+  required(tableRow(row).querySelector<HTMLElement>(`[role="switch"][aria-label$="${name}"]`), `${name}的开关`);
 
 const headerButtons = () =>
   [...document.querySelectorAll('[data-query-config] header button')].map(item => item.textContent?.trim());
@@ -220,9 +233,9 @@ const controlsDisabled = () => [
   button(document, '返回')?.disabled,
   button(document, '导入')?.disabled,
   tableRow(1).querySelector<HTMLButtonElement>('button[aria-label$="的名称"]')?.disabled,
-  tableRow(1).querySelector<HTMLInputElement>('[role="switch"]')?.disabled,
-  tableRow(1).querySelector<HTMLButtonElement>('button[aria-label$="关联字典"]')?.disabled,
-  button(tableRow(1), '配置字典项')?.disabled
+  tableRow(1).querySelector<HTMLInputElement>('[role="switch"][aria-label$="启用"]')?.disabled,
+  tableRow(1).querySelector<HTMLInputElement>('[role="switch"][aria-label$="重要字段"]')?.disabled,
+  tableRow(1).querySelector<HTMLButtonElement>('button[aria-label$="关联字典"]')?.disabled
 ];
 
 async function press(input: HTMLInputElement, key: string) {
@@ -231,8 +244,8 @@ async function press(input: HTMLInputElement, key: string) {
 }
 
 describe('查询配置面板', () => {
-  it('控件类型为只读展示（无下拉），不打开弹窗时不请求字典树；开关走后端接口更新状态', async () => {
-    const { configured, state } = await mountPanel();
+  it('控件类型为只读展示（无下拉），不打开弹窗时不请求字典树；启用、重要字段的开关走后端接口；没有操作列', async () => {
+    const { state } = await mountPanel();
     const panel = document.querySelector('[data-query-config]');
 
     expect(panel?.querySelector('h2')?.textContent).toBe('地类图斑');
@@ -240,24 +253,46 @@ describe('查询配置面板', () => {
     expect(state.treeReads).toBe(0);
     expect(panel?.querySelectorAll('.el-table__body .el-select')).toHaveLength(0);
     expect(rows()).toEqual([
-      ['-', 'BSM', 'Long', '输入框', '', '未关联', '配置字典项'],
-      ['图斑名称', 'TBMC', 'String', '输入框', '', '未关联', '配置字典项'],
-      ['占地面积', 'ZDMJ', 'Double', '面积型', '', '未关联', '配置字典项'],
-      ['更新时间', 'GXSJ', 'Date', '日期型', '', '未关联', '配置字典项']
+      ['-', 'BSM', 'Long', '输入框', '', '', '未关联'],
+      ['图斑名称', 'TBMC', 'String', '输入框', '', '', '未关联'],
+      ['占地面积', 'ZDMJ', 'Double', '面积型', '', '', '未关联'],
+      ['更新时间', 'GXSJ', 'Date', '日期型', '', '', '未关联']
     ]);
+    expect([...document.querySelectorAll('[data-query-config] th')].map(cell => cell.textContent?.trim())).toEqual([
+      '字段名称',
+      '字段代码',
+      '字段类型',
+      '控件类型',
+      '启用状态',
+      '重要字段',
+      '关联字典'
+    ]);
+    expect(switchOf(0, '重要字段').getAttribute('aria-checked')).toBe('false');
+    expect(switchOf(1, '重要字段').getAttribute('aria-checked')).toBe('true');
 
-    required(tableRow(0).querySelector<HTMLElement>('.el-switch'), 'BSM 的开关').click();
-    await vi.waitFor(() =>
-      expect(tableRow(0).querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false')
-    );
+    required(switchOf(0, '启用').closest<HTMLElement>('.el-switch'), 'BSM 的启用开关').click();
+    await vi.waitFor(() => expect(switchOf(0, '启用').getAttribute('aria-checked')).toBe('false'));
+    expect(switchOf(0, '重要字段').getAttribute('aria-checked')).toBe('false');
 
-    await click(tableRow(1), '配置字典项');
-    expect(configured).toEqual([null]);
+    required(switchOf(0, '重要字段').closest<HTMLElement>('.el-switch'), 'BSM 的重要字段开关').click();
+    await vi.waitFor(() => expect(switchOf(0, '重要字段').getAttribute('aria-checked')).toBe('true'));
+    expect(state.importantWrites).toEqual([{ attrId: 'attr-1', status: 'true' }]);
+    expect(button(document, '配置字典项')).toBeUndefined();
+  });
+
+  it('重要字段修改失败：提示原因，开关回到原来的', async () => {
+    const { state } = await mountPanel();
+    const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
+    state.fail = true;
+    required(switchOf(1, '重要字段').closest<HTMLElement>('.el-switch'), '图斑名称的重要字段开关').click();
+
+    await vi.waitFor(() => expect(error).toHaveBeenCalledWith('「图斑名称」重要字段修改失败：重要字段修改失败'));
+    expect(switchOf(1, '重要字段').getAttribute('aria-checked')).toBe('true');
   });
 
   it('关联弹窗按需加载字典树与字典项预览；确定关联后变为选择框，已关联行（含选择框）均可解除关联', async () => {
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
-    const { configured, state } = await mountPanel();
+    const { state } = await mountPanel();
 
     await click(document, '图斑名称关联字典');
     await vi.waitFor(() => expect(openDialog()?.querySelectorAll('.el-radio')).toHaveLength(2));
@@ -280,9 +315,7 @@ describe('查询配置面板', () => {
     await click(dialog, '确定关联');
 
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
-    await vi.waitFor(() => expect(rows()[1]?.slice(3, 6)).toEqual(['选择框', '', '地类编码']));
-    await click(tableRow(1), '配置字典项');
-    expect(configured).toEqual(['dict-1']);
+    await vi.waitFor(() => expect(rows()[1]?.slice(3, 7)).toEqual(['选择框', '', '', '地类编码']));
 
     // 已关联字段（包括选择框）打开弹窗有「解除关联」按钮，点击后恢复输入框与未关联
     await click(document, '图斑名称关联字典');
@@ -290,7 +323,7 @@ describe('查询配置面板', () => {
     expect(openDialog()?.querySelector('.el-radio.is-checked')?.textContent?.trim()).toBe('地类编码');
     await click(openDialog(), '解除关联');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
-    await vi.waitFor(() => expect(rows()[1]?.slice(3, 6)).toEqual(['输入框', '', '未关联']));
+    await vi.waitFor(() => expect(rows()[1]?.slice(3, 7)).toEqual(['输入框', '', '', '未关联']));
   });
 
   it('改名：回车提交、焦点回到编辑按钮；保存中按钮转圈、导入不能点；Esc 不提交；点到别处也提交', async () => {
@@ -347,7 +380,7 @@ describe('查询配置面板', () => {
     expect(button(document, '编辑图斑名称的名称')).toBeDefined();
   });
 
-  it('导入紧跟属性结构描述表标题：上传中返回、改名、开关、关联、配置字典项都不能点，成功后显示结果并重读配置', async () => {
+  it('导入紧跟属性结构描述表标题：上传中返回、改名、两个开关、关联都不能点，成功后显示结果并重读配置', async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => {
       release = resolve;

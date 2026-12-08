@@ -5,7 +5,8 @@ import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
-  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, setResourceFieldStatus, setResourceStatus,
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, setResourceFieldImportant, setResourceFieldStatus,
+  setResourceStatus,
   updateResourceFieldName
 } from './api';
 import {
@@ -72,18 +73,26 @@ describe('资源查询配置接口', () => {
     const fields = await fetchResourceConfig('layer-1');
 
     expect(received).toEqual(['layer-1']);
-    expect(fields.map(({ attrId, control, enabled, dictionaryId, dictionaryName }) => ({
+    expect(fields.map(({ attrId, control, enabled, important, dictionaryId, dictionaryName }) => ({
       attrId,
       control,
       enabled,
+      important,
       dictionaryId,
       dictionaryName
     }))).toEqual([
-      { attrId: 'attr-1', control: 'INPUT', enabled: true, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-2', control: 'INPUT', enabled: false, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-3', control: 'DATE', enabled: true, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-4', control: 'AREA', enabled: false, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-5', control: 'SELECT', enabled: true, dictionaryId: 'dict-1', dictionaryName: '地类编码' }
+      { attrId: 'attr-1', control: 'INPUT', enabled: true, important: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-2', control: 'INPUT', enabled: false, important: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-3', control: 'DATE', enabled: true, important: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-4', control: 'AREA', enabled: false, important: true, dictionaryId: null, dictionaryName: null },
+      {
+        attrId: 'attr-5',
+        control: 'SELECT',
+        enabled: true,
+        important: true,
+        dictionaryId: 'dict-1',
+        dictionaryName: '地类编码'
+      }
     ]);
   });
 
@@ -132,6 +141,25 @@ describe('资源查询配置接口', () => {
     expect(bindWrites).toEqual([
       { attrId: 'attr-1', dict: 'dict-1', body: '' },
       { attrId: 'attr-1', dict: '', body: '' }
+    ]);
+  });
+
+  it('important-status 用 form-data 发送 attrId 和字符串 status', async () => {
+    const writes: unknown[] = [];
+    server.use(
+      mock.post('/backend/resource-management/layer/config/important-status', async ({ request }) => {
+        const form = await request.formData();
+        writes.push({ attrId: form.get('attrId'), status: form.get('status') });
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+
+    await setResourceFieldImportant('attr-1', true);
+    await setResourceFieldImportant('attr-1', false);
+
+    expect(writes).toEqual([
+      { attrId: 'attr-1', status: 'true' },
+      { attrId: 'attr-1', status: 'false' }
     ]);
   });
 

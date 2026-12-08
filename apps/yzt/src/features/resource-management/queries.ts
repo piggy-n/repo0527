@@ -25,6 +25,7 @@ import {
   type ResourcePageParams,
   renameResource,
   sortDirectoryResources,
+  setResourceFieldImportant,
   setResourceFieldStatus,
   setResourceStatus,
   type TransferDirectory,
@@ -275,6 +276,34 @@ export function useFieldStatusMutation() {
       queryClient.setQueryData<ResourceFieldConfig[]>(
         resourceManagementKeys.config(layerId),
         fields => fields?.map(field => (field.attrId === attrId ? { ...field, enabled } : field))
+      );
+    }
+  });
+}
+
+interface FieldImportantSubmission {
+  layerId: string;
+  attrId: string;
+  important: boolean;
+  token: string | undefined;
+}
+
+/** 设为或取消重要字段，不同字段可并发；成功后原地更新该行缓存，同启停 */
+export function useFieldImportantMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, important, token }: FieldImportantSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return setResourceFieldImportant(attrId, important);
+    },
+    onSuccess: (_data, { layerId, attrId, important, token }) => {
+      if (!sessionGuard.isCurrent(token)) {
+        return;
+      }
+      queryClient.setQueryData<ResourceFieldConfig[]>(
+        resourceManagementKeys.config(layerId),
+        fields => fields?.map(field => (field.attrId === attrId ? { ...field, important } : field))
       );
     }
   });

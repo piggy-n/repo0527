@@ -48,8 +48,9 @@ interface Backend {
   fieldNames: { contentType: string | undefined; attrId: string | null; name: string | null }[];
   holdFieldName?: Promise<void>;
   renamed: Map<string, string | null>;
-  // 查询配置：字段启停和关联字典收到的请求
+  // 查询配置：字段启停、重要字段和关联字典收到的请求
   fieldStatuses: { contentType: string | undefined; attrId: string | null; status: string | null }[];
+  fieldImportants: { contentType: string | undefined; attrId: string | null; status: string | null }[];
   fieldBinds: { attrId: string | null; dict: string | null }[];
   failDictionaryTree: boolean;
   // 目录设置里的资源：排序（目录 ID 和收到的正文）、改名（编码和名称）
@@ -81,9 +82,10 @@ const test = base.extend<{ resourceBackend: Backend }>({
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], counts: [], imports: [], dictImports: [], detailYear: 2025, imported: false,
       empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], fieldNames: [], renamed: new Map(),
-      fieldStatuses: [], fieldBinds: [], failDictionaryTree: false, resourceSorts: [], resourceRenames: [] };
+      fieldStatuses: [], fieldImportants: [], fieldBinds: [], failDictionaryTree: false, resourceSorts: [], resourceRenames: [] };
     const enabled = new Map<string, string>();
     const fieldEnabled = new Map<string, string>();
+    const fieldImportant = new Map<string, string>();
     const fieldDicts = new Map<string, string>();
     const dictCategories: DictNode[] = [];
     const dictItems: DictItemRecord[] = [];
@@ -334,6 +336,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
             property: null,
             year: backend.detailYear,
             enable: fieldEnabled.get(attrId) ?? 'true',
+            enableImportant: fieldImportant.get(attrId) ?? (index === 1 ? 'true' : null),
             dict,
             control: dict ? 'SELECT' : baseControl,
             dictName: dict ? findDictName(dict) : null
@@ -347,6 +350,18 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         if (!fail && attrId && status) {
           fieldEnabled.set(attrId, status);
+        }
+        data = null;
+      } else if (endpoint === '/resource-management/layer/config/important-status' && request.method() === 'POST') {
+        // multipart 的正文只按名字取两个文本字段
+        const body = request.postData() ?? '';
+        const part = (name: string) => new RegExp(`name="${name}"\r\n\r\n([^\r]*)`).exec(body)?.[1] ?? null;
+        const attrId = part('attrId');
+        const status = part('status');
+        backend.fieldImportants.push({ contentType: request.headers()['content-type'], attrId, status });
+        fail = backend.failWrite;
+        if (!fail && attrId && status) {
+          fieldImportant.set(attrId, status);
         }
         data = null;
       } else if (endpoint === '/resource-management/layer/config/bind-dict' && request.method() === 'POST') {
@@ -1216,13 +1231,15 @@ test('查询配置每行即时生效：头部只有返回；控件只读展示�
   await expect(panel.locator('.el-table__row').nth(2).locator('td').nth(3)).toHaveText('日期型');
   await expect(panel.locator('.el-table__row').nth(3).locator('td').nth(3)).toHaveText('面积型');
   const firstRow = panel.locator('.el-table__row').first();
-  const firstSwitch = firstRow.getByRole('switch');
+  const firstSwitch = firstRow.getByRole('switch', { name: 'FIELD_0启用', exact: true });
+  const firstImportant = firstRow.getByRole('switch', { name: 'FIELD_0重要字段', exact: true });
   await expect(firstRow.locator('td').nth(1)).toHaveCSS('transition-property', 'none');
   await expect(firstSwitch).toBeChecked();
   const configReadsBefore = resourceBackend.reads.filter(path => path === '/resource-management/layer/config').length;
-  await firstRow.locator('.el-switch').hover();
-  await firstRow.locator('.el-switch').click();
+  await firstRow.locator('.el-switch').first().hover();
+  await firstRow.locator('.el-switch').first().click();
   await expect(firstSwitch).not.toBeChecked();
+  await expect(firstImportant).not.toBeChecked();
   await expect(firstRow.locator('td').nth(1)).toHaveText('FIELD_0');
   expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/config')).toHaveLength(
     configReadsBefore
@@ -1231,6 +1248,23 @@ test('查询配置每行即时生效：头部只有返回；控件只读展示�
   await expect(firstRow.locator('td').nth(1)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   expect(resourceBackend.fieldStatuses.at(-1)).toMatchObject({ attrId: 'row-0-attr-0', status: 'false' });
   expect(resourceBackend.fieldStatuses.at(-1)?.contentType).toMatch(/^application\/x-www-form-urlencoded/);
+  // 重要字段：第二个开关，表头里有"重要字段"，没有"操作"列
+  await expect(panel.locator('.el-table__header th')).toHaveText([
+    '字段名称',
+    '字段代码',
+    '字段类型',
+    '控件类型',
+    '启用状态',
+    '重要字段',
+    '关联字典'
+  ]);
+  await expect(panel.locator('.el-table__row').nth(1).getByRole('switch', { name: '属性名称1重要字段', exact: true })).toBeChecked();
+  await firstRow.locator('.el-switch').nth(1).click();
+  await expect(firstImportant).toBeChecked();
+  await expect(firstSwitch).not.toBeChecked();
+  expect(resourceBackend.fieldImportants.at(-1)).toMatchObject({ attrId: 'row-0-attr-0', status: 'true' });
+  expect(resourceBackend.fieldImportants.at(-1)?.contentType).toMatch(/^multipart\/form-data; boundary=/);
+  await expect(panel.getByRole('button', { name: '配置字典项', exact: true })).toHaveCount(0);
   // 没有草稿：切目录直接走，回来再打开仍是改过的
   await page.locator('.el-tree').getByText('水资源', { exact: true }).click();
   await expect(page.locator('h2').filter({ hasText: '水资源' })).toBeVisible();
@@ -1377,7 +1411,8 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
     await expect(upload).toBeDisabled();
     // 导入中行里都不能动
     await expect(panel.getByRole('button', { name: '编辑属性名称1的名称', exact: true })).toBeDisabled();
-    await expect(panel.locator('.el-table__row').first().getByRole('switch')).toBeDisabled();
+    await expect(panel.locator('.el-table__row').first().getByRole('switch', { name: /启用$/ })).toBeDisabled();
+    await expect(panel.locator('.el-table__row').first().getByRole('switch', { name: /重要字段$/ })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '属性名称1关联字典', exact: true })).toBeDisabled();
     await expect(panel.getByRole('button', { name: '返回', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: '设置土地资源', exact: true, includeHidden: true })).toBeDisabled();
@@ -1570,7 +1605,7 @@ test('查询配置多尺寸布局：头部只有返回，导入紧跟标题，�
   }
 });
 
-test('字典项管理与查询配置：新增字典和三级字典项，关联与解除关联字典，配置字典项回到选中的字典', async ({
+test('字典项管理与查询配置：新增字典和三级字典项，关联与解除关联字典', async ({
   page,
   resourceBackend
 }, testInfo) => {
@@ -1700,8 +1735,6 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await expect(page.locator('.el-tree')).toBeVisible();
   await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
 
-  // 直接进入字典项管理时没有「返回查询配置」按钮
-  await expect(page.getByRole('button', { name: '返回查询配置', exact: true })).toHaveCount(0);
 
   await page.getByRole('link', { name: '资源管理', exact: true }).click();
   // 选中第三级目录、筛选、调整分页并翻到第 2 页后再进查询配置，验证从字典项管理返回时上下文完整保留
@@ -1750,37 +1783,6 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
   await expect(targetRow.locator('td').nth(3)).toHaveText('输入框');
   await expect(targetRow.locator('.el-tag')).toHaveText('未关联');
 
-  // 重新关联后再点「配置字典项」，带 dict 进入字典项管理并展示「返回查询配置」按钮
-  await targetRow.getByRole('button', { name: '属性名称1关联字典', exact: true }).click();
-  await pick.getByText('地类编码', { exact: true }).click();
-  await pick.getByRole('button', { name: '确定关联', exact: true }).click();
-  await expect(pick).toBeHidden();
-  await expect(targetRow).toContainText('地类编码');
-
-  await targetRow.getByRole('button', { name: '配置字典项', exact: true }).click();
-  await expect(page).toHaveURL(/\/system-management\/dictionary\?dict=dict-2$/);
-  await expect(page.getByRole('heading', { name: '地类编码', exact: true })).toBeVisible();
-  await expect(page.locator('.el-table__row')).toHaveCount(8);
-  const backToConfig = page.getByRole('button', { name: '返回查询配置', exact: true });
-  await expect(backToConfig).toBeVisible();
-  await settleAnimations(page);
-  await page.screenshot({ path: testInfo.outputPath('dictionary-with-return.png') });
-
-  // 点击「返回查询配置」回到原资源的查询配置页，目录树高亮与列表上下文（筛选、分页）完整保留
-  await backToConfig.click();
-  await expect(page).toHaveURL(/\/resource-management$/);
-  await expect(panel.locator('header')).toContainText('耕地后备资源记录21');
-  await expect(panel.locator('header')).toContainText('2024 · 查询配置');
-  await expect(page.locator('.el-tree-node.is-current > .el-tree-node__content')).toHaveText('耕地后备资源');
-  await expect(targetRow.locator('td').nth(3)).toHaveText('选择框');
-  await expect(targetRow).toContainText('地类编码');
-
-  await panel.getByRole('button', { name: '返回', exact: true }).click();
-  await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
-  await expect(page.getByText('主题库 / 耕地保护区', { exact: true })).toBeVisible();
-  await expect(page.getByPlaceholder('请输入资源名称')).toHaveValue('记录');
-  await expect(page.locator('.el-pager .is-active')).toHaveText('2');
-  await expect(page.locator('.el-table__row').first()).toContainText('耕地后备资源记录21');
 });
 
 test('字典项管理：分类行尾的导入直接选 Excel 上传（原生 multipart、带分类 ID），导入中转圈，成功后树里出现导入的字典', async ({

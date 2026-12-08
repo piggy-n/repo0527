@@ -146,16 +146,6 @@
   color: var(--color-text-placeholder);
 }
 
-.empties {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-compact);
-  color: var(--color-text-secondary);
-}
-
 // 虚拟滚动的容器：最多显示 10 行，再多在里面滚动
 .scroller {
   flex-shrink: 0;
