@@ -303,11 +303,18 @@ export function overlayFieldOf(code: string, property: string): string | null {
   return field?.id ?? null;
 }
 
-// 过滤把叠加项命中的取值都滤掉了：这个字段有条件，命中的取值一个都没勾
+// 过滤把叠加项命中的取值都滤掉了：这个字段有条件，命中的取值一个都没勾。多值字段的取值不互斥，勾了别的取值的要素也可能命中，
+// 一个都没勾时才算
 function overlayExcluded(code: string, overlay: ValueOverlay, filter: FeatureFilter): boolean {
   const field = overlayFieldOf(code, overlay.property);
   const kept = field === null ? undefined : filter[field];
-  return kept !== undefined && !overlay.values.some(value => kept.includes(value));
+  if (kept === undefined) {
+    return false;
+  }
+  if (field !== null && registeredFieldOf(code, field)?.separator !== undefined) {
+    return kept.length === 0;
+  }
+  return !overlay.values.some(value => kept.includes(value));
 }
 
 /** 资源下面的叠加项（value-overlays.ts）：只有画得出来的：面是描边、徽标，点是改色、小标；线没有。和样式方式、专题无关 */
