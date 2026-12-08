@@ -393,6 +393,27 @@ describe('useIndustryStatsQuery', () => {
     expect(stats.isPlaceholderData.value).toBe(false);
   });
 
+  it('上一个区划失败了（显示着失败）再换区划：不拿更早成功的区划占位', async () => {
+    const { requested } = mockStats(new Set(['320100']));
+    mountStats('320102');
+    await vi.waitFor(() => expect(stats.data.value?.xzqdm).toBe('320102'));
+    server.use(
+      mock.get('/backend/api/statistics/industry-space', ({ request }) =>
+        new URL(request.url).searchParams.get('xzqdm') === '320104'
+          ? HttpResponse.json({ code: 500, msg: '系统异常', success: false, data: null })
+          : undefined
+      )
+    );
+    region.value = '320104';
+    await vi.waitFor(() => expect(stats.isError.value).toBe(true));
+    expect(stats.data.value).toBeUndefined();
+
+    region.value = '320100';
+    await vi.waitFor(() => expect(requested).toContain('320100'));
+    expect(stats.isPlaceholderData.value).toBe(false);
+    expect(stats.data.value).toBeUndefined();
+  });
+
   // 同挂接记录的查询：看缓存里旧查询的状态，取消后立即回到 idle、不记错误；没取消的话会一直是 fetching
   // （模拟接口一直挂着）
   it('换区划、关掉统计时取消上一个请求，被取消的不报错', async () => {

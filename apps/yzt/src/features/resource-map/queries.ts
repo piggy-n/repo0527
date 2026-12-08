@@ -132,17 +132,25 @@ export function useRelatedRecordsQuery(related: MaybeRefOrGetter<RelatedKey | nu
  */
 export function useIndustryStatsQuery(xzqdm: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient();
+  // 上一次的区划：它失败了、显示着失败时，换区划不拿更早成功的区划占位（previous 是最后一个有数据的查询的）
+  let shown: string | null = null;
   return useQuery(
     computed(() => {
       const code = toValue(xzqdm);
       const queryKey = resourceMapKeys.industryStats(code);
+      const before = shown;
+      shown = code;
+      const failedWithoutData = (key: readonly unknown[]) => {
+        const state = queryClient.getQueryState(key);
+        return state !== undefined && state.data === undefined && state.errorUpdatedAt > 0;
+      };
       return {
         queryKey,
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchIndustryStats(code, signal),
         // 重试失败过的区划时不拿别的区划占位，否则失败提示换成上一个区划的数（同 resource-management 的分页）
         placeholderData: (previous: IndustryStats | undefined) => {
-          const state = queryClient.getQueryState(queryKey);
-          return state && state.data === undefined && state.errorUpdatedAt > 0 ? undefined : previous;
+          const last = before === null ? null : resourceMapKeys.industryStats(before);
+          return failedWithoutData(queryKey) || (last !== null && failedWithoutData(last)) ? undefined : previous;
         }
       };
     })
