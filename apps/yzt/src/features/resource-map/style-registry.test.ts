@@ -79,6 +79,13 @@ const RULE_CODES = [
   'csxhjctb_czzza',
   'csxhjctb_cya',
   'csxhjctb_cyp',
+  'spec_cya_sqsy',
+  'spec_cya_wxbh',
+  'spec_cya_wxxw',
+  'spec_cyp_sqsy',
+  'spec_cyp_wxxw',
+  'spec_jza_sq',
+  'spec_jza_wx',
   'csxhjctb_xzcsgxgzyda',
   'csxhjctb_yjbna',
   'csxhjctb_hydl',
@@ -1237,7 +1244,8 @@ describe('三维拉伸', () => {
     const codes = registeredStyleCodes();
     const problems = codes.flatMap(code => extrusionProblems(code, resourceStyle(code), valueOverlaysOf));
 
-    expect(codes).toEqual(expect.arrayContaining(RULE_CODES));
+    // 按属性配色的资源都要在 RULE_CODES 里，才经过上面的登记检查
+    expect(codes.filter(code => resourceStyle(code).color).toSorted()).toStrictEqual(RULE_CODES.toSorted());
     expect(problems).toStrictEqual([]);
   });
 
