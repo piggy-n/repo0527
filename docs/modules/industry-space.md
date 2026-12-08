@@ -345,7 +345,7 @@
 **阶段 0：方案和后端清单**
 
 - [x] 这份方案提交到 `main`，放 `docs/modules/industry-space.md`（同 `city-dashboard.md` 的写法：范围、分步实施、进度），登记进 `docs/README.md` 的目录 `9ac4ecb1`
-- [ ] （用户）后端清单发给后端：https://claude.ai/artifact/HTXt7hiiDVxPbJ99pjWYgX
+- [x] （用户）后端清单发给后端：https://claude.ai/artifact/HTXt7hiiDVxPbJ99pjWYgX（用户 2026-12-07 确认）
 
 **阶段 1：第一批的通用提交**（级别 2）
 
@@ -366,7 +366,7 @@
 - [x] 用户 2026-12-06 提的图例细节：虚线、点划线框四条边分开画、四角对称；产业面、产业点不列"其他""未列出的取值"（`hideOther`，以后可能所有资源都去掉）`0ee6c3f0`
 - [x] ADR 0178：叠加项和状态轮廓，连同不列"其他"、图例的虚线框（本次提交）
 - [x] 级别 2 通过（2026-12-06：typecheck、lint、test:changed 59 个文件 1121 个用例，resource-map 的浏览器测试和 resource-layers、map-print，build:intranet，冒烟 application、map-print 7 个通过 2 个按 .env 跳过）
-- [ ] （用户）在 `/dev/map-ui` 看线宽，在 180 上实看
+- [x] （用户）在 `/dev/map-ui` 看线宽，在 180 上实看（用户 2026-12-07 确认）
 
 **阶段 3a：第二批的通用能力**（级别 3）
 
@@ -378,7 +378,7 @@
 - [x] 审查的修正 `df29da1f`～`ad12fcdb`（Demo 的 `1ed7ed60` 的上下文是 `746d54c4` 加的，在阶段 3b 跟着挑）
 - [x] ADR 0179 要素搜索、ADR 0180 点的改色和小标（含 `icon-offset`、ADR 0051 第 3 节对点的修改）`3d4a241f`
 - [x] 级别 3 通过（2026-12-06：typecheck、lint；pnpm test 5000 个用例，graph-chart 一个在全量并行时失败、单独重跑 25 个全过，和这次的改动无关；build、build:intranet；冒烟 60 个通过、6 个按 .env 跳过）
-- [ ] （用户）在 `/dev/map-ui` 看搜索的入口和面板
+- [x] （用户）在 `/dev/map-ui` 看搜索的入口和面板（用户 2026-12-07 确认）
 
 **阶段 3b：第三批的通用能力**（级别 3）
 
@@ -389,7 +389,7 @@
 - [x] ADR 0181 三维拉伸和点选、顶盖（连同按数值分档配色），ADR 0182 挂接汇总和产业统计的契约 `ce218ffe`
 - [x] `docs/backlog.md` 写进 Demo 文档里通用能力的"已知不足"（和面的徽标有关的不写）`ce218ffe`
 - [x] 级别 3 通过（2026-12-07：typecheck、lint；pnpm test 5166 个用例全过、2 个跳过；build、build:intranet；冒烟 60 个通过、6 个按 .env 跳过）
-- [ ] （用户）在显卡机器上看拉伸
+- [x] （用户）在显卡机器上看拉伸（用户 2026-12-07 确认）
 
 **阶段 4：地形**（级别 3，可以和 1～3b 同时在另一个会话做）
 
@@ -403,7 +403,7 @@
 - [x] ADR 0183：静态地形（取代 ADR 0170 第 3 节，改第 4 节的取值）（本次提交）
 - [x] 级别 3 通过（2026-12-07：typecheck、lint；pnpm test 应用 5199 个用例、各包全过；build、build:intranet；冒烟 63 个通过、6 个按 .env 跳过。冒烟的公共夹具补了平地地形 `b8827c4f`，见 commands.md）
 - [x] （用户）把瓦片挪到主目录的 `local/`，部署到 180、15.111、内网（2026-12-07，三台的 curl 都是 200；打包命令的修正 `b7eef050`）
-- [ ] （用户）在显卡机器上看地形和模型贴地
+- [x] （用户）在显卡机器上看地形和模型贴地（用户 2026-12-07 确认）
 
 **合入 main**：用户 2026-12-07 定，后端还要一段时间，阶段 0～4 先合进 `main`；之后的阶段从 `main` 开新分支。
 
