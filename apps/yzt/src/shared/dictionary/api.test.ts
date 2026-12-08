@@ -119,6 +119,7 @@ describe('字典项接口', () => {
     );
 
     await addDictionaryItem({ categoryId: 'dict-1', mc: '字典项一', dm: 'zdx', xh: 1, bz: '备注', pdm: null });
+    await addDictionaryItem({ categoryId: 'dict-1', mc: '无代码项', dm: null, xh: 2, bz: '', pdm: null });
     await editDictionaryItem({ id: 'i-1', categoryId: 'dict-1', mc: '字典项二', dm: 'zdx', xh: 2, bz: '', pdm: '01' });
     await deleteDictionaryItem('item / &?');
 
@@ -127,6 +128,11 @@ describe('字典项接口', () => {
         action: 'add',
         query: null,
         body: JSON.stringify({ categoryId: 'dict-1', mc: '字典项一', dm: 'zdx', xh: 1, bz: '备注', pdm: null })
+      },
+      {
+        action: 'add',
+        query: null,
+        body: JSON.stringify({ categoryId: 'dict-1', mc: '无代码项', dm: null, xh: 2, bz: '', pdm: null })
       },
       {
         action: 'edit',

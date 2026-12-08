@@ -135,7 +135,7 @@ export function fetchDictionaryItems(categoryId: string, signal?: AbortSignal) {
 export interface DictionaryItemAddInput {
   categoryId: string;
   mc: string;
-  dm: string;
+  dm: string | null;
   xh: number;
   bz: string;
   pdm: string | null;

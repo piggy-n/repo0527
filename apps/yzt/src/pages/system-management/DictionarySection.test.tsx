@@ -39,7 +39,7 @@ interface RawItem {
   id: string;
   categoryId: string;
   mc: string;
-  dm: string;
+  dm: string | null;
   xh: number;
   bz: string;
   pdm: string | null;
@@ -62,7 +62,7 @@ interface MockBackend {
   };
   addCategory: (name: string) => string;
   addDictionary: (categoryId: string, name: string) => string;
-  addItem: (categoryId: string, mc: string, dm: string, xh: number, bz?: string, pdm?: string | null) => string;
+  addItem: (categoryId: string, mc: string, dm: string | null, xh: number, bz?: string, pdm?: string | null) => string;
   dictionaryId: (name: string) => string;
 }
 
@@ -98,7 +98,7 @@ function createBackend(): MockBackend {
     return id;
   }
 
-  function addItem(categoryId: string, mc: string, dm: string, xh: number, bz = '', pdm: string | null = null) {
+  function addItem(categoryId: string, mc: string, dm: string | null, xh: number, bz = '', pdm: string | null = null) {
     const id = nextId('item');
     items.push({ id, categoryId, mc, dm, xh, bz, pdm });
     return id;
@@ -206,11 +206,15 @@ function createBackend(): MockBackend {
         data: structuredClone(items.filter(item => item.categoryId === categoryId))
       });
     }),
+    // 真实后端对非 null 的 dm 按同分类判重（空字符串 "" 也会碰撞并报「同一分类下代码已存在：」）
     mock.post('/backend/type/item/add', async ({ request }) => {
       if (state.failWrite) {
         return HttpResponse.json({ code: 500, msg: '新增字典项失败' });
       }
       const body = (await request.json()) as Omit<RawItem, 'id'>;
+      if (body.dm !== null && items.some(item => item.categoryId === body.categoryId && item.dm === body.dm)) {
+        return HttpResponse.json({ code: 40000, msg: `同一分类下代码已存在：${body.dm}` });
+      }
       addItem(body.categoryId, body.mc, body.dm, body.xh, body.bz, body.pdm);
       return HttpResponse.json({ code: 200, data: true });
     }),
@@ -219,6 +223,12 @@ function createBackend(): MockBackend {
         return HttpResponse.json({ code: 500, msg: '编辑字典项失败' });
       }
       const body = (await request.json()) as RawItem;
+      if (
+        body.dm !== null &&
+        items.some(item => item.categoryId === body.categoryId && item.id !== body.id && item.dm === body.dm)
+      ) {
+        return HttpResponse.json({ code: 40000, msg: `同一分类下代码已存在：${body.dm}` });
+      }
       const target = items.find(item => item.id === body.id);
       if (target) {
         Object.assign(target, body);
@@ -233,7 +243,7 @@ function createBackend(): MockBackend {
       const id = new URL(request.url).searchParams.get('id') ?? '';
       const targetIndex = items.findIndex(item => item.id === id);
       const target = items[targetIndex];
-      if (target && items.some(item => item.categoryId === target.categoryId && item.pdm === target.dm)) {
+      if (target?.dm && items.some(item => item.categoryId === target.categoryId && item.pdm === target.dm)) {
         return HttpResponse.json({ code: 40000, msg: '请先删除子项' });
       }
       if (targetIndex >= 0) {
@@ -719,8 +729,8 @@ describe('字典项管理', () => {
     expect(rows().map(row => row[1])).toEqual(['水田', '耕地']);
   });
 
-  it('字典项代码非必填：无必填星号、可多次留空保存且不判重；空代码行禁用「添加子项」，补填代码后恢复可点', async () => {
-    await mountAt({}, seedLand);
+  it('字典项代码非必填：无必填星号、留空以 dm: null 多次保存不触发后端判重；空代码行禁用「添加子项」，补填与清空正常', async () => {
+    const { backend } = await mountAt({}, seedLand);
 
     await click(document, '新增字典项');
     const dialog = required(openDialog(), '新增字典项弹窗');
@@ -735,19 +745,21 @@ describe('字典项管理', () => {
     expect(formItem('代码').classList.contains('is-required')).toBe(false);
     expect(formItem('排序').classList.contains('is-required')).toBe(true);
 
-    // 留空代码可直接保存
+    // 留空代码可直接保存，且向后端提交 dm: null
     type(dialog, '名称', 'PD');
     await click(dialog, '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
     await settle();
+    expect(backend.items.find(item => item.mc === 'PD')?.dm).toBeNull();
 
-    // 再次新增并留空（含纯空白）不会触发重复代码报错
+    // 再次新增并留空（含纯空白）同样提交 dm: null，不会触发后端「同一分类下代码已存在：」
     await click(document, '新增字典项');
     type(openDialog(), '名称', 'PD2');
     type(openDialog(), '代码', '   ');
     await click(openDialog(), '保存');
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
     await settle();
+    expect(backend.items.find(item => item.mc === 'PD2')?.dm).toBeNull();
 
     expect(rows().slice(-2)).toEqual([
       ['一级', 'PD', '', '3', '', '修改添加子项删除'],
@@ -768,6 +780,15 @@ describe('字典项管理', () => {
     await vi.waitFor(() => expect(openDialog()).toBeUndefined());
     await settle();
     expect(required(button(tableRow('PD'), '添加子项'), 'PD 的添加子项').disabled).toBe(false);
+
+    // 修改时把代码清空回空白也提交 dm: null，与另一条空代码项 PD2 不冲突
+    await click(tableRow('PD'), '修改');
+    type(openDialog(), '代码', '   ');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+    expect(backend.items.find(item => item.mc === 'PD')?.dm).toBeNull();
+    expect(required(button(tableRow('PD'), '添加子项'), 'PD 的添加子项').disabled).toBe(true);
   });
 
   it('字典项按 pdm 组成最多三级树：层级标签、展开箭头在名称列、三级置灰；添加子项传上级代码 pdm', async () => {

@@ -123,7 +123,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     const payload = {
       categoryId: current.dictionaryId,
       mc: form.name.trim(),
-      dm: form.code.trim(),
+      dm: form.code.trim() || null,
       xh: form.sort,
       bz: form.remark.trim(),
       pdm: current.parentCode
