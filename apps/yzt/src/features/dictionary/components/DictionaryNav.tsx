@@ -15,6 +15,7 @@ import {
   watch
 } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
+import { useSessionStore } from '@/shared/auth/session-store';
 import type { DictionaryCategory } from '@/shared/dictionary/api';
 import { useDeleteDictionaryNodeMutation, useDictionaryTreeQuery } from '@/shared/dictionary/queries';
 import { findDictionary } from '@/shared/dictionary/tree';
@@ -103,11 +104,20 @@ export const DictionaryNav = defineComponent({
   slots: Object as SlotsType<{ after?: () => VNodeChild }>,
   setup(props, { emit, expose, slots }) {
     const sessionGuard = useSessionGuard();
+    const session = useSessionStore();
     const deleteMutation = useDeleteDictionaryNodeMutation();
     const tree = ref<TreeInstance>();
     const scroll = ref<HTMLElement>();
     const query = ref('');
     const removing = ref(false);
+    // 换了会话（含同一账号在别的标签页重新登录）时旧的删除不再清这个标志，这里清
+    watch(
+      () => session.token,
+      () => {
+        removing.value = false;
+      },
+      { flush: 'sync' }
+    );
     const importer = useDictionaryImport();
     const fileInput = ref<HTMLInputElement>();
     // 点了导入、等着选文件的分类
