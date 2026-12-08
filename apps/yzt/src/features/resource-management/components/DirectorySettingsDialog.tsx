@@ -86,16 +86,16 @@ export const DirectorySettingsDialog = defineComponent({
       };
     });
 
-    // 设置关了、换了节点：放弃改名；维护被别处结束（换会话）：退出改名
+    // 设置关了、换了节点（关的时候节点可能同时清空）：放弃改名；维护被别处结束（换会话）：退出改名
     watch(
       () => [props.modelValue, node.value?.id, props.editor.target.value] as const,
       ([open, id, target]) => {
         if (!editing.value) {
           return;
         }
-        if (target?.kind !== 'rename' || target.id !== id) {
+        if (target?.kind !== 'rename') {
           editing.value = false;
-        } else if (!open) {
+        } else if (!open || target.id !== id) {
           cancelRename();
         }
       }
@@ -237,6 +237,9 @@ export const DirectorySettingsDialog = defineComponent({
         top="10vh"
         appendToBody
         closeOnClickModal={false}
+        // 改名保存中不能关：关的时候放弃不了进行中的写入
+        closeOnPressEscape={!props.editor.pending.value}
+        showClose={!props.editor.pending.value}
         onUpdate:modelValue={(open: boolean) => emit('update:modelValue', open)}
         onClosed={() => emit('closed')}
       >
