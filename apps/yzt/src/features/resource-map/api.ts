@@ -173,10 +173,36 @@ export function queryFeaturesAt(
   });
 }
 
-/** 按 guid 查属性 */
+// 详情的属性（attr/byId，2026-12-08 实测）：成功时没有信封，按资源管理的属性结构描述表列出字段，重要字段在前；
+// 没配名称的字段 name 是"-"，有的资源是字段编码本身；绑了字典的字段值已换成名称；不含 guid 和几何，查不到时是空数组
+const featureFieldsSchema = z
+  .array(
+    z.object({
+      code: z.string(),
+      name: z.string(),
+      value: z.unknown(),
+      important: z.enum(['true', 'false']).nullable()
+    })
+  )
+  .transform(rows => ({
+    fields: rows.map(({ code, name, important }) => ({
+      code,
+      name: name === '-' || name === code ? null : name,
+      important: important === 'true'
+    })),
+    properties: Object.fromEntries(rows.map(({ code, value }) => [code, value]))
+  }));
+
+/** 详情的一个字段：后端配的名称（没配时为 null）和是否重要字段，值在 FeatureDetail 的 properties 里 */
+export type FeatureField = z.output<typeof featureFieldsSchema>['fields'][number];
+
+/** 按 guid 查详情的属性：字段的配置，和按字段编码取值的属性；guid 格式不对时同步抛错，不发请求 */
 export function queryFeatureAttributes(layerCode: string, guid: string, signal?: AbortSignal) {
-  const query = { layerCode, xzqdm: PROVINCE_CODE, conditions: guidCondition(guid), pageNum: 1, pageSize: 2 };
-  return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
+  if (!GUID_PATTERN.test(guid)) {
+    throw new Error(`要素主键格式不对：${guid}`);
+  }
+  const query = { layerCode, id: guid };
+  return http.get('/api/query/attr/byId', { schema: featureFieldsSchema, envelope: false, silent: true, query, signal });
 }
 
 /** 挂接汇总一次取的条数：挂接的记录比它多时不汇总，不算半份 */
@@ -258,31 +284,31 @@ export function queryFeatureGeometries(layerCode: string, guid: string, signal?:
   });
 }
 
-/** 要素的详情：属性和完整几何 */
+/** 要素的详情：属性、字段的配置（顺序同接口）和完整几何 */
 export interface FeatureDetail {
   readonly properties: FeatureRecord;
+  readonly fields: readonly FeatureField[];
   readonly geometry: Geometry;
 }
 
-/** 并行查属性和完整几何；不是恰好一条时抛错（ADR 0047 第 3 节） */
+/** 并行查属性和完整几何；属性查不到、几何不是恰好一条时抛错（ADR 0047 第 3 节） */
 export async function fetchFeatureDetail(
   layerCode: string,
   guid: string,
   signal?: AbortSignal
 ): Promise<FeatureDetail> {
-  const [attributes, geometries] = await Promise.all([
+  const [{ fields, properties }, geometries] = await Promise.all([
     queryFeatureAttributes(layerCode, guid, signal),
     queryFeatureGeometries(layerCode, guid, signal)
   ]);
-  const [properties] = attributes.list;
   const [shape] = geometries;
-  if (attributes.list.length === 0 || geometries.length === 0) {
+  if (fields.length === 0 || geometries.length === 0) {
     throw new Error('没有找到这个要素的完整信息');
   }
-  if (attributes.list.length > 1 || geometries.length > 1 || !properties || !shape) {
+  if (geometries.length > 1 || !shape) {
     throw new Error('主键对应多条记录，无法确定要素');
   }
-  return { properties, geometry: shape.geom };
+  return { properties, fields, geometry: shape.geom };
 }
 
 /**

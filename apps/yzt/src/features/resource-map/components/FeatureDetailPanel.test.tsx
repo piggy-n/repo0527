@@ -241,7 +241,7 @@ describe('FeatureDetailPanel', () => {
     expect(wrapper.get('[aria-label="定位到要素"]').attributes('disabled')).toBeDefined();
 
     const properties = { guid: FIRST.guid, bsm: '3201', dlmc: '旱地' };
-    detail.value = { kind: 'ready', detail: { properties, geometry: POINT } };
+    detail.value = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
     await nextTick();
     expect(titleOf(wrapper)).toBe('旱地');
     expect(rows(wrapper)).toStrictEqual([
@@ -256,7 +256,7 @@ describe('FeatureDetailPanel', () => {
     const properties = { guid: FIRST.guid, BSM: '3201', ngrade: '7', ZLDWMC: '', name: '-9999', tbmj: -9999 };
     const { pick } = fakePick(
       { kind: 'detail', candidate: FIRST, back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const wrapper = mountPanel(pick);
 
@@ -271,6 +271,43 @@ describe('FeatureDetailPanel', () => {
     expect(dims).toStrictEqual([false, false, true, true, true]);
     expect(wrapper.text()).not.toContain('没有值');
     expect(wrapper.findAll('button').some(item => item.text() === '显示')).toBe(false);
+  });
+
+  it('有重要字段时默认只列重要字段，"显示全部"切换全部和只显示重要字段，换了要素仍显示全部；没有重要字段时没有按钮', async () => {
+    const properties = { dlmc: '旱地', bsm: '3201', tbmj: 12 };
+    const fields = [
+      { code: 'dlmc', name: '地类', important: true },
+      { code: 'bsm', name: null, important: false },
+      { code: 'tbmj', name: null, important: true }
+    ];
+    const { pick, detail } = fakePick(
+      { kind: 'detail', candidate: FIRST, back: null },
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick);
+    expect(rows(wrapper)).toStrictEqual([
+      ['地类', '旱地'],
+      ['图斑面积', '12']
+    ]);
+
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper)).toStrictEqual([
+      ['地类', '旱地'],
+      ['标识码', '3201'],
+      ['图斑面积', '12']
+    ]);
+
+    detail.value = { kind: 'ready', detail: { properties: { ...properties, dlmc: '水田' }, fields, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    await button(wrapper, '只显示重要字段').trigger('click');
+    expect(rows(wrapper)).toHaveLength(2);
+
+    const plain = fields.map(({ code, name }) => ({ code, name, important: false }));
+    detail.value = { kind: 'ready', detail: { properties, fields: plain, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    expect(wrapper.findAll('button').some(item => ['显示全部', '只显示重要字段'].includes(item.text()))).toBe(false);
   });
 
   it('从列表进入的详情可以返回列表', async () => {
@@ -320,7 +357,7 @@ describe('FeatureDetailPanel', () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain(tip));
 
     // 能查详情的资源没有这个图标
-    const ready: FeatureDetailStatus = { kind: 'ready', detail: { properties: FIRST.properties, geometry: POINT } };
+    const ready: FeatureDetailStatus = { kind: 'ready', detail: { properties: FIRST.properties, fields: [], geometry: POINT } };
     const { pick } = fakePick({ kind: 'detail', candidate: FIRST, back: null }, ready);
     expect(mountPanel(pick).find('[data-detail-hint]').exists()).toBe(false);
   });
@@ -365,7 +402,7 @@ describe('FeatureDetailPanel', () => {
     const parcel = candidate(PARCEL, 7, properties);
     const { pick } = fakePick(
       { kind: 'detail', candidate: parcel, back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const wrapper = mountPanel(pick);
 
@@ -497,7 +534,7 @@ describe('FeatureDetailPanel', () => {
     const properties = { guid: '8'.repeat(32), name: '东区泵站', state: '停用' };
     const { pick, detail } = fakePick(
       { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const wrapper = mountPanel(pick, siteSpecOf);
 
@@ -506,7 +543,7 @@ describe('FeatureDetailPanel', () => {
     expect(notice(wrapper, 'warning').attributes('role')).toBeUndefined();
     expect(blocks(wrapper)).toStrictEqual(['heading', 'warning', 'dl']);
 
-    detail.value = { kind: 'ready', detail: { properties: { ...properties, state: '在用' }, geometry: POINT } };
+    detail.value = { kind: 'ready', detail: { properties: { ...properties, state: '在用' }, fields: [], geometry: POINT } };
     await nextTick();
     expect(notice(wrapper, 'warning').exists()).toBe(false);
     expect(blocks(wrapper)).toStrictEqual(['heading', 'dl']);
@@ -519,7 +556,7 @@ describe('FeatureDetailPanel', () => {
     expect(notice(wrapper, 'warning').exists()).toBe(false);
 
     const properties = { ...using.properties, state: '停用' };
-    detail.value = { kind: 'ready', detail: { properties, geometry: POINT } };
+    detail.value = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
     await nextTick();
     expect(notice(wrapper, 'warning').exists()).toBe(true);
     expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
@@ -532,7 +569,7 @@ describe('FeatureDetailPanel', () => {
 
   it('传入的登记代替登记表：同一个要素，不传时按登记表，传了按传入的', () => {
     const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
-    const status: FeatureDetailStatus = { kind: 'ready', detail: { properties, geometry: POINT } };
+    const status: FeatureDetailStatus = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
     const state: FeaturePickState = { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null };
 
     const registered = mountPanel(fakePick(state, status).pick);
@@ -547,7 +584,7 @@ describe('FeatureDetailPanel', () => {
     const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
     const { pick } = fakePick(
       { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const Page = defineComponent(() => {
       provideMap({ groups: ['selection'], camera: CAMERA });
@@ -587,7 +624,7 @@ describe('FeatureDetailPanel：挂接的汇总', () => {
   function mountLinked(status: RelatedStatus | null) {
     const { pick } = fakePick(
       { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const fake = fakeRelated(status);
     return { ...fake, wrapper: mountPanel(pick, linkedSpecOf, fake.related) };
@@ -650,7 +687,7 @@ describe('FeatureDetailPanel：挂接的汇总', () => {
 
     const { pick } = fakePick(
       { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const failed = fakeRelated({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
     const plain = mountPanel(pick, undefined, failed.related);
@@ -661,7 +698,7 @@ describe('FeatureDetailPanel：挂接的汇总', () => {
   it('详情窗口把挂接的汇总交给面板', () => {
     const { pick } = fakePick(
       { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const { related } = fakeRelated(READY);
     const Page = defineComponent(() => {

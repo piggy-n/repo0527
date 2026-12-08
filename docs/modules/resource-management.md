@@ -646,7 +646,13 @@ pnpm test:smoke
 
 - 重要字段：`layer/config` 返回 `enableImportant`（`'true'`、`'false'`，没设置过的是 null，2026-12-08 在 180 上实测），按 `'true'` 算重要；开关调 `POST /resource-management/layer/config/important-status`（form-data `attrId`、`status`），按 `attrId` 防重复、不同字段可并发，和启用状态的开关分开记，成功后原地更新 `config` 缓存（`useFieldImportantMutation`）；失败提示"「名称」重要字段修改失败：原因"。写接口没有在真实后端上提交过（往返验证被拦下，没改 180 的数据）
 - 去掉：查询配置的"操作"列、`configureDictionary` 事件、`useResourceReturnStore`、字典项管理的"返回查询配置"、`useResourceList` 的快照恢复、`useQueryConfig` 的初始目标
-- 点选详情（现状底图）：没有值的字段不再收起，按原来的顺序列出灰色的"-"（`featureRows` 只给一组）。先显示重要字段、"显示全部"、叫法用后端的名称，要在点选时取字段配置（`layer/config?layerCode=<资源编码>_<年份>` 能按编码查），用户 2026-12-08 定这一轮先不做，等点选用哪个接口定了再做（`docs/backlog.md`）
+- 点选详情（现状底图）：没有值的字段不再收起，按原来的顺序列出灰色的"-"（`featureRows` 只给一组）
+- 点选详情的重要字段（同日第二轮，后端定了详情用 `GET /api/query/attr/byId?layerCode=<资源编码>_<年份>&id=<guid>`）：
+  - 接口按属性结构描述表列出字段（`code`、`name`、`value`、`important`），重要字段在前，没有信封，查不到是空数组；不看"启用状态"（地类图斑全没启用照样全列）；绑了字典的值已换成名称（地类编码给"城镇住宅用地"），不含 guid、region_code 和几何，表里有、数据里没有的字段不给。没配名称的是"-"，有的资源（企业点、产业空间面层）给字段编码本身，前端两种都当没配。实测见 `api.ts` 的 `featureFieldsSchema`
+  - 完整几何照旧用 `scope/geojson`，和属性并行查；点选候选、要素搜索、挂接汇总照旧用分页接口
+  - 有重要字段时详情默认只列重要字段（按接口的顺序），下面"显示全部"切换，换了要素仍显示全部、关掉详情恢复；显示全部时登记的字段在前、其余按接口的顺序，`detail-fields.ts` 登记为隐藏的也列出。没有重要字段时没有按钮，列法同以前（隐藏的不列）
+  - 叫法：后端配的名称，再用 `detail-fields.ts` 登记的，再查三调的字段名表，最后显示编码（用户 2026-12-08）；登记的格式、附注、挂接汇总照用，汇总跟在登记的 after 字段后面（只列重要字段时 after 不在其中就不出）
+  - 不能查详情的资源（`feature-query.ts` 的 `DETAIL_PREFIXES` 以外，包括 `spec_*`）照旧显示地图上的属性，没有字段配置
 
 ## 目录设置与资源排序、改名（2026-12-07）
 

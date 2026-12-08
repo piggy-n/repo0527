@@ -9,7 +9,6 @@
 
 ## 待联调（后端就绪时）
 
-- 点选详情的重要字段（2026-12-08 需求的后一半，用户定这一轮不做，等点选用哪个接口定了）：默认只显示资源管理里勾了"重要字段"的字段，按钮切换"显示全部"，没勾重要字段时显示全部；叫法用后端的名称优先（不是"-"时），再用前端登记的、三调字段名表、编码；"显示全部"连前端登记为隐藏的过程字段也列出（主键和几何除外，用户 2026-12-08 定）。字段配置 `layer/config?layerCode=<资源编码>_<年份>` 能按编码查，见 [resource-management](modules/resource-management.md)"重要字段"
 - AI 对话：全部接口未联调（schema、SSE 字段、登录账号来源、部署地址、Excel 下载鉴权、会话 ID），恢复临时静默的提示，清单见 [ai-chat](modules/ai-chat.md)"待办"
 - 监测指标：`calculate` 开始计算没有成功样本；成果瓦片后端返回"目录不存在"，地图上看不到指标图层；综合分析指标能否计算未知
 - 监测指标导出成果数据包：`POST /api/analysis/export`（需求写 GET，后端只认 POST）实测返回“上传的文件中没有 .gdb 文件”，还没有成功样本；字典分类导入 `POST /type/item/import` 没对真实后端提交过，模板和返回待确认，见 [monitoring-indicators](modules/monitoring-indicators.md)、[dictionary](modules/dictionary.md)

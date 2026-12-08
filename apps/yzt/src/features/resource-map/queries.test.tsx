@@ -19,7 +19,7 @@ import {
   useRelatedRecordsQuery,
   useResourceCatalogQuery
 } from './queries';
-import { resourceTreeData, resourceTreeResponse } from './test-data';
+import { byIdFields, resourceTreeData, resourceTreeResponse } from './test-data';
 
 const server = setupServer();
 
@@ -143,12 +143,12 @@ describe('useFeatureDetailQuery', () => {
   // 属性和几何按 guid 返回；GUID_A 的属性请求一直不返回
   function mockDetail() {
     server.use(
-      mock.get('/backend/api/query/attr/page', async ({ request }) => {
-        const guid = guidOf(request);
+      mock.get('/backend/api/query/attr/byId', async ({ request }) => {
+        const guid = new URL(request.url).searchParams.get('id') ?? '';
         if (guid === GUID_A) {
           await new Promise(() => {});
         }
-        return HttpResponse.json(page([{ guid, name: `要素 ${guid[0]}` }]));
+        return HttpResponse.json(byIdFields({ name: `要素 ${guid[0]}` }));
       }),
       mock.get('/backend/api/query/scope/geojson', ({ request }) =>
         HttpResponse.json([{ guid: guidOf(request), geom: JSON.stringify(POINT) }])
@@ -190,7 +190,11 @@ describe('useFeatureDetailQuery', () => {
     await vi.waitFor(() => expect(detail.data.value).toBeDefined());
     expect(detail.data.value).toStrictEqual({
       feature: { layerCode: 'bgdc_dltb_2022', guid: GUID_B },
-      detail: { properties: { guid: GUID_B, name: '要素 b' }, geometry: POINT }
+      detail: {
+        properties: { name: '要素 b' },
+        fields: [{ code: 'name', name: null, important: false }],
+        geometry: POINT
+      }
     });
   });
 
@@ -204,7 +208,7 @@ describe('useFeatureDetailQuery', () => {
     feature.value = { layerCode: 'bgdc_dltb_2022', guid: GUID_B };
 
     await vi.waitFor(() => expect(detail.data.value).toBeDefined());
-    expect(detail.data.value?.detail.properties).toStrictEqual({ guid: GUID_B, name: '要素 b' });
+    expect(detail.data.value?.detail.properties).toStrictEqual({ name: '要素 b' });
     const previous = queryClient.getQueryState(resourceMapKeys.featureDetail('bgdc_dltb_2022', GUID_A));
     expect(previous?.fetchStatus).toBe('idle');
   });

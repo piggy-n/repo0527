@@ -2,11 +2,11 @@ import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import { ElIcon, ElTooltip } from 'element-plus';
-import { computed, defineComponent, Fragment, type PropType, type VNode, watch } from 'vue';
+import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
-import type { FeatureRecord } from '../api';
+import type { FeatureField, FeatureRecord } from '../api';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
@@ -14,6 +14,7 @@ import {
   featureLabel,
   type FeatureRow,
   featureRows,
+  hasImportantFields,
   type PickCandidate,
   PICK_PAGE_SIZE
 } from '../feature-query';
@@ -142,12 +143,16 @@ export const FeatureDetailPanel = defineComponent({
     };
     const detailLoading = useDelayedFlag(() => props.pick.detail.value?.kind === 'loading');
     const relatedLoading = useDelayedFlag(() => props.related?.status.value?.kind === 'loading');
-    // 挂接的汇总插在登记的字段后面；失败时值写"-"，字段下面一条出错的提示，可以重试
-    const renderRows = (code: string, properties: Readonly<FeatureRecord>) => {
+    // 有重要字段时默认只列重要字段；切到显示全部后换了要素仍显示全部，面板关闭时恢复
+    const showAll = ref(false);
+
+    // 挂接的汇总插在登记的字段后面；失败时值写"-"，字段下面一条出错的提示，可以重试。
+    // fields 是详情接口给的字段配置，不能查详情的资源没有
+    const renderRows = (code: string, properties: Readonly<FeatureRecord>, fields: readonly FeatureField[] | null) => {
       const spec = props.specOf(code);
       const status = props.related?.status.value ?? null;
       const related = spec?.related && status ? relatedRows(spec.related, properties, status) : [];
-      const rows = featureRows(code, properties, spec, related);
+      const rows = featureRows(code, properties, spec, { related, fields, all: showAll.value });
       return (
         <>
           <dl key="rows" class={styles.rows}>
@@ -161,6 +166,13 @@ export const FeatureDetailPanel = defineComponent({
               action="重试"
               onAction={() => props.related?.retry()}
             />
+          )}
+          {hasImportantFields(fields) && (
+            <div key="scope" class={styles.more}>
+              <button type="button" class={styles.link} onClick={() => (showAll.value = !showAll.value)}>
+                {showAll.value ? '只显示重要字段' : '显示全部'}
+              </button>
+            </div>
           )}
         </>
       );
@@ -232,9 +244,9 @@ export const FeatureDetailPanel = defineComponent({
       const { code } = candidate.target.resource;
       switch (status?.kind) {
         case 'ready':
-          return renderRows(code, status.detail.properties);
+          return renderRows(code, status.detail.properties, status.detail.fields);
         case 'unsupported':
-          return renderRows(code, candidate.properties);
+          return renderRows(code, candidate.properties, null);
         case 'failed':
           return (
             <PanelNotice

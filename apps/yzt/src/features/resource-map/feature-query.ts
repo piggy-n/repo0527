@@ -13,7 +13,7 @@ import type {
 } from '@mx/map-core';
 import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-tools';
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
-import { type FeatureRecord, isFeatureGuid } from './api';
+import { type FeatureField, type FeatureRecord, isFeatureGuid } from './api';
 import type { Resource, ResourceGeometry } from './catalog';
 import { type DetailField, type DetailNote, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
 import { type FeatureFilter, filterMatcher } from './feature-filter';
@@ -824,13 +824,15 @@ export interface FeatureRow {
   readonly pending?: boolean;
 }
 
-/** 详情的字段：有值的和没有值的分开；必显的字段没有值时也在有值的一组 */
 // 主键和几何不在详情里列出
 const HIDDEN_FIELDS = new Set(['guid', 'geom', 'geometry']);
 
-// 没登记叫法和格式的字段：叫法查三调的字段名表（大小写不敏感），没有值时为 null
-function plainRow(key: string, value: unknown): FeatureRow {
-  const label = LANDUSE_FIELD_LABELS[key.toUpperCase()] ?? null;
+// 后端配的字段名称，按小写的字段编码；没配的不在里面
+type FieldNames = ReadonlyMap<string, string>;
+
+// 没登记叫法和格式的字段：叫法先用后端配的，再查三调的字段名表（大小写不敏感），没有值时为 null
+function plainRow(key: string, value: unknown, names: FieldNames): FeatureRow {
+  const label = names.get(key.toLowerCase()) ?? LANDUSE_FIELD_LABELS[key.toUpperCase()] ?? null;
   return { key, label, value: isEmptyValue(value) ? null : plainText(value) };
 }
 
@@ -840,10 +842,16 @@ function noteText(note: DetailNote, entries: FieldEntries): string | undefined {
   return isEmptyValue(value) ? undefined : `${note.prefix ?? ''}${plainText(value)}${note.suffix ?? ''}`;
 }
 
-// 登记的字段：叫法先用登记的，格式按登记的；本字段有值时附注放进第二行
-function registeredRow(field: DetailField, key: string, value: unknown, entries: FieldEntries): FeatureRow {
-  const plain = plainRow(key, value);
-  const label = field.label ?? plain.label;
+// 登记的字段：叫法先用后端配的、再用登记的（用户 2026-12-08），格式按登记的；本字段有值时附注放进第二行
+function registeredRow(
+  field: DetailField,
+  key: string,
+  value: unknown,
+  entries: FieldEntries,
+  names: FieldNames
+): FeatureRow {
+  const plain = plainRow(key, value, names);
+  const label = names.get(field.field) ?? field.label ?? plain.label;
   if (!field.format) {
     const note = plain.value === null || !field.note ? undefined : noteText(field.note, entries);
     return note === undefined ? { ...plain, label } : { ...plain, label, secondary: note };
@@ -874,38 +882,66 @@ export function featureAlert(
   return `${registeredLabel(spec, field)}：${value}`;
 }
 
+/** 详情字段行的选项 */
+export interface FeatureRowsOptions {
+  /** 挂接的汇总（related.ts 的 relatedRows），紧跟在登记的 after 字段后面 */
+  readonly related?: readonly FeatureRow[];
+  /** 详情接口给的字段配置（顺序同属性）；没有时（不能查详情的资源用地图上的属性）不按重要字段筛，叫法不用后端的 */
+  readonly fields?: readonly FeatureField[] | null;
+  /** 显示全部：有重要字段时也列出全部字段，连登记为隐藏的 */
+  readonly all?: boolean;
+}
+
+/** 字段里有勾了重要字段的：详情默认只列这些，可以切换显示全部 */
+export function hasImportantFields(fields: readonly FeatureField[] | null | undefined): boolean {
+  return fields?.some(field => field.important) ?? false;
+}
+
 /**
- * 详情的字段行，没有值的照样按顺序列出（显示"-"）。没登记的资源按接口返回的顺序；登记了的，登记的字段按登记的顺序排在前面，
- * 没列出的按接口返回的顺序接在后面，隐藏的不列。挂接的汇总（related.ts 的 relatedRows）紧跟在登记的 after 字段后面
+ * 详情的字段行，没有值的照样按顺序列出（显示"-"）。有重要字段、不是显示全部时只列重要字段，按接口的顺序；
+ * 否则没登记的资源按接口返回的顺序，登记了的，登记的字段按登记的顺序排在前面，没列出的按接口返回的顺序接在后面，
+ * 隐藏的只在显示全部时列出。挂接的汇总紧跟在登记的 after 字段后面（只列重要字段时 after 要在其中）
  */
 export function featureRows(
   code: string,
   properties: Readonly<FeatureRecord>,
   spec: DetailSpec | null = detailSpecOf(code),
-  related: readonly FeatureRow[] = []
+  { related = [], fields = null, all = false }: FeatureRowsOptions = {}
 ): FeatureRow[] {
+  const names: FieldNames = new Map(
+    fields?.flatMap(({ code: key, name }) => (name === null ? [] : [[key.toLowerCase(), name] as const]))
+  );
+  const entries = fieldEntries(properties);
+  const registered = new Map(spec?.fields.map(field => [field.field, field]));
   const rows: FeatureRow[] = [];
-  const listed = new Set<string>();
-  if (spec) {
-    const entries = fieldEntries(properties);
-    for (const field of spec.fields) {
-      listed.add(field.field);
-      const entry = entries.get(field.field);
-      if (entry) {
-        rows.push(registeredRow(field, entry.key, entry.value, entries));
-      } else if (field.always) {
-        rows.push(registeredRow(field, field.field, null, entries));
-      }
-      if (field.field === spec.related?.after) {
+  const after = spec?.related?.after;
+  if (fields && !all && hasImportantFields(fields)) {
+    for (const { code: key } of fields.filter(field => field.important)) {
+      const field = registered.get(key.toLowerCase());
+      const value = properties[key];
+      rows.push(field ? registeredRow(field, key, value, entries, names) : plainRow(key, value, names));
+      if (key.toLowerCase() === after) {
         rows.push(...related);
       }
     }
+    return rows;
   }
-  const hidden = new Set([...HIDDEN_FIELDS, ...(spec?.hidden ?? [])]);
+  for (const field of spec?.fields ?? []) {
+    const entry = entries.get(field.field);
+    if (entry) {
+      rows.push(registeredRow(field, entry.key, entry.value, entries, names));
+    } else if (field.always) {
+      rows.push(registeredRow(field, field.field, null, entries, names));
+    }
+    if (field.field === after) {
+      rows.push(...related);
+    }
+  }
+  const hidden = new Set([...HIDDEN_FIELDS, ...(all ? [] : (spec?.hidden ?? []))]);
   for (const [key, value] of Object.entries(properties)) {
     const lower = key.toLowerCase();
-    if (!hidden.has(lower) && !listed.has(lower)) {
-      rows.push(plainRow(key, value));
+    if (!hidden.has(lower) && !registered.has(lower)) {
+      rows.push(plainRow(key, value, names));
     }
   }
   return rows;

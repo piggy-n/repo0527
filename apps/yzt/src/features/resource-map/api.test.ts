@@ -19,7 +19,7 @@ import {
   searchFeatures
 } from './api';
 import { builtInMinZooms } from './min-zooms';
-import { resourceTreeData, resourceTreeResponse } from './test-data';
+import { byIdFields, resourceTreeData, resourceTreeResponse } from './test-data';
 
 const server = setupServer();
 
@@ -202,18 +202,29 @@ describe('要素查询（ADR 0047）', () => {
     });
   });
 
-  it('详情：按 guid 并行查属性（全省）和完整几何（全世界范围），几何字符串解析成 GeoJSON', async () => {
-    const attributes = mockQuery('/api/query/attr/page', page([RECORD]));
+  it('详情：按 guid 并行查属性（attr/byId）和完整几何（全世界范围），几何字符串解析成 GeoJSON', async () => {
+    // 2026-12-08 实测的样子：重要字段在前，没配名称的是"-"或字段编码本身，字典字段的值已换成名称
+    const attributes = mockQuery('/api/query/attr/byId', [
+      { code: 'dlbm', name: '地类编码', value: '城镇住宅用地', important: 'true' },
+      { code: 'bsm', name: '标识码', value: '321084211000135613', important: null },
+      { code: 'tbmj', name: '-', value: 43954.648, important: 'false' },
+      { code: 'cbrs', name: 'cbrs', value: '', important: null }
+    ]);
     const geometries = mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
 
     const detail = await fetchFeatureDetail('bgdc_dltb_2022', GUID);
 
-    expect(detail).toStrictEqual({ properties: RECORD, geometry: SQUARE });
-    expect(Object.fromEntries(attributes[0] ?? [])).toMatchObject({
-      layerCode: 'bgdc_dltb_2022',
-      xzqdm: '320000',
-      conditions: `"guid" = '${GUID}'`
+    expect(detail).toStrictEqual({
+      properties: { dlbm: '城镇住宅用地', bsm: '321084211000135613', tbmj: 43954.648, cbrs: '' },
+      fields: [
+        { code: 'dlbm', name: '地类编码', important: true },
+        { code: 'bsm', name: '标识码', important: false },
+        { code: 'tbmj', name: null, important: false },
+        { code: 'cbrs', name: null, important: false }
+      ],
+      geometry: SQUARE
     });
+    expect(Object.fromEntries(attributes[0] ?? [])).toStrictEqual({ layerCode: 'bgdc_dltb_2022', id: GUID });
     const geometryQuery = Object.fromEntries(geometries[0] ?? []);
     expect(geometryQuery).toMatchObject({ layerCode: 'bgdc_dltb_2022', conditions: `"guid" = '${GUID}'` });
     expect(JSON.parse(geometryQuery.geometry ?? '')).toStrictEqual({
@@ -230,12 +241,12 @@ describe('要素查询（ADR 0047）', () => {
     });
   });
 
-  it('详情：没有记录、多于一条时抛错', async () => {
-    mockQuery('/api/query/attr/page', page([]));
+  it('详情：属性是空数组、几何多于一条时抛错', async () => {
+    mockQuery('/api/query/attr/byId', []);
     mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
     await expect(fetchFeatureDetail('bgdc_dltb_2022', GUID)).rejects.toThrow('没有找到这个要素的完整信息');
 
-    mockQuery('/api/query/attr/page', page([RECORD]));
+    mockQuery('/api/query/attr/byId', byIdFields(RECORD));
     mockQuery('/api/query/scope/geojson', [
       { guid: GUID, geom: JSON.stringify(SQUARE) },
       { guid: GUID, geom: JSON.stringify(SQUARE) }
@@ -244,7 +255,7 @@ describe('要素查询（ADR 0047）', () => {
   });
 
   it('几何不是合法的 JSON、坐标不是数时 invalid-response；接口返回出错的信封时 business', async () => {
-    mockQuery('/api/query/attr/page', page([RECORD]));
+    mockQuery('/api/query/attr/byId', byIdFields(RECORD));
     mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: '{"type":' }]);
     const broken = await fetchFeatureDetail('bgdc_dltb_2022', GUID).catch((error: unknown) => error);
     expect(broken instanceof ApiError && broken.kind).toBe('invalid-response');
@@ -254,7 +265,7 @@ describe('要素查询（ADR 0047）', () => {
     const invalid = await fetchFeatureDetail('bgdc_dltb_2022', GUID).catch((error: unknown) => error);
     expect(invalid instanceof ApiError && invalid.kind).toBe('invalid-response');
 
-    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+    mockQuery('/api/query/attr/byId', { success: false, code: 500, data: null, msg: '系统异常' });
     const failed = await fetchFeatureDetail('szy_kt_2025', GUID).catch((error: unknown) => error);
     expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
   });
