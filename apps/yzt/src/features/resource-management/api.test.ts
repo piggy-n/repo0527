@@ -5,7 +5,7 @@ import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
-  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, setResourceFieldStatus, setResourceStatus
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, setResourceFieldStatus, setResourceStatus
 } from './api';
 import {
   resourceConfigResponse, resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse
@@ -347,5 +347,84 @@ describe('目录下的资源', () => {
     await expect(fetchDirectoryResources('full')).resolves.toEqual([{ code: 'b', name: '乙' }, { code: 'a', name: '甲' }]);
     await expect(fetchDirectoryResources('empty')).resolves.toEqual([]);
     expect(ids).toEqual(['full', 'empty']);
+  });
+});
+
+describe('调入资源可选树接口', () => {
+  it('支持「未分类」下 resource 为 null 的资源，同时仍拒绝缺少 resource 的损坏目录', async () => {
+    const received: (string | null)[] = [];
+    server.use(
+      mock.get('/backend/resource-management/select/tree', ({ request }) => {
+        received.push(new URL(request.url).searchParams.get('id'));
+        return HttpResponse.json({
+          success: true,
+          code: 200,
+          data: [
+            {
+              id: 'unknown',
+              code: 'unknown',
+              name: '未分类',
+              children: [
+                { code: 'spec_bhfw', geoType: null, resource: null, name: 'BHFW', resourceName: null, yearList: [null] },
+                { code: 'spec_btqy', geoType: null, resource: null, name: 'BTQY', resourceName: null, yearList: [null] }
+              ]
+            },
+            {
+              id: 'base',
+              code: null,
+              name: '基础库',
+              children: [
+                {
+                  id: 'bgdc',
+                  code: '变更调查',
+                  name: '三调及年度国土变更调查',
+                  children: [
+                    { code: 'bgdc_dltb', geoType: null, resource: 'bgdc', name: '地类图斑', resourceName: '三调及年度国土变更调查', yearList: [null] }
+                  ]
+                },
+                { id: 'empty', code: null, name: '空目录', children: [] }
+              ]
+            }
+          ]
+        });
+      })
+    );
+
+    const tree = await fetchTransferTree('target-1');
+
+    expect(received).toEqual(['target-1']);
+    expect(tree).toEqual([
+      {
+        code: 'unknown',
+        name: '未分类',
+        children: [
+          { code: 'spec_bhfw', name: 'BHFW', resource: null },
+          { code: 'spec_btqy', name: 'BTQY', resource: null }
+        ]
+      },
+      {
+        code: null,
+        name: '基础库',
+        children: [
+          {
+            code: '变更调查',
+            name: '三调及年度国土变更调查',
+            children: [{ code: 'bgdc_dltb', name: '地类图斑', resource: 'bgdc' }]
+          },
+          { code: null, name: '空目录', children: [] }
+        ]
+      }
+    ]);
+
+    // 损坏的目录节点（没有 resource 字段且 children 不合法）不能被误判为资源节点
+    server.use(
+      mock.get('/backend/resource-management/select/tree', () =>
+        HttpResponse.json({
+          code: 200,
+          data: [{ code: 'broken', name: '损坏目录', children: [{ code: 'dir', name: '子目录', children: 'bad' }] }]
+        })
+      )
+    );
+    await expect(fetchTransferTree('target-1')).rejects.toMatchObject({ kind: 'invalid-response' });
   });
 });

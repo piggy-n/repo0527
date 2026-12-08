@@ -115,9 +115,10 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
   return http.post('/resource-management/menu/delete', undefined, { ...options, query: { id: change.id } });
 }
 
-// 调入资源的可选树（2026-11-30 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
-// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；目录有 children，没有 ID，code 可能是 null
-const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string() });
+// 调入资源的可选树（2026-11-30、2026-12-08 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
+// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；「未分类」下资源的 resource 为 null（非 optional，保持与缺 resource 的目录区分）；
+// 目录有 children，code 可能是 null
+const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string().nullable() });
 
 const transferDirectorySchema = z.object({
   code: z.string().nullable(),

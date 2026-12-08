@@ -55,7 +55,7 @@
 | POST | `/resource-management/menu/add` | JSON `{ name, code: name, parentId, public: false, sort, children: [] }`；顶层的 parentId 是 null，sort 取同级最大值加 1 | 新增目录（任意层级），只返回 true、不返回 ID；成功后刷新目录 |
 | POST | `/resource-management/menu/edit` | JSON `{ id, name }` | 只改名称，带上 parentId、sort 也被忽略；名称没变也报"菜单名称重复"（2026-11-29 实测） |
 | POST | `/resource-management/menu/delete` | query `{ id }`，无业务 body | 只删这一个节点，有下级时下级成了看不见的孤儿（名称仍占着）；成功后刷新目录及选择状态 |
-| GET | `/resource-management/select/tree` | query `{ id }`：目标资源节点的 ID，必填 | 调入资源的可选树：去掉了目标（目标有下级时连同下级），目录有 `children`、没有 ID；资源是图层，`{ code, name, resource, geoType, yearList }`，没有 children（2026-11-30 实测） |
+| GET | `/resource-management/select/tree` | query `{ id }`：目标资源节点的 ID，必填 | 调入资源的可选树：去掉了目标（目标有下级时连同下级），目录有 `children`；资源是图层，`{ code, name, resource, geoType, yearList }`，没有 children，2026-12-08 起新增顶层「未分类」（`id/code: "unknown"`），其下资源的 `resource` 为 `null` |
 | POST | `/resource-management/select/resource` | 表单正文 `id`（目标资源节点的 ID）、`codes`（资源的 code，英文逗号连接） | 调入资源；后端按请求参数读取（空正文报"请求参数缺失:id"）；真实提交未验证 |
 | POST | `/resource-management/layer/create-attribute-by-excel` | multipart：`file`，有年份时附加字符串 `year`；**没有 id、resourceName 或 layerCode** | 返回 data 的格式、导入影响范围待确认；成功后刷新相关查询 |
 
