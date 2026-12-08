@@ -480,7 +480,7 @@ pnpm --filter yzt measure:3d --only jkq- --repeat 1 --upload-mb none --cull-wind
 - **建议的相机**：按球心离地面点的高度算（`tilesetCamera` 的高度用 `球心高 − ground.height`），有地形时相机的中心也在地形上。
 - **裁剪盒**（倾斜摄影在泼溅的范围里不画）：`ClipBox` 带上泼溅的平移，平面按泼溅画出来的位置放；判断重叠时球心按两者平移之差挪动。同一处的模型写同一个地面点，两者平移相同。
 - **漫游**：`MapLibreRoam` 的 `shift` 是抬高（含隔离）的那个模型的抬高量加平移，第一人称的相机按它换算；抬高量按画面上的最低处（真实最低处加平移）算；开始步行时地图的相机高度、画面中心的地面高度（`getCenterElevation`）减掉平移才是真实高度。室内、地下的模型清单里不能写地面点，现在漫游时平移只有泼溅有。
-- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。地形是静态的 terrarium 瓦片（ADR 0183），数据源和读取器见 [map-core.md](map-core.md)"静态地形瓦片"。
+- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。地形是静态的 terrarium 瓦片（ADR 0183），数据源和读取器见 [map-core.md](map-core.md)"静态地形瓦片"。地形不要裙边（创建地图时 `terrainSkirtLength: 'none'`）：模型层画完清空深度，样式里排在它后面的图层是 MapLibre 另一组贴地的纹理，没有深度可比；天地图注记这类透明的栅格在这一组里，裙边会透出来，瓦片边缘的像素被竖着拉成几百米高的黄色、白色条带（2026-12-07 在 180 上复现）。代价是不同级别的瓦片交界处可能有极细的缝。
 - 开关在 `.env`：`VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`、`VITE_SCENE_TERRAIN_URL`（[config/env.md](../config/env.md)）；地面点怎么估见 [config/3dt-manifest.md](../config/3dt-manifest.md)"贴地的参照"。
 
 ## GL 上下文丢失

@@ -330,6 +330,8 @@ export class MapLibreView<const G extends string> implements MapView {
       map = createMap({
         // 不用 MapLibre 的版权控件：右下角是基础组，署名由页面决定（ADR 0053 第 5 节）
         attributionControl: false,
+        // 地形不要裙边：模型层画完清空了深度，后面半透明的注记那一组会透出裙边上竖着拉长的边缘像素
+        terrainSkirtLength: 'none',
         ...mapOptions,
         container,
         style,
