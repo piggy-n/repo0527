@@ -344,9 +344,10 @@ export function planIdentify(
     const pixelSize = pixelSizes.get(anchor) ?? once(() => pixelSizeAt(anchor.at, pick));
     pixelSizes.set(anchor, pixelSize);
     const tolerance = PICK_TOLERANCES[type];
-    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）
+    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）；
+    // 三维里容差框的角落在天空上时拾取不到，也用整个区划过滤（不查后端，只用渲染要素）
     const square = tolerance > 0 ? screenBoxPolygon(toleranceBox(anchor.at, tolerance), pick) : null;
-    const area = scope && (tolerance === 0 ? scope : square && clipToScope(square, scope));
+    const area = scope && (square ? clipToScope(square, scope) : scope);
     const created: ClickArea = {
       area,
       geometry: once(() => identifyGeometry(type, anchor.at, pick)),
@@ -576,13 +577,15 @@ export function planBox(
 ): BoxTask[] | null {
   const pick = groundPicker(view);
   const polygon = screenBoxPolygon(box, pick);
-  const area = scope && polygon && clipToScope(polygon, scope);
-  if (scope && !area) {
+  const clipped = scope && polygon && clipToScope(polygon, scope);
+  if (scope && polygon && !clipped) {
     return null;
   }
-  const estimateArea = (area && screenBounds(area, lngLat => view.project(lngLat))) ?? box;
+  // 三维里框的角落在天空上、拾取不到时，渲染要素按整个区划过滤（不查后端）
+  const area = polygon ? clipped : scope;
+  const estimateArea = (clipped && screenBounds(clipped, lngLat => view.project(lngLat))) ?? box;
   const center = { x: (box.from.x + box.to.x) / 2, y: (box.from.y + box.to.y) / 2 };
-  const prepared = area && once(() => queryGeometry(area, pixelSizeAt(center, pick)));
+  const prepared = clipped && once(() => queryGeometry(clipped, pixelSizeAt(center, pick)));
   const tasks: BoxTask[] = [];
   for (const target of targets) {
     const { code } = target.resource;

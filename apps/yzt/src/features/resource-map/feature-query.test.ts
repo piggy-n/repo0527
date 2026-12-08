@@ -1967,4 +1967,30 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     expect(tasks).toStrictEqual([{ kind: 'too-complex', target: DLTB }]);
     expect(queries).toHaveLength(1);
   });
+
+  it('三维大俯角时容差框、框选的角点落在天空上：照样用渲染要素，按整个区划过滤，不当成点在遮罩上', () => {
+    // 屏幕上 y 小于 10 的地方是天空，只打地面的拾取打不中
+    const { view } = scopedView(
+      [
+        shaped(LCTL, 'a', line([0.3, 0.1], [0.7, 0.1])),
+        shaped(DLTB, 'b', rect(0.4, 0.4, 0.6, 0.6)),
+        shaped(DLTB, 'c', rect(1.2, 0.4, 1.4, 0.6))
+      ],
+      '3d'
+    );
+    const sky = {
+      ...view,
+      pick: (point: ScreenPoint): PickResult => (point.y < 10 ? { kind: 'miss' } : view.pick(point))
+    };
+
+    const [lineTask] = planIdentify([LCTL], { x: 50, y: 12 }, 16, sky, SCOPE) ?? [];
+    expect(candidateSummary(lineTask)).toStrictEqual([['a', 2]]);
+
+    const tasks = planBox([DLTB], { from: { x: 20, y: 0 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE);
+    expect(tasks?.[0]?.kind === 'rendered' && tasks[0].candidates.map(({ guid: id }) => id)).toStrictEqual([
+      guid('b')
+    ]);
+    // 角点都打得中、框整个在区划外时照旧不识别
+    expect(planBox([DLTB], { from: { x: 120, y: 20 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE)).toBeNull();
+  });
 });
