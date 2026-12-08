@@ -10,11 +10,11 @@ import type { FeatureField, FeatureRecord } from '../api';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
+  canShowAllFields,
   featureAlert,
   featureLabel,
   type FeatureRow,
   featureRows,
-  hasImportantFields,
   type PickCandidate,
   PICK_PAGE_SIZE
 } from '../feature-query';
@@ -158,7 +158,7 @@ export const FeatureDetailPanel = defineComponent({
           <dl key="rows" class={styles.rows}>
             {rows.map(row => renderRow(row, relatedLoading.value))}
           </dl>
-          {status?.kind === 'failed' && related.length > 0 && (
+          {status?.kind === 'failed' && related.some(row => rows.includes(row)) && (
             <PanelNotice
               key="related-failed"
               tone="error"
@@ -167,7 +167,7 @@ export const FeatureDetailPanel = defineComponent({
               onAction={() => props.related?.retry()}
             />
           )}
-          {hasImportantFields(fields) && (
+          {canShowAllFields(fields) && (
             <div key="scope" class={styles.more}>
               <button type="button" class={styles.link} onClick={() => (showAll.value = !showAll.value)}>
                 {showAll.value ? '只显示重要字段' : '显示全部'}

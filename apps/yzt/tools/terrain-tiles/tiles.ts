@@ -107,7 +107,9 @@ export function sampleRow(dem: DemSource, range: TileRange, y: number, floor: nu
       continue;
     }
     const clampedLine = Math.min(Math.max(line, 0), lines - 1);
-    const l0 = Math.min(Math.floor(clampedLine), lines - 2);
+    // 最后一行、只有一行时上下两行是同一行，读到的行可能只有这一行
+    const l0 = Math.floor(clampedLine);
+    const l1 = Math.min(l0 + 1, lines - 1);
     const fl = clampedLine - l0;
     for (let j = 0; j < width; j++) {
       const column = columnOf[j];
@@ -115,10 +117,11 @@ export function sampleRow(dem: DemSource, range: TileRange, y: number, floor: nu
         continue;
       }
       const clampedColumn = Math.min(Math.max(column, 0), samples - 1);
-      const c0 = Math.min(Math.floor(clampedColumn), samples - 2);
+      const c0 = Math.floor(clampedColumn);
+      const c1 = Math.min(c0 + 1, samples - 1);
       const fc = clampedColumn - c0;
-      const top = at(l0, c0) * (1 - fc) + at(l0, c0 + 1) * fc;
-      const bottom = at(l0 + 1, c0) * (1 - fc) + at(l0 + 1, c0 + 1) * fc;
+      const top = at(l0, c0) * (1 - fc) + at(l0, c1) * fc;
+      const bottom = at(l1, c0) * (1 - fc) + at(l1, c1) * fc;
       heights[i * width + j] = top * (1 - fl) + bottom * fl;
     }
   }

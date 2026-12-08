@@ -393,6 +393,27 @@ describe('useIndustryStatsQuery', () => {
     expect(stats.isPlaceholderData.value).toBe(false);
   });
 
+  it('上一个区划失败了（显示着失败）再换区划：不拿更早成功的区划占位', async () => {
+    const { requested } = mockStats(new Set(['320100']));
+    mountStats('320102');
+    await vi.waitFor(() => expect(stats.data.value?.xzqdm).toBe('320102'));
+    server.use(
+      mock.get('/backend/api/statistics/industry-space', ({ request }) =>
+        new URL(request.url).searchParams.get('xzqdm') === '320104'
+          ? HttpResponse.json({ code: 500, msg: '系统异常', success: false, data: null })
+          : undefined
+      )
+    );
+    region.value = '320104';
+    await vi.waitFor(() => expect(stats.isError.value).toBe(true));
+    expect(stats.data.value).toBeUndefined();
+
+    region.value = '320100';
+    await vi.waitFor(() => expect(requested).toContain('320100'));
+    expect(stats.isPlaceholderData.value).toBe(false);
+    expect(stats.data.value).toBeUndefined();
+  });
+
   // 同挂接记录的查询：看缓存里旧查询的状态，取消后立即回到 idle、不记错误；没取消的话会一直是 fetching
   // （模拟接口一直挂着）
   it('换区划、关掉统计时取消上一个请求，被取消的不报错', async () => {
@@ -538,6 +559,24 @@ describe('useFeatureSearchQuery', () => {
     searchKey.value = keyOf('丁');
     await vi.waitFor(() => expect(search.data.value?.pages[0]?.key.text).toBe('丁'));
     expect(pageNums(plain)).toStrictEqual([1]);
+  });
+
+  it('一页里符合过滤的都没有合格的 guid（列不出来）：不算命中，接着查', async () => {
+    const pages: number[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        const pageNum = Number(new URL(request.url).searchParams.get('pageNum'));
+        pages.push(pageNum);
+        const list = Array.from({ length: SEARCH_PAGE_SIZE }, (_, offset) => ({
+          guid: pageNum === 1 ? `bad-${offset}` : hex(offset),
+          kind: '乙'
+        }));
+        return HttpResponse.json({ total: 200, list });
+      })
+    );
+    mountSearch(keyOf('乙'), record => record.kind === '乙');
+    await vi.waitFor(() => expect(search.data.value).toBeDefined());
+    expect(pages).toStrictEqual([1, 2]);
   });
 
   it('同一个图层换条件时，新的到以前占位的是上一次的（带着上一次的 key）；换图层编码时不占位', async () => {

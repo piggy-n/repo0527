@@ -337,16 +337,6 @@ async function mountAt(
     history: createMemoryHistory(),
     routes: [
       {
-        path: '/resource-management',
-        name: RouteName.resourceManagement,
-        component: { render: () => null }
-      },
-      {
-        path: '/file-management',
-        name: RouteName.fileManagement,
-        component: { render: () => null }
-      },
-      {
         path: '/system-management',
         name: RouteName.systemManagement,
         component: SystemManagementPage,
@@ -1106,6 +1096,32 @@ describe('字典项管理', () => {
     await settle();
     expect(document.activeElement).toBe(treeNode('国土调查'));
     expect(document.querySelectorAll('.el-tree-node[tabindex="0"]')).toHaveLength(1);
+  });
+
+  it('删除字典途中同一账号换了 token（别的标签页重新登录）：删除和导入不一直锁着', async () => {
+    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
+    await mountAt({}, seedLand);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    server.use(
+      mock.post('/backend/zd-category/delete', async () => {
+        await gate;
+        return HttpResponse.json({ code: 200, data: true });
+      })
+    );
+    await click(document, '删除权属性质');
+    await settle();
+    expect(button(document, '删除坐落类型')?.disabled).toBe(true);
+
+    useSessionStore().start({
+      token: createTestJwtExpiringAt(Date.now() + 7200000),
+      user: { loginName: 'admin', role: Role.admin }
+    });
+    release();
+    await settle();
+    expect(button(document, '删除坐落类型')?.disabled).toBe(false);
   });
 
   it('会话结束时不再纠正地址，不抢去登录页的导航', async () => {

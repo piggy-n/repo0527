@@ -19,6 +19,7 @@ import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from '.
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
+  canShowAllFields,
   drawnResource,
   featureAlert,
   featureBounds,
@@ -1617,6 +1618,29 @@ describe('详情接口的字段配置：重要字段、后端的名称（用户 
     expect(keysOf(featureRows('test_config', properties, SPEC, { related }))).toStrictEqual(keysOf(rows));
     expect(featureRows('test_config', properties, SPEC)[0]?.label).toBe('用地');
   });
+
+  it('没有重要字段、没有字段配置时"显示全部"不起作用，隐藏的照样不列（换要素后显示全部留着）', () => {
+    const plain = fields.map(({ code, name }) => field(code, name));
+
+    expect(canShowAllFields(plain)).toBe(false);
+    expect(featureRows('test_config', properties, SPEC, { fields: plain, related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { fields: plain, related })
+    );
+    expect(featureRows('test_config', properties, SPEC, { related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { related })
+    );
+  });
+
+  it('字段全是重要字段时没有"显示全部"，只列重要字段', () => {
+    const important = fields.map(({ code, name }) => field(code, name, true));
+    const rows = featureRows('test_config', properties, SPEC, { fields: important, related });
+
+    expect(hasImportantFields(important)).toBe(true);
+    expect(canShowAllFields(important)).toBe(false);
+    expect(canShowAllFields(fields)).toBe(true);
+    expect(keysOf(rows)).toStrictEqual(['dlbm', 'land', 'related:0', 'cc', 'bsm', 'name', 'tbmj']);
+    expect(featureRows('test_config', properties, SPEC, { fields: important, related, all: true })).toStrictEqual(rows);
+  });
 });
 
 describe('产业面、产业点的详情字段', () => {
@@ -1826,6 +1850,21 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     expect(candidateSummary(plan([SZY, DLTB], () => false)[0])).toStrictEqual([['b', 0]]);
   });
 
+  it('三维里拉伸的面跨瓦片时按同一个 guid 的全部片段看区划：最前面的片段在区划外、同一栋的另一片在区划里时照样选中', () => {
+    // 楼 a 横跨区划边界，被瓦片切成区划外的一片（排在前面）和区划里的一片
+    const { view } = scopedView([
+      shaped(SZY, 'a', rect(1.01, 0.4, 1.1, 0.6)),
+      shaped(SZY, 'a', rect(0.95, 0.4, 1.01, 0.6)),
+      shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6))
+    ]);
+    const front = (target: PickResource) => target === SZY;
+
+    const [task] =
+      planIdentify([SZY], { x: 98, y: 50 }, 16, view, SCOPE, () => null, () => false, () => false, front) ?? [];
+
+    expect(candidateSummary(task)).toStrictEqual([['a', 0]]);
+  });
+
   it('有地形时贴地的面、线让到楼后面：点在楼上先取楼，没有楼时照旧取排在上面的面；点不贴地，照旧按面板的先后', () => {
     // 坑塘当作拉伸的面，排在地类图斑、河道线、点的下面；点击位置 (95, 50) 有楼 b，后面是地类图斑 c
     const parcel = shaped(DLTB, 'c', rect(0.7, 0.4, 0.99, 0.6));
@@ -1942,5 +1981,31 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
 
     expect(tasks).toStrictEqual([{ kind: 'too-complex', target: DLTB }]);
     expect(queries).toHaveLength(1);
+  });
+
+  it('三维大俯角时容差框、框选的角点落在天空上：照样用渲染要素，按整个区划过滤，不当成点在遮罩上', () => {
+    // 屏幕上 y 小于 10 的地方是天空，只打地面的拾取打不中
+    const { view } = scopedView(
+      [
+        shaped(LCTL, 'a', line([0.3, 0.1], [0.7, 0.1])),
+        shaped(DLTB, 'b', rect(0.4, 0.4, 0.6, 0.6)),
+        shaped(DLTB, 'c', rect(1.2, 0.4, 1.4, 0.6))
+      ],
+      '3d'
+    );
+    const sky = {
+      ...view,
+      pick: (point: ScreenPoint): PickResult => (point.y < 10 ? { kind: 'miss' } : view.pick(point))
+    };
+
+    const [lineTask] = planIdentify([LCTL], { x: 50, y: 12 }, 16, sky, SCOPE) ?? [];
+    expect(candidateSummary(lineTask)).toStrictEqual([['a', 2]]);
+
+    const tasks = planBox([DLTB], { from: { x: 20, y: 0 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE);
+    expect(tasks?.[0]?.kind === 'rendered' && tasks[0].candidates.map(({ guid: id }) => id)).toStrictEqual([
+      guid('b')
+    ]);
+    // 角点都打得中、框整个在区划外时照旧不识别
+    expect(planBox([DLTB], { from: { x: 120, y: 20 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE)).toBeNull();
   });
 });

@@ -310,6 +310,34 @@ describe('FeatureDetailPanel', () => {
     expect(wrapper.findAll('button').some(item => ['显示全部', '只显示重要字段'].includes(item.text()))).toBe(false);
   });
 
+  it('显示全部以后换到没有重要字段的要素：登记为隐藏的不列；字段全是重要字段时没有按钮', async () => {
+    const properties = { dlmc: '旱地', bsm: '3201', secret: 'x' };
+    const fields = [
+      { code: 'dlmc', name: '地类', important: true },
+      { code: 'bsm', name: null, important: false },
+      { code: 'secret', name: null, important: false }
+    ];
+    const spec: DetailSpec = { title: [], category: [], fields: [], hidden: ['secret'] };
+    const { pick, detail } = fakePick(
+      { kind: 'detail', candidate: FIRST, back: null },
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick, () => spec);
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper).map(([label]) => label)).toContain('secret');
+
+    const plain = fields.map(({ code, name }) => ({ code, name, important: false }));
+    detail.value = { kind: 'ready', detail: { properties, fields: plain, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper).map(([label]) => label)).not.toContain('secret');
+
+    const important = fields.map(({ code, name }) => ({ code, name, important: true }));
+    detail.value = { kind: 'ready', detail: { properties, fields: important, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    expect(wrapper.findAll('button').some(item => ['显示全部', '只显示重要字段'].includes(item.text()))).toBe(false);
+  });
+
   it('从列表进入的详情可以返回列表', async () => {
     const { pick } = fakePick({ kind: 'detail', candidate: FIRST, back: { list: LIST, camera: CAMERA } }, null);
     const wrapper = mountPanel(pick);
@@ -680,6 +708,23 @@ describe('FeatureDetailPanel：挂接的汇总', () => {
 
     await button(wrapper, '重试').trigger('click');
     expect(related.retry).toHaveBeenCalledOnce();
+  });
+
+  it('失败、只列重要字段而 after 字段不在其中时，几行不出，也没有提示；显示全部时才有', async () => {
+    const fields = Object.keys(properties).map(code => ({ code, name: null, important: code === 'kind' }));
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
+    );
+    const failed = fakeRelated({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+    const wrapper = mountPanel(pick, linkedSpecOf, failed.related);
+
+    expect(rows(wrapper).map(([label]) => label)).toStrictEqual(['空间类型']);
+    expect(notice(wrapper, 'error').exists()).toBe(false);
+
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper).map(([label]) => label)).toContain('子要素数量');
+    expect(notice(wrapper, 'error').text()).toBe('子要素加载失败：系统异常重试');
   });
 
   it('没有状态（挂接的资源不在目录里）或没登记挂接时不出这几行，也没有提示', () => {

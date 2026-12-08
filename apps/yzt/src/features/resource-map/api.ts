@@ -175,6 +175,12 @@ export function queryFeaturesAt(
 
 // 详情的属性（attr/byId，2026-12-08 实测）：成功时没有信封，按资源管理的属性结构描述表列出字段，重要字段在前；
 // 没配名称的字段 name 是"-"，有的资源是字段编码本身；绑了字典的字段值已换成名称；不含 guid 和几何，查不到时是空数组
+// 后端没配名称时给"-"或字段编码本身，空的、只差大小写的同样算没配
+function configuredName(code: string, name: string): string | null {
+  const trimmed = name.trim();
+  return trimmed === '' || trimmed === '-' || trimmed.toLowerCase() === code.toLowerCase() ? null : trimmed;
+}
+
 const featureFieldsSchema = z
   .array(
     z.object({
@@ -187,7 +193,7 @@ const featureFieldsSchema = z
   .transform(rows => ({
     fields: rows.map(({ code, name, important }) => ({
       code,
-      name: name === '-' || name === code ? null : name,
+      name: configuredName(code, name),
       important: important === 'true'
     })),
     properties: Object.fromEntries(rows.map(({ code, value }) => [code, value]))

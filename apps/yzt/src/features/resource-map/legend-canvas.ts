@@ -31,7 +31,7 @@ function fillPath(context: CanvasRenderingContext2D, swatch: FillSwatch, width: 
   context.roundRect(box.x, box.y, box.width, box.height, 2);
 }
 
-// 面中间的徽标（叠加项）：形状带描边，不写字（预览框里放不下，同 LegendSwatchIcon）
+// 面中间的徽标（叠加项）：形状带描边，不写字（预览框里放不下，同 LegendSwatchIcon）；描边色先填满形状，定位针的孔露出描边色
 function drawBadge(context: CanvasRenderingContext2D, badge: LegendBadge, width: number, height: number): void {
   const radius = badgeRadiusOf(height);
   const path = new Path2D(shapeSvgPath(badge.shape, width / 2, height / 2, radius));
@@ -39,8 +39,11 @@ function drawBadge(context: CanvasRenderingContext2D, badge: LegendBadge, width:
   context.setLineDash([]);
   context.lineJoin = 'round';
   if (stroke > 0) {
+    context.fillStyle = badge.stroke;
     context.strokeStyle = badge.stroke;
     context.lineWidth = stroke * 2;
+    // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- 这是 canvas 按路径填充，不是数组的 fill
+    context.fill(path);
     context.stroke(path);
   }
   context.fillStyle = badge.fill;

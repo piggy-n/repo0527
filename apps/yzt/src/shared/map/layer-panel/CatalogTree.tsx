@@ -194,6 +194,11 @@ export const CatalogTree = defineComponent({
     const focusOnly = (key: string) => emit('update:selection', focusKey(props.selection, key));
 
     const toggleExpanded = (key: string, open?: boolean) => {
+      // 空分类没有可展开的，不记展开状态
+      const node = findCatalogNode(props.nodes, key);
+      if (node?.kind === 'branch' && node.children.length === 0) {
+        return;
+      }
       const next = new Set(props.expanded);
       const shouldOpen = open ?? !next.has(key);
       if (shouldOpen === next.has(key)) {
@@ -353,6 +358,8 @@ export const CatalogTree = defineComponent({
           class={[
             styles.row,
             node.kind === 'branch' ? styles.branch : styles.leaf,
+            node.kind === 'branch' && node.children.length === 0 && styles.childless,
+            node.kind === 'branch' && leavesOf(node).length === 0 && styles.leafless,
             node.kind === 'leaf' && node.added && styles.added,
             selected && styles.selected,
             acted.value.has(node.key) && (acted.value.get(node.key) ? styles.actedAgain : styles.acted)

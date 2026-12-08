@@ -113,7 +113,7 @@ interface DrawnTint {
 // 一个资源画出来的取值和叠加项，都只算范围里的；已经有了的不再求交。叠加项按自己的图层认（描边、衬底、徽标、点的小标），这些图层上的
 // 要素不算取值。改色的点没有自己的图层：本体图层上
 // 命中改色的点算画出了这一项，同地图的 case 只算登记在前的一项；命中改色的点画成改过的颜色，在哪个图层上都不算它的取值
-// （标注图层和资源共用数据源，也会查到）。keys 为 null 是没有画出来、没改色的要素，统一符号的资源画出来时是空集合
+// （标注图层、框选的批量高亮和资源共用数据源，也会查到，这些图层上的要素不算取值）。keys 为 null 是没有画出来、没改色的要素，统一符号的资源画出来时是空集合
 function drawnOf(
   code: string,
   features: readonly RenderedFeature[],
@@ -137,6 +137,9 @@ function drawnOf(
       if (isResourceBodyLayer(code, feature.layerId) && !overlays.has(tint.id) && inside(feature)) {
         overlays.add(tint.id);
       }
+      continue;
+    }
+    if (!isResourceBodyLayer(code, feature.layerId)) {
       continue;
     }
     if (!keyOf) {

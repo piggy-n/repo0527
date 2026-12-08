@@ -29,7 +29,7 @@ export function isFiltering(filter: FeatureFilter): boolean {
 
 /**
  * 按资源能过滤的字段整理条件：去掉不认识的字段和取值，取值按登记的先后，全勾的字段去掉；存下的取值一个都不认识了
- * （登记表改了）时不再过滤这个字段，免得整层消失。没有条件时返回 NO_FILTER，和原来一样时返回原来的对象
+ * （登记表改了）时不再过滤这个字段，免得整层消失。没有条件时返回 NO_FILTER，和原来一样（不管先后）时返回原来的对象
  */
 export function normalizedFilter(fields: readonly FilterField[], filter: FeatureFilter): FeatureFilter {
   const next: Record<string, readonly string[]> = {};

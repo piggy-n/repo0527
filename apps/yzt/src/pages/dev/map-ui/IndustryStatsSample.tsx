@@ -1,5 +1,5 @@
 import { MxTitle } from '@mx/ui';
-import { ElRadioButton, ElRadioGroup } from 'element-plus';
+import { ElButton, ElRadioButton, ElRadioGroup } from 'element-plus';
 import { computed, defineComponent, ref } from 'vue';
 import { IndustryStatsView } from '@/features/resource-map/components/IndustryStatsView';
 import { MapPanelGroup } from '@/shared/map/panel-group/MapPanelGroup';
@@ -19,6 +19,11 @@ export const IndustryStatsSample = defineComponent({
     const collapsed = ref(false);
     const retries = ref(0);
     panels.show('industry-stats');
+    // 关掉标签以后从这里再打开
+    const reopen = () => {
+      panels.show('industry-stats');
+      collapsed.value = false;
+    };
 
     return () => (
       <section class={styles.sample} data-sample-stats>
@@ -38,6 +43,9 @@ export const IndustryStatsSample = defineComponent({
               </ElRadioButton>
             ))}
           </ElRadioGroup>
+          <ElButton size="small" disabled={panels.isOpen('industry-stats')} onClick={reopen}>
+            打开
+          </ElButton>
         </div>
         <div class={styles.stage}>
           <div class={styles.panelColumn}>

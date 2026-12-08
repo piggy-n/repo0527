@@ -81,7 +81,7 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
+/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录设置里能不能删除，删除前再查一次 */
 export function fetchResourceCount(id: string, signal?: AbortSignal) {
   return fetchResourcePage({ resource: id, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
 }
@@ -186,7 +186,7 @@ export function renameResource(code: string, name: string) {
   });
 }
 
-// 属性仅 name 可编辑；其余字段及尚未识别的扩展字段原样往返，不能在校验时剥离
+// 详情里的属性，只读；name 没配时是 null
 const resourceAttributeSchema = z.looseObject({
   attrId: z.string().nullable(),
   name: z.string().nullable(),

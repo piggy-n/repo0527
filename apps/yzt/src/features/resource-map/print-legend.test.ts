@@ -239,6 +239,35 @@ describe('renderedLegend', () => {
     expect(without.has('test_farmland')).toBe(false);
   });
 
+  it('共用数据源的标注图层、框选的批量高亮上的要素不算画出来的取值（过滤掉的要素可能还在高亮里）', () => {
+    const onOther = (layerId: string, properties: Record<string, unknown>) => ({
+      ...feature('resources-bgdc_dltb', properties),
+      layerId
+    });
+    const { view } = fakeView({
+      ...FEATURES,
+      'resources-bgdc_dltb': [
+        onOther('resource-labels-bgdc_dltb', { dlbm: '0301' }),
+        onOther('selection-batch-fill', { dlbm: '0701' }),
+        feature('resources-bgdc_dltb', { dlbm: '0101' })
+      ],
+      'resources-test_farmland': [onOther('selection-batch-fill', { guid: 'a' })]
+    });
+
+    const rendered = renderedClasses({
+      view,
+      state: STATE,
+      invalid: NONE,
+      overrideOf: noOverride,
+      zoom: 13,
+      size: SIZE,
+      scope: null
+    });
+
+    expect(rendered.get('bgdc_dltb')).toStrictEqual(new Set(['0101']));
+    expect(rendered.has('test_farmland')).toBe(false);
+  });
+
   it('统一样式的分类资源没有取值', () => {
     const { view } = fakeView(FEATURES);
     const uniform: ResourceSymbolOverride = { mode: 'uniform', uniform: { fillColor: '#ff0000' } };

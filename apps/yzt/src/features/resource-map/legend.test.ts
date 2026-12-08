@@ -781,6 +781,7 @@ describe('叠加项的图例', () => {
         layer('bgdc_ccwjq', '坑塘', 'Polygon'),
         layer(THEMED_CODE, '专题', 'Polygon'),
         layer('csxhjctb_xxa', '学校面', 'Polygon'),
+        layer('csxhjctb_cya', '产业面', 'Polygon'),
         layer('csxhjctb_hydl', '水域线层', 'Line'),
         layer('csxhjctb_tyhdp', '公用设施点层', 'Point')
       ]
@@ -793,6 +794,7 @@ describe('叠加项的图例', () => {
     bgdc_ccwjq: [VACANT],
     [THEMED_CODE]: [VACANT, { id: 'akind', label: '甲类', property: 'kind', values: ['a'] }],
     csxhjctb_xxa: [{ id: 'primary', label: '小学', property: 'type', values: ['小学'] }],
+    csxhjctb_cya: [{ id: 'textile', label: '纺织', property: 'type', values: ['纺织业'], separator: '/' }],
     csxhjctb_hydl: [VACANT],
     csxhjctb_tyhdp: [VACANT]
   });
@@ -855,6 +857,13 @@ describe('叠加项的图例', () => {
     expect(excludedOf('csxhjctb_xxa', { type: ['幼儿园'] })).toStrictEqual([['primary', true]]);
     expect(excludedOf('csxhjctb_xxa', { type: ['小学', '幼儿园'] })).toStrictEqual([['primary', false]]);
     expect(excludedOf('csxhjctb_xxa', { [CLASS_FIELD]: ['08H213'] })).toStrictEqual([['primary', false]]);
+  });
+
+  it('多值字段的取值不互斥（"纺织业/食品制造业"两个都勾不勾都画）：一个都没勾时才淡显', () => {
+    expect(overlayFieldOf('csxhjctb_cya', 'type')).toBe('type');
+    expect(excludedOf('csxhjctb_cya', { type: ['食品制造业'] })).toStrictEqual([['textile', false]]);
+    expect(excludedOf('csxhjctb_cya', { type: ['纺织业'] })).toStrictEqual([['textile', false]]);
+    expect(excludedOf('csxhjctb_cya', { type: [] })).toStrictEqual([['textile', true]]);
   });
 
   it('盖住模型只看资源的填充，叠加项不算', () => {

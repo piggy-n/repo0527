@@ -1,4 +1,4 @@
-import { type Query, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { type Query, type QueryClient, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
@@ -175,7 +175,7 @@ export function useDirectoryResourcesQuery(id: MaybeRefOrGetter<string | null>) 
   }));
 }
 
-/** 别处查到的资源条数（删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+/** 别处查到的资源条数（删除前的检查）写进目录设置用的缓存，删除按钮马上跟着变，不留着一个点了就报错的按钮 */
 export function useResourceCountCache() {
   const queryClient = useQueryClient();
   return (id: string, count: number) => {
@@ -223,6 +223,33 @@ interface StatusSubmission {
   token: string | undefined;
 }
 
+/**
+ * 单字段写入成功后原地改查询配置的缓存；在途的重读（如关联字典后的重拉）是写入以前发出的，晚到会把改动冲回去：
+ * 先取消它、改缓存，再重新读一次。取消的等待期间换了会话就不写
+ */
+async function patchFieldConfig(
+  queryClient: QueryClient,
+  layerId: string,
+  attrId: string,
+  patch: Partial<ResourceFieldConfig>,
+  isCurrent: () => boolean
+) {
+  const queryKey = resourceManagementKeys.config(layerId);
+  const fetching = queryClient.isFetching({ queryKey }) > 0;
+  if (fetching) {
+    await queryClient.cancelQueries({ queryKey });
+    if (!isCurrent()) {
+      return;
+    }
+  }
+  queryClient.setQueryData<ResourceFieldConfig[]>(queryKey, fields =>
+    fields?.map(field => (field.attrId === attrId ? { ...field, ...patch } : field))
+  );
+  if (fetching) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 interface FieldNameSubmission {
   layerId: string;
   attrId: string;
@@ -240,15 +267,12 @@ export function useFieldNameMutation() {
       sessionGuard.assertCurrent(token);
       return updateResourceFieldName(attrId, name);
     },
-    onSuccess: (_data, { layerId, attrId, name, token }) => {
+    onSuccess: async (_data, { layerId, attrId, name, token }) => {
       if (!sessionGuard.isCurrent(token)) {
         return;
       }
-      queryClient.setQueryData<ResourceFieldConfig[]>(
-        resourceManagementKeys.config(layerId),
-        fields => fields?.map(field => (field.attrId === attrId ? { ...field, name } : field))
-      );
       void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(layerId) });
+      await patchFieldConfig(queryClient, layerId, attrId, { name }, () => sessionGuard.isCurrent(token));
     }
   });
 }
@@ -269,14 +293,10 @@ export function useFieldStatusMutation() {
       sessionGuard.assertCurrent(token);
       return setResourceFieldStatus(attrId, enabled);
     },
-    onSuccess: (_data, { layerId, attrId, enabled, token }) => {
-      if (!sessionGuard.isCurrent(token)) {
-        return;
+    onSuccess: async (_data, { layerId, attrId, enabled, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await patchFieldConfig(queryClient, layerId, attrId, { enabled }, () => sessionGuard.isCurrent(token));
       }
-      queryClient.setQueryData<ResourceFieldConfig[]>(
-        resourceManagementKeys.config(layerId),
-        fields => fields?.map(field => (field.attrId === attrId ? { ...field, enabled } : field))
-      );
     }
   });
 }
@@ -297,14 +317,10 @@ export function useFieldImportantMutation() {
       sessionGuard.assertCurrent(token);
       return setResourceFieldImportant(attrId, important);
     },
-    onSuccess: (_data, { layerId, attrId, important, token }) => {
-      if (!sessionGuard.isCurrent(token)) {
-        return;
+    onSuccess: async (_data, { layerId, attrId, important, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await patchFieldConfig(queryClient, layerId, attrId, { important }, () => sessionGuard.isCurrent(token));
       }
-      queryClient.setQueryData<ResourceFieldConfig[]>(
-        resourceManagementKeys.config(layerId),
-        fields => fields?.map(field => (field.attrId === attrId ? { ...field, important } : field))
-      );
     }
   });
 }

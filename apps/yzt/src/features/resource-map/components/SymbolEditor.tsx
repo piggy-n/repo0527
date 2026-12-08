@@ -109,7 +109,8 @@ export const SymbolEditor = defineComponent({
       return null;
     });
 
-    // 自定义大小的输入框是界面状态：进入自定义时取当前大小的像素；大小变化（选档、恢复默认、别处恢复的偏好）时跟着更新
+    // 自定义大小的输入框是界面状态：进入自定义时取当前大小的像素；大小变化（选档、恢复默认、别处恢复的偏好）、
+    // 换了目标（大小可能相同）时跟着更新
     const customizing = ref(false);
     const draft = ref('');
     const invalid = ref(false);
@@ -119,8 +120,8 @@ export const SymbolEditor = defineComponent({
       invalid.value = false;
     };
     watch(
-      () => sizeField.value?.size,
-      size => {
+      [() => sizeField.value?.size, () => symbolTargetKey(props.target)],
+      ([size]) => {
         customizing.value = typeof size === 'number';
         resetDraft();
       },

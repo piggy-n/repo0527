@@ -164,15 +164,16 @@ const WATER_FALLBACK = '#2F80ED';
 
 // 产业面、产业点的专题（用户 2026-11-30 的字段表，叫法见 docs/config/resource-registry.md）：基本专题按空间类型（cc），
 // 另有产业阶段（stage）；产业阶段的过滤字段在 filter-fields.ts 登记，图例按它淡显
-const INDUSTRY_THEMES: ResourceThemes = {
-  label: '空间类型',
-  others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', INDUSTRY_STAGES) }]
-};
-const INDUSTRY_STYLE: ResourceStyle = {
-  color: valueRule('cc', INDUSTRY_SPACE_TYPES),
-  themes: INDUSTRY_THEMES,
-  hideOther: true
-};
+function industryStyle(stages: readonly ClassEntry[]): ResourceStyle {
+  return {
+    color: valueRule('cc', INDUSTRY_SPACE_TYPES),
+    themes: { label: '空间类型', others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', stages) }] },
+    hideOther: true
+  };
+}
+const INDUSTRY_STYLE = industryStyle(INDUSTRY_STAGES);
+// 只有传统产业、战略性新兴产业的（2026-12-07 探查，同 filter-fields.ts）
+const INDUSTRY_TWO_STAGES_STYLE = industryStyle(pickEntries(INDUSTRY_STAGES, '传统产业', '战略性新兴产业'));
 
 // 单体建筑（docs/modules/industry-space.md 决定 2、3）：地上层数四档照《产业空间与单体建筑配色》，高度专题四档用同一组冷灰蓝；
 // 层数、高度 180 实测全有值，"没有值"的灰只是兜底
@@ -253,10 +254,10 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_cyp', INDUSTRY_STYLE],
   // 分区县的产业面、产业点和单体建筑（180 的 spec_*，2026-12-07 探查）；企业点两个市的字段不同，统一字段定了以后再配色
   ['spec_cya_sqsy', INDUSTRY_STYLE],
-  ['spec_cya_wxbh', INDUSTRY_STYLE],
+  ['spec_cya_wxbh', INDUSTRY_TWO_STAGES_STYLE],
   ['spec_cya_wxxw', INDUSTRY_STYLE],
   ['spec_cyp_sqsy', INDUSTRY_STYLE],
-  ['spec_cyp_wxxw', INDUSTRY_STYLE],
+  ['spec_cyp_wxxw', INDUSTRY_TWO_STAGES_STYLE],
   ['spec_jza_sq', BUILDING_STYLE],
   ['spec_jza_wx', BUILDING_STYLE],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],

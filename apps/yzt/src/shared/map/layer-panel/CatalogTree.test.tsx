@@ -137,6 +137,25 @@ describe('CatalogTree', () => {
     expect(wrapper.find('[role="group"]').exists()).toBe(false);
   });
 
+  it('空分类单击、回车、左右键都不改展开状态', async () => {
+    const wrapper = mount(CatalogTree, {
+      props: {
+        nodes: [{ kind: 'branch', key: 'ocean', label: '海洋资源', children: [] }],
+        expanded: new Set<string>(),
+        selection: EMPTY_CATALOG_SELECTION,
+        label: '资源'
+      }
+    });
+    const row = wrapper.get('[data-catalog-node="ocean"]');
+
+    await row.trigger('click');
+    await row.trigger('keydown', { key: 'Enter' });
+    await row.trigger('keydown', { key: ' ' });
+    await row.trigger('keydown', { key: 'ArrowRight' });
+    await row.trigger('keydown', { key: 'ArrowLeft' });
+    expect(wrapper.emitted('update:expanded')).toBeUndefined();
+  });
+
   it('行尾一列（用户 2026-11-15）：分类是项数，项是复选框，两者在同一列', () => {
     const { row, checkboxOf } = mountTree();
     const box = checkboxOf('a').element.parentElement;

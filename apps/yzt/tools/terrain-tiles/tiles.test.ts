@@ -77,6 +77,12 @@ describe('tileRange', () => {
   });
 });
 
+// 处处 50 米的 DEM
+const constantDem = (header: EnviHeader): DemSource => ({
+  header,
+  readLines: (_first, count) => new Int16Array(count * header.samples).fill(50)
+});
+
 describe('sampleRow', () => {
   it('按像素的经纬度在 DEM 上双线性取值，DEM 以外是 NaN', () => {
     const dem = smallDem();
@@ -103,6 +109,33 @@ describe('sampleRow', () => {
     expect(outside.every(value => Number.isNaN(value))).toBe(true);
     expect(errors.length).toBeGreaterThan(0);
     expect(Math.max(...errors)).toBeLessThan(1e-3);
+  });
+
+  it('只读到最后一行、只有一行或一列的 DEM 时，DEM 以内照样有值', () => {
+    // 一行一列，和两行里只落在最后一行南半边的一行瓦片（第 12 级，35.1° 附近）
+    const cases: [EnviHeader, number, number][] = [
+      [{ samples: 1, lines: 1, west: 115, north: 36, pixelWidth: 0.5, pixelHeight: 0.5 }, 8, Number.NaN],
+      [{ samples: 4, lines: 2, west: 115, north: 36, pixelWidth: 0.5, pixelHeight: 0.5 }, 12, 35.1]
+    ];
+    for (const [header, z, latitude] of cases) {
+      const range = tileRange(demBounds(header), z);
+      const y = Number.isNaN(latitude) ? range.y0 : tileRange({ ...demBounds(header), north: latitude }, z).y0;
+      const row = sampleRow(constantDem(header), range, y, -20);
+      const width = row.columns * TILE_SIZE;
+      const inside: number[] = [];
+      for (let i = 0; i < TILE_SIZE; i += 7) {
+        for (let j = 0; j < width; j += 7) {
+          const [lng, lat] = lngLatOf(z, range.x0 * TILE_SIZE + j, y * TILE_SIZE + i);
+          const column = (lng - header.west) / header.pixelWidth - 0.5;
+          const line = (header.north - lat) / header.pixelHeight - 0.5;
+          if (column >= -0.5 && column <= header.samples - 0.5 && line >= -0.5 && line <= header.lines - 0.5) {
+            inside.push(row.heights[i * width + j]);
+          }
+        }
+      }
+      expect(inside.length).toBeGreaterThan(0);
+      expect(inside.filter(value => value !== 50)).toStrictEqual([]);
+    }
   });
 
   it('低于 floor 的值当 0', () => {

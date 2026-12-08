@@ -87,6 +87,9 @@ async function mountPanel() {
     mock.post('/backend/resource-management/layer/config/important-status', async ({ request }) => {
       const form = await request.formData();
       state.importantWrites.push({ attrId: form.get('attrId'), status: form.get('status') });
+      if (state.hold) {
+        await new Promise<void>(resolve => releases.add(resolve));
+      }
       if (state.fail) {
         return HttpResponse.json({ code: 500, msg: '重要字段修改失败' });
       }
@@ -378,6 +381,24 @@ describe('查询配置面板', () => {
     await vi.waitFor(() => expect(error).toHaveBeenCalledWith('「图斑名称」的名称保存失败：名称不合法'));
     expect(rows()[1]?.[0]).toBe('图斑名称');
     expect(button(document, '编辑图斑名称的名称')).toBeDefined();
+  });
+
+  it('开关保存中不能导入；字段重读失败时名称也不能改（改了也不会保存）', async () => {
+    const { owner, state } = await mountPanel();
+    state.hold = true;
+    required(switchOf(0, '重要字段').closest<HTMLElement>('.el-switch'), 'BSM 的重要字段开关').click();
+    await vi.waitFor(() => expect(state.importantWrites).toHaveLength(1));
+    expect(button(document, '导入')?.disabled).toBe(true);
+    releases.forEach(release => release());
+    await vi.waitFor(() => expect(button(document, '导入')?.disabled).toBe(false));
+
+    server.use(
+      mock.get('/backend/resource-management/layer/config', () => HttpResponse.json({ code: 500, msg: '系统异常' }))
+    );
+    await owner.query.refetch();
+    await flushPromises();
+    expect(owner.query.isError.value).toBe(true);
+    expect(tableRow(1).querySelector<HTMLButtonElement>('button[aria-label$="的名称"]')?.disabled).toBe(true);
   });
 
   it('导入紧跟属性结构描述表标题：上传中返回、改名、两个开关、关联都不能点，成功后显示结果并重读配置', async () => {

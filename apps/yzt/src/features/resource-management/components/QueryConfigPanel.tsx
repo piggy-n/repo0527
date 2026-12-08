@@ -140,9 +140,8 @@ export const QueryConfigPanel = defineComponent({
 
     function renderImportEntry() {
       const { owner } = props;
-      // 改名、关联保存中、导入中和字段加载失败时不能导入
-      const disabled =
-        owner.savingNames.value || owner.linkPending.value || owner.importer.pending.value || owner.query.isError.value;
+      // 改名、开关、关联保存中、导入中和字段加载失败时不能导入
+      const disabled = !owner.canImport.value;
       return (
         <>
           <input
@@ -168,7 +167,7 @@ export const QueryConfigPanel = defineComponent({
           name={row.name}
           code={row.code}
           saving={row.savingName}
-          disabled={props.owner.importer.pending.value}
+          disabled={props.owner.importer.pending.value || props.owner.query.isError.value}
           onCommit={(value: string) => void rename(row, value)}
         />
       );

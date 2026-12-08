@@ -373,6 +373,42 @@ describe('资源目录面板', () => {
     expect(shownDialog('目录设置')).toBeDefined();
   });
 
+  it('就地改名保存中不能关设置（没有叉、Esc 不关）；失败后留在输入框里，关掉以后新增目录照常能用', async () => {
+    backend();
+    // 第一次写入挂起，由用例决定什么时候失败；之后的写入直接失败
+    let fail: (() => void) | undefined;
+    let edits = 0;
+    server.use(
+      mock.post('/backend/resource-management/menu/edit', async () => {
+        edits++;
+        if (edits === 1) {
+          await new Promise<void>(resolve => (fail = resolve));
+        }
+        return HttpResponse.json({ code: 500, msg: '系统异常', success: false, data: null });
+      })
+    );
+    mountPanel();
+    await flushPromises();
+    await openSettings('海洋资源');
+    button('编辑海洋资源的名称').click();
+    const input = await vi.waitFor(() =>
+      required(settings().querySelector<HTMLInputElement>('input[aria-label="目录名称"]'), '名称输入框'));
+    input.value = '海洋';
+    input.dispatchEvent(new Event('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    await vi.waitFor(() => expect(fail).toBeDefined());
+
+    expect(settings().querySelector('.el-dialog__headerbtn')).toBeNull();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(shownDialog('目录设置')).toBeDefined();
+
+    fail?.();
+    await vi.waitFor(() => expect(settings().textContent).toContain('系统异常'));
+    await closeSettings();
+    await vi.waitFor(() => expect(button('设置海洋资源').disabled).toBe(false));
+  });
+
   it('编辑查询配置等维护禁用时：新增目录、设置都不能用，节点照常能用键盘到达；目录树没有复选框', async () => {
     backend();
     mountPanel({ maintenanceDisabled: true });

@@ -298,4 +298,10 @@ describe('fittedDash', () => {
     expect(fittedDash([1, 2], 1, 20)).toBe('0.91 1.82');
     expect(fittedDash(null, 2, 10)).toBeUndefined();
   });
+
+  it('线宽或周期不是正数时没有线型，不一直缩小单位', () => {
+    expect(fittedDash([3, 2], 0, 10)).toBeUndefined();
+    expect(fittedDash([3, 2], -1, 10)).toBeUndefined();
+    expect(fittedDash([0, 0], 2, 10)).toBeUndefined();
+  });
 });

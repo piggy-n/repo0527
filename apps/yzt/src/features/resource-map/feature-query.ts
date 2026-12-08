@@ -344,9 +344,10 @@ export function planIdentify(
     const pixelSize = pixelSizes.get(anchor) ?? once(() => pixelSizeAt(anchor.at, pick));
     pixelSizes.set(anchor, pixelSize);
     const tolerance = PICK_TOLERANCES[type];
-    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）
+    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）；
+    // 三维里容差框的角落在天空上时拾取不到，也用整个区划过滤（不查后端，只用渲染要素）
     const square = tolerance > 0 ? screenBoxPolygon(toleranceBox(anchor.at, tolerance), pick) : null;
-    const area = scope && (tolerance === 0 ? scope : square && clipToScope(square, scope));
+    const area = scope && (square ? clipToScope(square, scope) : scope);
     const created: ClickArea = {
       area,
       geometry: once(() => identifyGeometry(type, anchor.at, pick)),
@@ -454,17 +455,21 @@ function labelHitTask(
   return candidates.length > 0 ? { kind: 'rendered', target, candidates } : null;
 }
 
-// 拉伸的面只留的那一栋：给了模型上的命中点时取第一栋足迹包含它的（没有时一栋都不留），否则取最前面的
+// 拉伸的面只留的那一栋：给了模型上的命中点时取第一栋足迹包含它的（没有时一栋都不留），否则取最前面的；
+// 留下这栋被瓦片切开的全部片段（同一个 guid），跨区划边界的楼有一片在区划里就算
 function extrusionAt(features: readonly RenderedFeature[], standing: LngLat | null): readonly RenderedFeature[] {
-  if (!standing) {
-    return features.slice(0, 1);
+  const chosen = standing
+    ? features.find(
+        ({ geometry }) =>
+          (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') &&
+          booleanPointInPolygon([...standing], geometry)
+      )
+    : features[0];
+  if (!chosen) {
+    return [];
   }
-  const under = features.find(
-    ({ geometry }) =>
-      (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') &&
-      booleanPointInPolygon([...standing], geometry)
-  );
-  return under ? [under] : [];
+  const { guid } = chosen.properties;
+  return isFeatureGuid(guid) ? features.filter(({ properties }) => properties.guid === guid) : [chosen];
 }
 
 /** 后端识别用的范围：面用点击位置（只返回包含它的面），线、点用容差框四角拾取到的多边形；拾取不到时为 null */
@@ -576,13 +581,15 @@ export function planBox(
 ): BoxTask[] | null {
   const pick = groundPicker(view);
   const polygon = screenBoxPolygon(box, pick);
-  const area = scope && polygon && clipToScope(polygon, scope);
-  if (scope && !area) {
+  const clipped = scope && polygon && clipToScope(polygon, scope);
+  if (scope && polygon && !clipped) {
     return null;
   }
-  const estimateArea = (area && screenBounds(area, lngLat => view.project(lngLat))) ?? box;
+  // 三维里框的角落在天空上、拾取不到时，渲染要素按整个区划过滤（不查后端）
+  const area = polygon ? clipped : scope;
+  const estimateArea = (clipped && screenBounds(clipped, lngLat => view.project(lngLat))) ?? box;
   const center = { x: (box.from.x + box.to.x) / 2, y: (box.from.y + box.to.y) / 2 };
-  const prepared = area && once(() => queryGeometry(area, pixelSizeAt(center, pick)));
+  const prepared = clipped && once(() => queryGeometry(clipped, pixelSizeAt(center, pick)));
   const tasks: BoxTask[] = [];
   for (const target of targets) {
     const { code } = target.resource;
@@ -888,13 +895,18 @@ export interface FeatureRowsOptions {
   readonly related?: readonly FeatureRow[];
   /** 详情接口给的字段配置（顺序同属性）；没有时（不能查详情的资源用地图上的属性）不按重要字段筛，叫法不用后端的 */
   readonly fields?: readonly FeatureField[] | null;
-  /** 显示全部：有重要字段时也列出全部字段，连登记为隐藏的 */
+  /** 显示全部：同时有重要和不重要的字段时列出全部字段，连登记为隐藏的；否则不起作用 */
   readonly all?: boolean;
 }
 
 /** 字段里有勾了重要字段的：详情默认只列这些，可以切换显示全部 */
 export function hasImportantFields(fields: readonly FeatureField[] | null | undefined): boolean {
   return fields?.some(field => field.important) ?? false;
+}
+
+/** 同时有重要和不重要的字段：只有这时"显示全部"才有区别，才给切换的按钮 */
+export function canShowAllFields(fields: readonly FeatureField[] | null | undefined): boolean {
+  return hasImportantFields(fields) && (fields?.some(field => !field.important) ?? false);
 }
 
 /**
@@ -915,7 +927,9 @@ export function featureRows(
   const registered = new Map(spec?.fields.map(field => [field.field, field]));
   const rows: FeatureRow[] = [];
   const after = spec?.related?.after;
-  if (fields && !all && hasImportantFields(fields)) {
+  // 换要素时显示全部留着，对没有切换按钮的要素不起作用
+  const showAll = all && canShowAllFields(fields);
+  if (fields && !showAll && hasImportantFields(fields)) {
     for (const { code: key } of fields.filter(field => field.important)) {
       const field = registered.get(key.toLowerCase());
       const value = properties[key];
@@ -937,7 +951,7 @@ export function featureRows(
       rows.push(...related);
     }
   }
-  const hidden = new Set([...HIDDEN_FIELDS, ...(all ? [] : (spec?.hidden ?? []))]);
+  const hidden = new Set([...HIDDEN_FIELDS, ...(showAll ? [] : (spec?.hidden ?? []))]);
   for (const [key, value] of Object.entries(properties)) {
     const lower = key.toLowerCase();
     if (!hidden.has(lower) && !registered.has(lower)) {

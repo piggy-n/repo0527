@@ -57,41 +57,14 @@ export function dictionaryItemTree(items: readonly DictionaryItem[]): Dictionary
   return roots;
 }
 
-/** 第几级，从 1 开始；不在 items 里时是 0 */
+/** 第几级，从 1 开始，同树形表格里显示的（上级 ID 成环时也一样）；不在 items 里时是 0 */
 export function dictionaryItemLevel(items: readonly DictionaryItem[], id: string): number {
-  const start = items.find(item => item.id === id);
-  if (!start) {
-    return 0;
-  }
-  const byId = new Map(items.map(item => [item.id, item]));
-  const visited = new Set<string>();
-  let level = 0;
-  for (
-    let item: DictionaryItem | undefined = start;
-    item && !visited.has(item.id);
-    item = item.parentId === null ? undefined : byId.get(item.parentId)
-  ) {
-    visited.add(item.id);
-    level += 1;
-  }
-  return level;
-}
-
-/** 这一项和它的全部下级（返回它们的 ID 集合） */
-export function dictionaryItemBranch(items: readonly DictionaryItem[], id: string): Set<string> {
-  const root = items.find(item => item.id === id);
-  if (!root) {
-    return new Set();
-  }
-  const groups = groupByParentId(items);
-  const branch = new Set<string>();
-  const pending: DictionaryItem[] = [root];
-  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-    if (branch.has(current.id)) {
-      continue;
+  const pending = [...dictionaryItemTree(items)];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if (node.id === id) {
+      return node.level;
     }
-    branch.add(current.id);
-    pending.push(...(groups.get(current.id) ?? []));
+    pending.push(...(node.children ?? []));
   }
-  return branch;
+  return 0;
 }
