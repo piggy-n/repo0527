@@ -346,11 +346,13 @@ export const CurrentMapPage = defineComponent({
       map.setDimension(kind);
       basemap.selectForDimension(kind);
     };
-    // 开始漫游时切回移动：测量、点选在漫游里不适用，退出后不恢复（ADR 0084、0097）；漫游面板展开
+    // 开始漫游时切回移动：测量、点选在漫游里不适用，退出后不恢复（ADR 0084、0097）；漫游面板展开。
+    // 已经是移动时（从搜索结果打开的详情）切换工具不关详情，这里关掉
     watch(roaming, entered => {
       if (entered) {
         roamCollapsed.value = false;
         map.activateTool(BROWSE_TOOL);
+        pick.close();
       }
     });
     // 漫游接管鼠标，相当于一个工具：选了移动以外的工具就退出（ADR 0078 第 6 节）；开始漫游时切回移动不算
@@ -606,7 +608,7 @@ export const CurrentMapPage = defineComponent({
                   <FeatureDetailWindow
                     pick={pick}
                     related={related}
-                    visible={sides.right.value}
+                    visible={sides.right.value && !underground}
                     collapsed={stack.layout.value.collapsed.detail}
                     onActivate={() => stack.activate('detail')}
                     onUpdate:collapsed={value => stack.setCollapsed('detail', value)}

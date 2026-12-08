@@ -2479,6 +2479,43 @@ describe('CurrentMapPage', () => {
       await vi.waitFor(() => expect(optionsPopoverVisible('basemap')).toBe(true));
     });
 
+    it('在移动工具下从搜索结果打开资源详情，再开始漫游：详情关掉，选中的高亮撤掉', async () => {
+      mockManifest();
+      failNavigation();
+      const found = { guid: 'c'.repeat(32), name: '中山路公厕', type: '公厕' };
+      const point: Point = { type: 'Point', coordinates: [118.78, 32.04] };
+      server.use(
+        mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields(found))),
+        mock.get('/backend/api/query/attr/page', () => HttpResponse.json({ total: 1, list: [found] })),
+        mock.get('/backend/api/query/scope/geojson', () =>
+          HttpResponse.json([{ guid: found.guid, geom: JSON.stringify(point) }])
+        )
+      );
+      const page = await readyPage();
+      const { wrapper } = page;
+      await addResource(wrapper, SEARCHABLE.code);
+      await switchTo(wrapper, '三维');
+      await addModel(wrapper, 'sz-station');
+      const scene = sceneOf(page);
+      await scene.ready('sz-station');
+      await button(wrapper, '搜索').trigger('click');
+      const panel = () => wrapper.get('[data-feature-search-panel]');
+      await panel().get('input').setValue('公厕');
+      await panel().get('input').trigger('keydown', { key: 'Enter' });
+      await vi.waitFor(() => expect(panel().findAll('[aria-label="搜索结果"] li')).toHaveLength(1));
+      await panel().get('[aria-label="搜索结果"] button').trigger('click');
+      expect(scene.session.tool.active).toBe('browse');
+      expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(true);
+      const selected = () => scene.session.style.current.layers.some(({ id }) => groupOf(id) === 'selection');
+      await vi.waitFor(() => expect(selected()).toBe(true));
+
+      await button(wrapper, '漫游').trigger('click');
+      await settle();
+      expect(scene.session.scene.current.underground).not.toBeNull();
+      expect(wrapper.find('[data-feature-detail-window]').exists()).toBe(false);
+      expect(selected()).toBe(false);
+    });
+
     it('路线漫游（ADR 0083、0097）：在漫游面板上换成路线，空格开始、暂停；Esc、换成别的工具都退出；漫游期间没有二维的入口', async () => {
       mockManifest();
       failNavigation();
