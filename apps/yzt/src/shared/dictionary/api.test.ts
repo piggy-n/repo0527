@@ -86,7 +86,7 @@ describe('字典项接口', () => {
         return HttpResponse.json({
           code: 200,
           data: [
-            { id: 'i-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: null, pdm: '01' },
+            { id: 'i-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: null, pdm: 'i-1' },
             { id: 'i-3', categoryId: 'dict-1', mc: '无代码项', dm: null, xh: 3, bz: null, pdm: null },
             { id: 'i-1', categoryId: 'dict-1', mc: '耕地', dm: '01', xh: 1, bz: '一级类', pdm: '' }
           ]
@@ -98,9 +98,9 @@ describe('字典项接口', () => {
 
     expect(received).toEqual(['dict-1']);
     expect(items).toEqual([
-      { id: 'i-1', categoryId: 'dict-1', parentCode: null, name: '耕地', code: '01', sort: 1, remark: '一级类' },
-      { id: 'i-2', categoryId: 'dict-1', parentCode: '01', name: '水田', code: '0101', sort: 2, remark: '' },
-      { id: 'i-3', categoryId: 'dict-1', parentCode: null, name: '无代码项', code: '', sort: 3, remark: '' }
+      { id: 'i-1', categoryId: 'dict-1', parentId: null, name: '耕地', code: '01', sort: 1, remark: '一级类' },
+      { id: 'i-2', categoryId: 'dict-1', parentId: 'i-1', name: '水田', code: '0101', sort: 2, remark: '' },
+      { id: 'i-3', categoryId: 'dict-1', parentId: null, name: '无代码项', code: '', sort: 3, remark: '' }
     ]);
   });
 
@@ -120,7 +120,7 @@ describe('字典项接口', () => {
 
     await addDictionaryItem({ categoryId: 'dict-1', mc: '字典项一', dm: 'zdx', xh: 1, bz: '备注', pdm: null });
     await addDictionaryItem({ categoryId: 'dict-1', mc: '无代码项', dm: null, xh: 2, bz: '', pdm: null });
-    await editDictionaryItem({ id: 'i-1', categoryId: 'dict-1', mc: '字典项二', dm: 'zdx', xh: 2, bz: '', pdm: '01' });
+    await editDictionaryItem({ id: 'i-2', categoryId: 'dict-1', mc: '字典项二', dm: 'zdx', xh: 2, bz: '', pdm: 'i-1' });
     await deleteDictionaryItem('item / &?');
 
     expect(received).toEqual([
@@ -137,7 +137,7 @@ describe('字典项接口', () => {
       {
         action: 'edit',
         query: null,
-        body: JSON.stringify({ id: 'i-1', categoryId: 'dict-1', mc: '字典项二', dm: 'zdx', xh: 2, bz: '', pdm: '01' })
+        body: JSON.stringify({ id: 'i-2', categoryId: 'dict-1', mc: '字典项二', dm: 'zdx', xh: 2, bz: '', pdm: 'i-1' })
       },
       { action: 'delete', query: 'item / &?', body: '' }
     ]);

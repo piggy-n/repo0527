@@ -5,19 +5,19 @@ export const DICTIONARY_NAME_MAX_LENGTH = 30;
 export const DICTIONARY_CODE_MAX_LENGTH = 30;
 export const DICTIONARY_REMARK_MAX_LENGTH = 100;
 
-/** 字典项：最多三级，非空代码在同一个字典里（所有级）唯一，同级按排序从小到大显示 */
+/** 字典项：最多三级，按 id 与 pdm 建立父子关系；非空代码在同一个字典里（所有级）唯一，同级按排序从小到大显示 */
 export interface DictionaryItem {
   readonly id: string;
   readonly categoryId: string;
-  /** 上级字典项代码（后端 pdm），一级是 null；新增时定下，修改不改 */
-  readonly parentCode: string | null;
+  /** 上级字典项 ID（后端 pdm），一级是 null；新增时定下，修改不改 */
+  readonly parentId: string | null;
   readonly name: string;
   readonly code: string;
   readonly sort: number;
   readonly remark: string;
 }
 
-export type DictionaryItemDraft = Omit<DictionaryItem, 'id' | 'categoryId' | 'parentCode'>;
+export type DictionaryItemDraft = Omit<DictionaryItem, 'id' | 'categoryId' | 'parentId'>;
 
 /** 字典：属于一个分类，同分类下名称唯一 */
 export interface Dictionary {
@@ -60,7 +60,7 @@ const dictionaryTreeSchema = z.array(rawDictionaryNodeSchema).transform((nodes):
   }))
 );
 
-// 字典项列表按新增/编辑字段约定解析；dm 为空或 null 时规范化为空串，pdm 为空串或 null 时视为一级，列表按 xh 升序稳定排序
+// 字典项列表按新增/编辑字段约定解析；dm 为空或 null 时规范化为空串，pdm 为上级 ID（空串或 null 视为一级），列表按 xh 升序稳定排序
 const rawDictionaryItemSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().min(1),
@@ -76,7 +76,7 @@ const dictionaryItemListSchema = z.array(rawDictionaryItemSchema).transform((row
     .map(row => ({
       id: row.id,
       categoryId: row.categoryId,
-      parentCode: row.pdm?.trim() || null,
+      parentId: row.pdm?.trim() || null,
       name: row.mc,
       code: row.dm?.trim() ?? '',
       sort: row.xh,

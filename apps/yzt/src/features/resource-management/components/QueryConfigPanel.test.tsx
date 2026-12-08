@@ -144,7 +144,7 @@ async function mountPanel() {
           code: 200,
           data: [
             { id: 'item-1', categoryId: 'dict-1', mc: '耕地', dm: '01', xh: 1, bz: '', pdm: null },
-            { id: 'item-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: '', pdm: '01' }
+            { id: 'item-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: '', pdm: 'item-1' }
           ]
         });
       }
