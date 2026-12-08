@@ -414,7 +414,7 @@
 - [x] 最小显示级别实测：两个资源 5～12 级都不超标，不限（本次提交）
 - [ ] （用户）发布的默认符号：在 180 上给楼调 `#879CB0` 的 S 实线描边（决定 2），按 `docs/modules/storage.md` 导出、`symbols:import`
 - [ ] 产业面的挂接汇总接上：等后端给楼加 `cya_guid`（180 的楼还没有这个字段）
-- [ ] 级别 2 通过
+- [x] 级别 2 通过（2026-12-07：typecheck、lint；test:changed 57 个文件 1270 个用例；build:intranet；冒烟 application、resource-min-zooms、map-print、scene 13 个通过、6 个按 .env 跳过）
 - [ ] （用户）在 180 上看二维、三维
 
 **阶段 5b：企业点**（等后端发布）
