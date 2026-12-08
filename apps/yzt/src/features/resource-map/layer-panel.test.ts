@@ -67,13 +67,19 @@ describe('resourceCatalogNodes', () => {
     expect(resourceCatalogNodes(EMPTY_RESOURCE_LAYERS)).toStrictEqual([]);
   });
 
-  it('按目录的顺序，和叠放顺序无关；没有资源的分类不显示（ADR 0157）', () => {
+  it('按目录的顺序，和叠放顺序无关；没有资源的分类也显示', () => {
     const reordered = withMoved(withAdded(INITIAL, ['poi', 'szy_kt']), 'bgdc_dltb', 0);
 
     expect(outline(resourceCatalogNodes(reordered))).toStrictEqual([
-      ['基础库', [['土地资源', ['地类图斑', '村级调查区', '村级调查区界线']], ['水资源', ['坑塘']]]],
+      ['基础库', [['土地资源', ['地类图斑', '村级调查区', '村级调查区界线']], ['海洋资源', []], ['水资源', ['坑塘']]]],
+      ['公共库', [['气象', []]]],
       ['三区三线', ['POI 点层']]
     ]);
+  });
+
+  it('关键字：名称命中的空分类留下，没命中的空分类不留', () => {
+    expect(outline(resourceCatalogNodes(INITIAL, '气象'))).toStrictEqual([['公共库', [['气象', []]]]]);
+    expect(outline(resourceCatalogNodes(INITIAL, '公共'))).toStrictEqual([['公共库', [['气象', []]]]]);
   });
 
   it('项带着键、几何类型的图标和是否已加入', () => {
@@ -112,7 +118,13 @@ describe('resourceCatalogNodes', () => {
       ...INITIAL,
       displays: new Map([...INITIAL.displays].map(([code, display]) => [code, { ...display, added: false }]))
     };
-    expect(labels(expandedByDefault(resourceCatalogNodes(none)))).toStrictEqual(['基础库', '土地资源', '水资源', '三区三线']);
+    expect(labels(expandedByDefault(resourceCatalogNodes(none)))).toStrictEqual([
+      '基础库',
+      '土地资源',
+      '水资源',
+      '公共库',
+      '三区三线'
+    ]);
   });
 });
 
