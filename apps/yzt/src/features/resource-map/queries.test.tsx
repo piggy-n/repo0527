@@ -561,6 +561,24 @@ describe('useFeatureSearchQuery', () => {
     expect(pageNums(plain)).toStrictEqual([1]);
   });
 
+  it('一页里符合过滤的都没有合格的 guid（列不出来）：不算命中，接着查', async () => {
+    const pages: number[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        const pageNum = Number(new URL(request.url).searchParams.get('pageNum'));
+        pages.push(pageNum);
+        const list = Array.from({ length: SEARCH_PAGE_SIZE }, (_, offset) => ({
+          guid: pageNum === 1 ? `bad-${offset}` : hex(offset),
+          kind: '乙'
+        }));
+        return HttpResponse.json({ total: 200, list });
+      })
+    );
+    mountSearch(keyOf('乙'), record => record.kind === '乙');
+    await vi.waitFor(() => expect(search.data.value).toBeDefined());
+    expect(pages).toStrictEqual([1, 2]);
+  });
+
   it('同一个图层换条件时，新的到以前占位的是上一次的（带着上一次的 key）；换图层编码时不占位', async () => {
     const gates = new Map<string, () => void>();
     const hold = (conditions: string) =>

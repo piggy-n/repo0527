@@ -14,6 +14,7 @@ import {
   fetchIndustryStats,
   fetchResourceMinZooms,
   fetchResourceTree,
+  isFeatureGuid,
   queryRelatedRecords,
   type SearchCondition,
   searchFeatures
@@ -196,7 +197,9 @@ async function scanSearchPages(
     const page = await searchFeatures(key.layerCode, key.conditions, { pageNum, pageSize: SEARCH_PAGE_SIZE }, signal);
     records.push(...page.list);
     const more = pageNum * SEARCH_PAGE_SIZE < page.total;
-    if (signal.aborted || !passes || !more || page.list.some(passes) || pageNum - first + 1 >= FILTER_SCAN_PAGES) {
+    // 命中同 serverCandidates：guid 不合格的列不出来，不算
+    const hit = passes !== null && page.list.some(record => isFeatureGuid(record.guid) && passes(record));
+    if (signal.aborted || !passes || !more || hit || pageNum - first + 1 >= FILTER_SCAN_PAGES) {
       return { key, records, total: page.total, loaded: pageNum };
     }
   }
