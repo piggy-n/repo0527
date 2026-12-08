@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { localPath } from '../local-files/paths.ts';
 import { EnviRaster, parseEnviHeader } from './envi.ts';
+import { freshLines, shareText, terrainOptions } from './options.ts';
 import { encodePngRgb } from './png.ts';
 import { buildLevels, type DemSource, demBounds, TILE_SIZE, terrariumRgb, tileOf, type TileRow } from './tiles.ts';
 
@@ -43,9 +44,13 @@ if (values.help || !values.input) {
 
 const input = resolve(values.input);
 const output = values.output ? resolve(values.output) : localPath('terrain', 'jiangsu-alos');
-const zooms = { min: Number(values['min-zoom']), max: Number(values['max-zoom']) };
-const floor = Number(values.floor);
-const header = parseEnviHeader(readFileSync(input.replace(/\.[^.\\/]+$/, '.hdr'), 'latin1'));
+const options = terrainOptions(input, values['min-zoom'], values['max-zoom'], values.floor);
+if (typeof options === 'string') {
+  console.error(`[terrain-tiles] ${options}`);
+  process.exit(1);
+}
+const { zooms, floor } = options;
+const header = parseEnviHeader(readFileSync(options.headerPath, 'latin1'));
 const raster = new EnviRaster(input, header);
 const bounds = demBounds(header);
 
@@ -60,7 +65,7 @@ const dem: DemSource = {
   header,
   readLines(first, count) {
     const lines = raster.readLines(first, count);
-    const fresh = Math.max(first + count - 1 - countedThrough, 0);
+    const fresh = freshLines(first, count, countedThrough);
     for (let i = lines.length - fresh * header.samples; i < lines.length; i++) {
       const value = lines[i];
       min = Math.min(min, value);
@@ -125,5 +130,5 @@ for (const [z, stats] of [...perLevel].toSorted(([a], [b]) => a - b)) {
 console.log(`[terrain-tiles] 共 ${(total / 1024 / 1024).toFixed(1)} MB，输出到 ${output}`);
 console.log(`[terrain-tiles] DEM 读到 ${counted} 个值，${min}～${max} 米`);
 for (const [threshold, count] of below) {
-  console.log(`[terrain-tiles]   小于 ${threshold} 米：${count}（${((count / counted) * 100).toFixed(3)}%）`);
+  console.log(`[terrain-tiles]   小于 ${threshold} 米：${count}（${shareText(count, counted)}）`);
 }
