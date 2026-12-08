@@ -15,10 +15,10 @@ export interface DictionaryItemFormModel {
   remark: string;
 }
 
-// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID、原 pdm 与是否有子项
+// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID 与原 pdm
 type FormTarget =
   | { kind: 'add'; dictionaryId: string; parentId: string | null; parentCode: string | null }
-  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null; hasChildren: boolean };
+  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null };
 
 // 新增时排序默认排在同级的最后
 function nextSort(list: readonly DictionaryItem[], parentCode: string | null): number {
@@ -52,13 +52,24 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     { flush: 'sync' }
   );
 
+  /** 修改存在子项的字典项时代码不可清空，避免破坏子项的 pdm 关联 */
+  const codeRequired = computed(() => {
+    const current = target.value;
+    if (current?.kind !== 'edit') {
+      return false;
+    }
+    const list = toValue(items) ?? [];
+    const edited = list.find(item => item.id === current.itemId);
+    return Boolean(edited?.code && list.some(item => item.id !== edited.id && item.parentCode === edited.code));
+  });
+
   /** 添加子项时上级的路径（含上级自己），如"耕地 / 水浇地"；其余情况是空字符串 */
   const parentPath = computed(() => {
     const current = target.value;
     if (current?.kind !== 'add' || current.parentCode === null) {
       return '';
     }
-    const byCode = new Map((toValue(items) ?? []).map(item => [item.code, item]));
+    const byCode = new Map((toValue(items) ?? []).filter(item => item.code !== '').map(item => [item.code, item]));
     const visited = new Set<string>();
     const names: string[] = [];
     for (
@@ -72,10 +83,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     return names.join(' / ');
   });
 
-  /** 修改有子项的字典项时锁定代码：后端不级联更新子项 pdm，修改父代码会导致子项从列表消失 */
-  const codeLocked = computed(() => target.value?.kind === 'edit' && target.value.hasChildren);
-
-  /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
+  /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（无代码或三级末级不可添加） */
   function openAdd(dictionaryId: string, parent: DictionaryItem | null = null) {
     const list = toValue(items);
     if (disposed || pending.value || list === undefined) {
@@ -83,7 +91,8 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     }
     if (parent !== null) {
       const level = dictionaryItemLevel(list, parent.id);
-      if (level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
+      // 后端按 pdm（上级代码 dm）建立父子关系，没有代码或已是三级的项不能添加子项
+      if (!parent.code.trim() || level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
         return;
       }
     }
@@ -93,11 +102,11 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     Object.assign(form, { name: '', code: '', sort: nextSort(list, parentCode), remark: '' });
   }
 
-  function openEdit(dictionaryId: string, item: DictionaryItem, hasChildren = false) {
+  function openEdit(dictionaryId: string, item: DictionaryItem) {
     if (disposed || pending.value) {
       return;
     }
-    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode, hasChildren };
+    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode };
     error.value = '';
     Object.assign(form, { name: item.name, code: item.code, sort: item.sort, remark: item.remark });
   }
@@ -116,16 +125,27 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     return current !== null && itemCodeTaken(toValue(items) ?? [], code, exceptId);
   }
 
+  /** 非空代码是否与当前项的上级代码 pdm 相同（空代码与无上级不判重） */
+  function sameAsParentCode(code: string): boolean {
+    const current = target.value;
+    const trimmed = code.trim();
+    return current !== null && current.parentCode !== null && trimmed !== '' && trimmed === current.parentCode;
+  }
+
   /** 成功时关闭弹窗并返回 true；失败保留弹窗并将原因写入 error */
   async function submit(): Promise<boolean> {
     const current = target.value;
     if (disposed || pending.value || !current || form.sort === null) {
       return false;
     }
+    const code = form.code.trim() || null;
+    if ((codeRequired.value && code === null) || (code !== null && code === current.parentCode)) {
+      return false;
+    }
     const payload = {
       categoryId: current.dictionaryId,
       mc: form.name.trim(),
-      dm: form.code.trim(),
+      dm: code,
       xh: form.sort,
       bz: form.remark.trim(),
       pdm: current.parentCode
@@ -159,14 +179,15 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
   return {
     target: readonly(target),
     form,
+    codeRequired,
     parentPath,
-    codeLocked,
     pending: readonly(pending),
     error: readonly(error),
     openAdd,
     openEdit,
     close,
     codeTaken,
+    sameAsParentCode,
     submit
   };
 }

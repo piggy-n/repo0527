@@ -64,6 +64,17 @@ describe('dictionaryItemTree', () => {
       ['环甲', 1, [['环乙', 2]]]
     ]);
   });
+
+  it('多个代码为空的字典项均作为一级独立展示，不互相匹配成父子', () => {
+    const withBlanks = [item('无代码甲', ''), item('无代码乙', ''), item('耕地', '01')];
+    expect(shape(dictionaryItemTree(withBlanks))).toEqual([
+      ['无代码甲', 1],
+      ['无代码乙', 1],
+      ['耕地', 1]
+    ]);
+    expect(dictionaryItemLevel(withBlanks, '无代码甲')).toBe(1);
+    expect([...dictionaryItemBranch(withBlanks, '无代码甲')]).toEqual(['无代码甲']);
+  });
 });
 
 describe('dictionaryItemLevel', () => {
