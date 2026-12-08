@@ -3,6 +3,7 @@ import { appConfig, type TiandituConfig } from '@/shared/config/app-config';
 import { NO_SERVER_BASEMAPS, type ServerBasemaps } from '@/shared/map/basemap/server-basemaps';
 import { loginToMap } from '@/shared/perf/login-to-map';
 import { preloadRuntimeWhenIdle } from './map-preload';
+import { markMapPage, preloadPagesAfterMap } from './page-preload';
 
 /** 地图的运行时（MapLibre，二三维共用，ADR 0147）：模块加载后先做全局设置，地图页分块也到了再预热 */
 export interface MapRuntime {
@@ -60,7 +61,7 @@ export function withMapRuntime(
   loadRuntime: () => Promise<MapRuntime> = loadMapRuntime,
   loadServers: () => Promise<ServerBasemaps> = serverBasemapsOnce
 ): () => Promise<Component> {
-  return async () => {
+  return markMapPage(async () => {
     const [runtime, page, { withRuntimeLoader }, servers] = await Promise.all([
       loadRuntime(),
       loadPage(),
@@ -71,7 +72,14 @@ export function withMapRuntime(
     // 两个分块都下完再预热：Worker 脚本不和它们抢带宽（实验里提前预热让 Slow 4G 的视图就绪晚了 0.8 秒）
     runtime.prewarm();
     loginToMap.mark('runtime');
-    // 画布交来要预加载的内容（MapLibre 引擎的三维模块），这里只决定时机
-    return withRuntimeLoader(page, load => preloadRuntimeWhenIdle(load), servers);
-  };
+    // 画布交来要预加载的内容（MapLibre 引擎的三维模块），这里只决定时机；别的页面的分块也在这时预加载（ADR 0184）
+    return withRuntimeLoader(
+      page,
+      load => {
+        preloadRuntimeWhenIdle(load);
+        preloadPagesAfterMap();
+      },
+      servers
+    );
+  });
 }
