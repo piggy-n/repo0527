@@ -184,7 +184,7 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://<主机>/basemap/nothing/conf.x
 三维的地形是静态的 terrarium 瓦片（ADR 0183），公网、内网的 `.env` 都打开（`VITE_SCENE_TERRAIN=tiles`、`VITE_SCENE_TERRAIN_URL=/terrain/jiangsu-alos/tiles.json`）。瓦片不入库、不进产物，由 `pnpm --filter yzt terrain:tiles` 生成（[commands.md](commands.md)），本机放在 `local/terrain/`。
 
 - **先部署瓦片，再发布前端**：前端读不到瓦片时三维里报数据源错误，贴了地的模型按 0 米摆。每台服务器（180、15.111、内网 153.194）各放一份
-- 几千个小文件直接拷太慢，先打成一个包：在 `local/` 下 `tar -cf terrain.tar terrain/`，传到服务器后在前端目录的同级解开，例如 180 上 `scp terrain.tar root@192.168.1.180:/opt/front/`，再 `tar -xf terrain.tar -C /opt/front/`
+- 几千个小文件直接拷太慢，先打成一个包：在 `local/` 下 `tar -cf terrain.tar terrain`（目录名后面不加 `/`：Windows 自带的 tar 遇到 `terrain/` 报"Couldn't visit directory"，打出 1 KB 的空包），打完用 `tar -tf terrain.tar` 看一眼条目数，传到服务器后在前端目录的同级解开，例如 180 上 `scp terrain.tar root@192.168.1.180:/opt/front/`，再 `tar -xf terrain.tar -C /opt/front/`
 - nginx（提供前端的那个 server，同 `/3dt/` 的写法）加下面的 `location`，然后 `nginx -t && nginx -s reload`（Windows 版在 nginx 的目录里运行 `.\nginx.exe -t`、`.\nginx.exe -s reload`）。和页面同源，不用跨域头；静态文件不校验 token
 
   ```nginx
