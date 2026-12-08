@@ -152,5 +152,51 @@
       "outlineColor": "rgba(249, 204, 223, 1)"
     },
     "mode": "uniform"
+  },
+  "spec_jza_sq": {
+    "items": {
+      "$other": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "0-2": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "2-4": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "4-7": {
+        "outlineWidth": "S"
+      },
+      "7-": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      }
+    }
+  },
+  "spec_jza_wx": {
+    "items": {
+      "$other": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "0-2": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "2-4": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      },
+      "4-7": {
+        "outlineWidth": "S"
+      },
+      "7-": {
+        "outlineColor": "rgba(135, 156, 176, 1)",
+        "outlineWidth": "S"
+      }
+    }
   }
 }
