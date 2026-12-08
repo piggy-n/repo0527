@@ -1,5 +1,5 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
-import { flushPromises, mount } from '@vue/test-utils';
+import { mount } from '@vue/test-utils';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { createPinia, setActivePinia } from 'pinia';
@@ -10,7 +10,7 @@ import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { configureHttp } from '@/shared/http/configure';
 import { required } from '@/shared/testing/required';
-import { resourceConfigResponse, resourceDetailResponse, resourceRow } from '../test-data';
+import { resourceConfigResponse, resourceRow } from '../test-data';
 import { useQueryConfig } from './useQueryConfig';
 
 const server = setupServer();
@@ -27,9 +27,10 @@ afterEach(() => {
 });
 afterAll(() => server.close());
 
-interface StructWrite {
-  query: Record<string, string>;
-  body: Record<string, unknown>[];
+interface FieldNameWrite {
+  attrId: string | null;
+  name: string | null;
+  multipart: boolean;
   release: () => void;
 }
 
@@ -46,17 +47,8 @@ interface BindWrite {
   release: () => void;
 }
 
-// 模拟真实后端：layer/config 含 INPUT/DATE/AREA/SELECT，update-status 改 enable，bind-dict 同步改 control 和 dictName
+// 模拟真实后端：layer/config 含 INPUT/DATE/AREA/SELECT，update-status 改 enable，bind-dict 同步改 control 和 dictName，edit/field 单字段改名
 function backend() {
-  const { data: detailData } = resourceDetailResponse('layer-1');
-  const thirdAttr = {
-    ...required(detailData.attributes[1], '第二个字段'),
-    attrId: 'attr-3',
-    name: '更新时间',
-    code: 'GXSJ',
-    fieldType: 'Date'
-  };
-  let attributes: Record<string, unknown>[] = [...detailData.attributes, thirdAttr];
   const baseConfigs = resourceConfigResponse().data;
   const configs = [
     ...baseConfigs,
@@ -74,7 +66,7 @@ function backend() {
   ];
   const dictNames = new Map([['dict-1', '地类编码']]);
   const state = { hold: false, fail: false, reorderOnStatus: false };
-  const writes: StructWrite[] = [];
+  const nameWrites: FieldNameWrite[] = [];
   const statusWrites: StatusWrite[] = [];
   const bindWrites: BindWrite[] = [];
   let configReads = 0;
@@ -85,10 +77,9 @@ function backend() {
       configReads += 1;
       return HttpResponse.json({ code: 200, data: configs });
     }),
-    mock.get('/backend/resource-management/layer/struct', ({ request }) => {
+    mock.get('/backend/resource-management/layer/struct', () => {
       structReads += 1;
-      const id = new URL(request.url).searchParams.get('id') ?? '';
-      return HttpResponse.json({ code: 200, data: { ...detailData, id, attributes } });
+      return HttpResponse.json({ code: 500, msg: '不应请求 struct' });
     }),
     mock.post('/backend/resource-management/layer/config/update-status', async ({ request }) => {
       const form = new URLSearchParams(await request.text());
@@ -147,40 +138,37 @@ function backend() {
       }
       return HttpResponse.json({ code: 200, data: null });
     }),
-    mock.put('/backend/resource-management/layer/edit-struct', async ({ request }) => {
-      const body = (await request.json()) as Record<string, unknown>[];
+    mock.post('/backend/resource-management/layer/edit/field', async ({ request }) => {
+      const form = await request.formData();
+      const attrId = typeof form.get('attrId') === 'string' ? (form.get('attrId') as string) : null;
+      const name = typeof form.get('name') === 'string' ? (form.get('name') as string) : null;
+      const multipart = request.headers.get('content-type')?.startsWith('multipart/form-data') ?? false;
       let release!: () => void;
       const gate = new Promise<void>(resolve => {
         release = resolve;
       });
       releases.add(release);
-      writes.push({ query: Object.fromEntries(new URL(request.url).searchParams), body, release });
+      nameWrites.push({ attrId, name, multipart, release });
       if (state.hold) {
         await gate;
       }
       if (state.fail) {
         return HttpResponse.json({ code: 500, msg: '名称不合法' });
       }
-      attributes = body;
-      for (const attr of body) {
-        const matched = configs.find(item => item.code === attr.code);
-        if (matched) {
-          matched.name = (attr.name as string | null) ?? null;
-        }
+      const target = configs.find(item => item.attrId === attrId);
+      if (target) {
+        target.name = name || null;
       }
-      return HttpResponse.json({ code: 200, data: null });
+      return HttpResponse.json({ success: true, code: 200, data: null, msg: '操作成功' });
     })
   );
   return {
     state,
-    writes,
+    nameWrites,
     statusWrites,
     bindWrites,
     configReads: () => configReads,
-    structReads: () => structReads,
-    setServerAttributes: (next: Record<string, unknown>[]) => {
-      attributes = next;
-    }
+    structReads: () => structReads
   };
 }
 
@@ -334,69 +322,70 @@ describe('useQueryConfig', () => {
     expect(owner.linking.value).toBeNull();
   });
 
-  it('改名：首次按需读取 /layer/struct 并整表提交（保留扩展字段），成功后同步更新配置列表且不闪回旧名称', async () => {
+  it('改名走单字段 form-data 接口 edit/field：不读 /layer/struct、不重拉整表配置，原地更新并失效详情缓存', async () => {
     const api = backend();
-    const { owner } = host();
+    const { owner, client } = host();
+    client.setQueryData(['resource-management', 'detail', 'layer-1'], { id: 'layer-1' });
     await openLoaded(owner);
 
-    const result = owner.renameField('BSM', '  标识码 ');
+    const result = owner.renameField('attr-1', '  标识码 ');
     expect(names(owner)[0]).toEqual(['标识码', true]);
     expect(owner.savingNames.value).toBe(true);
 
     expect(await result).toBeNull();
-    expect(api.structReads()).toBe(1);
+    expect(api.structReads()).toBe(0);
+    expect(api.configReads()).toBe(1);
     expect(names(owner)[0]).toEqual(['标识码', false]);
     expect(owner.savingNames.value).toBe(false);
-    const [write] = api.writes;
-    expect(write?.query).toEqual({ id: 'layer-1', resourceName: '土地资源' });
-    expect(write?.body.map(attribute => [attribute.code, attribute.name])).toEqual([
-      ['BSM', '标识码'],
-      ['TBMC', '图斑名称'],
-      ['GXSJ', '更新时间']
-    ]);
-    expect(write?.body[0]).toMatchObject({ attrId: null, extension: { keep: true } });
-    await flushPromises();
-    expect(names(owner)[0]).toEqual(['标识码', false]);
+    expect(api.nameWrites).toMatchObject([{ attrId: 'attr-1', name: '标识码', multipart: true }]);
+    expect(client.getQueryState(['resource-management', 'detail', 'layer-1'])?.isInvalidated).toBe(true);
   });
 
-  it('和现在显示的一样不提交；清空提交成 null', async () => {
+  it('和现在显示的一样不提交；清空提交空串并显示为 null', async () => {
     const api = backend();
     const { owner } = host();
     await openLoaded(owner);
 
-    expect(await owner.renameField('TBMC', ' 图斑名称 ')).toBeNull();
-    expect(await owner.renameField('BSM', '  ')).toBeNull();
-    expect(api.writes).toHaveLength(0);
+    expect(await owner.renameField('attr-2', ' 图斑名称 ')).toBeNull();
+    expect(await owner.renameField('attr-1', '  ')).toBeNull();
+    expect(api.nameWrites).toHaveLength(0);
 
-    expect(await owner.renameField('TBMC', '')).toBeNull();
-    expect(api.writes[0]?.body[1]).toMatchObject({ code: 'TBMC', name: null });
+    expect(await owner.renameField('attr-2', '')).toBeNull();
+    expect(api.nameWrites).toMatchObject([{ attrId: 'attr-2', name: '', multipart: true }]);
     expect(names(owner)[1]).toEqual([null, false]);
   });
 
-  it('同一资源一次只发一个改名：发送期间改的名字等它结束后一起发，带上前一次的结果', async () => {
+  it('改名同 attrId 防重复、不同字段并发且可逆序完成，互不阻塞', async () => {
     const api = backend();
     const { owner } = host();
     await openLoaded(owner);
     api.state.hold = true;
 
-    const first = owner.renameField('BSM', '标识码');
-    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
-    const second = owner.renameField('TBMC', '图斑');
-    const third = owner.renameField('GXSJ', '时间');
-    await flushPromises();
-    expect(api.writes).toHaveLength(1);
+    const first = owner.renameField('attr-1', '标识码');
+    const second = owner.renameField('attr-2', '图斑');
+    expect(await settledNow(owner.renameField('attr-1', '重复提交'))).toBeNull();
+    await vi.waitFor(() => expect(api.nameWrites).toHaveLength(2));
     expect(names(owner)).toEqual([
       ['标识码', true],
       ['图斑', true],
-      ['时间', true]
+      ['更新时间', false]
     ]);
 
-    api.state.hold = false;
-    required(api.writes[0], '第一次提交').release();
+    required(api.nameWrites[1], '第二次提交').release();
+    expect(await second).toBeNull();
+    expect(names(owner)).toEqual([
+      ['标识码', true],
+      ['图斑', false],
+      ['更新时间', false]
+    ]);
+
+    required(api.nameWrites[0], '第一次提交').release();
     expect(await first).toBeNull();
-    expect(await Promise.all([second, third])).toEqual([null, null]);
-    expect(api.writes).toHaveLength(2);
-    expect(api.writes[1]?.body.map(attribute => attribute.name)).toEqual(['标识码', '图斑', '时间']);
+    expect(names(owner)).toEqual([
+      ['标识码', false],
+      ['图斑', false],
+      ['更新时间', false]
+    ]);
   });
 
   it('改名失败时恢复原来的名称，返回带原因的提示；之后还能再改', async () => {
@@ -405,64 +394,16 @@ describe('useQueryConfig', () => {
     await openLoaded(owner);
     api.state.fail = true;
 
-    expect(await owner.renameField('TBMC', '新名称')).toBe('「图斑名称」的名称保存失败：名称不合法');
+    expect(await owner.renameField('attr-2', '新名称')).toBe('「图斑名称」的名称保存失败：名称不合法');
     expect(names(owner)[1]).toEqual(['图斑名称', false]);
     expect(owner.savingNames.value).toBe(false);
 
     api.state.fail = false;
-    expect(await owner.renameField('TBMC', '新名称')).toBeNull();
+    expect(await owner.renameField('attr-2', '新名称')).toBeNull();
     expect(names(owner)[1]).toEqual(['新名称', false]);
   });
 
-  it('改名每次读取最新详情整表提交，不会用过期缓存覆盖导入后的属性；找不到字段代码时报错不静默成功', async () => {
-    const api = backend();
-    const { owner, client } = host();
-    await openLoaded(owner);
-
-    // 第一次改名写入了 detail 缓存
-    expect(await owner.renameField('BSM', '标识码')).toBeNull();
-    expect(api.writes).toHaveLength(1);
-
-    // 模拟导入 Excel 后后端属性表新增字段并更新已有字段，且查询配置页无 detail 观察者，invalidate 只标过期不重拉
-    const { data: detailData } = resourceDetailResponse('layer-1');
-    api.setServerAttributes([
-      ...detailData.attributes.map(item => (item.code === 'BSM' ? { ...item, name: '标识码' } : item)),
-      {
-        ...required(detailData.attributes[1], '第二个字段'),
-        attrId: 'attr-3',
-        name: '更新时间',
-        code: 'GXSJ',
-        fieldType: 'Date'
-      },
-      {
-        ...required(detailData.attributes[1], '第二个字段'),
-        attrId: 'attr-imported',
-        name: '导入新增字段',
-        code: 'IMPORTED',
-        fieldType: 'String'
-      }
-    ]);
-    await client.invalidateQueries({ queryKey: ['resource-management', 'detail'] });
-
-    // 第二次改名必须以最新详情为底提交，保留导入新增的 IMPORTED
-    expect(await owner.renameField('TBMC', '新图斑名')).toBeNull();
-    expect(api.writes).toHaveLength(2);
-    expect(api.writes[1]?.body.map(item => [item.code, item.name])).toEqual([
-      ['BSM', '标识码'],
-      ['TBMC', '新图斑名'],
-      ['GXSJ', '更新时间'],
-      ['IMPORTED', '导入新增字段']
-    ]);
-
-    // 后端最新详情里找不到该字段代码时明确报错，不发 PUT 也不静默成功
-    api.setServerAttributes(detailData.attributes.filter(item => item.code !== 'GXSJ'));
-    const error = await owner.renameField('GXSJ', '时间');
-    expect(error).toContain('「更新时间」的名称保存失败');
-    expect(api.writes).toHaveLength(2);
-    expect(names(owner)[2]).toEqual(['更新时间', false]);
-  });
-
-  it('换会话：清掉打开的资源、弹窗、启停状态和改名队列，旧响应不报告结果', async () => {
+  it('换会话：清掉打开的资源、弹窗、启停状态和进行中的改名，旧响应不报告结果', async () => {
     const api = backend();
     const { owner, session } = host();
     await openLoaded(owner);
@@ -470,22 +411,20 @@ describe('useQueryConfig', () => {
     api.state.fail = true;
 
     const statusOp = owner.toggleEnabled('attr-1');
-    const first = owner.renameField('BSM', '标识码');
-    await vi.waitFor(() => expect(api.writes).toHaveLength(1));
+    const first = owner.renameField('attr-1', '标识码');
+    await vi.waitFor(() => expect(api.nameWrites).toHaveLength(1));
     await vi.waitFor(() => expect(api.statusWrites).toHaveLength(1));
-    const second = owner.renameField('TBMC', '图斑');
 
     session.start({
       token: createTestJwtExpiringAt(Date.now() + 7_200_000),
       user: { loginName: 'admin', role: Role.admin }
     });
-    expect(await settledNow(second)).toBeNull();
-    required(api.writes[0], '改名提交').release();
+    required(api.nameWrites[0], '改名提交').release();
     required(api.statusWrites[0], '启停提交').release();
 
     expect(await first).toBeNull();
     expect(await statusOp).toBeNull();
-    expect(api.writes).toHaveLength(1);
+    expect(api.nameWrites).toHaveLength(1);
     expect(owner.target.value).toBeNull();
     expect(owner.savingNames.value).toBe(false);
   });

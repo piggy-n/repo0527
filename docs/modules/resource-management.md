@@ -50,7 +50,7 @@
 | POST | `/resource-management/layer/config/update-status` | 表单正文 `attrId`、`status: 'true' \| 'false'` | 字段启停；后端按 `@RequestParam` 读取（2026-12-03 实测） |
 | POST | `/resource-management/layer/config/bind-dict` | query `{ attrId, dict }`（取消关联传空串） | 关联或取消关联字典；后端自动更新 control 与 dictName（2026-12-03 实测） |
 | GET | `/resource-management/layer/attribute` | query `{ id }` | data 为属性数组；旧页导入成功后刷新 |
-| PUT | `/resource-management/layer/edit-struct` | query `{ id, resourceName }` + JSON 属性数组 body | 整表保存分类和字段名称；2026-11-30 查看改成只读后不再调用，2026-12-02 起查询配置改字段名称用（分类原样带回），见文末"查询配置改成行内即时操作" |
+| POST | `/resource-management/layer/edit/field` | form-data `attrId`、`name`（可为空串） | 查询配置单字段改名；2026-12-08 取代原整表 `PUT /resource-management/layer/edit-struct` |
 | POST | `/resource-management/layer/status` | query `{ id, status: 'true' \| 'false' }`，无业务 body | 启停；成功 data 形状待确认 |
 | POST | `/resource-management/menu/add` | JSON `{ name, code: name, parentId, public: false, sort, children: [] }`；顶层的 parentId 是 null，sort 取同级最大值加 1 | 新增目录（任意层级），只返回 true、不返回 ID；成功后刷新目录 |
 | POST | `/resource-management/menu/edit` | JSON `{ id, name }` | 只改名称，带上 parentId、sort 也被忽略；名称没变也报"菜单名称重复"（2026-11-29 实测） |
@@ -628,7 +628,7 @@ pnpm test:smoke
 
 查询配置切换为后端持久化接口，移除 `useQueryConfigStore`，详见 [dictionary.md](dictionary.md)"接口对接（2026-12-03）"：
 
-- 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名每次提交前重新读取最新 `layer/struct` 并校验待改字段代码存在后再整表提交（避免导入后用过期缓存覆盖属性或静默提交），成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
+- 字段读取改走 `GET /resource-management/layer/config?id=`；2026-12-08 起行内改名改走单字段接口 `POST /resource-management/layer/edit/field`（form-data `attrId`、`name`，清空传空串），按 `attrId` 防重复、不同字段可并发，成功后原地更新 `config` 缓存并后台失效 `detail` 缓存，不再读取整表 `layer/struct` 或调用 `PUT layer/edit-struct`；Excel 导入成功后同步失效 `configs` 缓存
 - 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；2026-12-04 起成功后改为原地更新 `config` 缓存中该行的 `enabled`（不整表重拉，避免后端 `/layer/config` 缺少固定排序导致行跳动，问题已记入 `docs/backlog.md`）；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
 - 控件类型列按用户确认改为只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），所有已关联字典的字段均可在弹窗点击"解除关联"；弹窗打开时才按需加载字典树与字典项预览
 - 2026-12-03 实测探查：`layer/config`、`update-status`、`bind-dict` 均已验证读写和恢复；部分资源（如 2025 拆除未尽区）在 `layer/config` 与 `layer/struct` 均返回 500"系统异常"，已记入 `docs/backlog.md`

@@ -120,7 +120,7 @@ features/resource-management/
 
 - 资源列表操作列：查看、查询配置、数据下载（原"下载"）
 - 字段与配置来自 `GET /resource-management/layer/config?id=`（不再从 `layer/struct` 拼接内存配置）；按 `attrId` 标识每一行
-- 没有全局的编辑和保存，每行即时生效：控件类型由后端只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），字段名称行内改（按需读 `layer/struct` 后走 `PUT layer/edit-struct` 整表提交），启用状态调 `POST layer/config/update-status`（按 `attrId` 防重、不同字段可并发），关联/解除关联字典调 `POST layer/config/bind-dict`
+- 没有全局的编辑和保存，每行即时生效：控件类型由后端只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），字段名称行内改（`POST layer/edit/field` form-data 按 `attrId` 单字段保存），启用状态调 `POST layer/config/update-status`（按 `attrId` 防重、不同字段可并发），关联/解除关联字典调 `POST layer/config/bind-dict`
 - 关联字典：每行一直有关联按钮，弹窗打开时才读取 `/zd-category/tree` 和选中字典的 `/type/item/list`，预选当前关联的字典并滚到看得见；所有已关联字段均可点击"解除关联"；提交后刷新 `layer/config`，控件类型与 `dictName` 以后端返回为准；控件是 `SELECT` 但未关联时"未关联"标签用警告色
 - 头部：只有"返回"；导入中或关联提交中不能离开
 - 导入：表格上方的区块标题"属性结构描述表"旁边，改名、关联保存中或字段加载失败时不能导入，导入中不能离开和修改；导入成功后刷新 `layer/config`、`layer/struct`、列表与年份

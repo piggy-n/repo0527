@@ -2,7 +2,6 @@ import { type Query, skipToken, useMutation, useQuery, useQueryClient } from '@t
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
-import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary,
   changeResourceDirectory,
@@ -18,7 +17,6 @@ import {
   fetchResourceYears,
   fetchTransferTree,
   importResourceExcel,
-  type ResourceAttribute,
   type ResourceDetail,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
@@ -26,12 +24,12 @@ import {
   type ResourcePage,
   type ResourcePageParams,
   renameResource,
-  saveResourceStruct,
   sortDirectoryResources,
   setResourceFieldStatus,
   setResourceStatus,
   type TransferDirectory,
-  transferResources
+  transferResources,
+  updateResourceFieldName
 } from './api';
 import { arrange } from './resource-order';
 
@@ -225,55 +223,31 @@ interface StatusSubmission {
 }
 
 interface FieldNameSubmission {
-  id: string;
-  /** 这次改的字段名称，按字段代码；null 是清空 */
-  names: Readonly<Record<string, string | null>>;
+  layerId: string;
+  attrId: string;
+  /** 清空时为 null，发送时转为空串 */
+  name: string | null;
   token: string | undefined;
 }
 
-// 换掉一个属性的名称，其余字段（含没识别的扩展字段）原样带回
-function withName(attribute: ResourceAttribute, name: string | null): ResourceAttribute {
-  return { ...attribute, name };
-}
-
-/**
- * 改字段名称：后端只有整表接口，每次提交前重新读取最新详情再整表提交、只换这几个字段的名称
- * （避免导入后缓存过时覆盖新增属性）；找不到待改代码时报错不静默提交。
- * 成功后先把提交的名称写进缓存（名称不闪回旧的），再在后台刷新详情与查询配置。同一资源一次只发一个，由调用方排队（useQueryConfig）
- */
+/** 修改单个字段名称，不同字段可并发；成功后原地更新查询配置缓存（避免重拉导致行序跳动）并在后台刷新详情 */
 export function useFieldNameMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
   return useMutation({
-    mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
+    mutationFn: ({ attrId, name, token }: FieldNameSubmission) => {
       sessionGuard.assertCurrent(token);
-      const detail = await fetchResourceDetail(id);
-      sessionGuard.assertCurrent(token);
-      const codes = new Set(detail.attributes.map(attribute => attribute.code));
-      const missing = Object.keys(names).find(code => !codes.has(code));
-      if (missing !== undefined) {
-        throw new ApiError({ kind: 'business', message: '属性结构里找不到该字段，请刷新后重试' });
-      }
-      const attributes = detail.attributes.map(attribute =>
-        Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
-      );
-      await saveResourceStruct(id, detail.resourceName, attributes);
-      return { detail, attributes };
+      return updateResourceFieldName(attrId, name);
     },
-    onSuccess: ({ detail, attributes }, { id, names, token }) => {
+    onSuccess: (_data, { layerId, attrId, name, token }) => {
       if (!sessionGuard.isCurrent(token)) {
         return;
       }
-      const detailKey = resourceManagementKeys.detail(id);
-      const configKey = resourceManagementKeys.config(id);
-      queryClient.setQueryData<ResourceDetail>(detailKey, { ...detail, attributes });
-      queryClient.setQueryData<ResourceFieldConfig[]>(configKey, fields =>
-        fields?.map(field =>
-          Object.hasOwn(names, field.code) ? { ...field, name: names[field.code] ?? null } : field
-        )
+      queryClient.setQueryData<ResourceFieldConfig[]>(
+        resourceManagementKeys.config(layerId),
+        fields => fields?.map(field => (field.attrId === attrId ? { ...field, name } : field))
       );
-      void queryClient.invalidateQueries({ queryKey: detailKey });
-      void queryClient.invalidateQueries({ queryKey: configKey });
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(layerId) });
     }
   });
 }

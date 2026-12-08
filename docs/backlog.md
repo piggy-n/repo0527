@@ -17,7 +17,6 @@
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
 - 数据查询属性条件：当前仍是 `features/data-query/layer-fields.ts` 写死的字段；资源查询配置与字典接口已联调，后续按需定是否改由 `layer/config` 驱动，见 [dictionary](modules/dictionary.md)"待办"
-- 查询配置改字段名称走整表的 `PUT layer/edit-struct`：没对真实后端提交过，要确认 attrId 为 null 的字段是按字段代码更新、不会新增，名称传 null 是清空；同时向后端确认整表提交是否会覆盖或重置 `enable`/`dict` 配置列（决定是否需与启停/关联字典互斥或串行）以及单图层内字段代码是否唯一；最好请后端出单字段改名的接口（资源 ID、字段代码、名称），见 [resource-management](modules/resource-management.md) 文末
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"

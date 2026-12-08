@@ -228,18 +228,6 @@ export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   });
 }
 
-/**
- * 保存属性结构（查询配置改字段名称用）：资源 ID 和数据分类在 query 里，全部属性是正文。后端没有单字段的接口，
- * edit-attribute 靠 attrId 定位，而实测很多字段的 attrId 是 null，只能整表提交
- */
-export function saveResourceStruct(id: string, resourceName: string, attributes: readonly ResourceAttribute[]) {
-  return http.put('/resource-management/layer/edit-struct', attributes, {
-    query: { id, resourceName },
-    schema: z.unknown(),
-    silent: true
-  });
-}
-
 /** 启用或停用图层；后端按 RequestParam 读取，状态是 query 里的字符串布尔值，没有正文 */
 export function setResourceStatus(id: string, enabled: boolean) {
   return http.post('/resource-management/layer/status', undefined, {
@@ -261,7 +249,7 @@ const resourceFieldConfigSchema = z.object({
   dictName: z.string().nullable()
 }).transform(row => ({
   attrId: row.attrId,
-  name: row.name,
+  name: row.name?.trim() || null,
   code: row.code,
   fieldType: row.fieldType,
   enabled: row.enable === 'true',
@@ -278,6 +266,17 @@ export function fetchResourceConfig(id: string, signal?: AbortSignal) {
     query: { id },
     schema: z.array(resourceFieldConfigSchema),
     signal,
+    silent: true
+  });
+}
+
+/** 修改单个字段名称；后端按 form-data 读取 attrId 与 name（清空时 name 传空串） */
+export function updateResourceFieldName(attrId: string, name: string | null) {
+  const body = new FormData();
+  body.append('attrId', attrId);
+  body.append('name', name ?? '');
+  return http.post('/resource-management/layer/edit/field', body, {
+    schema: z.unknown(),
     silent: true
   });
 }
