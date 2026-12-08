@@ -345,7 +345,9 @@ export const CatalogTree = defineComponent({
 
     const renderNode = (node: CatalogNode, depth: number): VNode => {
       const selected = props.selection.keys.has(node.key);
-      const open = node.kind === 'branch' && (props.searching || props.expanded.has(node.key));
+      // 空分类没有可展开的：不画箭头，也不算展开或收起
+      const expandable = node.kind === 'branch' && node.children.length > 0;
+      const open = expandable && (props.searching || props.expanded.has(node.key));
       const row = (
         <div
           class={[
@@ -358,7 +360,7 @@ export const CatalogTree = defineComponent({
           role="treeitem"
           aria-level={depth + 1}
           aria-selected={node.kind === 'leaf' ? selected : undefined}
-          aria-expanded={node.kind === 'branch' ? open : undefined}
+          aria-expanded={expandable ? open : undefined}
           tabindex={node.key === roving.value ? 0 : -1}
           data-catalog-node={node.key}
           style={{ paddingLeft: `${depth * 18}px` }}
@@ -369,7 +371,7 @@ export const CatalogTree = defineComponent({
           }}
           onKeydown={(event: KeyboardEvent) => onRowKeydown(event, node)}
         >
-          {node.kind === 'branch' ? (
+          {expandable ? (
             <button
               type="button"
               class={[styles.arrow, open && styles.open]}

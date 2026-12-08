@@ -119,6 +119,24 @@ describe('CatalogTree', () => {
     expect(events).toStrictEqual([]);
   });
 
+  it('空分类也列出：项数是 0，没有展开箭头和整类的按钮，不报展开状态', () => {
+    const wrapper = mount(CatalogTree, {
+      props: {
+        nodes: [{ kind: 'branch', key: 'ocean', label: '海洋资源', children: [] }],
+        expanded: new Set(['ocean']),
+        selection: EMPTY_CATALOG_SELECTION,
+        label: '资源'
+      }
+    });
+    const row = wrapper.get('[data-catalog-node="ocean"]');
+
+    expect(row.text()).toContain('海洋资源');
+    expect(row.text()).toContain('0');
+    expect(row.attributes('aria-expanded')).toBeUndefined();
+    expect(row.find('button').exists()).toBe(false);
+    expect(wrapper.find('[role="group"]').exists()).toBe(false);
+  });
+
   it('行尾一列（用户 2026-11-15）：分类是项数，项是复选框，两者在同一列', () => {
     const { row, checkboxOf } = mountTree();
     const box = checkboxOf('a').element.parentElement;

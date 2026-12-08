@@ -3,8 +3,13 @@ import { describe, expect, it } from 'vitest';
 import type { TransferNode } from './api';
 import { descendantCodes, isTransferResource, pickerCodes, toPickerTree } from './transfer-tree';
 
-// 按 2026-11-30 实测的形状：目录 code 可能是 null；空目录（气象）、没有资源的顶层（三区三线）也在里面
+// 按 2026-11-30、2026-12-08 实测的形状：「未分类」下资源 resource 为 null；目录 code 可能是 null；空目录也在里面
 const TREE: TransferNode[] = [
+  {
+    code: 'unknown',
+    name: '未分类',
+    children: [{ code: 'spec_bhfw', name: 'BHFW', resource: null }]
+  },
   {
     code: null,
     name: '基础库',
@@ -31,8 +36,9 @@ const TREE: TransferNode[] = [
 ];
 
 describe('调入资源的树', () => {
-  it('资源没有 children，目录有（空数组也是目录）', () => {
+  it('资源没有 children（含未分类 resource 为 null），目录有（空数组也是目录）', () => {
     expect(isTransferResource({ code: 'bgdc_ccwjq', name: '拆除未尽区', resource: '变更调查' })).toBe(true);
+    expect(isTransferResource({ code: 'spec_bhfw', name: 'BHFW', resource: null })).toBe(true);
     expect(isTransferResource({ code: 'sqsx', name: '三区三线', children: [] })).toBe(false);
   });
 
@@ -40,16 +46,22 @@ describe('调入资源的树', () => {
     expect(toPickerTree(TREE)).toEqual([
       {
         key: 'dir.0',
+        name: '未分类',
+        resource: false,
+        children: [{ key: 'spec_bhfw', name: 'BHFW', resource: true }]
+      },
+      {
+        key: 'dir.1',
         name: '基础库',
         resource: false,
         children: [
           {
-            key: 'dir.0.0',
+            key: 'dir.1.0',
             name: '土地资源',
             resource: false,
             children: [
               {
-                key: 'dir.0.0.0',
+                key: 'dir.1.0.0',
                 name: '变更调查',
                 resource: false,
                 children: [
@@ -67,8 +79,10 @@ describe('调入资源的树', () => {
 
   it('全部资源的 code；父级目录可递归收集其下属资源 code，并支持按条件过滤', () => {
     const picker = toPickerTree(TREE);
-    expect([...pickerCodes(picker)]).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
-    const root = picker[0];
+    expect([...pickerCodes(picker)]).toEqual(['spec_bhfw', 'bgdc_ccwjq', 'csxhjctb_dltbbha']);
+    const unknown = picker[0];
+    expect(unknown ? descendantCodes(unknown) : []).toEqual(['spec_bhfw']);
+    const root = picker[1];
     expect(root ? descendantCodes(root) : []).toEqual(['bgdc_ccwjq', 'csxhjctb_dltbbha']);
     expect(root ? descendantCodes(root, item => item.name.includes('拆除')) : []).toEqual(['bgdc_ccwjq']);
     const leaf = root?.children?.[0]?.children?.[0]?.children?.[0];

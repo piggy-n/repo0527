@@ -36,7 +36,7 @@
 | 偏好 | IndexedDB + idb-keyval，经 `shared/storage`；一个总开关加每项一个分项开关 | 0042、0140、0167 | [storage](../modules/storage.md) |
 | 发布的默认符号 | 某个人调好的图例样式经控制台片段导出、`symbols:import` 合并进 `resource-symbol-defaults.json`，叠加在算出的默认符号上，用户的覆盖再叠加在上面；不改偏好的版本和 schema，别人的自定义照样读出；点的形状、标注是后加的可选字段，版本不变，取值只能增加 | 0154、0159、0160 | [storage](../modules/storage.md)"发布的默认符号" |
 | 页面缓存 | 路由 meta 加布局里常驻的 `KeepAlive`；`VITE_PAGE_STATE_RESET=true` 时不缓存，`.env` 提交的是 true | 0063、0114、0138 | [layout](../modules/layout.md)、[composables](../modules/composables.md) |
-| 加载策略 | 登录页空闲时预加载地图页并预热 Worker 池；字体不推迟 | 0061、0062 | [perf](../modules/perf.md)、[fonts](../design/fonts.md) |
+| 加载策略 | 登录页空闲时预加载地图页并预热 Worker 池；字体不推迟；地图画面第一次稳定后（别的页面在导航完成后）预加载各页面的分块 | 0061、0062、0184 | [perf](../modules/perf.md)、[fonts](../design/fonts.md) |
 
 ## 界面
 

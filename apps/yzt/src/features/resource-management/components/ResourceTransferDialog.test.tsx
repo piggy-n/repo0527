@@ -278,4 +278,57 @@ describe('调入资源弹窗', () => {
     expect(checked()).toEqual(['河流']);
     expect(success).not.toHaveBeenCalled();
   });
+
+  it('包含「未分类」（resource 为 null）时正常加载展示，支持筛选、父级全选和勾选调入', async () => {
+    const api = backend();
+    server.use(
+      mock.get('/backend/resource-management/select/tree', () =>
+        HttpResponse.json({
+          code: 200,
+          data: [
+            {
+              id: 'unknown',
+              code: 'unknown',
+              name: '未分类',
+              children: [
+                { code: 'spec_bhfw', geoType: null, resource: null, name: 'BHFW', resourceName: null, yearList: [null] },
+                { code: 'spec_btqy', geoType: null, resource: null, name: 'BTQY', resourceName: null, yearList: [null] }
+              ]
+            },
+            ...TREE
+          ]
+        })
+      )
+    );
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    await openDialog();
+
+    expect(dialog().textContent).not.toContain('资源加载失败');
+    expect(['未分类', 'BHFW', 'BTQY'].map(name => checkbox(name) !== null)).toEqual([true, true, true]);
+
+    // 筛选「BHFW」时「未分类」和「BHFW」可见、「BTQY」隐藏，点「未分类」仅勾选可见项
+    const input = required(dialog().querySelector<HTMLInputElement>('input[aria-label="筛选资源"]'), '筛选框');
+    input.value = 'BHFW';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(['未分类', 'BHFW', 'BTQY'].map(visible)).toEqual([true, true, false]);
+    checkbox('未分类').click();
+    await flushPromises();
+    expect(count()).toBe('已选 1 项');
+    expect(isChecked('BHFW')).toBe(true);
+    expect(isChecked('BTQY')).toBe(false);
+
+    // 清空筛选后「未分类」呈半选态，再点「未分类」复选框全选其下全部资源并提交，仅传资源 code
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(isIndeterminate('未分类')).toBe(true);
+    checkbox('未分类').click();
+    await flushPromises();
+    expect(count()).toBe('已选 2 项');
+    expect(['未分类', 'BHFW', 'BTQY'].map(isChecked)).toEqual([true, true, true]);
+    button('确定').click();
+    await vi.waitFor(() => expect(api.codes).toHaveLength(1));
+    expect((api.codes[0] ?? '').split(',').toSorted()).toEqual(['spec_bhfw', 'spec_btqy']);
+  });
 });

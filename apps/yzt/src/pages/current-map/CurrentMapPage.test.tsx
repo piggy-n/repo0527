@@ -1667,10 +1667,10 @@ describe('CurrentMapPage', () => {
     await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb'));
 
     expect(map.addedLayers).toContainEqual(['resources-bgdc_dltb', 'basemap-labels-vector']);
-    // 没有资源的分类不显示
+    // 没有资源的分类也显示
     expect(wrapper.text()).toContain('土地资源');
-    expect(wrapper.text()).not.toContain('海洋资源');
-    expect(wrapper.text()).not.toContain('公共库');
+    expect(wrapper.text()).toContain('海洋资源');
+    expect(wrapper.text()).toContain('公共库');
     await resourceRow(wrapper, 'csxhjctb_hydl').trigger('click');
     await settle();
     expect(map.addedLayers).toContainEqual(['resources-csxhjctb_hydl', 'basemap-labels-vector']);

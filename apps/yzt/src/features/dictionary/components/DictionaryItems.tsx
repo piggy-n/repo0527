@@ -17,6 +17,7 @@ import {
   ElTooltip,
   type ButtonInstance,
   type FormInstance,
+  type FormItemRule,
   type FormRules
 } from 'element-plus';
 import { computed, defineComponent, onBeforeUnmount, type PropType, reactive, ref, shallowRef, watch } from 'vue';
@@ -112,7 +113,7 @@ export const DictionaryItems = defineComponent({
       if (current?.kind === 'edit') {
         return '修改字典项';
       }
-      return current?.parentCode ? '添加子项' : '新增字典项';
+      return current?.parentId ? '添加子项' : '新增字典项';
     });
 
     // 收起的行记在组件里，默认全部展开：增删改会重建表格的数据，Element 自己的展开状态在新出现的上级上是收起
@@ -133,27 +134,17 @@ export const DictionaryItems = defineComponent({
       collapsed.value = next;
     }
 
-    const rules = computed<FormRules>(() => ({
+    const codeRule: FormItemRule = {
+      validator: (_rule, value: string, callback) => {
+        callback(owner.codeTaken(value) ? new Error('代码已被其他字典项使用') : undefined);
+      },
+      trigger: 'blur'
+    };
+    const rules: FormRules = {
       name: [{ required: true, whitespace: true, message: '请输入名称', trigger: 'blur' }],
-      code: [
-        {
-          required: owner.codeRequired.value,
-          validator: (_rule, value: string, callback) => {
-            if (owner.codeRequired.value && !value.trim()) {
-              callback(new Error('存在子项时代码不能为空'));
-              return;
-            }
-            if (owner.sameAsParentCode(value)) {
-              callback(new Error('代码不能与上级代码相同'));
-              return;
-            }
-            callback(owner.codeTaken(value) ? new Error('代码已被其他字典项使用') : undefined);
-          },
-          trigger: 'blur'
-        }
-      ],
+      code: [codeRule],
       sort: [{ required: true, type: 'number', message: '请输入排序', trigger: 'change' }]
-    }));
+    };
 
     // ElMessageBox 不随组件卸载关闭：卸载时只关掉本组件打开的确认框
     let confirmingRemoval = false;
@@ -223,7 +214,7 @@ export const DictionaryItems = defineComponent({
       }
     }
 
-    // 三级是末级、代码为空时无法按 pdm 挂子项，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
+    // 三级是末级，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
     function renderActions({ row }: { row: DictionaryItemNode }) {
       const busy = removingIds.has(row.id);
       const hasChildren = Boolean(row.children?.length);
@@ -240,7 +231,7 @@ export const DictionaryItems = defineComponent({
           <ElButton
             link
             type="primary"
-            disabled={busy || row.level >= DICTIONARY_ITEM_MAX_LEVEL || row.code === ''}
+            disabled={busy || row.level >= DICTIONARY_ITEM_MAX_LEVEL}
             onClick={() => owner.openAdd(dictionaryId.value, row)}
           >
             添加子项
@@ -282,7 +273,7 @@ export const DictionaryItems = defineComponent({
                   ref={formRef}
                   class={styles.itemForm}
                   model={form}
-                  rules={rules.value}
+                  rules={rules}
                   labelPosition="top"
                 >
                   {owner.parentPath.value && (

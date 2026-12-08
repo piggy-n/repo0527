@@ -33,21 +33,11 @@ export interface QueryConfigRow {
   savingStatus: boolean;
 }
 
-/** 一次改名的结果交给调用方：失败时是提示，成功、没改、作废（换了会话、页面销毁）时是 null */
-type NameResolver = (error: string | null) => void;
-
-// 一批要一起提交的名称（按字段代码，null 是清空）和等结果的调用方；previous 是改之前显示的名称，失败时提示用
-interface NameBatch {
-  names: Readonly<Record<string, string | null>>;
-  waiters: readonly { previous: string; resolve: NameResolver }[];
-}
-
-// 一个资源的改名队列：sending 在发送中的整表请求里，waiting 等它结束后一起发。保存成功时新名称已经写进
-// 缓存（Vue Query 同步交给 query.data），撤掉这批也不闪回旧名称
-interface NameQueue {
-  token: string | undefined;
-  sending: NameBatch | null;
-  waiting: NameBatch | null;
+// 进行中的单字段改名操作：保存中马上显示新名称，用 Symbol 隔离旧会话的晚到结果
+interface PendingName {
+  layerId: string;
+  name: string | null;
+  operation: symbol;
 }
 
 /**
@@ -68,8 +58,8 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
   const linkError = ref('');
   // 按 attrId 记录进行中的启停操作，同 ID 防重复、不同 ID 可并发，用 Symbol 隔离旧会话的晚到结果（避免 reactive Map 包装对象）
   const statusOps = reactive(new Map<string, symbol>());
-  // 按资源 ID：离开了还在发送的，结果照样记到原来的资源上
-  const nameQueues = shallowRef<ReadonlyMap<string, NameQueue>>(new Map());
+  // 按 attrId 记录进行中的改名操作（离开了还在发送的，结果照样记到原来的资源上）
+  const nameOps = shallowRef<ReadonlyMap<string, PendingName>>(new Map());
   let disposed = false;
 
   const query = useResourceConfigQuery(() => target.value?.id ?? null);
@@ -78,13 +68,18 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     query.data.value?.id === target.value?.id ? query.data.value?.fields : undefined
   );
 
-  const currentQueue = computed(() => (target.value ? nameQueues.value.get(target.value.id) : undefined));
-  // 当前资源改了还没保存成功的名称；后改的盖住发送中的
-  const pendingNames = computed<Readonly<Record<string, string | null>>>(() => ({
-    ...currentQueue.value?.sending?.names,
-    ...currentQueue.value?.waiting?.names
-  }));
-  const savingNames = computed(() => Object.keys(pendingNames.value).length > 0);
+  const savingNames = computed(() => {
+    const id = target.value?.id;
+    if (!id) {
+      return false;
+    }
+    for (const entry of nameOps.value.values()) {
+      if (entry.layerId === id) {
+        return true;
+      }
+    }
+    return false;
+  });
   // 字段加载成功后才允许导入；改名保存中或字段加载失败时不能导入
   const importTarget = computed(() =>
     fields.value !== undefined && target.value ? { id: target.value.id, year: target.value.year } : undefined
@@ -99,10 +94,11 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     if (!list) {
       return [];
     }
-    const pending = pendingNames.value;
+    const ops = nameOps.value;
     return list.map(field => {
-      const savingName = Object.hasOwn(pending, field.code);
-      const name = savingName ? (pending[field.code] ?? null) : field.name;
+      const pendingName = ops.get(field.attrId);
+      const savingName = pendingName !== undefined;
+      const name = savingName ? pendingName.name : field.name;
       return {
         attrId: field.attrId,
         code: field.code,
@@ -126,7 +122,7 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     disposed = true;
   });
 
-  // 换会话时上一个会话的资源、弹窗、启停状态和改名队列都不保留
+  // 换会话时上一个会话的资源、弹窗、启停状态和进行中的改名都不保留
   watch(
     () => session.token,
     () => {
@@ -135,8 +131,7 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
       linkPending.value = false;
       linkError.value = '';
       statusOps.clear();
-      nameQueues.value.forEach(queue => queue.waiting?.waiters.forEach(waiter => waiter.resolve(null)));
-      nameQueues.value = new Map();
+      nameOps.value = new Map();
     },
     { flush: 'sync' }
   );
@@ -248,67 +243,53 @@ export function useQueryConfig(initialTarget?: ConfigTarget) {
     }
   }
 
-  // 空了的队列直接去掉
-  function setQueue(id: string, queue: NameQueue) {
-    const next = new Map(nameQueues.value);
-    if (queue.sending || queue.waiting) {
-      next.set(id, queue);
+  function setNameOp(attrId: string, entry: PendingName | null) {
+    const next = new Map(nameOps.value);
+    if (entry) {
+      next.set(attrId, entry);
     } else {
-      next.delete(id);
+      next.delete(attrId);
     }
-    nameQueues.value = next;
-  }
-
-  // 发出这个资源等着的名称：发送中的结束后才发下一批；失败时这批名称不再盖住后端的，界面回到原来的名称
-  async function flush(id: string) {
-    const queue = nameQueues.value.get(id);
-    if (disposed || !queue || queue.sending || !queue.waiting) {
-      return;
-    }
-    const batch = queue.waiting;
-    setQueue(id, { ...queue, sending: batch, waiting: null });
-    let reason: string | null = null;
-    try {
-      await nameMutation.mutateAsync({ id, names: batch.names, token: queue.token });
-    } catch (cause) {
-      reason = cause instanceof ApiError ? cause.message : '请重试';
-    }
-    const current = nameQueues.value.get(id);
-    // 换了会话（队列已清空）或页面销毁：不报告结果，等着的也不再发、按作废结束
-    if (current?.sending !== batch || disposed || !sessionGuard.isCurrent(queue.token)) {
-      batch.waiters.forEach(waiter => waiter.resolve(null));
-      if (current?.sending === batch) {
-        current.waiting?.waiters.forEach(waiter => waiter.resolve(null));
-        setQueue(id, { ...current, sending: null, waiting: null });
-      }
-      return;
-    }
-    setQueue(id, { ...current, sending: null });
-    batch.waiters.forEach(({ previous, resolve }) =>
-      resolve(reason === null ? null : `「${previous}」的名称保存失败：${reason}`));
-    void flush(id);
+    nameOps.value = next;
   }
 
   /**
-   * 改字段名称（去掉首尾空白，空的是清空）；马上显示新名称，后台整表提交。返回失败时的提示，其余是 null。
-   * 和现在显示的一样、导入中时不提交
+   * 改字段名称（去掉首尾空白，空的是清空）：按 attrId 防重复、不同字段可并发；马上显示新名称，
+   * 后台调用单字段接口提交。失败返回提示并恢复原名称，其余返回 null
    */
-  function renameField(code: string, value: string): Promise<string | null> {
-    const id = target.value?.id;
-    const row = rows.value.find(item => item.code === code);
+  async function renameField(attrId: string, value: string): Promise<string | null> {
+    const layerId = target.value?.id;
+    const row = rows.value.find(item => item.attrId === attrId);
     const name = value.trim() || null;
-    if (!id || !row || disposed || importer.pending.value || name === row.name) {
-      return Promise.resolve(null);
+    if (
+      !layerId ||
+      !row ||
+      disposed ||
+      importer.pending.value ||
+      query.isError.value ||
+      nameOps.value.has(attrId) ||
+      name === row.name
+    ) {
+      return null;
     }
-    return new Promise(resolve => {
-      const queue = nameQueues.value.get(id) ?? { token: sessionGuard.capture(), sending: null, waiting: null };
-      const waiting: NameBatch = {
-        names: { ...queue.waiting?.names, [code]: name },
-        waiters: [...(queue.waiting?.waiters ?? []), { previous: row.name || code, resolve }]
-      };
-      setQueue(id, { ...queue, waiting });
-      void flush(id);
-    });
+    const previous = row.name || row.code;
+    const token = sessionGuard.capture();
+    const operation = Symbol('field-name');
+    setNameOp(attrId, { layerId, name, operation });
+    try {
+      await nameMutation.mutateAsync({ layerId, attrId, name, token });
+      return null;
+    } catch (cause) {
+      if (disposed || !sessionGuard.isCurrent(token)) {
+        return null;
+      }
+      const reason = cause instanceof ApiError ? cause.message : '请重试';
+      return `「${previous}」的名称保存失败：${reason}`;
+    } finally {
+      if (nameOps.value.get(attrId)?.operation === operation) {
+        setNameOp(attrId, null);
+      }
+    }
   }
 
   return {

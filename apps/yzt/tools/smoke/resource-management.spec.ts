@@ -44,9 +44,9 @@ interface Backend {
   transferTrees: (string | null)[];
   transfers: { contentType: string | undefined; id: string | null; codes: string | null }[];
   holdTransfer?: Promise<void>;
-  // 整表保存（查询配置改字段名称）：收到的 query 和每个字段的名称、备注；成功后读取按它给名称
-  structs: { query: string; names: (string | null)[]; remark: unknown }[];
-  holdStruct?: Promise<void>;
+  // 单字段改名（查询配置改字段名称）：收到的 contentType、attrId 和 name；成功后读取按 attrId 给名称
+  fieldNames: { contentType: string | undefined; attrId: string | null; name: string | null }[];
+  holdFieldName?: Promise<void>;
   renamed: Map<string, string | null>;
   // 查询配置：字段启停和关联字典收到的请求
   fieldStatuses: { contentType: string | undefined; attrId: string | null; status: string | null }[];
@@ -80,7 +80,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
     const backend: Backend = { role: 'admin', failWrite: false, failTree: false, failYears: false,
       failPage: false, failDetail: false, emptyAttributes: false, holdStatus: new Map(), statuses: [],
       writes: [], reads: [], pages: [], counts: [], imports: [], dictImports: [], detailYear: 2025, imported: false,
-      empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], structs: [], renamed: new Map(),
+      empty: new Set(['three', 'topic-1-0']), transferTrees: [], transfers: [], fieldNames: [], renamed: new Map(),
       fieldStatuses: [], fieldBinds: [], failDictionaryTree: false, resourceSorts: [], resourceRenames: [] };
     const enabled = new Map<string, string>();
     const fieldEnabled = new Map<string, string>();
@@ -229,8 +229,8 @@ const test = base.extend<{ resourceBackend: Backend }>({
           year: backend.detailYear, submit_unit: '江苏省基础地理信息中心', layerName: 'DLTB', layerCode: 'LAYER',
           elementType: '其他', layerRecord: 29307, coordinate: 'Geodetic Coordinate System 2000 (EPSG:4490)',
           attributes: backend.emptyAttributes ? [] : Array.from({ length: 33 }, (_, index) => ({
-            attrId: index === 0 ? null : `attribute-${index}`, name: backend.renamed.has(`FIELD_${index}`)
-              ? backend.renamed.get(`FIELD_${index}`) ?? null
+            attrId: index === 0 ? null : `attribute-${index}`, name: backend.renamed.has(`${id}-attr-${index}`)
+              ? backend.renamed.get(`${id}-attr-${index}`) ?? null
               : index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
             code: `FIELD_${index}`, fieldType: index === 0 ? 'Long' : 'String', fieldLength: '100', year: 2025,
             remark: index === 0 ? '必须保留的备注' : null
@@ -251,13 +251,20 @@ const test = base.extend<{ resourceBackend: Backend }>({
         fail = backend.failWrite;
         backend.imported = !fail;
         data = { unknown: '测试响应，不解释数量或部分成功' };
-      } else if (endpoint === '/resource-management/layer/edit-struct' && request.method() === 'PUT') {
-        const attributes = request.postDataJSON() as { code: string; name: string | null; remark?: unknown }[];
-        backend.structs.push({ query: url.search, names: attributes.map(item => item.name), remark: attributes[0]?.remark });
-        await backend.holdStruct;
+      } else if (endpoint === '/resource-management/layer/edit/field' && request.method() === 'POST') {
+        const contentType = request.headers()['content-type'];
+        const incoming = new Request(request.url(), {
+          method: 'POST', headers: { 'Content-Type': contentType }, body: request.postDataBuffer()!
+        });
+        // oxlint-disable-next-line typescript/no-deprecated -- 仅解析固定测试样本，不为测试引入 multipart 服务端依赖
+        const form = await incoming.formData();
+        const attrId = typeof form.get('attrId') === 'string' ? (form.get('attrId') as string) : null;
+        const name = typeof form.get('name') === 'string' ? (form.get('name') as string) : null;
+        backend.fieldNames.push({ contentType, attrId, name });
+        await backend.holdFieldName;
         fail = backend.failWrite;
-        if (!fail) {
-          attributes.forEach(item => backend.renamed.set(item.code, item.name));
+        if (!fail && attrId) {
+          backend.renamed.set(attrId, name || null);
         }
         data = null;
       } else if (endpoint === '/resource-management/select/tree') {
@@ -314,8 +321,8 @@ const test = base.extend<{ resourceBackend: Backend }>({
           const baseControl = index === 2 ? 'DATE' : index === 3 ? 'AREA' : 'INPUT';
           return {
             attrId,
-            name: backend.renamed.has(`FIELD_${index}`)
-              ? backend.renamed.get(`FIELD_${index}`) ?? null
+            name: backend.renamed.has(attrId)
+              ? backend.renamed.get(attrId) ?? null
               : index === 0 ? (backend.imported ? '导入后的字段' : null) : `属性名称${index}`,
             code: `FIELD_${index}`,
             fieldType: index === 0 ? 'Long' : index === 2 ? 'Date' : 'String',
@@ -1262,7 +1269,7 @@ test('字段名称行内改：回车整表提交（只换名称、别的字段�
   await row.screenshot({ path: testInfo.outputPath('query-config-name-hover.png') });
 
   let release!: () => void;
-  resourceBackend.holdStruct = new Promise<void>(resolve => { release = resolve; });
+  resourceBackend.holdFieldName = new Promise<void>(resolve => { release = resolve; });
   await edit.click();
   const input = row.getByRole('textbox', { name: 'FIELD_1的字段名称', exact: true });
   await expect(input).toBeFocused();
@@ -1278,17 +1285,17 @@ test('字段名称行内改：回车整表提交（只换名称、别的字段�
     await expect(saving).toBeFocused();
     await expect(saving).toHaveAttribute('aria-disabled', 'true');
     await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeDisabled();
-    await expect.poll(() => resourceBackend.structs.length).toBe(1);
+    await expect.poll(() => resourceBackend.fieldNames.length).toBe(1);
     await settleAnimations(page);
     await row.screenshot({ path: testInfo.outputPath('query-config-name-saving.png') });
   } finally { release(); }
   await expect(row.getByRole('button', { name: '编辑字段一的名称', exact: true })).toBeVisible();
   await expect(panel.getByRole('button', { name: '导入', exact: true })).toBeEnabled();
-  expect(resourceBackend.structs[0]).toMatchObject({ query: '?id=row-0&resourceName=%E5%9C%9F%E5%9C%B0%E8%B5%84%E6%BA%90', remark: '必须保留的备注' });
-  expect(resourceBackend.structs[0].names.slice(0, 3)).toEqual([null, '字段一', '属性名称2']);
-  // 后台刷新查询配置读到的也是新名称，struct 仅在提交前按需读过一次
-  await expect.poll(() => resourceBackend.reads.filter(path => path === '/resource-management/layer/config').length).toBe(2);
-  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(1);
+  expect(resourceBackend.fieldNames[0]).toMatchObject({ attrId: 'row-0-attr-1', name: '字段一' });
+  expect(resourceBackend.fieldNames[0].contentType).toContain('multipart/form-data');
+  // 单字段接口原地更新缓存，不请求 /layer/struct 也不重拉整表配置
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/config')).toHaveLength(1);
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(0);
   await expect(row.locator('td').first()).toHaveText('字段一');
 
   // 失败：提示原因，名称回到原来的
@@ -1309,7 +1316,7 @@ test('字段名称行内改：回车整表提交（只换名称、别的字段�
   await third.getByRole('textbox').press('Escape');
   await expect(third.locator('td').first()).toHaveText('属性名称2');
   await expect(third.getByRole('button', { name: '编辑属性名称2的名称', exact: true })).toBeFocused();
-  expect(resourceBackend.structs).toHaveLength(2);
+  expect(resourceBackend.fieldNames).toHaveLength(2);
 });
 
 test('详情加载、错误重试和空属性结构；查询配置加载中不显示导入', async ({ page, resourceBackend }) => {
@@ -1384,8 +1391,8 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   await expect(panel.getByText('导入后的字段', { exact: true })).toBeVisible();
   expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/config')).toHaveLength(2);
   // 改名保存中不能导入
-  let releaseStruct!: () => void;
-  resourceBackend.holdStruct = new Promise<void>(resolve => { releaseStruct = resolve; });
+  let releaseFieldName!: () => void;
+  resourceBackend.holdFieldName = new Promise<void>(resolve => { releaseFieldName = resolve; });
   const second = panel.locator('.el-table__row').nth(1);
   await second.hover();
   await second.getByRole('button', { name: '编辑属性名称1的名称', exact: true }).click();
@@ -1393,7 +1400,7 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   await second.getByRole('textbox').press('Enter');
   try {
     await expect(upload).toBeDisabled();
-  } finally { releaseStruct(); }
+  } finally { releaseFieldName(); }
   await expect(upload).toBeEnabled();
   await panel.getByRole('button', { name: '返回', exact: true }).click();
   await expect.poll(() => resourceBackend.pages.length).toBe(2);

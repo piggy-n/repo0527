@@ -12,7 +12,7 @@ import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { configureHttp } from '@/shared/http/configure';
 import { required } from '@/shared/testing/required';
 import { useQueryConfig } from '../composables/useQueryConfig';
-import { resourceConfigResponse, resourceDetailResponse, resourceRow } from '../test-data';
+import { resourceConfigResponse, resourceRow } from '../test-data';
 import { DictionaryPickDialog } from './DictionaryPickDialog';
 import { QueryConfigPanel } from './QueryConfigPanel';
 
@@ -33,7 +33,6 @@ afterEach(() => {
 afterAll(() => server.close());
 
 async function mountPanel() {
-  let attributes: Record<string, unknown>[] = resourceDetailResponse('layer-1').data.attributes;
   const baseConfigs = resourceConfigResponse().data;
   const configs = [
     ...baseConfigs,
@@ -60,17 +59,19 @@ async function mountPanel() {
       dictName: null
     }
   ];
-  const state = { hold: false, fail: false, writes: 0, treeReads: 0 };
+  const state = {
+    hold: false,
+    fail: false,
+    writes: 0,
+    nameWrites: [] as { attrId: string | null; name: string | null }[],
+    treeReads: 0
+  };
   const dictNames = new Map([
     ['dict-1', '地类编码'],
     ['dict-2', '权属性质']
   ]);
   server.use(
     mock.get('/backend/resource-management/layer/config', () => HttpResponse.json({ code: 200, data: configs })),
-    mock.get('/backend/resource-management/layer/struct', ({ request }) => {
-      const response = resourceDetailResponse(new URL(request.url).searchParams.get('id') ?? '');
-      return HttpResponse.json({ ...response, data: { ...response.data, attributes } });
-    }),
     mock.post('/backend/resource-management/layer/config/update-status', async ({ request }) => {
       const form = new URLSearchParams(await request.text());
       if (state.fail) {
@@ -102,23 +103,23 @@ async function mountPanel() {
       }
       return HttpResponse.json({ code: 200, data: null });
     }),
-    mock.put('/backend/resource-management/layer/edit-struct', async ({ request }) => {
+    mock.post('/backend/resource-management/layer/edit/field', async ({ request }) => {
       state.writes++;
-      const body = (await request.json()) as Record<string, unknown>[];
+      const form = await request.formData();
+      const attrId = typeof form.get('attrId') === 'string' ? (form.get('attrId') as string) : null;
+      const name = typeof form.get('name') === 'string' ? (form.get('name') as string) : null;
+      state.nameWrites.push({ attrId, name });
       if (state.hold) {
         await new Promise<void>(resolve => releases.add(resolve));
       }
       if (state.fail) {
         return HttpResponse.json({ code: 500, msg: '名称不合法' });
       }
-      attributes = body;
-      for (const attr of body) {
-        const matched = configs.find(item => item.code === attr.code);
-        if (matched) {
-          matched.name = (attr.name as string | null) ?? null;
-        }
+      const matched = configs.find(item => item.attrId === attrId);
+      if (matched) {
+        matched.name = name || null;
       }
-      return HttpResponse.json({ code: 200, data: null });
+      return HttpResponse.json({ success: true, code: 200, data: null, msg: '操作成功' });
     }),
     mock.get('/backend/zd-category/tree', () => {
       state.treeReads++;
@@ -144,7 +145,7 @@ async function mountPanel() {
           code: 200,
           data: [
             { id: 'item-1', categoryId: 'dict-1', mc: '耕地', dm: '01', xh: 1, bz: '', pdm: null },
-            { id: 'item-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: '', pdm: '01' }
+            { id: 'item-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: '', pdm: 'item-1' }
           ]
         });
       }
@@ -328,6 +329,10 @@ describe('查询配置面板', () => {
     expect(nameInput()).toBeNull();
     await vi.waitFor(() => expect(state.writes).toBe(2));
     expect(rows()[0]?.[0]).toBe('标识码');
+    expect(state.nameWrites).toEqual([
+      { attrId: 'attr-2', name: '图斑' },
+      { attrId: 'attr-1', name: '标识码' }
+    ]);
   });
 
   it('改名失败：提示原因，名称回到原来的', async () => {
