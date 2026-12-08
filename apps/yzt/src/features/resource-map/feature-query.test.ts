@@ -15,12 +15,19 @@ import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
+import type { FeatureField } from './api';
+import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
+  canShowAllFields,
+  drawnResource,
+  featureAlert,
   featureBounds,
   featureLabel,
+  type FeatureRow,
   featureRows,
+  hasImportantFields,
   identifyGeometry,
   identifyStep,
   type IdentifyTask,
@@ -34,12 +41,17 @@ import {
   queryCapabilityOf,
   renderedCandidates,
   screenDistance,
+  searchLabels,
+  searchTargets,
   serverCandidates,
   weightedEstimate
 } from './feature-query';
 import { NO_FILTER } from './feature-filter';
+import { LANDUSE_FIELD_LABELS } from './landuse';
 import { CLASS_FIELD } from './filter-fields';
 import type { ResourceDisplay, ResourceLayersState } from './resource-layers';
+import { type PointMarkOf, registeredStyleCodes, type ResourceStyle, resourceStyle } from './style-registry';
+import { EXTRUDED_STYLE } from './test-extrusion';
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType'], ...yearList: [number, ...number[]]) {
   return { code, name: `${code} 的名称`, geoType, yearList };
@@ -105,6 +117,26 @@ const guid = (digit: string) => digit.repeat(32);
 const pickedCodes = (state: ResourceLayersState, zoom: number) =>
   pickResources(state, new Map(), zoom).map(target => target.resource.code);
 
+// 登记了三维拉伸、又能后端识别的资源：三维里能后端识别的一律查后端，用的是楼后面的地面点，会查到别的楼；
+// 拉伸的面只用渲染要素，只取最前面一个
+const identifiedExtrusions = (codes: readonly string[], styleOf: (code: string) => ResourceStyle) =>
+  codes.filter(code => styleOf(code).extrusion !== undefined && queryCapabilityOf(code).identify);
+
+// 挂接汇总的资源要能按条件查属性：查不了的写成"资源 → 挂接的资源"
+const unqueryableLinks = (codes: readonly string[], specOf: DetailSpecOf) =>
+  codes.flatMap(code => {
+    const linked = specOf(code)?.related?.code;
+    return linked !== undefined && !queryCapabilityOf(linked).detail ? [`${code} → ${linked}`] : [];
+  });
+
+// 只有一个字段、挂着给定资源的登记
+const linkedTo = (code: string): DetailSpec => ({
+  title: [],
+  category: [],
+  fields: [{ field: 'land' }],
+  related: { code, key: 'parent_guid', after: 'land', rows: [{ kind: 'count', label: '数量', unit: '个' }] }
+});
+
 describe('queryCapabilityOf', () => {
   it('后端范围识别逐个数据集登记，查详情按前缀，两者各自判断', () => {
     for (const code of ['bgdc_dltb', 'bgdc_dltb_czc', 'bgdc_czcdyd', 'csxhjctb_hydl', 'csxhjctb_lvll']) {
@@ -117,6 +149,17 @@ describe('queryCapabilityOf', () => {
     for (const code of ['szy_kt', 'lcsh_lcshfbtb', 'gtkjgh_czkfbj', 'xbgdc_dltb']) {
       expect(queryCapabilityOf(code)).toStrictEqual({ identify: false, detail: false });
     }
+  });
+
+  it('登记了三维拉伸的资源都不做后端范围识别（登记表里的全部资源）；自检：能后端识别的地类图斑登记了拉伸时查得出', () => {
+    expect(identifiedExtrusions(registeredStyleCodes(), resourceStyle)).toStrictEqual([]);
+    expect(identifiedExtrusions(['bgdc_dltb', 'szy_kt'], () => EXTRUDED_STYLE)).toStrictEqual(['bgdc_dltb']);
+  });
+
+  it('登记了挂接汇总的资源，挂接的资源能按条件查属性（attr/page，同查详情的前缀）；自检：挂在坑塘上时查得出', () => {
+    expect(unqueryableLinks(detailCodes(), detailSpecOf)).toStrictEqual([]);
+    const specs: Readonly<Record<string, DetailSpec>> = { test_a: linkedTo('szy_kt'), test_b: linkedTo('bgdc_dltb') };
+    expect(unqueryableLinks(Object.keys(specs), code => specs[code] ?? null)).toStrictEqual(['test_a → szy_kt']);
   });
 });
 
@@ -189,6 +232,104 @@ describe('pickResources', () => {
       'bgdc_dltb',
       'csxhjctb_gyssp'
     ]);
+  });
+});
+
+describe('drawnResource', () => {
+  it('画在地图上的：图层编码带所选的年份，数据源，当前的过滤；不看级别', () => {
+    const filter = { [CLASS_FIELD]: ['0101'] };
+    const displays = new Map([...STATE.displays, ['bgdc_dltb', { ...display(2022), filter }]]);
+    const state = { ...STATE, displays };
+
+    expect(drawnResource(state, new Map(), 'bgdc_dltb')).toStrictEqual({ ...DLTB, filter });
+    expect(drawnResource(state, new Map(), 'bgdc_dltb')?.filter).toBe(filter);
+    expect(drawnResource(STATE, new Map(), 'bgdc_cjdcq')?.layerCode).toBe('bgdc_cjdcq_2023');
+    // 9 级起显示的资源照样给出
+    const lrdl = { ...STATE, displays: new Map([...STATE.displays, ['csxhjctb_lrdl', display(2025)]]) };
+    expect(drawnResource(lrdl, new Map(), 'csxhjctb_lrdl')).toStrictEqual(targetOf('csxhjctb_lrdl', 2025));
+  });
+
+  it('没加入、没勾选、不在目录、被校验拦下、目录没加载时为 null', () => {
+    const removed = { ...display(2022), added: false };
+    const displays = new Map([...STATE.displays, ['bgdc_dltb', removed], ['bgdc_xzq', display(2022)]]);
+    const state = { ...STATE, displays };
+
+    expect(
+      [
+        drawnResource(state, new Map(), 'bgdc_dltb'),
+        drawnResource(STATE, new Map(), 'szy_kt'),
+        drawnResource(state, new Map(), 'bgdc_xzq'),
+        drawnResource(STATE, new Map(), 'csxhjctb_lvll'),
+        drawnResource(STATE, new Map([['bgdc_dltb', '图层不合法']]), 'bgdc_dltb'),
+        drawnResource({ ...STATE, catalog: null }, new Map(), 'bgdc_dltb')
+      ]
+    ).toStrictEqual([null, null, null, null, null, null]);
+  });
+});
+
+describe('searchTargets', () => {
+  const SEARCHABLE: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [{ field: 'name' }],
+    search: { name: 'name' }
+  };
+  // 地类图斑、公用设施点、坑塘（没勾选）登记了搜索
+  const specOf = (code: string) =>
+    ['bgdc_dltb', 'csxhjctb_gyssp', 'szy_kt'].includes(code) ? SEARCHABLE : { ...SEARCHABLE, search: undefined };
+
+  it('只留画在地图上、没被校验拦下、登记了搜索的，按图层顺序，不看级别', () => {
+    expect(searchTargets(STATE, new Map(), specOf)).toStrictEqual([DLTB, targetOf('csxhjctb_gyssp', 2025)]);
+    expect(searchTargets(STATE, new Map([['bgdc_dltb', '图层不合法']]), specOf)).toStrictEqual([
+      targetOf('csxhjctb_gyssp', 2025)
+    ]);
+    const order = ['csxhjctb_gyssp', ...STATE.order.filter(code => code !== 'csxhjctb_gyssp')];
+    expect(searchTargets({ ...STATE, order }, new Map(), specOf).map(target => target.resource.code)).toStrictEqual([
+      'csxhjctb_gyssp',
+      'bgdc_dltb'
+    ]);
+  });
+
+  it('没有能搜的资源时是空数组；不传登记时用登记表', () => {
+    expect(searchTargets(STATE, new Map(), () => null)).toStrictEqual([]);
+    expect(searchTargets({ ...STATE, catalog: null }, new Map(), specOf)).toStrictEqual([]);
+    expect(searchTargets(STATE, new Map())).toStrictEqual([]);
+  });
+});
+
+describe('searchLabels', () => {
+  const FIRM: DetailSpec = {
+    title: ['qymc'],
+    category: [],
+    fields: [
+      { field: 'qymc', label: '企业名称' },
+      { field: 'uscc', label: '统一社会信用代码' },
+      { field: 'dlmc' },
+      { field: 'remark' }
+    ],
+    search: { name: 'qymc', code: 'uscc' }
+  };
+
+  it('名称和代码字段的叫法；没登记代码字段时代码为 null', () => {
+    expect(searchLabels('test_firm', FIRM)).toStrictEqual({ name: '企业名称', code: '统一社会信用代码' });
+    expect(searchLabels('test_firm', { ...FIRM, search: { name: 'qymc' } })).toStrictEqual({
+      name: '企业名称',
+      code: null
+    });
+  });
+
+  it('没登记搜索、没登记详情字段时为 null；没写叫法时同详情的字段（查三调的字段名表，再查不到用属性名）', () => {
+    expect(searchLabels('test_firm', { ...FIRM, search: undefined })).toBeNull();
+    expect(searchLabels('bgdc_dltb', null)).toBeNull();
+    expect(searchLabels('test_firm', { ...FIRM, search: { name: 'dlmc', code: 'remark' } })).toStrictEqual({
+      name: '地类名称',
+      code: 'remark'
+    });
+  });
+
+  it('登记了搜索的资源都能按 guid 查详情（结果要在详情里打开）', () => {
+    const searchable = detailCodes().filter(code => detailSpecOf(code)?.search !== undefined);
+    expect(searchable.filter(code => !queryCapabilityOf(code).detail)).toStrictEqual([]);
   });
 });
 
@@ -444,6 +585,18 @@ const kindsOf = (tasks: readonly BoxTask[]) => tasks.map(task => [task.target.re
 // 半径 4 像素、没有描边的圆点
 const CIRCLE_MARK = () => ({ shape: 'circle' as const, iconSize: 1, strokeWidth: 0 });
 
+// XL 的圆点在 16 级半径 14.4、描边 1；叠加项 starred 的小标半径 5、白边 1，锚点在点的右上角 [15.4, -15.4]
+const STARRED_XL_MARK: PointMarkOf = (_, overlay) =>
+  overlay === 'starred'
+    ? { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [15.4, -15.4] }
+    : { shape: 'circle', iconSize: 3.6, strokeWidth: 1 };
+
+// M 档的圆点在 16 级半径 6、描边 1；叠加项 starred 的小标同上，锚点在 [7, -7]
+const STARRED_M_MARK: PointMarkOf = (_, overlay) =>
+  overlay === 'starred'
+    ? { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [7, -7] }
+    : { shape: 'circle', iconSize: 1.5, strokeWidth: 1 };
+
 // 公用设施点：离点击位置 30 像素的点
 const POINTS = targetOf('csxhjctb_gyssp', 2025);
 const FAR: Point = { type: 'Point', coordinates: [30, 0] };
@@ -481,6 +634,53 @@ describe('planIdentify', () => {
       [ORIGIN, { sources: [DLTB.sourceId], withGeometry: false }],
       [ORIGIN, { sources: [SZY.sourceId], withGeometry: false }]
     ]);
+  });
+
+  it('点在叠加项的徽标、描边上也选中这个图斑（徽标伸出了小图斑也算），和填充按 guid 去重', () => {
+    const badge = 'resources-bgdc_dltb-overlay-vacant-badge';
+    const badgeOnly = [{ ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: badge }];
+    const [task] = planIdentify([DLTB], ORIGIN, 15, fakeView(badgeOnly).view) ?? [];
+    expect(candidateSummary(task).map(([id]) => id)).toStrictEqual(['c']);
+
+    const both = [
+      ...badgeOnly,
+      { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb-overlay-vacant' },
+      rendered(DLTB.sourceId, { guid: guid('c') }, 0)
+    ];
+    const [deduped] = planIdentify([DLTB], ORIGIN, 15, fakeView(both).view) ?? [];
+    expect(candidateSummary(deduped).map(([id]) => id)).toStrictEqual(['c']);
+  });
+
+  it('点在点的小标上也选中这个点：和主图层同一个 guid 只出一个候选；画出的东西离得超出容差时小标也不算', () => {
+    // 小标图层和点在同一个数据源上，要素带着点的几何
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const near: Point = { type: 'Point', coordinates: [6, 0] };
+    const view = fakeView([
+      onPointLayer(badge, 'a', near),
+      onPointLayer(POINTS.sourceId, 'a', near),
+      onPointLayer(badge, 'b', FAR)
+    ]).view;
+
+    const [task] = planIdentify([POINTS], ORIGIN, 15, view, null, () => CIRCLE_MARK) ?? [];
+
+    expect(candidateSummary(task)).toStrictEqual([['a', 2]]);
+  });
+
+  it('小标图层上的要素按到小标的距离算：点改大以后小标离点远了，点在小标上照样选中这个点', () => {
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const at: Point = { type: 'Point', coordinates: [0, 0] };
+    const view = fakeView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]).view;
+    const pick = (x: number, y: number) =>
+      candidateSummary(planIdentify([POINTS], { x, y }, 16, view, null, () => STARRED_XL_MARK)?.[0]);
+
+    // 小标的中心、上角、右上角：到点本身是 6.4、10.5、11.5，按点算时后两处超出容差
+    expect(pick(15.4, -15.4)).toStrictEqual([['a', 0]]);
+    expect(pick(15.4, -20.8)).toStrictEqual([['a', 0]]);
+    expect(pick(20.5, -17)).toStrictEqual([['a', 0]]);
+    // 小标外面 4 像素：按到小标的距离
+    expect(pick(15.4, -25.4)).toStrictEqual([['a', expect.closeTo(4, 6)]]);
+    // 主图层上的要素照旧按点本身算
+    expect(pick(0, 0)).toStrictEqual([['a', 0]]);
   });
 
   it('点在标注的文字上（ADR 0160）：标注图层在点击位置查到的要素距离算 0，离点超出容差也是候选；资源图层上同样远的点照样滤掉', () => {
@@ -687,6 +887,44 @@ describe('planIdentify', () => {
     expect(queries.map(([area]) => area)).toStrictEqual([square]);
     expect(tasks).toStrictEqual([{ kind: 'server', target: HYDL, geometry: groundBox(square) }]);
   });
+
+  it('三维里拉伸的面只取最前面一个：渲染要素按深度从近到远，后面被挡住的不出候选；没认可的资源照旧全列', () => {
+    // 坑塘当作拉伸的面：点击位置上前面一栋 a、后面一栋 b，还有 a 被瓦片切开的另一段
+    const { view } = fakeView([
+      rendered(SZY.sourceId, { guid: guid('a') }),
+      rendered(SZY.sourceId, { guid: guid('b') }),
+      rendered(SZY.sourceId, { guid: guid('a') })
+    ]);
+    const front = (target: PickResource) => target === SZY;
+    const plan = (frontOnly: (target: PickResource) => boolean) => {
+      const [task] = planIdentify([SZY], ORIGIN, 16, view, null, () => null, () => false, () => false, frontOnly) ?? [];
+      return candidateSummary(task).map(([id]) => id);
+    };
+
+    expect(plan(front)).toStrictEqual(['a']);
+    expect(plan(() => false)).toStrictEqual(['a', 'b']);
+  });
+
+  it('点到模型、拉伸的面画在模型下面时，在模型脚下取足迹包含命中点的那栋，不取去脚下的视线上挡在前面的；没有时这个资源没有结果', () => {
+    // 坑塘当作拉伸的面：命中点 [0.5, 0.6] 在楼 a 的足迹里，渲染要素按深度排，挡在脚下前面的楼 b 排第一
+    const blocking = shaped(SZY, 'b', rect(0.4, 0.62, 0.6, 0.7));
+    const standing = shaped(SZY, 'a', rect(0.45, 0.55, 0.55, 0.61));
+    const plan = (buildings: readonly RenderedFeature[], overModels: boolean) => {
+      const { view, queries } = sceneView(buildings);
+      const [task] =
+        planIdentify([SZY], { x: 50, y: 20 }, 16, view, null, () => null, () => overModels, () => false, () => true) ??
+        [];
+      return {
+        ids: candidateSummary(task).map(([id]) => id),
+        queries: queries.map(([area, { withGeometry }]) => [area, withGeometry])
+      };
+    };
+
+    expect(plan([blocking, standing], false)).toStrictEqual({ ids: ['a'], queries: [[{ x: 50, y: 60 }, true]] });
+    expect(plan([blocking], false).ids).toStrictEqual([]);
+    // 画在模型上面时围着点击位置，照旧取最前面一个
+    expect(plan([blocking, standing], true)).toStrictEqual({ ids: ['b'], queries: [[{ x: 50, y: 20 }, false]] });
+  });
 });
 
 // n 个不同的 guid 的渲染要素
@@ -728,6 +966,18 @@ describe('planBox', () => {
     expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
   });
 
+  it('只用渲染要素时不算叠加项的图层：框外的图斑的徽标、描边伸进框里，不是候选、不算数', () => {
+    const features = [
+      rendered(SZY.sourceId, { guid: guid('a') }, 0),
+      { ...rendered(SZY.sourceId, { guid: guid('b') }, 0), layerId: 'resources-szy_kt-overlay-vacant-badge' },
+      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt-overlay-vacant-casing' }
+    ];
+
+    const [task] = planBox([SZY], BOX, 15, fakeView(features).view);
+
+    expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
+  });
+
   it('点（ADR 0159）：换算几何，只留位置在框里的点；symbol 图层查到的是图标图片碰到框的点', () => {
     const gyssp = targetOf('csxhjctb_gyssp', 2025);
     const at = (id: string, coordinates: Point['coordinates']): RenderedFeature => ({
@@ -753,6 +1003,21 @@ describe('planBox', () => {
     expect(queries).toStrictEqual([[BOX, { sources: [gyssp.sourceId], withGeometry: true }]]);
     // 反着画的框也一样
     expect(pointsInBox(features, { from: BOX.to, to: BOX.from }, project)).toHaveLength(2);
+  });
+
+  it('点的小标的图层不算：只在小标图层上查到的点不是候选', () => {
+    const gyssp = targetOf('csxhjctb_gyssp', 2025);
+    const at = (id: string, layerId: string): RenderedFeature => ({
+      sourceId: gyssp.sourceId,
+      layerId,
+      properties: { guid: guid(id) },
+      geometry: { type: 'Point', coordinates: [10, 10] }
+    });
+    const badge = `${gyssp.sourceId}-overlay-starred-badge`;
+
+    const [task] = planBox([gyssp], BOX, 15, fakeView([at('a', gyssp.sourceId), at('a', badge), at('b', badge)]).view);
+
+    expect(task?.kind === 'rendered' ? task.candidates.map(({ guid: id }) => id) : []).toStrictEqual([guid('a')]);
   });
 
   it('14 级以下登记的数据集查后端（框的四角拾取成多边形）并继续看下面的资源，遇到渲染要素的结果停下', () => {
@@ -838,6 +1103,27 @@ describe('weightedEstimate', () => {
     ];
 
     expect(weightedEstimate('bgdc_dltb', features)).toBe(2 + 25 + 2);
+  });
+
+  it('叠加项的图层不算：命中的图斑画了描边和徽标，估数不变', () => {
+    const body = [onLayer(DLTB, null, { guid: guid('a') }), onLayer(DLTB, null, { bsm: '2' })];
+    const overlays: RenderedFeature[] = ['casing', 'badge'].map(piece => ({
+      sourceId: DLTB.sourceId,
+      layerId: `resources-bgdc_dltb-overlay-vacant-${piece}`,
+      properties: { bsm: '9' }
+    }));
+
+    expect(weightedEstimate('bgdc_dltb', [...body, ...overlays])).toBe(weightedEstimate('bgdc_dltb', body));
+  });
+
+  it('点的小标的图层不算：画了小标的点估数不变', () => {
+    const body = [onLayer(POINTS, null, { guid: guid('a') }), onLayer(POINTS, null, { bsm: '2' })];
+    const badges = [
+      onLayer(POINTS, 'overlay-starred-badge', { guid: guid('b') }),
+      onLayer(POINTS, 'overlay-starred-badge', { bsm: '9' })
+    ];
+
+    expect(weightedEstimate('csxhjctb_gyssp', [...body, ...badges])).toBe(2);
   });
 
   it('标注图层（ADR 0160）不算：开着标注时估数不变', () => {
@@ -971,7 +1257,64 @@ describe('featureLabel', () => {
     expect(featureLabel('szy_market', { name: { text: '某市场' } }).name).toBeNull();
     expect(featureLabel('bgdc_cjdcqjx', { bsm: '320321125000000165' })).toStrictEqual({ name: null, category: null });
   });
+
+  it('登记了详情字段的资源按登记的标题、分类字段，不用前缀的规则；登记的字段都没有值时为 null', () => {
+    const spec: DetailSpec = { title: ['type', 'ccn'], category: ['ccn'], fields: [] };
+    const parcel = { name: '不用的名称', type: '医药制造业', ccn: '工业空间' };
+
+    expect(featureLabel('csxhjctb_parcel', parcel, spec)).toStrictEqual({ name: '医药制造业', category: '工业空间' });
+    expect(featureLabel('csxhjctb_parcel', { ...parcel, type: '-9999' }, spec)).toStrictEqual({
+      name: '工业空间',
+      category: null
+    });
+    expect(featureLabel('csxhjctb_parcel', { name: '某地块', ccn: '' }, spec)).toStrictEqual({
+      name: null,
+      category: null
+    });
+    // 没登记时仍按前缀
+    expect(featureLabel('csxhjctb_parcel', parcel, null)).toStrictEqual({ name: '不用的名称', category: '医药制造业' });
+  });
 });
+
+describe('featureAlert', () => {
+  // 测试用的登记：运行状态是停用、注销时有警示条；地类名称没写叫法
+  const SITE: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [{ field: 'name', label: '名称' }, { field: 'state', label: '运行状态', always: true }, { field: 'dlmc' }],
+    alert: { field: 'state', values: ['停用', '注销'] }
+  };
+
+  it('取值命中时是"叫法：原值"，原值照写；字段名不分大小写', () => {
+    expect(featureAlert('test_site', { name: '东区泵站', state: '停用' }, SITE)).toBe('运行状态：停用');
+    expect(featureAlert('test_site', { STATE: '注销' }, SITE)).toBe('运行状态：注销');
+  });
+
+  it('没命中、没有值、只是包含、不是字符串时为 null', () => {
+    const missed = [{ state: '在用' }, {}, { state: null }, { state: '' }, { state: '停用/在用' }].map(properties =>
+      featureAlert('test_site', properties, SITE)
+    );
+    expect(missed).toStrictEqual([null, null, null, null, null]);
+    // 数字不和字符串的取值相等，同叠加项的 match
+    const numbered: DetailSpec = { ...SITE, alert: { field: 'state', values: ['1'] } };
+    expect(featureAlert('test_site', { state: 1 }, numbered)).toBeNull();
+    expect(featureAlert('test_site', { state: '1' }, numbered)).toBe('运行状态：1');
+  });
+
+  it('没登记警示条、没登记详情字段时为 null；警示的字段没写叫法时查三调的字段名表', () => {
+    const plain: DetailSpec = { title: ['name'], category: [], fields: SITE.fields };
+    expect(featureAlert('test_site', { state: '停用' }, plain)).toBeNull();
+    expect(featureAlert('bgdc_dltb', { dlmc: '水田' }, null)).toBeNull();
+
+    const landuse: DetailSpec = { ...SITE, alert: { field: 'dlmc', values: ['水田'] } };
+    expect(featureAlert('test_site', { DLMC: '水田' }, landuse)).toBe('地类名称：水田');
+  });
+});
+
+// 详情行的字段编码、叫法和值
+const cells = (rows: readonly FeatureRow[]) => rows.map(({ key, label, value }) => [key, label, value]);
+
+const keysOf = (rows: readonly FeatureRow[]) => rows.map(({ key }) => key);
 
 describe('featureRows', () => {
   const properties = {
@@ -989,38 +1332,374 @@ describe('featureRows', () => {
     extra: { a: 1 }
   };
 
-  it('不列主键和几何；有值的和没有值的分开，各自按返回的顺序', () => {
-    const { filled, empty } = featureRows(properties);
-
-    expect(filled.map(row => [row.key, row.value])).toStrictEqual([
+  it('不列主键和几何；没有值的不另放，都按返回的顺序', () => {
+    expect(featureRows('bgdc_dltb', properties).map(row => [row.key, row.value])).toStrictEqual([
       ['bsm', '320826211000006380'],
       ['DLMC', '水田'],
       ['tbmj', '6033.8398'],
-      ['sfjz', 'false'],
-      ['kcmj', '0'],
-      ['extra', '{"a":1}']
-    ]);
-    expect(empty.map(row => [row.key, row.value])).toStrictEqual([
       ['bz', null],
       ['kcxs', null],
-      ['ngrade', null]
+      ['sfjz', 'false'],
+      ['ngrade', null],
+      ['kcmj', '0'],
+      ['extra', '{"a":1}']
     ]);
   });
 
   it('字段名按三调的字段名表（大小写不敏感），不分资源；表里没有的为 null', () => {
-    const { filled, empty } = featureRows(properties);
-
-    expect([...filled, ...empty].map(row => row.label)).toStrictEqual([
+    expect(featureRows('bgdc_dltb', properties).map(row => row.label)).toStrictEqual([
       '标识码',
       '地类名称',
       '图斑面积',
-      null,
-      '扣除地类面积',
-      null,
       '备注',
       '扣除地类系数',
+      null,
+      null,
+      '扣除地类面积',
       null
     ]);
+  });
+
+  // 测试用的登记：三个必显字段（一个是面积），一个沿用三调叫法的，一个不必显的；隐藏两个
+  const PARCEL: DetailSpec = {
+    title: ['kind'],
+    category: [],
+    fields: [
+      { field: 'kind', label: '空间类型', always: true },
+      { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+      { field: 'status', label: '利用状态', always: true },
+      { field: 'dlmc' },
+      { field: 'note', label: '说明' }
+    ],
+    hidden: ['cc', 'changetype']
+  };
+  const parcel = {
+    guid: guid('b'),
+    changetype: '-',
+    dlbm: '0601',
+    FAREA: '12085.0',
+    cc: '1001',
+    bsm: '3201',
+    kind: '工业空间',
+    dlmc: '工业用地',
+    note: '',
+    ifcon: '是'
+  };
+
+  it('登记了的资源：登记的字段按登记的顺序在前，没列出的按返回的顺序在后，隐藏的不列；叫法先用登记的', () => {
+    expect(cells(featureRows('csxhjctb_parcel', parcel, PARCEL))).toStrictEqual([
+      ['kind', '空间类型', '工业空间'],
+      ['FAREA', '占地面积', '12,085 平方米'],
+      ['status', '利用状态', null],
+      ['dlmc', '地类名称', '工业用地'],
+      ['note', '说明', null],
+      ['dlbm', '地类编码', '0601'],
+      ['bsm', '标识码', '3201'],
+      ['ifcon', null, '是']
+    ]);
+  });
+
+  it('面积带第二行的换算；没有值（占位值、0）时值为 null', () => {
+    const area = (value: unknown) =>
+      featureRows('csxhjctb_parcel', { ...parcel, FAREA: value }, PARCEL).find(row => row.key === 'FAREA');
+
+    expect(area('12085.0')).toStrictEqual({
+      key: 'FAREA',
+      label: '占地面积',
+      value: '12,085 平方米',
+      secondary: '1.21 公顷 · 18.13 亩'
+    });
+    expect(area(94253.8)?.secondary).toBe('9.43 公顷 · 141.38 亩');
+    for (const value of [0, '0.0', -9999, '-9999.0', null]) {
+      expect(area(value)).toStrictEqual({ key: 'FAREA', label: '占地面积', value: null });
+    }
+    // 没有格式的字段没有第二行
+    const rows = featureRows('csxhjctb_parcel', parcel, PARCEL);
+    expect(rows.filter(row => row.secondary !== undefined).map(row => row.key)).toStrictEqual(['FAREA']);
+  });
+
+  it('不必显的登记字段属性里没有时不列，必显的列出；登记的字段名大小写不敏感', () => {
+    expect(cells(featureRows('csxhjctb_parcel', { KIND: '仓储空间', STATUS: '在用' }, PARCEL))).toStrictEqual([
+      ['KIND', '空间类型', '仓储空间'],
+      ['farea', '占地面积', null],
+      ['STATUS', '利用状态', '在用']
+    ]);
+  });
+
+  // 测试用的登记：数值（必显、取整）、数值（一位小数）、百分比
+  const MEASURED: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'floors', label: '层数', always: true, format: { kind: 'number', unit: '层' } },
+      { field: 'depth', label: '深度', format: { kind: 'number', unit: '米', digits: 1 } },
+      { field: 'share', label: '占比', format: { kind: 'percent', digits: 1 } }
+    ]
+  };
+  const measured = (record: Readonly<Record<string, unknown>>) => featureRows('test_measured', record, MEASURED);
+
+  it('数值和百分比：按登记的单位和小数位，没有第二行；0 有值', () => {
+    expect(measured({ name: '甲', FLOORS: '4.0', depth: 18.44, share: '0.375' })).toStrictEqual([
+      { key: 'name', label: '名称', value: '甲' },
+      { key: 'FLOORS', label: '层数', value: '4 层' },
+      { key: 'depth', label: '深度', value: '18.4 米' },
+      { key: 'share', label: '占比', value: '37.5%' }
+    ]);
+    const zeros = measured({ name: '乙', floors: 0, depth: 0, share: 0 });
+    expect(zeros.map(row => row.value)).toStrictEqual(['乙', '0 层', '0 米', '0%']);
+  });
+
+  it('数值和百分比没有值（占位值、空串、负数）时值为 null，照样在原来的位置', () => {
+    expect(cells(measured({ name: '丙', floors: -9999, depth: '', share: -0.2 }))).toStrictEqual([
+      ['name', '名称', '丙'],
+      ['floors', '层数', null],
+      ['depth', '深度', null],
+      ['share', '占比', null]
+    ]);
+  });
+
+  // 测试用的登记：建成日期带附注（前后有字、必显），启用日期的附注不加字、不必显
+  const BUILDING: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'jcrq', label: '建成日期', always: true, note: { field: 'jcnx', prefix: '建成 ', suffix: ' 年' } },
+      { field: 'opened', label: '启用日期', note: { field: 'age' } }
+    ],
+    hidden: ['jcnx', 'age']
+  };
+  const building = (record: Readonly<Record<string, unknown>>) => featureRows('test_building', record, BUILDING);
+  const builtRow = (record: Readonly<Record<string, unknown>>) =>
+    building(record).find(({ key }) => key.toLowerCase() === 'jcrq');
+
+  it('附注：本字段有值时附注字段的值写进第二行，前后加上登记的字；附注字段不列；字段名不分大小写', () => {
+    const built = { name: '甲', jcrq: '2019-03-15', JCNX: 7 };
+
+    expect(builtRow(built)).toStrictEqual({
+      key: 'jcrq',
+      label: '建成日期',
+      value: '2019-03-15',
+      secondary: '建成 7 年'
+    });
+    expect(builtRow({ JCRQ: '2019-03-15', jcnx: '7' })).toStrictEqual({
+      key: 'JCRQ',
+      label: '建成日期',
+      value: '2019-03-15',
+      secondary: '建成 7 年'
+    });
+    expect(building(built).map(({ key }) => key)).toStrictEqual(['name', 'jcrq']);
+  });
+
+  it('附注字段是 0 时照写；没有值（缺、null、空串、-9999）时只写本字段', () => {
+    expect(builtRow({ jcrq: '2026-05-20', jcnx: 0 })?.secondary).toBe('建成 0 年');
+
+    const missing = [{}, { jcnx: null }, { jcnx: '' }, { jcnx: -9999 }].map(note =>
+      builtRow({ jcrq: '2019-03-15', ...note })
+    );
+    const dateOnly = { key: 'jcrq', label: '建成日期', value: '2019-03-15' };
+    expect(missing).toStrictEqual([dateOnly, dateOnly, dateOnly, dateOnly]);
+  });
+
+  it('本字段没有值时整行"-"、不写附注（不推算、不借附注字段的值）；不必显的同样没有附注', () => {
+    const undated = { key: 'jcrq', label: '建成日期', value: null };
+    expect(builtRow({ jcrq: '', jcnx: 7 })).toStrictEqual(undated);
+    // 属性里没有这个字段，必显的照样列出
+    expect(builtRow({ jcnx: 7 })).toStrictEqual(undated);
+
+    const opened = building({ opened: '', age: 3 }).find(({ key }) => key === 'opened');
+    expect(opened).toStrictEqual({ key: 'opened', label: '启用日期', value: null });
+  });
+
+  it('附注没写前后的字时只写值', () => {
+    const opened = building({ opened: '2020-01-01', age: 6 }).find(({ key }) => key === 'opened');
+
+    expect(opened?.secondary).toBe('6');
+  });
+
+  // 测试用的登记：子要素挂在用地后面（用地不必显）
+  const LINKED: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'name', label: '名称', always: true },
+      { field: 'land', label: '用地', format: { kind: 'area' } },
+      { field: 'remark', label: '备注', always: true }
+    ],
+    related: {
+      code: 'test_child',
+      key: 'parent_guid',
+      after: 'land',
+      rows: [{ kind: 'count', label: '数量', unit: '个' }]
+    }
+  };
+  const linkedRows: FeatureRow[] = [
+    { key: 'related:0', label: '数量', value: '2 个' },
+    { key: 'related:1', label: '合计', value: null, pending: true }
+  ];
+
+  it('挂接的汇总紧跟在登记的字段后面；那个字段没有值时照样跟在它后面', () => {
+    const rows = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, { related: linkedRows });
+    expect(keysOf(rows)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark', 'extra']);
+    expect(rows.slice(2, 4)).toStrictEqual(linkedRows);
+
+    const blank = featureRows('test_linked', { name: '乙', land: -9999 }, LINKED, { related: linkedRows });
+    expect(keysOf(blank)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark']);
+  });
+
+  it('没登记挂接时不插；不传汇总的行时同原来', () => {
+    const plain: DetailSpec = { ...LINKED, related: undefined };
+    const record = { name: '甲', land: 1200 };
+
+    expect(keysOf(featureRows('test_linked', record, plain, { related: linkedRows }))).toStrictEqual([
+      'name',
+      'land',
+      'remark'
+    ]);
+    expect(featureRows('test_linked', record, LINKED)).toStrictEqual(featureRows('test_linked', record, plain));
+  });
+});
+
+const field = (code: string, name: string | null, important = false): FeatureField => ({ code, name, important });
+
+describe('详情接口的字段配置：重要字段、后端的名称（用户 2026-12-08）', () => {
+  const SPEC: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'land', label: '用地', format: { kind: 'area' } },
+      { field: 'name', label: '名称', always: true }
+    ],
+    hidden: ['cc'],
+    related: { code: 'test_child', key: 'parent_guid', after: 'land', rows: [{ kind: 'count', label: '数量', unit: '个' }] }
+  };
+  // 属性和字段都是接口的顺序：重要字段在前
+  const properties = { dlbm: '城镇住宅用地', land: 1200, cc: '0601', bsm: '32', name: '甲', tbmj: 10 };
+  const fields = [
+    field('dlbm', '地类编码', true),
+    field('land', '占地', true),
+    field('cc', null),
+    field('bsm', null),
+    field('name', null),
+    field('tbmj', null)
+  ];
+  const related: FeatureRow[] = [{ key: 'related:0', label: '数量', value: '2 个' }];
+
+  it('有重要字段时只列重要字段，按接口的顺序；名称后端配了的用后端的，登记的格式照用，挂接的汇总跟在 after 后面', () => {
+    const rows = featureRows('test_config', properties, SPEC, { fields, related });
+
+    expect(keysOf(rows)).toStrictEqual(['dlbm', 'land', 'related:0']);
+    expect(rows.map(row => row.label)).toStrictEqual(['地类编码', '占地', '数量']);
+    expect(rows[1]?.value).toBe(featureRows('test_config', properties, SPEC)[0]?.value);
+    expect(hasImportantFields(fields)).toBe(true);
+  });
+
+  it('显示全部：登记的字段在前，其余按接口的顺序，登记为隐藏的也列出；后端没配名称时用登记的、再用三调的字段名表', () => {
+    const rows = featureRows('test_config', properties, SPEC, { fields, related, all: true });
+
+    expect(cells(rows)).toStrictEqual([
+      ['land', '占地', expect.any(String)],
+      ['related:0', '数量', '2 个'],
+      ['name', '名称', '甲'],
+      ['dlbm', '地类编码', '城镇住宅用地'],
+      ['cc', null, '0601'],
+      ['bsm', LANDUSE_FIELD_LABELS.BSM, '32'],
+      ['tbmj', LANDUSE_FIELD_LABELS.TBMJ, '10']
+    ]);
+  });
+
+  it('没有重要字段时列出全部、不列隐藏的，同没有字段配置时；后端的名称照用', () => {
+    const plain = fields.map(({ code, name }) => field(code, name));
+    const rows = featureRows('test_config', properties, SPEC, { fields: plain, related });
+
+    expect(hasImportantFields(plain)).toBe(false);
+    expect(keysOf(rows)).toStrictEqual(['land', 'related:0', 'name', 'dlbm', 'bsm', 'tbmj']);
+    expect(rows[0]?.label).toBe('占地');
+    expect(keysOf(featureRows('test_config', properties, SPEC, { related }))).toStrictEqual(keysOf(rows));
+    expect(featureRows('test_config', properties, SPEC)[0]?.label).toBe('用地');
+  });
+
+  it('没有重要字段、没有字段配置时"显示全部"不起作用，隐藏的照样不列（换要素后显示全部留着）', () => {
+    const plain = fields.map(({ code, name }) => field(code, name));
+
+    expect(canShowAllFields(plain)).toBe(false);
+    expect(featureRows('test_config', properties, SPEC, { fields: plain, related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { fields: plain, related })
+    );
+    expect(featureRows('test_config', properties, SPEC, { related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { related })
+    );
+  });
+
+  it('字段全是重要字段时没有"显示全部"，只列重要字段', () => {
+    const important = fields.map(({ code, name }) => field(code, name, true));
+    const rows = featureRows('test_config', properties, SPEC, { fields: important, related });
+
+    expect(hasImportantFields(important)).toBe(true);
+    expect(canShowAllFields(important)).toBe(false);
+    expect(canShowAllFields(fields)).toBe(true);
+    expect(keysOf(rows)).toStrictEqual(['dlbm', 'land', 'related:0', 'cc', 'bsm', 'name', 'tbmj']);
+    expect(featureRows('test_config', properties, SPEC, { fields: important, related, all: true })).toStrictEqual(rows);
+  });
+});
+
+describe('产业面、产业点的详情字段', () => {
+  // 属性按接口返回的顺序（2026-11 探查）
+  const industry = {
+    cc: '060101',
+    dlmc: '工业用地',
+    ifcon: '是',
+    stage: '传统产业',
+    changetype: '-',
+    farea: 12085,
+    guid: guid('c'),
+    sjnf: 2026,
+    type: '医药制造业',
+    dlbm: '0601',
+    ccn: '工业空间',
+    status: '在用'
+  };
+
+  it('产业面：业务字段和占地面积在前，地类和年份在后，ifcon 接在最后；cc、changetype 不列', () => {
+    const rows = featureRows('csxhjctb_cya', industry);
+
+    expect(cells(rows)).toStrictEqual([
+      ['ccn', '空间类型', '工业空间'],
+      ['status', '利用状态', '在用'],
+      ['stage', '产业阶段', '传统产业'],
+      ['type', '产业类型', '医药制造业'],
+      ['farea', '占地面积', '12,085 平方米'],
+      ['dlmc', '地类名称', '工业用地'],
+      ['dlbm', '地类编码', '0601'],
+      ['sjnf', '数据年份', '2026'],
+      ['ifcon', null, '是']
+    ]);
+    expect(rows[4]?.secondary).toBe('1.21 公顷 · 18.13 亩');
+    // 占地面积为 0 时没有值，仍在原来的位置
+    expect(featureRows('csxhjctb_cya', { ...industry, farea: 0 })[4]).toStrictEqual({
+      key: 'farea',
+      label: '占地面积',
+      value: null
+    });
+    expect(featureLabel('csxhjctb_cya', industry)).toStrictEqual({ name: '医药制造业', category: '工业空间' });
+  });
+
+  it('产业点：占地面积不登记，和 ifcon 的 -9999 一起按接口顺序接在后面；业务字段没有值时仍列出', () => {
+    const point = { ...industry, ifcon: -9999, farea: -9999, status: '', ccn: '研发设计空间' };
+
+    expect(cells(featureRows('csxhjctb_cyp', point))).toStrictEqual([
+      ['ccn', '空间类型', '研发设计空间'],
+      ['status', '利用状态', null],
+      ['stage', '产业阶段', '传统产业'],
+      ['type', '产业类型', '医药制造业'],
+      ['dlmc', '地类名称', '工业用地'],
+      ['dlbm', '地类编码', '0601'],
+      ['sjnf', '数据年份', '2026'],
+      ['ifcon', null, null],
+      ['farea', null, null]
+    ]);
+    expect(featureLabel('csxhjctb_cyp', point)).toStrictEqual({ name: '医药制造业', category: '研发设计空间' });
   });
 });
 
@@ -1107,6 +1786,26 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     ]);
   });
 
+  it('点只看点本身在不在区划里：画出的点、小标伸出了容差框照样选中；点在区划外时，点在伸进区划的部分上不算', () => {
+    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const at: Point = { type: 'Point', coordinates: [0.5, 0.5] };
+    const { view } = scopedView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]);
+    const pick = (mark: PointMarkOf, x: number, y: number) =>
+      candidateSummary(planIdentify([POINTS], { x, y }, 16, view, SCOPE, () => mark)?.[0]);
+
+    // 点在 (50, 50)：XL 小标的中心、XL 点离中心 12 像素的边、M 档小标的上尖，横向或竖向都离点超过 10 像素
+    expect(pick(STARRED_XL_MARK, 65.4, 34.6)).toStrictEqual([['a', 0]]);
+    expect(pick(STARRED_XL_MARK, 62, 50)).toStrictEqual([['a', 0]]);
+    expect(pick(STARRED_M_MARK, 57, 39)).toStrictEqual([['a', 0]]);
+
+    // 点在区划外的 (105, 50)，XL 的点伸进区划 9 像素
+    const outside: Point = { type: 'Point', coordinates: [1.05, 0.5] };
+    const beyond = scopedView([onPointLayer(POINTS.sourceId, 'b', outside)]).view;
+    expect(planIdentify([POINTS], { x: 95, y: 50 }, 16, beyond, SCOPE, () => STARRED_XL_MARK)).toStrictEqual([]);
+    expect(candidateSummary(planIdentify([POINTS], { x: 95, y: 50 }, 16, beyond, null, () => STARRED_XL_MARK)?.[0]))
+      .toStrictEqual([['b', 0]]);
+  });
+
   it('查后端时：线用容差框和区划的交集（整理过的几何），面仍用点击位置', () => {
     const { view } = scopedView([]);
 
@@ -1131,6 +1830,70 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
       { kind: 'too-complex', target: HYDL }
     ]);
     expect(queries.map(([, { sources }]) => sources)).toStrictEqual([[HYDL.sourceId]]);
+  });
+
+  it('三维里拉伸的面先取最前面一个再看区划：区划外的高楼挡住区划里的矮楼时这个资源没有结果，接着看下面的资源', () => {
+    // 坑塘当作拉伸的面：点在区划边上 (98, 50)，前面是区划外的高楼 a，被它挡住的是区划里的矮楼 b；下面的地类图斑在区划里
+    const { view } = scopedView([
+      shaped(SZY, 'a', rect(1.02, 0.4, 1.2, 0.6)),
+      shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6)),
+      shaped(DLTB, 'c', rect(0.9, 0.4, 0.99, 0.6))
+    ]);
+    const plan = (targets: readonly PickResource[], frontOnly: (target: PickResource) => boolean) =>
+      planIdentify(targets, { x: 98, y: 50 }, 16, view, SCOPE, () => null, () => false, () => false, frontOnly) ?? [];
+    const front = (target: PickResource) => target === SZY;
+
+    expect(plan([SZY], front)).toStrictEqual([]);
+    const [task] = plan([SZY, DLTB], front);
+    expect(task?.target).toBe(DLTB);
+    expect(candidateSummary(task)).toStrictEqual([['c', 0]]);
+    // 不按拉伸取时，被挡住的矮楼留在区划里
+    expect(candidateSummary(plan([SZY, DLTB], () => false)[0])).toStrictEqual([['b', 0]]);
+  });
+
+  it('三维里拉伸的面跨瓦片时按同一个 guid 的全部片段看区划：最前面的片段在区划外、同一栋的另一片在区划里时照样选中', () => {
+    // 楼 a 横跨区划边界，被瓦片切成区划外的一片（排在前面）和区划里的一片
+    const { view } = scopedView([
+      shaped(SZY, 'a', rect(1.01, 0.4, 1.1, 0.6)),
+      shaped(SZY, 'a', rect(0.95, 0.4, 1.01, 0.6)),
+      shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6))
+    ]);
+    const front = (target: PickResource) => target === SZY;
+
+    const [task] =
+      planIdentify([SZY], { x: 98, y: 50 }, 16, view, SCOPE, () => null, () => false, () => false, front) ?? [];
+
+    expect(candidateSummary(task)).toStrictEqual([['a', 0]]);
+  });
+
+  it('有地形时贴地的面、线让到楼后面：点在楼上先取楼，没有楼时照旧取排在上面的面；点不贴地，照旧按面板的先后', () => {
+    // 坑塘当作拉伸的面，排在地类图斑、河道线、点的下面；点击位置 (95, 50) 有楼 b，后面是地类图斑 c
+    const parcel = shaped(DLTB, 'c', rect(0.7, 0.4, 0.99, 0.6));
+    const building = shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6));
+    const river = shaped(HYDL, 'd', vertical(0.95));
+    const dot = onPointLayer(POINTS.sourceId, 'e', { type: 'Point', coordinates: [0.95, 0.5] });
+    const front = (target: PickResource) => target === SZY;
+    const plan = (features: readonly RenderedFeature[], targets: readonly PickResource[], terrain: boolean) =>
+      planIdentify(
+        targets,
+        { x: 95, y: 50 },
+        16,
+        scopedView(features).view,
+        SCOPE,
+        () => null,
+        () => false,
+        () => false,
+        front,
+        terrain
+      ) ?? [];
+
+    expect(plan([parcel, building], [DLTB, SZY], false)[0]?.target).toBe(DLTB);
+    const [task] = plan([parcel, building], [DLTB, SZY], true);
+    expect(task?.target).toBe(SZY);
+    expect(candidateSummary(task)).toStrictEqual([['b', 0]]);
+    expect(plan([river, building], [HYDL, SZY], true)[0]?.target).toBe(SZY);
+    expect(plan([parcel], [DLTB, SZY], true)[0]?.target).toBe(DLTB);
+    expect(plan([dot, parcel, building], [POINTS, DLTB, SZY], true)[0]?.target).toBe(POINTS);
   });
 
   it('同一几何类型的资源共用容差框、求交范围和整理过的几何：一次点选里只拾取、求交一次', () => {
@@ -1219,5 +1982,31 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
 
     expect(tasks).toStrictEqual([{ kind: 'too-complex', target: DLTB }]);
     expect(queries).toHaveLength(1);
+  });
+
+  it('三维大俯角时容差框、框选的角点落在天空上：照样用渲染要素，按整个区划过滤，不当成点在遮罩上', () => {
+    // 屏幕上 y 小于 10 的地方是天空，只打地面的拾取打不中
+    const { view } = scopedView(
+      [
+        shaped(LCTL, 'a', line([0.3, 0.1], [0.7, 0.1])),
+        shaped(DLTB, 'b', rect(0.4, 0.4, 0.6, 0.6)),
+        shaped(DLTB, 'c', rect(1.2, 0.4, 1.4, 0.6))
+      ],
+      '3d'
+    );
+    const sky = {
+      ...view,
+      pick: (point: ScreenPoint): PickResult => (point.y < 10 ? { kind: 'miss' } : view.pick(point))
+    };
+
+    const [lineTask] = planIdentify([LCTL], { x: 50, y: 12 }, 16, sky, SCOPE) ?? [];
+    expect(candidateSummary(lineTask)).toStrictEqual([['a', 2]]);
+
+    const tasks = planBox([DLTB], { from: { x: 20, y: 0 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE);
+    expect(tasks?.[0]?.kind === 'rendered' && tasks[0].candidates.map(({ guid: id }) => id)).toStrictEqual([
+      guid('b')
+    ]);
+    // 角点都打得中、框整个在区划外时照旧不识别
+    expect(planBox([DLTB], { from: { x: 120, y: 20 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE)).toBeNull();
   });
 });

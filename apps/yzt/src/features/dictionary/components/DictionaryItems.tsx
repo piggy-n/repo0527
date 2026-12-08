@@ -113,7 +113,7 @@ export const DictionaryItems = defineComponent({
       if (current?.kind === 'edit') {
         return '修改字典项';
       }
-      return current?.parentCode ? '添加子项' : '新增字典项';
+      return current?.parentId ? '添加子项' : '新增字典项';
     });
 
     // 收起的行记在组件里，默认全部展开：增删改会重建表格的数据，Element 自己的展开状态在新出现的上级上是收起
@@ -142,7 +142,7 @@ export const DictionaryItems = defineComponent({
     };
     const rules: FormRules = {
       name: [{ required: true, whitespace: true, message: '请输入名称', trigger: 'blur' }],
-      code: [{ required: true, whitespace: true, message: '请输入代码', trigger: 'blur' }, codeRule],
+      code: [codeRule],
       sort: [{ required: true, type: 'number', message: '请输入排序', trigger: 'change' }]
     };
 
@@ -224,7 +224,7 @@ export const DictionaryItems = defineComponent({
             link
             type="primary"
             disabled={busy}
-            onClick={() => owner.openEdit(dictionaryId.value, row, hasChildren)}
+            onClick={() => owner.openEdit(dictionaryId.value, row)}
           >
             修改
           </ElButton>
@@ -302,7 +302,7 @@ export const DictionaryItems = defineComponent({
                       placeholder="请输入代码"
                       maxlength={DICTIONARY_CODE_MAX_LENGTH}
                       showWordLimit
-                      disabled={pending || owner.codeLocked.value}
+                      disabled={pending}
                     />
                   </ElFormItem>
                   <ElFormItem key="sort" label="排序" prop="sort">

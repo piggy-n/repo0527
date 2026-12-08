@@ -1,10 +1,21 @@
 import type { Point } from 'geojson';
 import { HttpResponse, type JsonBodyType, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
-import { fetchFeatureDetail, guidCondition, queryFeaturesAt } from './api';
+import { byIdFields } from '@/shared/resource-catalog/test-data';
+import {
+  fetchFeatureDetail,
+  fetchIndustryStats,
+  guidCondition,
+  guidEquals,
+  queryFeaturesAt,
+  queryRelatedRecords,
+  RELATED_PAGE_SIZE,
+  searchCondition,
+  searchFeatures
+} from './api';
 
 const server = setupServer();
 
@@ -57,18 +68,29 @@ describe('要素查询（ADR 0047）', () => {
     });
   });
 
-  it('详情：按 guid 并行查属性（全省）和完整几何（全世界范围），几何字符串解析成 GeoJSON', async () => {
-    const attributes = mockQuery('/api/query/attr/page', page([RECORD]));
+  it('详情：按 guid 并行查属性（attr/byId）和完整几何（全世界范围），几何字符串解析成 GeoJSON', async () => {
+    // 2026-12-08 实测的样子：重要字段在前，没配名称的是"-"或字段编码本身，字典字段的值已换成名称
+    const attributes = mockQuery('/api/query/attr/byId', [
+      { code: 'dlbm', name: '地类编码', value: '城镇住宅用地', important: 'true' },
+      { code: 'bsm', name: '标识码', value: '321084211000135613', important: null },
+      { code: 'tbmj', name: '-', value: 43954.648, important: 'false' },
+      { code: 'cbrs', name: 'cbrs', value: '', important: null }
+    ]);
     const geometries = mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
 
     const detail = await fetchFeatureDetail('bgdc_dltb_2022', GUID);
 
-    expect(detail).toStrictEqual({ properties: RECORD, geometry: SQUARE });
-    expect(Object.fromEntries(attributes[0] ?? [])).toMatchObject({
-      layerCode: 'bgdc_dltb_2022',
-      xzqdm: '320000',
-      conditions: `"guid" = '${GUID}'`
+    expect(detail).toStrictEqual({
+      properties: { dlbm: '城镇住宅用地', bsm: '321084211000135613', tbmj: 43954.648, cbrs: '' },
+      fields: [
+        { code: 'dlbm', name: '地类编码', important: true },
+        { code: 'bsm', name: '标识码', important: false },
+        { code: 'tbmj', name: null, important: false },
+        { code: 'cbrs', name: null, important: false }
+      ],
+      geometry: SQUARE
     });
+    expect(Object.fromEntries(attributes[0] ?? [])).toStrictEqual({ layerCode: 'bgdc_dltb_2022', id: GUID });
     const geometryQuery = Object.fromEntries(geometries[0] ?? []);
     expect(geometryQuery).toMatchObject({ layerCode: 'bgdc_dltb_2022', conditions: `"guid" = '${GUID}'` });
     expect(JSON.parse(geometryQuery.geometry ?? '')).toStrictEqual({
@@ -85,12 +107,27 @@ describe('要素查询（ADR 0047）', () => {
     });
   });
 
-  it('详情：没有记录、多于一条时抛错', async () => {
-    mockQuery('/api/query/attr/page', page([]));
+  it('详情：后端的名称去掉首尾空格；空的、"-"、和字段编码只差大小写的算没配', async () => {
+    mockQuery('/api/query/attr/byId', [
+      { code: 'dlbm', name: ' 地类编码 ', value: '0101', important: null },
+      { code: 'bsm', name: '', value: '1', important: null },
+      { code: 'tbmj', name: '  ', value: 2, important: null },
+      { code: 'zldwmc', name: ' - ', value: '', important: null },
+      { code: 'cbrs', name: 'CBRS', value: '', important: null }
+    ]);
+    mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
+
+    const { fields } = await fetchFeatureDetail('bgdc_dltb_2022', GUID);
+
+    expect(fields.map(({ name }) => name)).toStrictEqual(['地类编码', null, null, null, null]);
+  });
+
+  it('详情：属性是空数组、几何多于一条时抛错', async () => {
+    mockQuery('/api/query/attr/byId', []);
     mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
     await expect(fetchFeatureDetail('bgdc_dltb_2022', GUID)).rejects.toThrow('没有找到这个要素的完整信息');
 
-    mockQuery('/api/query/attr/page', page([RECORD]));
+    mockQuery('/api/query/attr/byId', byIdFields(RECORD));
     mockQuery('/api/query/scope/geojson', [
       { guid: GUID, geom: JSON.stringify(SQUARE) },
       { guid: GUID, geom: JSON.stringify(SQUARE) }
@@ -99,7 +136,7 @@ describe('要素查询（ADR 0047）', () => {
   });
 
   it('几何不是合法的 JSON、坐标不是数时 invalid-response；接口返回出错的信封时 business', async () => {
-    mockQuery('/api/query/attr/page', page([RECORD]));
+    mockQuery('/api/query/attr/byId', byIdFields(RECORD));
     mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: '{"type":' }]);
     const broken = await fetchFeatureDetail('bgdc_dltb_2022', GUID).catch((error: unknown) => error);
     expect(broken instanceof ApiError && broken.kind).toBe('invalid-response');
@@ -109,7 +146,7 @@ describe('要素查询（ADR 0047）', () => {
     const invalid = await fetchFeatureDetail('bgdc_dltb_2022', GUID).catch((error: unknown) => error);
     expect(invalid instanceof ApiError && invalid.kind).toBe('invalid-response');
 
-    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+    mockQuery('/api/query/attr/byId', { success: false, code: 500, data: null, msg: '系统异常' });
     const failed = await fetchFeatureDetail('szy_kt_2025', GUID).catch((error: unknown) => error);
     expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
   });
@@ -117,5 +154,176 @@ describe('要素查询（ADR 0047）', () => {
   it('guid 格式不对时不发请求，直接抛错', async () => {
     expect(() => guidCondition("a' OR '1'='1")).toThrow('要素主键格式不对');
     await expect(fetchFeatureDetail('bgdc_dltb_2022', 'ABC')).rejects.toThrow('要素主键格式不对');
+  });
+});
+
+describe('挂接的记录（详情里按编号汇总）', () => {
+  const LAYER = 'test_child_2026';
+  const children = [
+    { guid: 'a'.repeat(32), parent_guid: GUID, size: 120 },
+    { guid: 'b'.repeat(32), parent_guid: GUID, size: 80 }
+  ];
+
+  it('按字段等于 guid 查属性：全省、一页取 1000 条，返回没有信封', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    const records = await queryRelatedRecords(LAYER, 'parent_guid', GUID);
+
+    expect(records).toStrictEqual(children);
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: LAYER,
+      xzqdm: '320000',
+      conditions: `"parent_guid" = '${GUID}'`,
+      pageNum: '1',
+      pageSize: String(RELATED_PAGE_SIZE)
+    });
+  });
+
+  it('总数比取到的多时抛错，不算半份；正好取全时照常', async () => {
+    mockQuery('/api/query/attr/page', { total: 1001, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 1001 条，只取到 2 条');
+
+    // 后端一页给得比要的少：总数不到一页的条数，也不算半份
+    mockQuery('/api/query/attr/page', { total: 3, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 3 条，只取到 2 条');
+
+    mockQuery('/api/query/attr/page', { total: 2, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).resolves.toHaveLength(2);
+  });
+
+  it('字段不是小写的属性名、guid 格式不对时不发请求，直接抛错', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    expect(guidEquals('parent_guid', GUID)).toBe(`"parent_guid" = '${GUID}'`);
+    for (const field of ['Parent_guid', 'parent guid', 'a" OR "1', '']) {
+      expect(() => guidEquals(field, GUID)).toThrow(`字段名不对：${field}`);
+    }
+    await expect(queryRelatedRecords(LAYER, 'Parent_guid', GUID)).rejects.toThrow('字段名不对');
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', "a' OR '1'='1")).rejects.toThrow('要素主键格式不对');
+    expect(received).toStrictEqual([]);
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await queryRelatedRecords(LAYER, 'parent_guid', GUID).catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+const STATS_PATH = '/api/statistics/industry-space';
+
+// 一个区划的统计；没有企业数据
+const stats = (xzqdm: string) => ({
+  year: 2025,
+  xzqdm,
+  parcels: { count: 3, area: 12_000 },
+  enterprises: null,
+  buildings: { count: 5, floorArea: 20_000 },
+  industries: [{ name: '纺织业', parcels: 3, area: 12_000, enterprises: 0 }],
+  spaces: [{ code: '060101', parcels: 3, area: 12_000, buildings: 5, floorArea: 20_000, footprint: 4_800 }]
+});
+
+const envelope = (data: unknown) => ({ code: 200, msg: '操作成功', success: true, data });
+
+describe('产业统计', () => {
+  it('按区划代码查，返回带信封；没有企业数据时为 null', async () => {
+    const received = mockQuery(STATS_PATH, envelope(stats('320102')));
+
+    await expect(fetchIndustryStats('320102')).resolves.toStrictEqual(stats('320102'));
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({ xzqdm: '320102' });
+  });
+
+  it('回显的区划和查的不一样时抛错', async () => {
+    mockQuery(STATS_PATH, envelope(stats('320000')));
+
+    await expect(fetchIndustryStats('320102')).rejects.toThrow('返回的是 320000 的统计，不是 320102 的');
+  });
+
+  it('结构不符时是 invalid-response；出错的信封抛 business 的 ApiError；都不弹全局提示（失败由面板显示）', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery(STATS_PATH, envelope({ ...stats('320102'), parcels: { count: -1, area: 0 } }));
+    await expect(fetchIndustryStats('320102')).rejects.toMatchObject({ kind: 'invalid-response' });
+
+    mockQuery(STATS_PATH, { success: false, code: 500, data: null, msg: '系统异常' });
+    const failed = await fetchIndustryStats('320102').catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+// 按名称包含查的条件
+const byName = (words: string) => ({ conditions: `"qymc" LIKE '%${words}%'`, match: words });
+
+describe('要素搜索', () => {
+  const FIRM = { name: 'qymc', code: 'uscc' };
+
+  it('按名称包含查：去掉首尾空白，去掉 % _ \\（按字面查），单引号写两次；关键字是整理过的', () => {
+    expect(searchCondition(FIRM, ' 无锡 ')).toStrictEqual(byName('无锡'));
+    expect(searchCondition(FIRM, "百'合")).toStrictEqual({ conditions: `"qymc" LIKE '%百''合%'`, match: "百'合" });
+    expect(searchCondition(FIRM, '100%_无\\锡')).toStrictEqual(byName('100无锡'));
+    expect(searchCondition(FIRM, ' 鼓楼 % ')).toStrictEqual(byName('鼓楼'));
+  });
+
+  it('整理后没有字时为 null，不查', () => {
+    expect(['%_', '   ', '', '\\', ' % _ '].map(keyword => searchCondition(FIRM, keyword))).toStrictEqual([
+      null,
+      null,
+      null,
+      null,
+      null
+    ]);
+  });
+
+  it('18 位统一社会信用代码（不分大小写）按代码精确查；字符集不对、位数不对、没登记代码字段时按名称', () => {
+    const exact = { conditions: `"uscc" = '12320000MB0000000A'`, match: null };
+    expect(searchCondition(FIRM, '12320000mb0000000a')).toStrictEqual(exact);
+    expect(searchCondition(FIRM, ' 12320000MB0000000A ')).toStrictEqual(exact);
+
+    const named = [
+      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `12320000MB0000000${letter}`),
+      '12320000MB0000000',
+      '12320000MB0000000AB',
+      '12320000MB00000无锡'
+    ];
+    expect(named.map(keyword => searchCondition(FIRM, keyword))).toStrictEqual(named.map(byName));
+    expect(searchCondition({ name: 'qymc' }, '12320000MB0000000A')).toStrictEqual(byName('12320000MB0000000A'));
+  });
+
+  it('按条件查属性：全省、分页，返回没有信封', async () => {
+    const record = { guid: GUID, qymc: '无锡宏达电子有限公司' };
+    const body = { total: 41, list: [record], pageNum: 3, pageSize: 20, pages: 3 };
+    const received = mockQuery('/api/query/attr/page', body);
+    const conditions = `"qymc" LIKE '%宏达%'`;
+
+    const result = await searchFeatures('csxhjctb_test_2026', conditions, { pageNum: 3, pageSize: 20 });
+
+    expect(result).toStrictEqual({ total: 41, list: [record] });
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: 'csxhjctb_test_2026',
+      xzqdm: '320000',
+      conditions,
+      pageNum: '3',
+      pageSize: '20'
+    });
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await searchFeatures('csxhjctb_test_2026', `"qymc" LIKE '%宏达%'`, { pageNum: 1, pageSize: 20 }).catch(
+      (error: unknown) => error
+    );
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

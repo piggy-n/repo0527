@@ -63,6 +63,8 @@ export default defineConfig(({ mode }) => {
     ...(modelProxy ? {} : { '/3dt': localPath('3dt') }),
     // 缺的文件回 404，不回落到 index.html：读取器靠 404 认缺瓦片，和线上的 nginx 一样
     ...(basemapProxy ? {} : { '/basemap': { directory: localPath('basemap'), fallthrough: false } }),
+    // 地形瓦片同样回 404：范围外 MapLibre 不请求，缺块就是没放好，不能当成首页（ADR 0183）
+    '/terrain': { directory: localPath('terrain'), fallthrough: false },
     '/design.local': localPath('design')
   });
 
@@ -132,7 +134,7 @@ export default defineConfig(({ mode }) => {
         VITE_MAP_MOUSE_2D: 'maplibre',
         VITE_MAP_MOUSE_3D: 'cesium',
         VITE_LAYERS_PER_DIMENSION: 'false',
-        // 地形会请求天地图：测试里一律没有（ADR 0170）
+        // 测试不读地形瓦片：一律没有地形（ADR 0170、0183）
         VITE_SCENE_GROUND_CLAMP: 'true',
         VITE_SCENE_TERRAIN: 'none'
       },

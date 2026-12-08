@@ -1,18 +1,50 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
 import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
+import type { ResourceSymbolOverride } from '../resource-symbols';
 import { defaultSymbol } from '../style-registry';
 import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
+import { THEMED_CODE } from '../test-themes';
+import { OVERLAY_COLOR, POINT_BADGE_RADIUS } from '../value-overlays';
 import { useResourceSymbols } from './useResourceSymbols';
+
+// 登记了专题的假资源的发布默认：用例里临时设一份（src/test-setup.ts 把真实的换成了空的）
+const published = vi.hoisted(() => ({ symbols: undefined as ResourceSymbolOverride | undefined }));
+
+// 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const themes = await import('../test-themes');
+  const themedStyle = () =>
+    published.symbols ? { ...themes.THEMED_STYLE, symbols: published.symbols } : themes.THEMED_STYLE;
+  return {
+    ...actual,
+    resourceStyle: (code: string) => (code === themes.THEMED_CODE ? themedStyle() : actual.resourceStyle(code))
+  };
+});
+
+afterEach(() => {
+  published.symbols = undefined;
+});
+// 叠加项用测试的登记（test-overlays.ts）：两个面（一个登记了专题、一个有标注字段）和一个点
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { GREYED, testOverlaysOf, VACANT } = await import('../test-overlays');
+  const { THEMED_CODE: themed } = await import('../test-themes');
+  return {
+    ...actual,
+    valueOverlaysOf: testOverlaysOf({ [themed]: [VACANT], bgdc_gddb: [VACANT], csxhjctb_gyssp: [VACANT, GREYED] })
+  };
+});
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name: code, geoType, yearList: [2022] as [number] };
 }
 
-// 点、线、面各一个统一符号，水域线层按取值配色
+// 点、线、面各一个统一符号，水域线层按取值配色；最后一个登记了专题
 const CATALOG = buildCatalog([
   {
     code: null,
@@ -21,7 +53,8 @@ const CATALOG = buildCatalog([
       layer('csxhjctb_gyssp', 'Point'),
       layer('bgdc_cjdcqjx', 'Line'),
       layer('bgdc_ccwjq', 'Polygon'),
-      layer('csxhjctb_hydl', 'Line')
+      layer('csxhjctb_hydl', 'Line'),
+      layer(THEMED_CODE, 'Polygon')
     ]
   }
 ]);
@@ -425,5 +458,329 @@ describe('useResourceSymbols', () => {
     symbols.resetAll();
     expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
     expect(symbols.overrides.value.size).toBe(0);
+  });
+});
+
+describe('useResourceSymbols 的专题', () => {
+  const BLUE = 'rgba(0, 0, 255, 1)';
+  const RED = 'rgba(255, 0, 0, 1)';
+  // 基本专题和"阶段"专题都有兜底的键 $other
+  const baseOther = { code: THEMED_CODE, item: '$other' };
+  const stageOther = { code: THEMED_CODE, item: '$other', theme: 'stage' };
+
+  it('切换专题：记在覆盖里，算改过；切回基本专题时不记；登记里没有的专题、没登记专题的资源抛错', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+
+    symbols.setTheme(THEMED_CODE, 'stage');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ theme: 'stage' });
+    expect(symbols.themeOf(THEMED_CODE)).toBe('stage');
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+
+    symbols.setTheme(THEMED_CODE, undefined);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(false);
+
+    expect(() => symbols.setTheme(THEMED_CODE, 'gone')).toThrow('没有专题 gone');
+    expect(() => symbols.setTheme('csxhjctb_hydl', 'stage')).toThrow('没有专题 stage');
+    expect(() => symbols.setTheme('bgdc_ccwjq', undefined)).toThrow('不按属性配色');
+    expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('专题的取值：默认用专题的颜色，改动记在这个专题下，不碰基本专题同一个键；登记里没有的专题为 null', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'stage' })).toMatchObject({ fillColor: '#2278BE' });
+    expect(symbols.symbolOf(stageOther)).toMatchObject({ fillColor: '#777777' });
+    expect(symbols.symbolOf(baseOther)).toMatchObject({ fillColor: '#999999' });
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统' })).toBeNull();
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'gone' })).toBeNull();
+
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    symbols.setSymbol(baseOther, { fillColor: RED });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      items: { $other: { fillColor: RED } },
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+    expect(symbols.hasOverride(stageOther)).toBe(true);
+
+    symbols.resetSymbol(stageOther);
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ items: { $other: { fillColor: RED } } });
+    expect(symbols.hasOverride(stageOther)).toBe(false);
+    expect(symbols.hasOverride(baseOther)).toBe(true);
+  });
+
+  it('专题的取值按这个专题的发布默认，不用基本专题同一个键的；和发布默认相同的改动不记', () => {
+    const GREEN = 'rgba(0, 255, 0, 1)';
+    published.symbols = {
+      items: { $other: { fillColor: GREEN } },
+      themes: { stage: { items: { 传统: { fillColor: BLUE } } } }
+    };
+    using ctx = setup();
+    const { symbols } = ctx;
+
+    expect(symbols.symbolOf(baseOther)).toMatchObject({ fillColor: GREEN });
+    expect(symbols.symbolOf(stageOther)).toMatchObject({ fillColor: '#777777' });
+    expect(symbols.symbolOf({ code: THEMED_CODE, item: '传统', theme: 'stage' })).toMatchObject({ fillColor: BLUE });
+
+    symbols.setSymbol({ code: THEMED_CODE, item: '传统', theme: 'stage' }, { fillColor: '#00F' });
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+  });
+
+  it('切回基本专题后只剩各专题的取值时仍算改过', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    symbols.setTheme(THEMED_CODE, undefined);
+
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+  });
+
+  it('预览按目标的专题：别的专题同一个键的丢弃不动它，切换专题时清掉', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+
+    symbols.previewColor(stageOther, 'fillColor', '#00F');
+    expect(symbols.preview.value).toStrictEqual({ ...stageOther, field: 'fillColor', color: BLUE });
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({
+      theme: 'stage',
+      themes: { stage: { items: { $other: { fillColor: BLUE } } } }
+    });
+
+    symbols.clearPreview(baseOther);
+    expect(symbols.preview.value).not.toBeNull();
+    // 确认基本专题同一个键不清掉这个预览
+    symbols.setSymbol(baseOther, { fillColor: RED });
+    expect(symbols.preview.value).not.toBeNull();
+
+    symbols.setTheme(THEMED_CODE, undefined);
+    expect(symbols.preview.value).toBeNull();
+  });
+
+  it('恢复一个资源、全部恢复时回到基本专题，各专题的取值一起去掉', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+
+    symbols.resetResource(THEMED_CODE);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.resetAll();
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+  });
+
+  it('改样式方式时专题和各专题的取值都留着，换回按类别配色时还是原来的专题', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setSymbol(stageOther, { fillColor: BLUE });
+    const themes = { stage: { items: { $other: { fillColor: BLUE } } } };
+
+    symbols.setMode(THEMED_CODE, 'uniform');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ mode: 'uniform', theme: 'stage', themes });
+    expect(symbols.modeOf(THEMED_CODE)).toBe('uniform');
+    symbols.setMode(THEMED_CODE, 'classified');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ theme: 'stage', themes });
+    expect(symbols.themeOf(THEMED_CODE)).toBe('stage');
+  });
+});
+
+describe('useResourceSymbols 的叠加项', () => {
+  const BLUE = 'rgba(0, 0, 255, 1)';
+  const OVERLAID = buildCatalog([
+    {
+      code: null,
+      name: '测试',
+      children: [layer(THEMED_CODE, 'Polygon'), layer('bgdc_gddb', 'Polygon'), layer('csxhjctb_gyssp', 'Point')]
+    }
+  ]);
+  const outline = { code: THEMED_CODE, overlay: 'vacant', part: 'outline' } as const;
+  const badge = { code: THEMED_CODE, overlay: 'vacant', part: 'badge' } as const;
+
+  it('两个部分的默认符号来自登记；改动记在叠加项的部分下，只记和默认不同的字段，颜色规范化', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    expect(symbols.symbolOf(outline)).toMatchObject({
+      geometry: 'fill',
+      fillStyle: 'none',
+      outlineDash: 'dashed',
+      outlineWidth: 'XL'
+    });
+    expect(symbols.symbolOf(badge)).toMatchObject({ geometry: 'circle', shape: 'circle' });
+
+    symbols.setSymbol(outline, { outlineDash: 'solid', outlineWidth: 'XL' });
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      overlays: { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(outline)).toMatchObject({ outlineDash: 'solid' });
+    expect(symbols.hasOverride(outline)).toBe(true);
+    expect(symbols.isCustomized(THEMED_CODE)).toBe(true);
+    // 叠加项和统一样式、取值、样式方式互不影响
+    expect(symbols.hasOverride({ code: THEMED_CODE })).toBe(false);
+    expect(symbols.modeOf(THEMED_CODE)).toBe('classified');
+  });
+
+  it('发布默认叠加在登记的默认上，只用这个部分能调的字段；用户的改动再叠加在上面，和发布默认相同的不记', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const outlineBefore = symbols.symbolOf(outline);
+    const badgeBefore = symbols.symbolOf(badge);
+    published.symbols = {
+      overlays: {
+        vacant: { outline: { outlineDash: 'solid', fillColor: '#000000' }, badge: { fillColor: BLUE, shape: 'square' } }
+      }
+    };
+
+    expect(symbols.symbolOf(outline)).toStrictEqual({ ...outlineBefore, outlineDash: 'solid' });
+    expect(symbols.symbolOf(badge)).toStrictEqual({ ...badgeBefore, fillColor: BLUE });
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+    symbols.setSymbol(outline, { outlineDash: 'dotted' });
+    expect(symbols.symbolOf(outline)).toMatchObject({ outlineDash: 'dotted' });
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({
+      overlays: { vacant: { outline: { outlineDash: 'dotted' } } }
+    });
+  });
+
+  it('只能改这个部分的字段：描边不能改填充方式，徽标只能改颜色；登记里没有的叠加项、点上的描边为 null、改动抛错', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+
+    expect(() => symbols.setSymbol(outline, { fillStyle: 'solid' })).toThrow('没有 fillStyle');
+    expect(() => symbols.setSymbol(badge, { shape: 'square' })).toThrow('没有 shape');
+    expect(() => symbols.setSymbol(badge, { outlineColor: '#000' })).toThrow('没有 outlineColor');
+    expect(() => symbols.previewColor(outline, 'fillColor', '#000')).toThrow('没有 fillColor');
+    expect(() => symbols.setSymbol(outline, { outlineDash: 'wavy' as LineDash })).toThrow('没有线型');
+    const gone = { code: THEMED_CODE, overlay: 'gone', part: 'outline' } as const;
+    const pointOutline = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'outline' } as const;
+    expect(symbols.symbolOf(gone)).toBeNull();
+    expect(symbols.symbolOf(pointOutline)).toBeNull();
+    expect(() => symbols.setSymbol(gone, { outlineDash: 'solid' })).toThrow('没有叠加项 gone');
+    expect(() => symbols.setSymbol(pointOutline, { outlineColor: '#000' })).toThrow('没有叠加项 vacant');
+    expect(symbols.overrides.value.size).toBe(0);
+  });
+
+  it('点的小标：登记的形状和颜色，只能改颜色，记在叠加项的 badge 下', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const star = { code: 'csxhjctb_gyssp', overlay: 'vacant', part: 'badge' } as const;
+
+    expect(symbols.symbolOf(star)).toStrictEqual({
+      geometry: 'circle',
+      shape: 'circle',
+      size: POINT_BADGE_RADIUS,
+      fillColor: OVERLAY_COLOR,
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(() => symbols.setSymbol(star, { shape: 'square' })).toThrow('没有 shape');
+
+    symbols.setSymbol(star, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get('csxhjctb_gyssp')).toStrictEqual({
+      overlays: { vacant: { badge: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(star)).toMatchObject({ shape: 'circle', fillColor: BLUE });
+  });
+
+  it('点的改色：默认是登记的颜色的圆点，只能改填充色，记在叠加项的 tint 下；预览只叠在这一部分；面上的叠加项没有改色', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const tint = { code: 'csxhjctb_gyssp', overlay: 'greyed', part: 'tint' } as const;
+
+    expect(symbols.symbolOf(tint)).toStrictEqual({
+      geometry: 'circle',
+      shape: 'circle',
+      size: 'M',
+      fillColor: '#9AA0A6',
+      strokeColor: '#FFFFFF',
+      strokeWidth: 1
+    });
+    expect(() => symbols.setSymbol(tint, { size: 'L' })).toThrow('没有 size');
+    expect(() => symbols.setSymbol(tint, { strokeColor: '#000' })).toThrow('没有 strokeColor');
+
+    symbols.previewColor(tint, 'fillColor', '#00F');
+    expect(symbols.overrideOf('csxhjctb_gyssp')).toStrictEqual({ overlays: { greyed: { tint: { fillColor: BLUE } } } });
+    expect(symbols.overrides.value.size).toBe(0);
+
+    symbols.setSymbol(tint, { fillColor: '#00F' });
+    expect(symbols.overrides.value.get('csxhjctb_gyssp')).toStrictEqual({
+      overlays: { greyed: { tint: { fillColor: BLUE } } }
+    });
+    expect(symbols.symbolOf(tint)).toMatchObject({ fillColor: BLUE });
+    expect(symbols.hasOverride(tint)).toBe(true);
+    symbols.resetOverlay('csxhjctb_gyssp', 'greyed');
+    expect(symbols.overrides.value.has('csxhjctb_gyssp')).toBe(false);
+
+    const onFill = { code: THEMED_CODE, overlay: 'vacant', part: 'tint' } as const;
+    expect(symbols.symbolOf(onFill)).toBeNull();
+    expect(() => symbols.setSymbol(onFill, { fillColor: '#000' })).toThrow('没有叠加项 vacant');
+  });
+
+  it('预览只叠加在这个部分上：丢弃别的部分、统一样式不动它，确认时写入并清掉', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+
+    symbols.previewColor(badge, 'fillColor', '#00F');
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({ overlays: { vacant: { badge: { fillColor: BLUE } } } });
+    expect(symbols.overrides.value.size).toBe(0);
+    symbols.clearPreview(outline);
+    symbols.clearPreview({ code: THEMED_CODE });
+    expect(symbols.preview.value).not.toBeNull();
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    expect(symbols.preview.value).toBeNull();
+    expect(symbols.overrideOf(THEMED_CODE)).toStrictEqual({ overlays: { vacant: { badge: { fillColor: BLUE } } } });
+  });
+
+  it('恢复一个部分；恢复这个叠加项时两个部分和它们的预览一起去掉，取值不动；恢复整个资源也去掉叠加项', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    symbols.setSymbol({ code: THEMED_CODE, item: '$other' }, { fillColor: '#00F' });
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+
+    symbols.resetSymbol(badge);
+    expect(symbols.overrides.value.get(THEMED_CODE)?.overlays).toStrictEqual({
+      vacant: { outline: { outlineDash: 'solid' } }
+    });
+
+    symbols.setSymbol(badge, { fillColor: '#00F' });
+    symbols.previewColor(outline, 'outlineColor', '#000');
+    symbols.resetOverlay(THEMED_CODE, 'vacant');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ items: { $other: { fillColor: BLUE } } });
+    expect(symbols.preview.value).toBeNull();
+
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.resetResource(THEMED_CODE);
+    expect(symbols.overrides.value.has(THEMED_CODE)).toBe(false);
+  });
+
+  it('切换专题、样式方式，改标注、恢复标注时叠加项留着', () => {
+    using ctx = setup(OVERLAID);
+    const { symbols } = ctx;
+    const overlays = { vacant: { outline: { outlineDash: 'solid' } } };
+    symbols.setSymbol(outline, { outlineDash: 'solid' });
+    symbols.setTheme(THEMED_CODE, 'stage');
+    symbols.setMode(THEMED_CODE, 'uniform');
+    expect(symbols.overrides.value.get(THEMED_CODE)).toStrictEqual({ mode: 'uniform', theme: 'stage', overlays });
+
+    const gddb = { code: 'bgdc_gddb', overlay: 'vacant', part: 'outline' } as const;
+    symbols.setSymbol(gddb, { outlineDash: 'solid' });
+    symbols.setLabel('bgdc_gddb', { size: 16 });
+    expect(symbols.overrides.value.get('bgdc_gddb')).toStrictEqual({ label: { size: 16 }, overlays });
+    symbols.resetLabel('bgdc_gddb');
+    expect(symbols.overrides.value.get('bgdc_gddb')).toStrictEqual({ overlays });
   });
 });

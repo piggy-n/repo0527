@@ -30,11 +30,11 @@ function renderControl({ row }: { row: QueryConfigRow }) {
   return QUERY_CONTROL_LABELS[row.control];
 }
 
-/** 行内启停开关：状态只跟随接口记录，提交中禁用防重复、延迟显示加载图标 */
-const FieldStatusSwitch = defineComponent({
-  name: 'FieldStatusSwitch',
+/** 行内开关（启用、重要字段）：状态只跟随接口记录，提交中禁用防重复、延迟显示加载图标 */
+const FieldSwitch = defineComponent({
+  name: 'FieldSwitch',
   props: {
-    enabled: Boolean,
+    checked: Boolean,
     pending: Boolean,
     disabled: Boolean,
     label: { type: String, required: true }
@@ -52,10 +52,10 @@ const FieldStatusSwitch = defineComponent({
 
     return () => (
       <ElSwitch
-        modelValue={props.enabled}
+        modelValue={props.checked}
         disabled={props.disabled || props.pending}
         loading={loading.value}
-        aria-label={`${props.label}启用`}
+        aria-label={props.label}
         beforeChange={requestChange}
       />
     );
@@ -64,24 +64,20 @@ const FieldStatusSwitch = defineComponent({
 
 /**
  * 资源的查询配置：在主区里替换列表显示，头部只有"返回"。每行即时生效：控件类型由后端只读展示，
- * 字段名称、启用状态与关联字典直连后端；属性规范的导入紧跟"属性结构描述表"标题
+ * 字段名称、启用状态、重要字段与关联字典直连后端；属性规范的导入紧跟"属性结构描述表"标题
  */
 export const QueryConfigPanel = defineComponent({
   name: 'QueryConfigPanel',
   props: {
     owner: { type: Object as PropType<QueryConfigOwner>, required: true }
   },
-  emits: {
-    // 去字典项管理；未关联时是 null
-    configureDictionary: (_dictionaryId: string | null) => true
-  },
-  setup(props, { emit }) {
+  setup(props) {
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
     const fileInput = ref<HTMLInputElement>();
 
     // 名称马上显示新的，后台保存；失败时拥有者撤掉待保存名称回到原值，这里提示原因
     async function rename(row: QueryConfigRow, value: string) {
-      const error = await props.owner.renameField(row.code, value);
+      const error = await props.owner.renameField(row.attrId, value);
       if (error) {
         ElMessage.error(error);
       }
@@ -89,6 +85,13 @@ export const QueryConfigPanel = defineComponent({
 
     async function toggleEnabled(row: QueryConfigRow) {
       const error = await props.owner.toggleEnabled(row.attrId);
+      if (error) {
+        ElMessage.error(error);
+      }
+    }
+
+    async function toggleImportant(row: QueryConfigRow) {
+      const error = await props.owner.toggleImportant(row.attrId);
       if (error) {
         ElMessage.error(error);
       }
@@ -137,9 +140,8 @@ export const QueryConfigPanel = defineComponent({
 
     function renderImportEntry() {
       const { owner } = props;
-      // 改名、关联保存中、导入中和字段加载失败时不能导入
-      const disabled =
-        owner.savingNames.value || owner.linkPending.value || owner.importer.pending.value || owner.query.isError.value;
+      // 改名、开关、关联保存中、导入中和字段加载失败时不能导入
+      const disabled = !owner.canImport.value;
       return (
         <>
           <input
@@ -165,7 +167,7 @@ export const QueryConfigPanel = defineComponent({
           name={row.name}
           code={row.code}
           saving={row.savingName}
-          disabled={props.owner.importer.pending.value}
+          disabled={props.owner.importer.pending.value || props.owner.query.isError.value}
           onCommit={(value: string) => void rename(row, value)}
         />
       );
@@ -174,12 +176,25 @@ export const QueryConfigPanel = defineComponent({
     function renderEnabled({ row }: { row: QueryConfigRow }) {
       const { owner } = props;
       return (
-        <FieldStatusSwitch
-          enabled={row.enabled}
+        <FieldSwitch
+          checked={row.enabled}
           pending={row.savingStatus}
           disabled={owner.importer.pending.value || owner.query.isError.value}
-          label={fieldLabel(row)}
+          label={`${fieldLabel(row)}启用`}
           onToggle={() => void toggleEnabled(row)}
+        />
+      );
+    }
+
+    function renderImportant({ row }: { row: QueryConfigRow }) {
+      const { owner } = props;
+      return (
+        <FieldSwitch
+          checked={row.important}
+          pending={row.savingImportant}
+          disabled={owner.importer.pending.value || owner.query.isError.value}
+          label={`${fieldLabel(row)}重要字段`}
+          onToggle={() => void toggleImportant(row)}
         />
       );
     }
@@ -208,20 +223,6 @@ export const QueryConfigPanel = defineComponent({
             onClick={() => owner.startLink(row.attrId)}
           />
         </div>
-      );
-    }
-
-    // 去字典项管理会离开本页，导入中不能离开，同头部的"返回"
-    function renderActions({ row }: { row: QueryConfigRow }) {
-      return (
-        <ElButton
-          link
-          type="primary"
-          disabled={props.owner.importer.pending.value}
-          onClick={() => emit('configureDictionary', row.dictionaryId)}
-        >
-          配置字典项
-        </ElButton>
       );
     }
 
@@ -272,11 +273,11 @@ export const QueryConfigPanel = defineComponent({
           <ElTableColumn label="启用状态" width="100" align="center">
             {{ default: renderEnabled }}
           </ElTableColumn>
+          <ElTableColumn label="重要字段" width="100" align="center">
+            {{ default: renderImportant }}
+          </ElTableColumn>
           <ElTableColumn label="关联字典" minWidth="180" align="center">
             {{ default: renderDictionary }}
-          </ElTableColumn>
-          <ElTableColumn label="操作" width="110" align="center">
-            {{ default: renderActions }}
           </ElTableColumn>
         </ElTable>
       );

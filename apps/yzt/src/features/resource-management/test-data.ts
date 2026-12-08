@@ -128,12 +128,13 @@ export interface RawFieldConfigRecord {
   property: string | null;
   year: number | null;
   enable: string;
+  enableImportant: string | null;
   dict: string | null;
   control: string;
   dictName: string | null;
 }
 
-/** 2026-12-03 实测的 /resource-management/layer/config 字段配置样本 */
+/** 2026-12-03 实测的 /resource-management/layer/config 字段配置样本，2026-12-08 加了重要字段 */
 export function resourceConfigResponse(): { code: number; data: RawFieldConfigRecord[] } {
   return {
     code: 200,
@@ -151,6 +152,7 @@ export function resourceConfigResponse(): { code: number; data: RawFieldConfigRe
         property: 'DLTB',
         year: 2025,
         enable: 'true',
+        enableImportant: null,
         dict: null,
         control: 'INPUT',
         dictName: null
@@ -168,6 +170,7 @@ export function resourceConfigResponse(): { code: number; data: RawFieldConfigRe
         property: 'DLTB',
         year: 2025,
         enable: 'false',
+        enableImportant: 'true',
         dict: ' ',
         control: 'INPUT',
         dictName: null

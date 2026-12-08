@@ -11,7 +11,35 @@ import { CLASS_FIELD } from '../filter-fields';
 import { EMPTY_RESOURCE_LAYERS, validateCatalog } from '../resource-layers';
 import type { ResourceSymbolOverride } from '../resource-symbols';
 import type { SymbolOverride } from '../symbols';
+import { normalizeColor, paintValueOf } from '../test-expression';
+import { EXTRUDED_CODE } from '../test-extrusion';
+import { STATUS_CODE } from '../test-filter-fields';
 import { type ResourceLayersOptions, useResourceLayers } from './useResourceLayers';
+
+// 测试里登记的过滤字段：test_status 的"状态"只勾"正常"（test-filter-fields.ts），别的资源照登记表
+vi.mock('../filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('../filter-fields')>();
+  const fields = await import('../test-filter-fields');
+  const statusFields = [actual.registeredFilterField(fields.STATUS_FIELD)];
+  return {
+    ...actual,
+    filterFieldsOf: (code: string) => (code === fields.STATUS_CODE ? statusFields : actual.filterFieldsOf(code))
+  };
+});
+
+// 测试里登记的叠加项：test_overlaid_point 有改色"停用"和小标"重点"（test-overlays.ts），别的资源都没有
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { GREYED, STARRED, testOverlaysOf } = await import('../test-overlays');
+  return { ...actual, valueOverlaysOf: testOverlaysOf({ test_overlaid_point: [GREYED, STARRED] }) };
+});
+
+// 测试里登记的拉伸：test_extruded（test-extrusion.ts），别的资源照登记表
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const { testExtrudedStyle } = await import('../test-extrusion');
+  return { ...actual, resourceStyle: (code: string) => testExtrudedStyle(code) ?? actual.resourceStyle(code) };
+});
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
 
@@ -551,5 +579,164 @@ describe('useResourceLayers：要素过滤（ADR 0173）', () => {
 
     expect(ctx.owner.forSet('2d').state.value.displays.get('bgdc_dltb')?.filter).toStrictEqual({ [CLASS_FIELD]: ['0101'] });
     expect(ctx.owner.forSet('3d').state.value.displays.get('bgdc_dltb')?.filter).toBe(NO_FILTER);
+  });
+
+  it('新出现的资源两套各自按登记的默认勾选过滤；清空只改当前那一套、就是不过滤，目录刷新时不重设', async () => {
+    using ctx = setup({ perDimension: true }, MAPLIBRE_LIKE);
+    const STATUS = layer(STATUS_CODE, 'Point', 2026);
+    const filterIn = (set: '2d' | '3d') => ctx.owner.forSet(set).state.value.displays.get(STATUS_CODE)?.filter;
+    ctx.catalog.value = catalogOf(DLTB, STATUS);
+    await nextTick();
+
+    expect(filterIn('2d')).toStrictEqual({ state: ['正常'] });
+    expect(filterIn('3d')).toStrictEqual({ state: ['正常'] });
+
+    ctx.owner.setFilter(STATUS_CODE, NO_FILTER);
+    ctx.catalog.value = catalogOf(DLTB, STATUS, HYDL);
+    await nextTick();
+
+    expect(filterIn('2d')).toBe(NO_FILTER);
+    expect(filterIn('3d')).toStrictEqual({ state: ['正常'] });
+  });
+});
+
+// 登记表里有改色、小标的点（文件开头的 vi.mock），画在地图上
+async function overlaidPoint() {
+  const ctx = setup();
+  ctx.catalog.value = catalogOf(DLTB, layer('test_overlaid_point', 'Point', 2026));
+  await nextTick();
+  ctx.owner.add(['test_overlaid_point']);
+  return ctx;
+}
+
+describe('useResourceLayers：点的叠加项接进点选和选中高亮', () => {
+  it('点选（pointMark）：小标图层上查到的要素给出画在右上角的小标，主图层上的照旧是点本身', async () => {
+    using ctx = await overlaidPoint();
+    const markOf = ctx.owner.pointMark('test_overlaid_point', 16);
+
+    // M 档的点在 16 级半径 6、描边 1
+    expect(markOf?.({ tags: '重点' }, 'starred')).toStrictEqual({
+      shape: 'star',
+      iconSize: 1.25,
+      strokeWidth: 1,
+      offset: [7, -7]
+    });
+    expect(markOf?.({ tags: '重点' })).toStrictEqual({ shape: 'circle', iconSize: 1.5, strokeWidth: 1 });
+  });
+
+  it('选中高亮（pointHighlight）：命中改色的点仍是改过的颜色，别的点是资源的颜色', async () => {
+    using ctx = await overlaidPoint();
+    const highlight = ctx.owner.pointHighlight('test_overlaid_point')?.('#f5222d');
+    const iconColor = (properties: Record<string, string>) =>
+      String(paintValueOf('symbol', 'icon-color', highlight?.paint['icon-color'], properties));
+
+    expect(iconColor({ status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(iconColor({ status: '正常' })).not.toBe(normalizeColor('#9AA0A6'));
+  });
+});
+
+const EXTRUDED_ID = `resources-${EXTRUDED_CODE}`;
+
+// 登记了拉伸的面（文件开头的 vi.mock）加入地图，叠在地类图斑上面；三维引擎画样式图层
+async function extruded(options: Partial<ResourceLayersOptions> = {}) {
+  const ctx = setup(options, MAPLIBRE_LIKE);
+  ctx.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Polygon', 2026));
+  await nextTick();
+  ctx.owner.add([EXTRUDED_CODE]);
+  return ctx;
+}
+
+describe('useResourceLayers：三维拉伸', () => {
+  it('三维里登记了拉伸的面换成同 ID 的 fill-extrusion，切回二维变回 fill；别的资源、插槽二三维一样', async () => {
+    using ctx = await extruded();
+    // 和页面的 bindStyle 一样在响应式的推导里读，维度变化时要重新推导
+    const group = computed(() => ctx.owner.deriveGroup());
+    const typeOf = (id: string) => group.value.layers.find(item => item.id === id)?.type;
+    const landuse = group.value.layers.find(item => item.id === 'resources-bgdc_dltb');
+
+    expect([typeOf(EXTRUDED_ID), typeOf('resources-bgdc_dltb')]).toStrictEqual(['fill', 'fill']);
+
+    ctx.dimension.value = '3d';
+
+    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb', EXTRUDED_ID]);
+    expect(typeOf(EXTRUDED_ID)).toBe('fill-extrusion');
+    expect(group.value.layers.find(item => item.id === 'resources-bgdc_dltb')).toStrictEqual(landuse);
+    expect(ctx.owner.sceneSlot([EXTRUDED_CODE])).toBe(EXTRUDED_ID);
+
+    ctx.dimension.value = '2d';
+
+    expect(typeOf(EXTRUDED_ID)).toBe('fill');
+  });
+
+  it('二维、三维各一套时（ADR 0169）按当前维度拉伸', async () => {
+    using ctx = await extruded({ perDimension: true });
+    ctx.dimension.value = '3d';
+    ctx.owner.add([EXTRUDED_CODE]);
+
+    expect(ctx.owner.deriveGroup().layers.find(item => item.id === EXTRUDED_ID)?.type).toBe('fill-extrusion');
+    expect(ctx.owner.forSet('2d').state.value.displays.get(EXTRUDED_CODE)?.added).toBe(true);
+  });
+
+  it('默认校验也按拉伸校验登记了拉伸的面：测试的登记合法', async () => {
+    using ctx = await extruded();
+
+    expect(ctx.owner.configErrors.value).toStrictEqual(new Map());
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('三维里画成拉伸的面才给点选的"只取最前面一个"和顶盖的楼高：二维、没登记、隐藏、校验不通过、三维里不画样式图层时都没有', async () => {
+    const invalid = shallowRef(false);
+    using ctx = await extruded({
+      validate: catalog => new Map(invalid.value && catalog ? [[EXTRUDED_CODE, ['不合法']]] : [])
+    });
+    const read = () => [ctx.owner.extrudedInScene(EXTRUDED_CODE), ctx.owner.extrusionCap(EXTRUDED_CODE) !== null];
+    // 和页面的推导一样在响应式里读，维度、显示状态变了要重新推导
+    const capOf = computed(() => ctx.owner.extrusionCap(EXTRUDED_CODE));
+
+    expect(read()).toStrictEqual([false, false]);
+
+    ctx.dimension.value = '3d';
+
+    expect(read()).toStrictEqual([true, true]);
+    // 楼高按登记的字段：top（米），没有时层数 levels 乘 4 米
+    const height = (properties: Record<string, unknown>) =>
+      paintValueOf('fill-extrusion', 'fill-extrusion-height', capOf.value, properties, 16);
+    expect([height({ top: 60 }), height({ top: -9999, levels: 2 }), height({})]).toStrictEqual([60, 8, 0]);
+    expect([ctx.owner.extrudedInScene('bgdc_dltb'), ctx.owner.extrusionCap('bgdc_dltb')]).toStrictEqual([false, null]);
+
+    ctx.owner.setVisible(EXTRUDED_CODE, false);
+    expect(capOf.value).toBeNull();
+    ctx.owner.setVisible(EXTRUDED_CODE, true);
+    expect(read()).toStrictEqual([true, true]);
+
+    invalid.value = true;
+    expect(read()).toStrictEqual([false, false]);
+
+    ctx.dimension.value = '2d';
+    expect(read()).toStrictEqual([false, false]);
+  });
+
+  it('三维引擎不画样式图层时（hiddenInScene）没有；登记了拉伸的线照旧不算', async () => {
+    using hidden = setup();
+    hidden.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Polygon', 2026));
+    await nextTick();
+    hidden.owner.add([EXTRUDED_CODE]);
+    hidden.dimension.value = '3d';
+
+    expect([hidden.owner.extrudedInScene(EXTRUDED_CODE), hidden.owner.extrusionCap(EXTRUDED_CODE)]).toStrictEqual([
+      false,
+      null
+    ]);
+
+    using line = setup({}, MAPLIBRE_LIKE);
+    line.catalog.value = catalogOf(DLTB, layer(EXTRUDED_CODE, 'Line', 2026));
+    await nextTick();
+    line.owner.add([EXTRUDED_CODE]);
+    line.dimension.value = '3d';
+
+    expect([line.owner.extrudedInScene(EXTRUDED_CODE), line.owner.extrusionCap(EXTRUDED_CODE)]).toStrictEqual([
+      false,
+      null
+    ]);
   });
 });

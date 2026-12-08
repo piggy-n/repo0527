@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import type { LegendSwatch } from '../legend';
 import { shapeSvgPath } from '../point-shapes';
+import { withAlpha } from '../symbols';
 import { fittedDash, LegendSummaryIcon, LegendSwatchIcon, type SwatchSize } from './LegendSwatchIcon';
 
 const draw = (swatch: LegendSwatch, size?: SwatchSize) =>
@@ -60,13 +61,13 @@ describe('LegendSwatchIcon：一个符号（ADR 0159）', () => {
     ]);
   });
 
-  it('面：填充、描边；描边往里收半个线宽，线型按线宽换算；描边为 0 时不画；描边宽度按预览框限制', () => {
+  it('面：填充、实线的描边；描边往里收半个线宽；描边为 0 时不画；描边宽度按预览框限制', () => {
     const swatch: LegendSwatch = {
       geometry: 'fill',
       fill: 'rgba(0, 255, 0, 0.35)',
       outline: 'rgba(0, 0, 255, 1)',
       outlineWidth: 2,
-      outlineDash: [3, 2]
+      outlineDash: null
     };
     const rects = draw(swatch).findAll('rect');
 
@@ -77,12 +78,80 @@ describe('LegendSwatchIcon：一个符号（ADR 0159）', () => {
       width: '26',
       height: '18',
       stroke: 'rgba(0, 0, 255, 1)',
-      'stroke-width': '2',
-      'stroke-dasharray': '6 4'
+      'stroke-width': '2'
     });
+    expect(rects[1]?.attributes('stroke-dasharray')).toBeUndefined();
     expect(draw({ ...swatch, outlineWidth: 0 }).findAll('rect')).toHaveLength(1);
     // 20 × 14 里描边最多 2.8
     expect(draw({ ...swatch, outlineWidth: 4 }, 'small').findAll('rect')[1]?.attributes('stroke-width')).toBe('2.8');
+  });
+
+  it('有线型的描边四条边分开画：每条边两端是实的、对边一样，四个角对称；上下两条伸出半个线宽盖住拐角', () => {
+    const swatch: LegendSwatch = {
+      geometry: 'fill',
+      fill: 'rgba(0, 0, 0, 0)',
+      outline: 'rgba(0, 0, 255, 0.5)',
+      outlineWidth: 2,
+      outlineDash: [3, 2]
+    };
+    const wrapper = draw(swatch);
+    const sides = wrapper.findAll('[data-side]');
+
+    // 28 × 20 的框收进 1：上下两条 0～28 长 28，左右两条 2～18 长 16
+    expect(sides.map(side => side.attributes('points'))).toStrictEqual([
+      '0,1 28,1',
+      '27,2 27,18',
+      '28,19 0,19',
+      '1,18 1,2'
+    ]);
+    // 线型 3 2 按边长缩放，整数个周期再加一段实的：28 = 3 × (4.67 + 3.11) + 4.67，16 = 1 × (6 + 4) + 6
+    expect(sides.map(side => side.attributes('stroke-dasharray'))).toStrictEqual([
+      '4.67 3.11',
+      '6 4',
+      '4.67 3.11',
+      '6 4'
+    ]);
+    expect(new Set(sides.map(side => side.attributes('stroke')))).toStrictEqual(new Set([withAlpha('rgba(0, 0, 255, 0.5)', 1)]));
+    // 半透明的整组设透明度，拐角不叠深
+    expect(wrapper.get('[data-side]').element.parentElement?.getAttribute('opacity')).toBe('0.5');
+    expect(wrapper.findAll('rect')).toHaveLength(1);
+  });
+
+  it('叠加项的面：描边下面衬一条宽 2 像素的白线，两条同一条中线；中间是带描边的徽标，预览里不写字', () => {
+    const swatch: LegendSwatch = {
+      geometry: 'fill',
+      fill: 'rgba(0, 0, 0, 0)',
+      outline: '#D6004A',
+      outlineWidth: 2,
+      outlineDash: [3, 2],
+      casing: '#FFFFFF',
+      badge: { shape: 'circle', fill: '#D6004A', stroke: '#FFFFFF', strokeWidth: 1 }
+    };
+    const wrapper = draw(swatch, 'item');
+    const [, casing] = wrapper.findAll('rect');
+
+    expect(casing?.attributes()).toMatchObject({
+      x: '2',
+      y: '2',
+      width: '18',
+      height: '12',
+      stroke: '#FFFFFF',
+      'stroke-width': '4'
+    });
+    // 描边和衬底同一条中线（框的边在 2 和 20、14 上）
+    const [top] = wrapper.findAll('[data-side]');
+    expect(top?.attributes()).toMatchObject({ points: '1,2 21,2', stroke: '#D6004A', 'stroke-width': '2' });
+    const badge = wrapper.get('[data-badge="circle"]');
+    // 22 × 16 里徽标的半径 4，四周露出虚线框：白色描边一圈，再画红底
+    expect(badge.findAll('path').map(path => path.attributes('fill'))).toStrictEqual(['#FFFFFF', '#D6004A']);
+    expect(badge.findAll('path')[1]?.attributes('d')).toBe(shapeSvgPath('circle', 11, 8, 4));
+    expect(badge.find('text').exists()).toBe(false);
+
+    // 没有衬底、徽标时同普通的面
+    const plain = draw({ ...swatch, casing: undefined, badge: undefined }, 'item');
+    expect(plain.findAll('rect')).toHaveLength(1);
+    expect(plain.findAll('[data-side]')).toHaveLength(4);
+    expect(plain.find('[data-badge]').exists()).toBe(false);
   });
 
   it('有花纹的面：花纹铺在填充上面', () => {
@@ -228,5 +297,11 @@ describe('fittedDash', () => {
     // 20 像素的点线、线宽 1：单位不超过 1，要 7 个周期加第一段，单位 20 / 22
     expect(fittedDash([1, 2], 1, 20)).toBe('0.91 1.82');
     expect(fittedDash(null, 2, 10)).toBeUndefined();
+  });
+
+  it('线宽或周期不是正数时没有线型，不一直缩小单位', () => {
+    expect(fittedDash([3, 2], 0, 10)).toBeUndefined();
+    expect(fittedDash([3, 2], -1, 10)).toBeUndefined();
+    expect(fittedDash([0, 0], 2, 10)).toBeUndefined();
   });
 });

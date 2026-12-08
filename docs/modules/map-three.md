@@ -50,7 +50,7 @@ MapLibre 里叠放只由图层顺序决定（6.12 源码）：第一个三维层
 
 - `MAPLIBRE_ENGINE.capabilities` 是 `{ styleLayers: true, identify: true, splats: true }`；上下文给出 `sceneCapabilities`（[map-vue.md](map-vue.md)"三维引擎的注入"）。
 - **不再收窄**：2026-11-09 到 11-14 之间，app 注入引擎时（`app/map-runtime-provider.ts`）把能力收成 `{ styleLayers: false, identify: false, splats: true }`，等页面重新设计（ADR 0153）。资源图层面板改版以后（ADR 0157）注入的能力原样，三项都是 true，没有开关。
-- 现状底图：三维里资源图层、图例、点/框选和二维一样。点/框选的识别规则：登记的数据集在三维里一律查后端（ADR 0048）；点到模型上时，画在模型下面的资源查模型脚下（命中点正下方的地面投影回屏幕，渲染要素和容差框围着它），画在模型上面的按鼠标下的地面，有区划时鼠标下的地面在区划外就不识别（ADR 0161 第 9 节）；框和容差框的四角用只打地面的拾取（`pick(point, { ground: true })`，跳过模型和泼溅），模型永远不是结果（ADR 0157 第 4 节）。`styleLayers` 为 false 时的推导（`hiddenInScene`：资源分组为空、批量高亮撤下、图例只有说明）和 `identify` 为 false 时的推导（三维期间单击、框选不识别，提示"三维模式暂不支持点/框选"）都还留着，现在的引擎走不到。
+- 现状底图：三维里资源图层、图例、点/框选和二维一样。点/框选的识别规则：登记的数据集在三维里一律查后端（ADR 0048）；点到模型上时，画在模型下面的资源查模型脚下（命中点正下方的地面投影回屏幕，渲染要素和容差框围着它），画在模型上面的按鼠标下的地面，有区划时鼠标下的地面在区划外就不识别（ADR 0161 第 9 节）；框和容差框的四角用只打地面的拾取（`pick(point, { ground: true })`，跳过模型和泼溅），模型永远不是结果（ADR 0157 第 4 节）。登记了拉伸的面在三维里点选只取最前面一个（查模型脚下时取足迹包含命中点的那栋）、选中和框选画楼顶的顶盖（`docs/config/resource-registry.md`"三维拉伸怎么登记"）。`styleLayers` 为 false 时的推导（`hiddenInScene`：资源分组为空、批量高亮撤下、图例只有说明）和 `identify` 为 false 时的推导（三维期间单击、框选不识别，提示"三维模式暂不支持点/框选"）都还留着，现在的引擎走不到。
 - 能识别时（`MAPLIBRE_ENGINE` 本身的能力，app 原样注入它，测试和契约测试也用它）沿用 ADR 0048、0049 给三维定的规则，不改识别的代码：能后端识别的资源查后端，其余用渲染要素（`identifyStep` 的"后端拾取不到时退回渲染要素"）。MapLibre 的三维有渲染要素，二维 14 级以上只用渲染要素的规则在三维不用：俯仰大时远处是低级别的瓦片，以画面中心的级别为准不可靠。
 
 ## 加载失败和重试（3C.2）
@@ -472,16 +472,16 @@ pnpm --filter yzt measure:3d --only jkq- --repeat 1 --upload-mb none --cull-wind
 - 拾取—投影往返的误差在测试里小于 1 像素：墨卡托 z17、地球 z10.5、过渡段 z11.6 都测了。
 - 打不打得到地面、点在不在地球背面、相机高度用 MapLibre 相机的变换（`map._camera.transform`）：6.12 没有公开的方法，前两项在类型里标了 `@internal`。只在 `MapLike` 的 `CameraTransformLike` 里声明、经 `cameraTransform()` 一处读取，换投影时整个换掉、每次现取；升级 MapLibre 时由契约测试发现变化。
 
-## 贴地和地形（ADR 0170）
+## 贴地和地形（ADR 0170、0183）
 
-- **贴地**：会话的瓦片集、泼溅写了 `ground`（模型里一处地面的经纬度和真实椭球高）时，`MapLibreScene` 算出平移量 `表面高 − ground.height`，交给渲染器的 `addTileset`、`addSplat`（`offset`），`offsetOf(id)` 读回。没有地形时表面是 0 米；有地形时是地面点处的地形高度（注入的 `MapTerrain.heightAt`，读取器自己取 12 级的瓦片），取到以后才交给渲染器，取不到时按 0 米并报告错误。`ground` 变了重新加载。
+- **贴地**：会话的瓦片集、泼溅写了 `ground`（模型里一处地面的经纬度和真实椭球高）时，`MapLibreScene` 算出平移量 `表面高 − ground.height`，交给渲染器的 `addTileset`、`addSplat`（`offset`），`offsetOf(id)` 读回。没有地形时表面是 0 米；有地形时是地面点处的地形高度（注入的 `MapTerrain.heightAt`，读取器自己取最细一级的瓦片），取到以后才交给渲染器，取不到时按 0 米并报告错误。`ground` 变了重新加载。
 - **渲染器里**：瓦片集的根节点沿局部系的 y 移动"抬高量 + 平移"；泼溅在调度器的组外面套一层平移的组（库画的时候用世界矩阵），调度器的组仍是真实的摆放，包围盒、裁剪盒按它算。
 - **对外仍是真实高度**（同抬高，ADR 0147 第 4 节）：拾取减回平移；投影只在抬高（含隔离）期间加上那个模型的抬高量和平移，其余时候不加（不知道这个位置属于哪个模型，现在只有漫游投影带高度的点）。
 - **建议的相机**：按球心离地面点的高度算（`tilesetCamera` 的高度用 `球心高 − ground.height`），有地形时相机的中心也在地形上。
 - **裁剪盒**（倾斜摄影在泼溅的范围里不画）：`ClipBox` 带上泼溅的平移，平面按泼溅画出来的位置放；判断重叠时球心按两者平移之差挪动。同一处的模型写同一个地面点，两者平移相同。
 - **漫游**：`MapLibreRoam` 的 `shift` 是抬高（含隔离）的那个模型的抬高量加平移，第一人称的相机按它换算；抬高量按画面上的最低处（真实最低处加平移）算；开始步行时地图的相机高度、画面中心的地面高度（`getCenterElevation`）减掉平移才是真实高度。室内、地下的模型清单里不能写地面点，现在漫游时平移只有泼溅有。
-- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。数据源、协议和读取器见 [map-core.md](map-core.md)"天地图地形"。
-- 开关在 `.env`：`VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`（[config/env.md](../config/env.md)）；地面点怎么估见 [config/3dt-manifest.md](../config/3dt-manifest.md)"贴地的参照"。
+- **地形**：视图（`MapLibreView` 的 `terrain`）只在三维、样式已加载、漫游没有接管时打开（`setTerrain`，夸张 1），二维、漫游期间关掉：漫游的视点在墓里、站里，有地形时 MapLibre 会把相机推到地形上面。数据源 `view-terrain` 留在地图上，整体重建的样式加载完成时再加。地形是静态的 terrarium 瓦片（ADR 0183），数据源和读取器见 [map-core.md](map-core.md)"静态地形瓦片"。地形不要裙边（创建地图时 `terrainSkirtLength: 'none'`）：模型层画完清空深度，样式里排在它后面的图层是 MapLibre 另一组贴地的纹理，没有深度可比；天地图注记这类透明的栅格在这一组里，裙边会透出来，瓦片边缘的像素被竖着拉成几百米高的黄色、白色条带（2026-12-07 在 180 上复现）。代价是不同级别的瓦片交界处可能有极细的缝。
+- 开关在 `.env`：`VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`、`VITE_SCENE_TERRAIN_URL`（[config/env.md](../config/env.md)）；地面点怎么估见 [config/3dt-manifest.md](../config/3dt-manifest.md)"贴地的参照"。
 
 ## GL 上下文丢失
 

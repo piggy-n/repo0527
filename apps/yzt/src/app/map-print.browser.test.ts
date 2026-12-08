@@ -4,7 +4,7 @@ import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { LANDUSE_GROUPS } from '@/features/resource-map/landuse';
-import { printEntries, renderedClasses, resourcePrintBlocks } from '@/features/resource-map/print-legend';
+import { printEntries, renderedLegend, resourcePrintBlocks } from '@/features/resource-map/print-legend';
 import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
@@ -183,11 +183,11 @@ describe('地图打印（真实的 MapLibre，ADR 0174）', () => {
 
     const snapshot = ctx.view.snapshot();
     const input = { state: STATE, invalid: new Map(), overrideOf: () => undefined, zoom: CAMERA.zoom };
-    const rendered = renderedClasses({ ...input, view: ctx.view, size: snapshot, scope: null });
-    expect(rendered.get(DLTB)).toStrictEqual(new Set(['0101', '1101']));
+    const rendered = renderedLegend({ ...input, view: ctx.view, size: snapshot, scope: null });
+    expect(rendered.classes.get(DLTB)).toStrictEqual(new Set(['0101', '1101']));
 
     const province = boundaryPrintBlock({ visible: { province: true, city: false, county: false }, opacity: 1 });
-    const blocks = [...resourcePrintBlocks(printEntries(input, rendered)), province].filter(
+    const blocks = [...resourcePrintBlocks(printEntries(input, rendered.classes, rendered.overlays)), province].filter(
       (block): block is PrintLegendBlock => block !== null
     );
     const { canvas, placement } = composePrintImage(snapshot, blocks, 'side');
@@ -212,8 +212,8 @@ describe('地图打印（真实的 MapLibre，ADR 0174）', () => {
 
     const snapshot = ctx.view.snapshot();
     const input = { state: STATE, invalid: new Map(), overrideOf: () => undefined, zoom: CAMERA.zoom };
-    const rendered = renderedClasses({ ...input, view: ctx.view, size: snapshot, scope: null });
-    const blocks = resourcePrintBlocks(printEntries(input, rendered));
+    const rendered = renderedLegend({ ...input, view: ctx.view, size: snapshot, scope: null });
+    const blocks = resourcePrintBlocks(printEntries(input, rendered.classes, rendered.overlays));
     const { canvas, placement } = composePrintImage(snapshot, blocks, 'corner');
 
     expect(placement).toBe('corner');

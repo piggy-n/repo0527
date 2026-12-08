@@ -213,6 +213,24 @@ button.clickable:focus-visible {
   align-self: flex-end;
 }
 
+// 样式设置里叠加项的一块（同符号编辑器的浅灰框）：从图例的叠加项进来时焦点在整块上，不画焦点框（它不能操作）
+.overlaySettings {
+  &:focus {
+    outline: none;
+  }
+}
+
+// 叠加项的名称：符号在前，同子图例的一类
+.overlayName {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+  color: var(--color-text-strong);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
 // 三维时代替图例的说明（ADR 0080 第 5 节，和三维原型一致）
 .sceneNote {
   margin: 0;

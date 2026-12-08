@@ -1,11 +1,19 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { classItems } from '../classification';
 import committed from '../resource-symbol-defaults.json?raw';
 import { fromStoredSymbols, storedSymbolsSchema } from '../resource-symbols';
 import { resourceStyle } from '../style-registry';
+import { RANGED_CODE } from '../test-ranges';
 import type { SymbolImportRequest } from './contract';
 import { importSymbolDefaults, symbolDefaultsText } from './import';
+
+// 按数值分档配色用测试的登记（test-ranges.ts），别的资源照登记表
+vi.mock('../style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('../style-registry')>();
+  const ranges = await import('../test-ranges');
+  return { ...actual, resourceStyle: (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code) };
+});
 
 const RED = 'rgba(255, 0, 0, 1)';
 const BLUE = 'rgba(0, 0, 255, 1)';
@@ -113,6 +121,97 @@ describe('importSymbolDefaults', () => {
         '  bgdc_ccwjq：没有登记分类，只有统一样式，取值和样式方式用不上',
         '  csxhjctb_hydl：取值 运河 不在规则里'
       ])
+    );
+  });
+
+  it('按数值分档配色的资源：档的键照导入，改了边界以后对不上的旧键跳过；报告写档的叫法和键', () => {
+    const exported = exportFile({
+      zhangsan: { [RANGED_CODE]: { items: { '5-20': { fillColor: BLUE }, '5-25': { fillColor: RED } } } }
+    });
+
+    const result = run(exported);
+
+    expect(JSON.parse(result.next)).toStrictEqual({ [RANGED_CODE]: { items: { '5-20': { fillColor: BLUE } } } });
+    expect(result.report).toEqual(
+      expect.arrayContaining([
+        `  5～19（5-20） · 填充色：代码默认 → ${BLUE}`,
+        `  ${RANGED_CODE}：取值 5-25 不在规则里`
+      ])
+    );
+  });
+
+  it('专题和专题的取值先不导入：跳过并说明，不写进发布的默认；现在的发布默认里有的原样留着', () => {
+    const exported = exportFile({
+      zhangsan: {
+        csxhjctb_hydl: {
+          items: { 河流: { width: 'L' } },
+          theme: 'stage',
+          themes: { stage: { items: { 传统: { color: BLUE } } } }
+        },
+        bgdc_ccwjq: { theme: 'stage' }
+      }
+    });
+    const result = run(exported);
+
+    expect(JSON.parse(result.next)).toStrictEqual({ csxhjctb_hydl: { items: { 河流: { width: 'L' } } } });
+    expect(result.report).toEqual(
+      expect.arrayContaining([
+        '跳过：',
+        '  bgdc_ccwjq：选的专题和专题的取值不导入',
+        '  csxhjctb_hydl：选的专题和专题的取值不导入'
+      ])
+    );
+
+    const themes = { stage: { items: { 未来: { color: RED }, 传统: { width: 'L', color: BLUE } } } };
+    const current = { csxhjctb_hydl: { theme: 'stage', themes } };
+    const kept = run(exportFile({ zhangsan: { csxhjctb_hydl: { items: { 河流: { width: 'L' } } } } }), current);
+    expect(kept.next).toBe(
+      `${JSON.stringify(
+        {
+          csxhjctb_hydl: {
+            items: { 河流: { width: 'L' } },
+            theme: 'stage',
+            themes: { stage: { items: { 传统: { color: BLUE, width: 'L' }, 未来: { color: RED } } } }
+          }
+        },
+        null,
+        2
+      )}\n`
+    );
+  });
+
+  it('叠加项先不导入：跳过并说明，不写进发布的默认；现在的发布默认里有的原样留着，部分和字段按固定的先后', () => {
+    const overlays = {
+      vacant: {
+        tint: { fillColor: BLUE },
+        badge: { fillColor: BLUE },
+        outline: { outlineWidth: 3, outlineDash: 'solid' }
+      }
+    };
+    const result = run(exportFile({ zhangsan: { bgdc_ccwjq: { uniform: { fillColor: BLUE }, overlays } } }));
+
+    expect(JSON.parse(result.next)).toStrictEqual({ bgdc_ccwjq: { uniform: { fillColor: BLUE } } });
+    expect(result.report).toEqual(expect.arrayContaining(['跳过：', '  bgdc_ccwjq：叠加项的样式不导入']));
+
+    const current = { bgdc_ccwjq: { overlays } };
+    const kept = run(exportFile({ zhangsan: { bgdc_ccwjq: { uniform: { fillColor: BLUE } } } }), current);
+    expect(kept.next).toBe(
+      `${JSON.stringify(
+        {
+          bgdc_ccwjq: {
+            uniform: { fillColor: BLUE },
+            overlays: {
+              vacant: {
+                outline: { outlineWidth: 3, outlineDash: 'solid' },
+                badge: { fillColor: BLUE },
+                tint: { fillColor: BLUE }
+              }
+            }
+          }
+        },
+        null,
+        2
+      )}\n`
     );
   });
 

@@ -271,7 +271,7 @@ export const DevThemePage = defineComponent({
             ))}
           </div>
           <div class={styles.radii}>
-            {['sm', 'md', 'lg', 'xl'].map(size => (
+            {['xs', 'sm', 'md', 'lg', 'xl'].map(size => (
               <div key={size} class={styles.radius} style={{ borderRadius: `var(--radius-${size})` }}>
                 radius-{size}
               </div>

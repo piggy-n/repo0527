@@ -2,7 +2,7 @@ import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
 import { ElColorPicker, ElOption, ElSelect } from 'element-plus';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, ref, shallowRef } from 'vue';
 import rowStyles from '@/shared/map/layer-panel/layer-row.module.scss';
 import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
@@ -15,6 +15,18 @@ import { ResourceLegend } from './ResourceLegend';
 import { ResourceLegendReset } from './ResourceLegendReset';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
+
+// 叠加项用测试的登记（test-overlays.ts）：不在下面主目录里的两个面，统一符号的 test_parcel 和按学段配色的学校面，
+// 还有改色的点 test_point
+vi.mock('../value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('../value-overlays')>();
+  const { GREYED, STARRED, testOverlaysOf, VACANT } = await import('../test-overlays');
+  const primary = { id: 'primary', label: '小学', property: 'type', values: ['小学'] };
+  return {
+    ...actual,
+    valueOverlaysOf: testOverlaysOf({ test_parcel: [VACANT], csxhjctb_xxa: [primary], test_point: [GREYED, STARRED] })
+  };
+});
 
 function layer(
   code: string,
@@ -40,7 +52,7 @@ const CATALOG = buildCatalog([
 ]);
 
 /** active 模拟外壳切到别的 Tab、让给另一边；attach 时挂到 body 上，焦点才能移动 */
-function mountLegend({ attach = false } = {}) {
+function mountLegend({ attach = false, catalog: initialCatalog = CATALOG } = {}) {
   let owner: ResourceLayers | undefined;
   let symbolsOwner: ResourceSymbols | undefined;
   const active = ref(true);
@@ -51,7 +63,7 @@ function mountLegend({ attach = false } = {}) {
   const editingCodes: (string | null)[] = [];
   const Page = defineComponent(() => {
     const map = provideMap({ groups: ['resources'], camera: CAMERA });
-    const catalog = shallowRef(CATALOG);
+    const catalog = shallowRef(initialCatalog);
     const symbols = useResourceSymbols({ catalog });
     const layers = useResourceLayers(map, { catalog, tileBase: 'http://localhost/tiles/', symbols });
     owner = layers;
@@ -858,5 +870,138 @@ describe('ResourceLegend', () => {
     await nextTick();
     expect(wrapper.find('[data-symbol-editor]').exists()).toBe(false);
     expect(editingCodes.at(-1)).toBeNull();
+  });
+});
+
+// 资源下面叠加项的名称（按按钮的悬浮提示取）
+const overlayRows = (wrapper: VueWrapper, code: string) =>
+  wrapper.findAll(`[data-legend="${code}"] [data-overlay] button`).map(item => item.attributes('title'));
+
+describe('ResourceLegend 的叠加项', () => {
+  const OVERLAID = buildCatalog([
+    {
+      code: null,
+      name: '测试',
+      children: [
+        layer('test_parcel', '地块', 'Polygon'),
+        layer('csxhjctb_xxa', '学校面', 'Polygon', [2025]),
+        layer('test_point', '测试点', 'Point')
+      ]
+    }
+  ]);
+
+  it('资源行下面列出叠加项：统一符号也有；按类别配色时接在子图例后面，收起时一起收起', async () => {
+    const { wrapper, owner } = mountLegend({ catalog: OVERLAID });
+    owner.add(['test_parcel', 'csxhjctb_xxa']);
+    await nextTick();
+
+    expect(overlayRows(wrapper, 'test_parcel')).toStrictEqual(['空置']);
+    expect(overlayRows(wrapper, 'csxhjctb_xxa')).toStrictEqual(['小学']);
+    const school = wrapper.get('[data-legend="csxhjctb_xxa"]');
+    const lists = school.findAll('ul').map(list => (list.find('[data-overlay]').exists() ? 'overlays' : 'values'));
+    expect(lists).toStrictEqual(['values', 'overlays']);
+    // 符号按几何画：透明的面、白色衬底上的虚线、中间的徽标
+    const swatch = wrapper.get('[data-legend="test_parcel"] [data-overlay] [data-swatch="fill"]');
+    expect(swatch.find('[data-casing]').exists()).toBe(true);
+    expect(swatch.find('[data-badge="circle"]').exists()).toBe(true);
+
+    await summaryButton(wrapper, 'csxhjctb_xxa').trigger('click');
+    expect(overlayRows(wrapper, 'csxhjctb_xxa')).toStrictEqual([]);
+    expect(overlayRows(wrapper, 'test_parcel')).toStrictEqual(['空置']);
+  });
+
+  it('点叠加项进样式设置，焦点给这一项的浅灰框：描边方式、描边色、描边宽度、徽标色，最后是恢复这一项的默认', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true, catalog: OVERLAID });
+    owner.add(['test_parcel']);
+    await nextTick();
+
+    await button(wrapper, '编辑空置样式').trigger('click');
+    const block = wrapper.get('[data-overlay-settings="vacant"]');
+    expect(document.activeElement).toBe(block.element);
+    expect(block.attributes('tabindex')).toBe('-1');
+    const names = block.findAll('span').filter(item => /^(描边|徽标)/.test(item.text())).map(item => item.text());
+    expect(names).toStrictEqual(['描边方式', '描边色', '描边宽度', '徽标色']);
+    expect(block.text()).toContain('空置');
+    const resetOverlay = () => block.findAll('button').find(item => item.text() === '恢复空置的默认');
+    expect(resetOverlay()?.attributes('disabled')).toBeDefined();
+
+    symbols.setSymbol({ code: 'test_parcel', overlay: 'vacant', part: 'outline' }, { outlineDash: 'solid' });
+    await nextTick();
+    expect(resetOverlay()?.attributes('disabled')).toBeUndefined();
+    // 统一符号有叠加项时也有"恢复整个图层默认"
+    expect(button(wrapper, '恢复地块整个图层的默认符号').attributes('disabled')).toBeUndefined();
+    await resetOverlay()?.trigger('click');
+    expect(symbols.overrides.value.has('test_parcel')).toBe(false);
+
+    // 从行尾进的样式设置焦点照旧在标题行
+    await back(wrapper);
+    await button(wrapper, '地块的样式设置').trigger('click');
+    expect(document.activeElement).toBe(wrapper.get('[data-settings-heading]').element);
+  });
+
+  it('点的叠加项一行是改过颜色的圆点；浅灰框里只有填充色一行，改了以后恢复这一项的默认可用', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true, catalog: OVERLAID });
+    owner.add(['test_point']);
+    await nextTick();
+
+    expect(overlayRows(wrapper, 'test_point')).toStrictEqual(['停用', '重点']);
+    expect(wrapper.find('[data-legend="test_point"] [data-overlay] [data-swatch="circle"]').exists()).toBe(true);
+
+    await button(wrapper, '编辑停用样式').trigger('click');
+    const block = wrapper.get('[data-overlay-settings="greyed"]');
+    expect(document.activeElement).toBe(block.element);
+    const parts = block.findAll('[data-symbol-part]').map(item => item.attributes('data-symbol-part'));
+    expect(parts).toStrictEqual(['tint']);
+    const names = block.findAll('span').filter(item => /^(描边|徽标|填充|形状|大小)/.test(item.text()));
+    expect(names.map(item => item.text())).toStrictEqual(['填充色']);
+    const resetOverlay = () => block.findAll('button').find(item => item.text() === '恢复停用的默认');
+    expect(resetOverlay()?.attributes('disabled')).toBeDefined();
+
+    symbols.setSymbol({ code: 'test_point', overlay: 'greyed', part: 'tint' }, { fillColor: '#000000' });
+    await nextTick();
+    expect(resetOverlay()?.attributes('disabled')).toBeUndefined();
+    await resetOverlay()?.trigger('click');
+    expect(symbols.overrides.value.has('test_point')).toBe(false);
+  });
+
+  it('点的小标一行是小标本身；浅灰框里只有一行"小标色"，面的徽标仍叫"徽标色"', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true, catalog: OVERLAID });
+    owner.add(['test_point', 'test_parcel']);
+    await nextTick();
+
+    const starred = wrapper.get('[data-legend="test_point"] [data-overlay="starred"]');
+    expect(starred.get('[data-swatch="circle"] [data-piece]').attributes('fill')).toBe('#F2A900');
+
+    await button(wrapper, '编辑重点样式').trigger('click');
+    const block = wrapper.get('[data-overlay-settings="starred"]');
+    const parts = block.findAll('[data-symbol-part]').map(item => item.attributes('data-symbol-part'));
+    expect(parts).toStrictEqual(['badge']);
+    const names = block.findAll('span').filter(item => /^(描边|徽标|填充|形状|大小|小标)/.test(item.text()));
+    expect(names.map(item => item.text())).toStrictEqual(['小标色']);
+
+    symbols.setSymbol({ code: 'test_point', overlay: 'starred', part: 'badge' }, { fillColor: '#000000' });
+    await nextTick();
+    expect(symbols.overrides.value.get('test_point')).toStrictEqual({
+      overlays: { starred: { badge: { fillColor: 'rgba(0, 0, 0, 1)' } } }
+    });
+
+    await back(wrapper);
+    await button(wrapper, '编辑空置样式').trigger('click');
+    const parcel = wrapper.get('[data-overlay-settings="vacant"]');
+    expect(parcel.findAll('span').some(item => item.text() === '徽标色')).toBe(true);
+    expect(parcel.findAll('span').some(item => item.text() === '小标色')).toBe(false);
+  });
+
+  it('过滤把命中的取值都滤掉时叠加项淡显、写明已过滤，仍能点进设置', async () => {
+    const { wrapper, owner } = mountLegend({ catalog: OVERLAID });
+    owner.add(['csxhjctb_xxa']);
+    owner.setFilter('csxhjctb_xxa', { type: ['幼儿园'] });
+    await nextTick();
+
+    const overlay = wrapper.get('[data-overlay="primary"] button');
+    expect(overlay.attributes('data-excluded')).toBe('true');
+    expect(overlay.attributes('title')).toBe('小学（已过滤）');
+    await overlay.trigger('click');
+    expect(wrapper.find('[data-overlay-settings="primary"]').exists()).toBe(true);
   });
 });

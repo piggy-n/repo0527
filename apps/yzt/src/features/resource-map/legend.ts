@@ -1,8 +1,8 @@
 import { Color } from '@maplibre/maplibre-gl-style-spec';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
-import { type ClassItem, classItems, legacyItem, OTHER_ITEM } from './classification';
+import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { type FeatureFilter, NO_FILTER } from './feature-filter';
-import { CLASS_FIELD } from './filter-fields';
+import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { LANDUSE_GROUPS, LANDUSE_LEGACY_NAME_COLORS, LANDUSE_MEANINGS, type LanduseClass } from './landuse';
 import { isDrawn, type ResourceLayersState } from './resource-layers';
 import {
@@ -11,10 +11,30 @@ import {
   type SymbolMode,
   type SymbolOverrideOf
 } from './resource-symbols';
-import { classSymbol, type ResourceStyle, resourceStyle, symbolModeOf, uniformSymbol } from './style-registry';
+import {
+  activeTheme,
+  classSymbol,
+  listedClassItems,
+  overlaySymbol,
+  type ResourceStyle,
+  resourceStyle,
+  symbolModeOf,
+  type ThemeChoice,
+  themeChoices,
+  themed,
+  themeStyle,
+  uniformSymbol
+} from './style-registry';
 import type { FillPattern } from './fill-patterns';
 import type { PointShape } from './point-shapes';
 import { isFillPattern, LINE_DASHES, type LineDash, type ResourceSymbol, sizePixels } from './symbols';
+import {
+  OVERLAY_CASING_COLOR,
+  overlayCasing,
+  type ValueOverlay,
+  valueOverlaysOf,
+  type ValueOverlaysOf
+} from './value-overlays';
 
 // 图例的推导（ADR 0043）：输入是显示状态、样式登记表和符号覆盖，不读地图；
 // 预览取自分组推导用的同一份符号（uniformSymbol、classSymbol，ADR 0044 第 4 节）
@@ -33,6 +53,10 @@ export type LegendSwatch =
       readonly outlineWidth: number;
       readonly outlineDash: readonly number[] | null;
       readonly pattern?: { readonly name: FillPattern; readonly color: string };
+      /** 描边下面的衬底颜色，比描边宽 2 像素（叠加项） */
+      readonly casing?: string;
+      /** 中间的徽标（叠加项） */
+      readonly badge?: LegendBadge;
     }
   | {
       readonly geometry: 'line';
@@ -50,6 +74,13 @@ export type LegendSwatch =
       readonly strokeWidth: number;
     };
 
+/** 面的预览中间的徽标：形状、填充和描边，大小由画的组件按预览框定；徽标上的字预览里放不下，不画 */
+export interface LegendBadge {
+  readonly shape: PointShape;
+  readonly fill: string;
+  readonly stroke: string;
+  readonly strokeWidth: number;
+}
 
 // 无填充的面：预览里填充透明
 const TRANSPARENT = 'rgba(0, 0, 0, 0)';
@@ -86,60 +117,84 @@ export interface LegendValue {
 }
 
 /**
+ * 资源下面的一个叠加项（value-overlays.ts）：面的预览是透明的面、叠加的描边和中间的徽标，点的是改过颜色的点或小标。
+ * excluded 是过滤把命中的取值都滤掉了：照样列出、淡显，同类别
+ */
+export interface LegendOverlay {
+  readonly id: string;
+  readonly label: string;
+  readonly swatch: LegendSwatch;
+  readonly excluded: boolean;
+}
+
+/** 三种条目都有的：叠加项只在资源登记了、画得出来时才有 */
+interface OverlaidEntry {
+  readonly overlays?: readonly LegendOverlay[];
+}
+
+/** 按属性配色的条目都有的：专题只在资源登记了时才有 */
+interface ClassifiedEntry extends OverlaidEntry {
+  readonly code: string;
+  readonly name: string;
+  readonly year: number;
+  readonly mode: SymbolMode;
+  readonly swatch: LegendSwatch;
+  /** 摘要：代表取值的预览，按几何画（ADR 0159） */
+  readonly summary: readonly LegendSwatch[];
+  /** 能切换的专题，基本专题在前；没登记专题的资源没有 */
+  readonly themes?: readonly ThemeChoice[];
+  /** 当前专题，类别按它列出；基本专题时没有 */
+  readonly theme?: string;
+}
+
+/**
  * 图例的一条：统一符号；按取值配色；地类（按编码或按名称配色，内容是完整的地类图例）。
- * 按属性配色的条目带样式方式，swatch 是统一样式的预览；按分类过滤时列出全部类别、标出过滤掉的，摘要只用画的（ADR 0173）
+ * 按属性配色的条目带样式方式，swatch 是统一样式的预览，类别按当前专题；按分类过滤时列出全部类别、标出过滤掉的，
+ * 摘要只用画的（ADR 0173）
  */
 export type LegendEntry =
-  | {
+  | (OverlaidEntry & {
       readonly kind: 'symbol';
       readonly code: string;
       readonly name: string;
       readonly year: number;
       readonly swatch: LegendSwatch;
-    }
-  | {
+    })
+  | (ClassifiedEntry & {
       readonly kind: 'values';
-      readonly code: string;
-      readonly name: string;
-      readonly year: number;
-      readonly mode: SymbolMode;
-      readonly swatch: LegendSwatch;
-      /** 摘要：代表取值的预览，按几何画（ADR 0159） */
-      readonly summary: readonly LegendSwatch[];
       readonly values: readonly LegendValue[];
-    }
-  | {
+    })
+  | (ClassifiedEntry & {
       readonly kind: 'landuse';
-      readonly code: string;
-      readonly name: string;
-      readonly year: number;
-      readonly mode: SymbolMode;
-      readonly swatch: LegendSwatch;
-      /** 摘要：代表取值的预览，按几何画（ADR 0159） */
-      readonly summary: readonly LegendSwatch[];
       readonly match: 'code' | 'name';
       /** 各取值的预览，按取值的键 */
       readonly swatches: ReadonlyMap<string, LegendSwatch>;
       /** 按分类过滤掉的取值的键：照样列出、淡显 */
       readonly excluded: ReadonlySet<string>;
-    };
+    });
 
 const dashOf = (dash: LineDash): readonly number[] | null => LINE_DASHES[dash].dasharray;
+
+type FillSwatch = Extract<LegendSwatch, { geometry: 'fill' }>;
+
+function fillSwatchOf(symbol: Extract<ResourceSymbol, { geometry: 'fill' }>): FillSwatch {
+  const fill = symbol.fillStyle === 'none' ? TRANSPARENT : symbol.fillColor;
+  const { fillStyle, patternColor } = symbol;
+  const pattern = isFillPattern(fillStyle) ? { pattern: { name: fillStyle, color: patternColor } } : {};
+  return {
+    geometry: 'fill',
+    fill,
+    outline: symbol.outlineColor,
+    outlineWidth: sizePixels('outline', symbol.outlineWidth),
+    outlineDash: dashOf(symbol.outlineDash),
+    ...pattern
+  };
+}
 
 /** 符号的预览：线宽、点的半径按参考级别（线 14 级、点 12 级）的像素，面的描边按它自己的像素；预览框放不下的由画的组件限制 */
 export function swatchOf(symbol: ResourceSymbol): LegendSwatch {
   if (symbol.geometry === 'fill') {
-    const fill = symbol.fillStyle === 'none' ? TRANSPARENT : symbol.fillColor;
-    const { fillStyle, patternColor } = symbol;
-    const pattern = isFillPattern(fillStyle) ? { pattern: { name: fillStyle, color: patternColor } } : {};
-    return {
-      geometry: 'fill',
-      fill,
-      outline: symbol.outlineColor,
-      outlineWidth: sizePixels('outline', symbol.outlineWidth),
-      outlineDash: dashOf(symbol.outlineDash),
-      ...pattern
-    };
+    return fillSwatchOf(symbol);
   }
   if (symbol.geometry === 'line') {
     const width = sizePixels('line', symbol.width);
@@ -182,25 +237,143 @@ export function fillOpacityOf(entry: LegendEntry): number {
 }
 
 /**
+ * 和专题的类别对应的过滤字段：基本专题是分类字段；别的专题是同一属性的单值登记字段（取值的键就是属性的取值），
+ * 没有时为 null。图例按它淡显过滤掉的类别，过滤浮层按它给取值画符号；过滤的字段不随专题变
+ */
+export function themeFieldOf(code: string, theme: string | undefined): string | null {
+  if (theme === undefined) {
+    return CLASS_FIELD;
+  }
+  const rule = themeStyle(resourceStyle(code), theme)?.color;
+  if (rule?.kind !== 'values') {
+    return null;
+  }
+  // 多值字段按"包含"过滤，和配色的整值匹配对不上
+  const field = registeredFieldOf(code, rule.property);
+  return field && field.separator === undefined ? field.property : null;
+}
+
+// 不画描边时的框：透明，徽标照样画在中间
+const NO_FRAME: FillSwatch = {
+  geometry: 'fill',
+  fill: TRANSPARENT,
+  outline: TRANSPARENT,
+  outlineWidth: 0,
+  outlineDash: null
+};
+
+/** 叠加项的预览：透明的面、叠加的描边（登记了衬底时下面衬白色），中间是徽标（不写字）；不画的部分没有 */
+export function overlaySwatch(
+  outline: ResourceSymbol | null,
+  badge: ResourceSymbol | null,
+  cased: boolean = true
+): LegendSwatch {
+  const frame = outline?.geometry === 'fill' ? fillSwatchOf(outline) : NO_FRAME;
+  const casing = cased && frame.outlineWidth > 0 ? { casing: OVERLAY_CASING_COLOR } : {};
+  const mark =
+    badge?.geometry === 'circle'
+      ? {
+          badge: {
+            shape: badge.shape,
+            fill: badge.fillColor,
+            stroke: badge.strokeColor,
+            strokeWidth: badge.strokeWidth
+          }
+        }
+      : {};
+  return { ...frame, ...casing, ...mark };
+}
+
+/** 点的叠加项的预览：改色的是改过颜色的点（M 档的圆），只有小标的是小标本身；都不画时为 null */
+export function pointOverlaySwatch(tint: ResourceSymbol | null, badge: ResourceSymbol | null): LegendSwatch | null {
+  const symbol = tint ?? badge;
+  return symbol && swatchOf(symbol);
+}
+
+/**
+ * 叠加项的属性对应的过滤字段：经资源能过滤的字段找，登记的字段按属性名，分类字段按基本专题配色规则的属性；
+ * 都对不上时为 null（过滤看不出命中的要素还画不画，不淡显）
+ */
+export function overlayFieldOf(code: string, property: string): string | null {
+  const rule = resourceStyle(code).color;
+  const classProperty = rule?.kind === 'values' ? rule.property : null;
+  const field = filterFieldsOf(code).find(({ id }) =>
+    id === CLASS_FIELD ? classProperty === property : registeredFieldOf(code, id)?.property === property
+  );
+  return field?.id ?? null;
+}
+
+// 过滤把叠加项命中的取值都滤掉了：这个字段有条件，命中的取值一个都没勾。多值字段的取值不互斥，勾了别的取值的要素也可能命中，
+// 一个都没勾时才算
+function overlayExcluded(code: string, overlay: ValueOverlay, filter: FeatureFilter): boolean {
+  const field = overlayFieldOf(code, overlay.property);
+  const kept = field === null ? undefined : filter[field];
+  if (kept === undefined) {
+    return false;
+  }
+  if (field !== null && registeredFieldOf(code, field)?.separator !== undefined) {
+    return kept.length === 0;
+  }
+  return !overlay.values.some(value => kept.includes(value));
+}
+
+/** 资源下面的叠加项（value-overlays.ts）：只有画得出来的：面是描边、徽标，点是改色、小标；线没有。和样式方式、专题无关 */
+export function legendOverlays(
+  resource: Resource,
+  override: ResourceSymbolOverride | undefined,
+  filter: FeatureFilter = NO_FILTER,
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
+): LegendOverlay[] {
+  const style = resourceStyle(resource.code);
+  return overlaysOf(resource.code).flatMap(overlay => {
+    const outline = overlaySymbol(resource, overlay, 'outline', override, style);
+    const badge = overlaySymbol(resource, overlay, 'badge', override, style);
+    const tint = overlaySymbol(resource, overlay, 'tint', override, style);
+    // 点：改过颜色的点，只有小标时是小标；面：透明的面、描边和中间的徽标（线三个部分都是 null）
+    let swatch: LegendSwatch | null = null;
+    if (resource.geometry === 'circle') {
+      swatch = pointOverlaySwatch(tint, badge);
+    } else if (outline || badge) {
+      swatch = overlaySwatch(outline, badge, overlayCasing(overlay));
+    }
+    if (!swatch) {
+      return [];
+    }
+    const { id, label } = overlay;
+    const excluded = overlayExcluded(resource.code, overlay, filter);
+    return [{ id, label, swatch, excluded }];
+  });
+}
+
+/**
  * 一个资源的图例条目，不管是否画在地图上（当前图层的行、浮层用）；年份只用来显示（ADR 0052 第 3 节），条目的身份、名称和符号仍按 code。
- * 按分类过滤时列出全部类别、标出过滤掉的（图例里淡显），摘要只用画在地图上的（ADR 0173）
+ * 类别按当前专题；按分类过滤时列出全部类别、标出过滤掉的（图例里淡显），摘要只用画在地图上的（ADR 0173）。
+ * 登记了叠加项的资源带上叠加项（三种条目都可能有）
  */
 export function legendEntry(
   resource: Resource,
   year: number,
-  override: ResourceSymbolOverride | undefined,
-  filter: FeatureFilter = NO_FILTER
+  baseOverride: ResourceSymbolOverride | undefined,
+  filter: FeatureFilter = NO_FILTER,
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): LegendEntry {
   const { code, name } = resource;
-  const style = resourceStyle(code);
+  const baseStyle = resourceStyle(code);
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   const swatch = swatchOf(uniformSymbol(resource, override, style));
+  const overlays = legendOverlays(resource, baseOverride, filter, overlaysOf);
+  const overlaid = overlays.length > 0 ? { overlays } : {};
   if (!rule) {
-    return { kind: 'symbol', code, name, year, swatch };
+    return { kind: 'symbol', code, name, year, swatch, ...overlaid };
   }
   const mode = symbolModeOf(style, override);
-  const kept = filter[CLASS_FIELD];
-  const items = classItems(rule);
+  const theme = activeTheme(baseStyle, baseOverride);
+  const choices = themeChoices(baseStyle);
+  const themes = choices.length > 0 ? { themes: choices, ...(theme === undefined ? {} : { theme }) } : {};
+  const field = themeFieldOf(code, theme);
+  const kept = field === null ? undefined : filter[field];
+  const items = listedClassItems(style, rule);
   const isKept = (item: ClassItem) => kept === undefined || kept.includes(item.key);
   const values = items.map(item => ({
     key: item.key,
@@ -215,16 +388,18 @@ export function legendEntry(
   if (rule.kind === 'landuse-code' || rule.kind === 'landuse-name') {
     const match = rule.kind === 'landuse-code' ? 'code' : 'name';
     const excluded = new Set(values.filter(value => value.excluded).map(value => value.key));
-    return { kind: 'landuse', code, name, year, mode, swatch, summary, match, swatches, excluded };
+    const common = { code, name, year, mode, swatch, summary, ...themes, ...overlaid };
+    return { kind: 'landuse', ...common, match, swatches, excluded };
   }
-  return { kind: 'values', code, name, year, mode, swatch, summary, values };
+  return { kind: 'values', code, name, year, mode, swatch, summary, ...themes, ...overlaid, values };
 }
 
 /** 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节） */
 export function legendEntries(
   state: ResourceLayersState,
   invalid: ReadonlyMap<string, unknown>,
-  overrideOf: SymbolOverrideOf = noSymbolOverride
+  overrideOf: SymbolOverrideOf = noSymbolOverride,
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): LegendEntry[] {
   return state.order.flatMap(code => {
     const resource = state.catalog?.resources.get(code);
@@ -232,7 +407,7 @@ export function legendEntries(
     if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
       return [];
     }
-    return [legendEntry(resource, display.year, overrideOf(code), display.filter)];
+    return [legendEntry(resource, display.year, overrideOf(code), display.filter, overlaysOf)];
   });
 }
 

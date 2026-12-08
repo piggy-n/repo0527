@@ -278,7 +278,7 @@ interface RegistryModule {
   readonly resourceStyle: (code: string) => {
     readonly minzoom?: number;
     readonly color?:
-      | { readonly kind: 'values' | 'ordered'; readonly property: string }
+      | { readonly kind: 'values' | 'ordered' | 'ranges'; readonly property: string }
       | { readonly kind: 'landuse-code' | 'landuse-name' };
   };
 }
@@ -298,7 +298,7 @@ describe('和样式登记表一致', () => {
     const { resourceStyle } = await loadRegistry();
     const fieldOf = (code: string) => {
       const rule = resourceStyle(code).color;
-      if (rule?.kind === 'values' || rule?.kind === 'ordered') {
+      if (rule?.kind === 'values' || rule?.kind === 'ordered' || rule?.kind === 'ranges') {
         return rule.property;
       }
       return rule?.kind === 'landuse-code' ? 'dlbm' : rule?.kind === 'landuse-name' ? 'dlmc' : undefined;

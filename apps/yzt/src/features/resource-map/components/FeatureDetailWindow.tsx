@@ -4,6 +4,8 @@ import { MxPanel } from '@mx/ui';
 import { ElButton } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import type { FeaturePick } from '../composables/useFeaturePick';
+import type { RelatedSummary } from '../composables/useRelatedSummary';
+import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import { FeatureDetailPanel } from './FeatureDetailPanel';
 import styles from './FeatureDetailWindow.module.scss';
 
@@ -13,7 +15,11 @@ export const FeatureDetailWindow = defineComponent({
   props: {
     pick: { type: Object as PropType<FeaturePick>, required: true },
     visible: { type: Boolean, default: true },
-    collapsed: { type: Boolean, default: false }
+    collapsed: { type: Boolean, default: false },
+    /** 详情字段的登记，按 code；不传时用登记表，开发页的样例传自己的 */
+    specOf: { type: Function as PropType<DetailSpecOf>, default: detailSpecOf },
+    /** 挂接的汇总，交给面板 */
+    related: { type: Object as PropType<RelatedSummary | null>, default: null }
   },
   emits: {
     close: () => true,
@@ -45,7 +51,7 @@ export const FeatureDetailWindow = defineComponent({
             ],
             default: () => [
               <div class={styles.content} style={props.collapsed ? { display: 'none' } : undefined}>
-                <FeatureDetailPanel pick={props.pick} />
+                <FeatureDetailPanel pick={props.pick} specOf={props.specOf} related={props.related} />
               </div>
             ]
           }}

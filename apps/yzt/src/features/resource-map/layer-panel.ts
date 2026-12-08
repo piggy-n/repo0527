@@ -28,7 +28,7 @@ export const GEOMETRY_ICONS: Readonly<Record<ResourceGeometry, IconName>> = {
 };
 
 /**
- * 资源目录的节点，按目录的顺序：目录顺序固定，和叠放顺序无关（ADR 0157，取代 ADR 0118）；没有资源的分类不显示。
+ * 资源目录的节点，按目录的顺序：目录顺序固定，和叠放顺序无关（ADR 0157，取代 ADR 0118）；没有资源的分类也显示。
  * 有关键字时（不区分大小写）只留名称命中的资源和它的路径，分类名称命中时留下它的全部资源
  */
 export function resourceCatalogNodes(state: ResourceLayersState, keyword = ''): CatalogNode[] {
@@ -55,7 +55,8 @@ export function resourceCatalogNodes(state: ResourceLayersState, keyword = ''): 
       const icon = GEOMETRY_ICONS[resource.geometry];
       return [{ kind: 'leaf', key: resourceKey(child.code), label: resource.name, icon, added }];
     });
-    return children.length > 0
+    // 空分类也显示；有关键字时没有命中的子节点、自己也没命中的分类不留
+    return children.length > 0 || keep
       ? { kind: 'branch', key: `${CATEGORY_PREFIX}${category.id}`, label: category.name, children }
       : null;
   };

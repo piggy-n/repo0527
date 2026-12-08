@@ -109,6 +109,7 @@ describe('资源写入的会话边界', () => {
           name: '标识码',
           fieldType: 'Long',
           enabled: true,
+          important: false,
           dictionaryId: null,
           dictionaryName: null,
           control: 'INPUT'
@@ -120,6 +121,61 @@ describe('资源写入的会话边界', () => {
       expect(queryClient.getQueryData<api.ResourceFieldConfig[]>(resourceManagementKeys.config('layer-1'))).toEqual(
         cached
       );
+    } finally {
+      wrapper.unmount();
+      queryClient.clear();
+    }
+  });
+
+  it('字段启停成功时在途的旧配置晚到：不把改动冲回去', async () => {
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    const session = useSessionStore();
+    const token = createTestJwtExpiringAt(Date.now() + 3600000);
+    session.start({ token, user: { loginName: 'first', role: Role.admin } });
+    const queryClient = new QueryClient();
+    const field: api.ResourceFieldConfig = {
+      attrId: 'attr-1',
+      code: 'BSM',
+      name: '标识码',
+      fieldType: 'Long',
+      enabled: true,
+      important: false,
+      dictionaryId: null,
+      dictionaryName: null,
+      control: 'INPUT'
+    };
+    const key = resourceManagementKeys.config('layer-1');
+    queryClient.setQueryData(key, [field]);
+    // 写入以前发出的重读：读到的是写入以前的配置，等用例放行才返回
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const stale = queryClient
+      .query({
+        queryKey: key,
+        queryFn: async () => {
+          await gate;
+          return [field];
+        }
+      })
+      .catch(() => undefined);
+    vi.spyOn(api, 'setResourceFieldStatus').mockResolvedValue(undefined);
+    let submit!: () => Promise<unknown>;
+    const wrapper = mount(
+      defineComponent(() => {
+        const fieldStatus = useFieldStatusMutation();
+        submit = () => fieldStatus.mutateAsync({ layerId: 'layer-1', attrId: 'attr-1', enabled: false, token });
+        return () => null;
+      }),
+      { global: { plugins: [pinia, [VueQueryPlugin, { queryClient }]] } }
+    );
+    try {
+      await submit();
+      release();
+      await stale;
+      expect(queryClient.getQueryData<api.ResourceFieldConfig[]>(key)?.[0]?.enabled).toBe(false);
     } finally {
       wrapper.unmount();
       queryClient.clear();

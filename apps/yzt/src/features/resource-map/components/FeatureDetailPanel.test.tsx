@@ -7,10 +7,34 @@ import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
 import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
+import { required } from '@/shared/testing/required';
+import type { DetailSpec, DetailSpecOf } from '../detail-fields';
 import { NO_FILTER } from '../feature-filter';
 import type { PickCandidate, PickResource } from '../feature-query';
 import type { CandidateList, FeatureDetailStatus, FeaturePick, FeaturePickState } from '../composables/useFeaturePick';
+import type { RelatedSummary } from '../composables/useRelatedSummary';
+import type { RelatedStatus } from '../related';
 import { FeatureDetailPanel } from './FeatureDetailPanel';
+import styles from './FeatureDetailPanel.module.scss';
+import { FeatureDetailWindow } from './FeatureDetailWindow';
+
+// 测试用的详情登记，不依赖真实资源的登记：标题取空间类型，分类取利用状态，三个必显字段（一个是面积），隐藏 cc
+const PARCEL_SPEC = vi.hoisted(
+  (): DetailSpec => ({
+    title: ['kind'],
+    category: ['status'],
+    fields: [
+      { field: 'kind', label: '空间类型', always: true },
+      { field: 'status', label: '利用状态', always: true },
+      { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
+    ],
+    hidden: ['cc']
+  })
+);
+vi.mock('../detail-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('../detail-fields')>();
+  return { ...actual, detailSpecOf: (code: string) => (code === 'test_parcel' ? PARCEL_SPEC : actual.detailSpecOf(code)) };
+});
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 
@@ -20,7 +44,8 @@ const tree: ResourceTreeCategory[] = [
     name: '测试',
     children: [
       { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] },
-      { code: 'szy_kt', name: '坑塘', geoType: 'Polygon', yearList: [2025] }
+      { code: 'szy_kt', name: '坑塘', geoType: 'Polygon', yearList: [2025] },
+      { code: 'test_parcel', name: '产业地块', geoType: 'Polygon', yearList: [2026] }
     ]
   }
 ];
@@ -36,6 +61,7 @@ function targetOf(code: string, year: number): PickResource {
 
 const DLTB = targetOf('bgdc_dltb', 2022);
 const SZY = targetOf('szy_kt', 2025);
+const PARCEL = targetOf('test_parcel', 2026);
 
 function candidate(target: PickResource, index: number, properties: Record<string, unknown>): PickCandidate {
   const guid = String(index).repeat(32);
@@ -61,6 +87,7 @@ function fakePick(initial: FeaturePickState, initialDetail: FeatureDetailStatus 
     detail: computed(() => detail.value),
     tools: { [FEATURE_PICK_TOOL]: { persistent: true } },
     choose: vi.fn<FeaturePick['choose']>(),
+    open: vi.fn<FeaturePick['open']>(),
     back: vi.fn<FeaturePick['back']>(),
     loadMore: vi.fn<FeaturePick['loadMore']>(),
     retry: vi.fn<FeaturePick['retry']>(),
@@ -73,14 +100,42 @@ function fakePick(initial: FeaturePickState, initialDetail: FeatureDetailStatus 
   return { pick, state, detail };
 }
 
-/** 页面创建地图，渲染面板（面板登记为悬浮元素，要在 provideMap 下面） */
-function mountPanel(pick: FeaturePick) {
+/** 页面创建地图，渲染面板（面板登记为悬浮元素，要在 provideMap 下面）；不传登记时用默认的登记表 */
+function mountPanel(pick: FeaturePick, specOf?: DetailSpecOf, related?: RelatedSummary) {
   const Page = defineComponent(() => {
     provideMap({ groups: ['selection'], camera: CAMERA });
-    return () => <FeatureDetailPanel pick={pick} />;
+    return () => <FeatureDetailPanel pick={pick} specOf={specOf} related={related} />;
   });
   return mount(Page);
 }
+
+/** 只记调用的挂接汇总：状态由测试设置 */
+function fakeRelated(initial: RelatedStatus | null) {
+  const status = shallowRef(initial);
+  const related: RelatedSummary = { status, retry: vi.fn<RelatedSummary['retry']>() };
+  return { related, status };
+}
+
+// 传入的登记：产业地块换成标题取名称、运行状态是停用时有警示条的登记（同一个资源，和 PARCEL_SPEC 分得开）
+const SITE_SPEC: DetailSpec = {
+  title: ['name'],
+  category: [],
+  fields: [
+    { field: 'name', label: '名称', always: true },
+    { field: 'state', label: '运行状态', always: true }
+  ],
+  alert: { field: 'state', values: ['停用'] }
+};
+const siteSpecOf: DetailSpecOf = code => (code === 'test_parcel' ? SITE_SPEC : null);
+
+// 面板里从上到下的几块：标题、提示条（按语气）、字段表
+const blocks = (wrapper: VueWrapper) =>
+  [...wrapper.get('[data-feature-detail-panel]').element.children].map(child => {
+    if (child.classList.contains(styles.heading)) {
+      return 'heading';
+    }
+    return child.getAttribute('data-notice') ?? child.tagName.toLowerCase();
+  });
 
 function button(wrapper: VueWrapper, text: string) {
   const found = wrapper.findAll('button').find(item => item.text() === text);
@@ -118,6 +173,9 @@ const candidateRows = (wrapper: VueWrapper) =>
 const titleOf = (wrapper: VueWrapper) => wrapper.get('h3').text();
 
 const notice = (wrapper: VueWrapper, tone: string) => wrapper.find(`[data-notice="${tone}"]`);
+
+// 还在加载的值（挂接的汇总）
+const pendingCells = (wrapper: VueWrapper) => wrapper.findAll('dd[data-pending]');
 
 describe('FeatureDetailPanel', () => {
   it('候选列表：标题是资源名，下面是年份和个数；每行是序号、名称和分类，没有名称的写"未命名"；点一行选中它', async () => {
@@ -183,7 +241,7 @@ describe('FeatureDetailPanel', () => {
     expect(wrapper.get('[aria-label="定位到要素"]').attributes('disabled')).toBeDefined();
 
     const properties = { guid: FIRST.guid, bsm: '3201', dlmc: '旱地' };
-    detail.value = { kind: 'ready', detail: { properties, geometry: POINT } };
+    detail.value = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
     await nextTick();
     expect(titleOf(wrapper)).toBe('旱地');
     expect(rows(wrapper)).toStrictEqual([
@@ -194,21 +252,14 @@ describe('FeatureDetailPanel', () => {
     expect(pick.locate).toHaveBeenCalledOnce();
   });
 
-  it('没有值的字段收在最后、默认不显示，点"显示"后列出，值是灰色的"-"；字段名表里没有的显示字段编码', async () => {
+  it('没有值的字段不收起，照返回的顺序列出，值是灰色的"-"；字段名表里没有的显示字段编码', () => {
     const properties = { guid: FIRST.guid, BSM: '3201', ngrade: '7', ZLDWMC: '', name: '-9999', tbmj: -9999 };
     const { pick } = fakePick(
       { kind: 'detail', candidate: FIRST, back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
     );
     const wrapper = mountPanel(pick);
 
-    expect(rows(wrapper)).toStrictEqual([
-      ['标识码', '3201'],
-      ['ngrade', '7']
-    ]);
-    expect(wrapper.text()).toContain('另有 3 个字段没有值');
-
-    await button(wrapper, '显示').trigger('click');
     expect(rows(wrapper)).toStrictEqual([
       ['标识码', '3201'],
       ['ngrade', '7'],
@@ -218,22 +269,73 @@ describe('FeatureDetailPanel', () => {
     ]);
     const dims = wrapper.findAll('dd').map(item => item.attributes('data-empty') !== undefined);
     expect(dims).toStrictEqual([false, false, true, true, true]);
-
-    await button(wrapper, '收起没有值的字段').trigger('click');
-    expect(rows(wrapper)).toHaveLength(2);
+    expect(wrapper.text()).not.toContain('没有值');
+    expect(wrapper.findAll('button').some(item => item.text() === '显示')).toBe(false);
   });
 
-  it('字段都没有值时写明，没有"另有"', () => {
-    const properties = { guid: FIRST.guid, bz: '', name: -9999 };
-    const { pick } = fakePick(
+  it('有重要字段时默认只列重要字段，"显示全部"切换全部和只显示重要字段，换了要素仍显示全部；没有重要字段时没有按钮', async () => {
+    const properties = { dlmc: '旱地', bsm: '3201', tbmj: 12 };
+    const fields = [
+      { code: 'dlmc', name: '地类', important: true },
+      { code: 'bsm', name: null, important: false },
+      { code: 'tbmj', name: null, important: true }
+    ];
+    const { pick, detail } = fakePick(
       { kind: 'detail', candidate: FIRST, back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
     );
     const wrapper = mountPanel(pick);
+    expect(rows(wrapper)).toStrictEqual([
+      ['地类', '旱地'],
+      ['图斑面积', '12']
+    ]);
 
-    expect(rows(wrapper)).toStrictEqual([]);
-    expect(wrapper.text()).toContain('2 个字段都没有值');
-    expect(wrapper.text()).not.toContain('另有');
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper)).toStrictEqual([
+      ['地类', '旱地'],
+      ['标识码', '3201'],
+      ['图斑面积', '12']
+    ]);
+
+    detail.value = { kind: 'ready', detail: { properties: { ...properties, dlmc: '水田' }, fields, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    await button(wrapper, '只显示重要字段').trigger('click');
+    expect(rows(wrapper)).toHaveLength(2);
+
+    const plain = fields.map(({ code, name }) => ({ code, name, important: false }));
+    detail.value = { kind: 'ready', detail: { properties, fields: plain, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    expect(wrapper.findAll('button').some(item => ['显示全部', '只显示重要字段'].includes(item.text()))).toBe(false);
+  });
+
+  it('显示全部以后换到没有重要字段的要素：登记为隐藏的不列；字段全是重要字段时没有按钮', async () => {
+    const properties = { dlmc: '旱地', bsm: '3201', secret: 'x' };
+    const fields = [
+      { code: 'dlmc', name: '地类', important: true },
+      { code: 'bsm', name: null, important: false },
+      { code: 'secret', name: null, important: false }
+    ];
+    const spec: DetailSpec = { title: [], category: [], fields: [], hidden: ['secret'] };
+    const { pick, detail } = fakePick(
+      { kind: 'detail', candidate: FIRST, back: null },
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick, () => spec);
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper).map(([label]) => label)).toContain('secret');
+
+    const plain = fields.map(({ code, name }) => ({ code, name, important: false }));
+    detail.value = { kind: 'ready', detail: { properties, fields: plain, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper).map(([label]) => label)).not.toContain('secret');
+
+    const important = fields.map(({ code, name }) => ({ code, name, important: true }));
+    detail.value = { kind: 'ready', detail: { properties, fields: important, geometry: POINT } };
+    await nextTick();
+    expect(rows(wrapper)).toHaveLength(3);
+    expect(wrapper.findAll('button').some(item => ['显示全部', '只显示重要字段'].includes(item.text()))).toBe(false);
   });
 
   it('从列表进入的详情可以返回列表', async () => {
@@ -283,7 +385,7 @@ describe('FeatureDetailPanel', () => {
     await vi.waitFor(() => expect(document.body.textContent).toContain(tip));
 
     // 能查详情的资源没有这个图标
-    const ready: FeatureDetailStatus = { kind: 'ready', detail: { properties: FIRST.properties, geometry: POINT } };
+    const ready: FeatureDetailStatus = { kind: 'ready', detail: { properties: FIRST.properties, fields: [], geometry: POINT } };
     const { pick } = fakePick({ kind: 'detail', candidate: FIRST, back: null }, ready);
     expect(mountPanel(pick).find('[data-detail-hint]').exists()).toBe(false);
   });
@@ -293,6 +395,60 @@ describe('FeatureDetailPanel', () => {
     const { pick } = fakePick({ kind: 'detail', candidate: plain, back: null }, { kind: 'loading' });
 
     expect(titleOf(mountPanel(pick))).toBe('地类图斑');
+  });
+
+  it('登记了详情字段的资源：候选每行的名称、分类用登记的字段', async () => {
+    const list: CandidateList = {
+      id: 3,
+      mode: 'pick',
+      target: PARCEL,
+      candidates: [
+        candidate(PARCEL, 5, { name: '不用的名称', kind: '工业空间', status: '空置' }),
+        candidate(PARCEL, 6, { kind: '', status: '在用' })
+      ],
+      pages: null
+    };
+    const wrapper = mountPanel(fakePick({ kind: 'candidates', list, more: { kind: 'idle' } }).pick);
+    await nextTick();
+
+    expect(candidateRows(wrapper)).toStrictEqual([
+      ['1', '工业空间', '空置'],
+      ['2', '未命名', '在用']
+    ]);
+  });
+
+  it('登记了详情字段的资源：标题和字段按登记；没有值的列出灰色的"-"；面积两行', () => {
+    const properties = {
+      guid: '7'.repeat(32),
+      cc: '1001',
+      farea: '12085.0',
+      bsm: '3201',
+      kind: '工业空间',
+      status: '-9999',
+      ifcon: '-9999'
+    };
+    const parcel = candidate(PARCEL, 7, properties);
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: parcel, back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick);
+
+    expect(titleOf(wrapper)).toBe('工业空间');
+    const fields = wrapper.findAll('dl > div');
+    expect(fields.map(row => row.get('dt').text())).toStrictEqual(['空间类型', '利用状态', '占地面积', '标识码', 'ifcon']);
+    const status = required(fields[1], '利用状态的行').get('dd');
+    expect([status.text(), status.attributes('data-empty')]).toStrictEqual(['-', 'true']);
+    expect(rows(wrapper).at(-1)).toStrictEqual(['ifcon', '-']);
+
+    // 面积：值一行，下面灰色的换算一行；数字不从中间断开
+    const area = required(fields[2], '占地面积的行').get('dd');
+    const lines = [...area.element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
+    expect(lines.map(node => node.textContent)).toStrictEqual(['12,085 平方米', '1.21 公顷 · 18.13 亩']);
+    expect(area.get('span').classes()).toContain(styles.secondary);
+    expect(area.classes()).toContain(styles.measured);
+    // 别的值没有第二行
+    expect(wrapper.findAll(`.${styles.secondary}`)).toHaveLength(1);
   });
 
   it('框选的列表：标题注明框选；渲染要素的写"地图上已画出的"，后端的写总数并提示低级别看不到高亮', async () => {
@@ -400,5 +556,204 @@ describe('FeatureDetailPanel', () => {
 
     await vi.advanceTimersByTimeAsync(300);
     expect(wrapper.text()).toContain('正在识别');
+  });
+
+  it('登记了警示条的资源：取值命中时标题下面一条警告"叫法：原值"，在字段前面；没命中时没有', async () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', state: '停用' };
+    const { pick, detail } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const wrapper = mountPanel(pick, siteSpecOf);
+
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+    expect(notice(wrapper, 'warning').attributes('role')).toBeUndefined();
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'warning', 'dl']);
+
+    detail.value = { kind: 'ready', detail: { properties: { ...properties, state: '在用' }, fields: [], geometry: POINT } };
+    await nextTick();
+    expect(notice(wrapper, 'warning').exists()).toBe(false);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl']);
+  });
+
+  it('警示条：详情到了以前按候选的属性，到了按完整的属性；详情失败时仍在，错误在它下面', async () => {
+    const using = candidate(PARCEL, 8, { guid: '8'.repeat(32), name: '东区泵站', state: '在用' });
+    const { pick, detail } = fakePick({ kind: 'detail', candidate: using, back: null }, { kind: 'loading' });
+    const wrapper = mountPanel(pick, siteSpecOf);
+    expect(notice(wrapper, 'warning').exists()).toBe(false);
+
+    const properties = { ...using.properties, state: '停用' };
+    detail.value = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
+    await nextTick();
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+
+    const stopped = candidate(PARCEL, 9, { guid: '9'.repeat(32), name: '西区泵站', state: '停用' });
+    const error = new Error('系统异常');
+    const failed = fakePick({ kind: 'detail', candidate: stopped, back: null }, { kind: 'failed', error });
+    expect(blocks(mountPanel(failed.pick, siteSpecOf))).toStrictEqual(['heading', 'warning', 'error']);
+  });
+
+  it('传入的登记代替登记表：同一个要素，不传时按登记表，传了按传入的', () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
+    const status: FeatureDetailStatus = { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
+    const state: FeaturePickState = { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null };
+
+    const registered = mountPanel(fakePick(state, status).pick);
+    expect(titleOf(registered)).toBe('工业空间');
+    expect(notice(registered, 'warning').exists()).toBe(false);
+
+    const passed = mountPanel(fakePick(state, status).pick, siteSpecOf);
+    expect(titleOf(passed)).toBe('东区泵站');
+  });
+
+  it('详情窗口把传入的登记交给面板', () => {
+    const properties = { guid: '8'.repeat(32), name: '东区泵站', kind: '工业空间', state: '停用' };
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 8, properties), back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const Page = defineComponent(() => {
+      provideMap({ groups: ['selection'], camera: CAMERA });
+      return () => <FeatureDetailWindow pick={pick} specOf={siteSpecOf} />;
+    });
+    const wrapper = mount(Page);
+
+    expect(titleOf(wrapper)).toBe('东区泵站');
+    expect(notice(wrapper, 'warning').exists()).toBe(true);
+    expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
+  });
+});
+
+describe('FeatureDetailPanel：挂接的汇总', () => {
+  // 产业地块的登记加上挂接：子要素的数量、子要素占地之和占地块占地面积的比例，接在占地面积后面
+  const LINKED_SPEC: DetailSpec = {
+    ...PARCEL_SPEC,
+    related: {
+      code: 'test_child',
+      key: 'parent_guid',
+      after: 'farea',
+      rows: [
+        { kind: 'count', label: '子要素数量', unit: '个' },
+        { kind: 'ratio', label: '占地比例', field: 'size', of: 'farea', digits: 1 }
+      ]
+    }
+  };
+  const linkedSpecOf: DetailSpecOf = code => (code === 'test_parcel' ? LINKED_SPEC : null);
+  const properties = { guid: '7'.repeat(32), kind: '工业空间', status: '在用', farea: '1000' };
+  const records = [120, 80].map((size, index) => ({
+    guid: String(index).repeat(32),
+    parent_guid: '7'.repeat(32),
+    size
+  }));
+  const READY: RelatedStatus = { kind: 'ready', name: '子要素', records };
+
+  function mountLinked(status: RelatedStatus | null) {
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const fake = fakeRelated(status);
+    return { ...fake, wrapper: mountPanel(pick, linkedSpecOf, fake.related) };
+  }
+
+  it('到了：几行紧跟在登记的字段后面，写条数和比例', () => {
+    const { wrapper } = mountLinked(READY);
+
+    expect(rows(wrapper)).toStrictEqual([
+      ['空间类型', '工业空间'],
+      ['利用状态', '在用'],
+      ['占地面积', '1,000 平方米0.1 公顷 · 1.5 亩'],
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl']);
+  });
+
+  it('加载中：值的位置先空着，超过 300 毫秒才转圈，不写"-"；到了换成值', async () => {
+    vi.useFakeTimers();
+    const { wrapper, status } = mountLinked({ kind: 'loading', name: '子要素' });
+
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', ''],
+      ['占地比例', '']
+    ]);
+    expect(pendingCells(wrapper)).toHaveLength(2);
+    expect(wrapper.findAll('dd .is-loading')).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(300);
+    expect(pendingCells(wrapper).map(cell => cell.findAll('.is-loading').length)).toStrictEqual([1, 1]);
+    expect(pendingCells(wrapper)[0]?.get('.is-loading').attributes('aria-label')).toBe('正在加载');
+
+    status.value = READY;
+    await nextTick();
+    expect(pendingCells(wrapper)).toHaveLength(0);
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
+  });
+
+  it('失败：几行的值写灰色的"-"，字段下面一条出错的提示写挂接资源的名称和原因，可以重试', async () => {
+    const { wrapper, related } = mountLinked({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+
+    expect(rows(wrapper).slice(3)).toStrictEqual([
+      ['子要素数量', '-'],
+      ['占地比例', '-']
+    ]);
+    expect(wrapper.findAll('dd[data-empty]')).toHaveLength(2);
+    expect(blocks(wrapper)).toStrictEqual(['heading', 'dl', 'error']);
+    expect(notice(wrapper, 'error').text()).toBe('子要素加载失败：系统异常重试');
+
+    await button(wrapper, '重试').trigger('click');
+    expect(related.retry).toHaveBeenCalledOnce();
+  });
+
+  it('失败、只列重要字段而 after 字段不在其中时，几行不出，也没有提示；显示全部时才有', async () => {
+    const fields = Object.keys(properties).map(code => ({ code, name: null, important: code === 'kind' }));
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, fields, geometry: POINT } }
+    );
+    const failed = fakeRelated({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+    const wrapper = mountPanel(pick, linkedSpecOf, failed.related);
+
+    expect(rows(wrapper).map(([label]) => label)).toStrictEqual(['空间类型']);
+    expect(notice(wrapper, 'error').exists()).toBe(false);
+
+    await button(wrapper, '显示全部').trigger('click');
+    expect(rows(wrapper).map(([label]) => label)).toContain('子要素数量');
+    expect(notice(wrapper, 'error').text()).toBe('子要素加载失败：系统异常重试');
+  });
+
+  it('没有状态（挂接的资源不在目录里）或没登记挂接时不出这几行，也没有提示', () => {
+    expect(rows(mountLinked(null).wrapper).map(([label]) => label)).toStrictEqual(['空间类型', '利用状态', '占地面积']);
+
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const failed = fakeRelated({ kind: 'failed', name: '子要素', error: new Error('系统异常') });
+    const plain = mountPanel(pick, undefined, failed.related);
+    expect(rows(plain).map(([label]) => label)).toStrictEqual(['空间类型', '利用状态', '占地面积']);
+    expect(notice(plain, 'error').exists()).toBe(false);
+  });
+
+  it('详情窗口把挂接的汇总交给面板', () => {
+    const { pick } = fakePick(
+      { kind: 'detail', candidate: candidate(PARCEL, 7, properties), back: null },
+      { kind: 'ready', detail: { properties, fields: [], geometry: POINT } }
+    );
+    const { related } = fakeRelated(READY);
+    const Page = defineComponent(() => {
+      provideMap({ groups: ['selection'], camera: CAMERA });
+      return () => <FeatureDetailWindow pick={pick} specOf={linkedSpecOf} related={related} />;
+    });
+
+    expect(rows(mount(Page)).slice(3)).toStrictEqual([
+      ['子要素数量', '2 个'],
+      ['占地比例', '20%']
+    ]);
   });
 });

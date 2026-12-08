@@ -15,14 +15,14 @@ export interface DictionaryItemFormModel {
   remark: string;
 }
 
-// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID、原 pdm 与是否有子项
+// 新增时记上级 ID（后端 pdm，null 是一级，也用于展开收起的行）；修改时记字典项 ID 与原 pdm
 type FormTarget =
-  | { kind: 'add'; dictionaryId: string; parentId: string | null; parentCode: string | null }
-  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null; hasChildren: boolean };
+  | { kind: 'add'; dictionaryId: string; parentId: string | null }
+  | { kind: 'edit'; dictionaryId: string; itemId: string; parentId: string | null };
 
 // 新增时排序默认排在同级的最后
-function nextSort(list: readonly DictionaryItem[], parentCode: string | null): number {
-  const siblings = list.filter(item => item.parentCode === parentCode);
+function nextSort(list: readonly DictionaryItem[], parentId: string | null): number {
+  const siblings = list.filter(item => item.parentId === parentId);
   return siblings.reduce((max, item) => Math.max(max, item.sort), 0) + 1;
 }
 
@@ -55,25 +55,22 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
   /** 添加子项时上级的路径（含上级自己），如"耕地 / 水浇地"；其余情况是空字符串 */
   const parentPath = computed(() => {
     const current = target.value;
-    if (current?.kind !== 'add' || current.parentCode === null) {
+    if (current?.kind !== 'add' || current.parentId === null) {
       return '';
     }
-    const byCode = new Map((toValue(items) ?? []).map(item => [item.code, item]));
+    const byId = new Map((toValue(items) ?? []).map(item => [item.id, item]));
     const visited = new Set<string>();
     const names: string[] = [];
     for (
-      let item = byCode.get(current.parentCode);
+      let item = byId.get(current.parentId);
       item && !visited.has(item.id);
-      item = item.parentCode ? byCode.get(item.parentCode) : undefined
+      item = item.parentId ? byId.get(item.parentId) : undefined
     ) {
       visited.add(item.id);
       names.unshift(item.name);
     }
     return names.join(' / ');
   });
-
-  /** 修改有子项的字典项时锁定代码：后端不级联更新子项 pdm，修改父代码会导致子项从列表消失 */
-  const codeLocked = computed(() => target.value?.kind === 'edit' && target.value.hasChildren);
 
   /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
   function openAdd(dictionaryId: string, parent: DictionaryItem | null = null) {
@@ -87,17 +84,17 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
         return;
       }
     }
-    const parentCode = parent?.code ?? null;
-    target.value = { kind: 'add', dictionaryId, parentId: parent?.id ?? null, parentCode };
+    const parentId = parent?.id ?? null;
+    target.value = { kind: 'add', dictionaryId, parentId };
     error.value = '';
-    Object.assign(form, { name: '', code: '', sort: nextSort(list, parentCode), remark: '' });
+    Object.assign(form, { name: '', code: '', sort: nextSort(list, parentId), remark: '' });
   }
 
-  function openEdit(dictionaryId: string, item: DictionaryItem, hasChildren = false) {
+  function openEdit(dictionaryId: string, item: DictionaryItem) {
     if (disposed || pending.value) {
       return;
     }
-    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode, hasChildren };
+    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentId: item.parentId };
     error.value = '';
     Object.assign(form, { name: item.name, code: item.code, sort: item.sort, remark: item.remark });
   }
@@ -125,10 +122,10 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     const payload = {
       categoryId: current.dictionaryId,
       mc: form.name.trim(),
-      dm: form.code.trim(),
+      dm: form.code.trim() || null,
       xh: form.sort,
       bz: form.remark.trim(),
-      pdm: current.parentCode
+      pdm: current.parentId
     };
     const token = sessionGuard.capture();
     pending.value = true;
@@ -160,7 +157,6 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     target: readonly(target),
     form,
     parentPath,
-    codeLocked,
     pending: readonly(pending),
     error: readonly(error),
     openAdd,

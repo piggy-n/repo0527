@@ -134,16 +134,16 @@ describe('Excel 导入业务', () => {
     let renames = 0;
     let releaseRename: (() => void) | undefined;
     server.use(
-      mock.put('/backend/resource-management/layer/edit-struct', async () => {
+      mock.post('/backend/resource-management/layer/edit/field', async () => {
         renames++;
         await new Promise<void>(resolve => {
           releaseRename = resolve;
           releases.add(resolve);
         });
-        return HttpResponse.json({ code: 200, data: null });
+        return HttpResponse.json({ success: true, code: 200, data: null, msg: '操作成功' });
       })
     );
-    const renamed = owner.renameField('BSM', '标识码');
+    const renamed = owner.renameField('attr-1', '标识码');
     await vi.waitFor(() => expect(releaseRename).toBeDefined());
     await expectBlocked(importer.upload(file()));
     required(releaseRename, '改名的提交')();
@@ -157,7 +157,7 @@ describe('Excel 导入业务', () => {
     expect(owner.allowLeave()).toBe(false);
     expect(await owner.toggleEnabled('attr-1')).toBeNull();
     expect(owner.rows.value[0]?.enabled).toBe(true);
-    expect(await owner.renameField('TBMC', '别的名称')).toBeNull();
+    expect(await owner.renameField('attr-2', '别的名称')).toBeNull();
     expect(renames).toBe(1);
     owner.open({ ...row, id: 'other' });
     expect(owner.target.value?.id).toBe(row.id);

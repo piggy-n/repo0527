@@ -1,8 +1,7 @@
-import { type Query, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { type Query, type QueryClient, skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type MaybeRefOrGetter, toValue } from 'vue';
 import { useSessionGuard } from '@/shared/auth/session-guard';
 import type { TransferProgress } from '@/shared/http/client';
-import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary,
   changeResourceDirectory,
@@ -18,7 +17,6 @@ import {
   fetchResourceYears,
   fetchTransferTree,
   importResourceExcel,
-  type ResourceAttribute,
   type ResourceDetail,
   type ResourceDirectoryChange,
   type ResourceExcelImport,
@@ -26,12 +24,13 @@ import {
   type ResourcePage,
   type ResourcePageParams,
   renameResource,
-  saveResourceStruct,
   sortDirectoryResources,
+  setResourceFieldImportant,
   setResourceFieldStatus,
   setResourceStatus,
   type TransferDirectory,
-  transferResources
+  transferResources,
+  updateResourceFieldName
 } from './api';
 import { arrange } from './resource-order';
 
@@ -176,7 +175,7 @@ export function useDirectoryResourcesQuery(id: MaybeRefOrGetter<string | null>) 
   }));
 }
 
-/** 别处查到的资源条数（删除前的检查）写进行尾用的缓存，行尾马上跟着变，不留着一个点了就报错的按钮 */
+/** 别处查到的资源条数（删除前的检查）写进目录设置用的缓存，删除按钮马上跟着变，不留着一个点了就报错的按钮 */
 export function useResourceCountCache() {
   const queryClient = useQueryClient();
   return (id: string, count: number) => {
@@ -224,56 +223,56 @@ interface StatusSubmission {
   token: string | undefined;
 }
 
+/**
+ * 单字段写入成功后原地改查询配置的缓存；在途的重读（如关联字典后的重拉）是写入以前发出的，晚到会把改动冲回去：
+ * 先取消它、改缓存，再重新读一次。取消的等待期间换了会话就不写
+ */
+async function patchFieldConfig(
+  queryClient: QueryClient,
+  layerId: string,
+  attrId: string,
+  patch: Partial<ResourceFieldConfig>,
+  isCurrent: () => boolean
+) {
+  const queryKey = resourceManagementKeys.config(layerId);
+  const fetching = queryClient.isFetching({ queryKey }) > 0;
+  if (fetching) {
+    await queryClient.cancelQueries({ queryKey });
+    if (!isCurrent()) {
+      return;
+    }
+  }
+  queryClient.setQueryData<ResourceFieldConfig[]>(queryKey, fields =>
+    fields?.map(field => (field.attrId === attrId ? { ...field, ...patch } : field))
+  );
+  if (fetching) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 interface FieldNameSubmission {
-  id: string;
-  /** 这次改的字段名称，按字段代码；null 是清空 */
-  names: Readonly<Record<string, string | null>>;
+  layerId: string;
+  attrId: string;
+  /** 清空时为 null，发送时转为空串 */
+  name: string | null;
   token: string | undefined;
 }
 
-// 换掉一个属性的名称，其余字段（含没识别的扩展字段）原样带回
-function withName(attribute: ResourceAttribute, name: string | null): ResourceAttribute {
-  return { ...attribute, name };
-}
-
-/**
- * 改字段名称：后端只有整表接口，每次提交前重新读取最新详情再整表提交、只换这几个字段的名称
- * （避免导入后缓存过时覆盖新增属性）；找不到待改代码时报错不静默提交。
- * 成功后先把提交的名称写进缓存（名称不闪回旧的），再在后台刷新详情与查询配置。同一资源一次只发一个，由调用方排队（useQueryConfig）
- */
+/** 修改单个字段名称，不同字段可并发；成功后原地更新查询配置缓存（避免重拉导致行序跳动）并在后台刷新详情 */
 export function useFieldNameMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
   return useMutation({
-    mutationFn: async ({ id, names, token }: FieldNameSubmission) => {
+    mutationFn: ({ attrId, name, token }: FieldNameSubmission) => {
       sessionGuard.assertCurrent(token);
-      const detail = await fetchResourceDetail(id);
-      sessionGuard.assertCurrent(token);
-      const codes = new Set(detail.attributes.map(attribute => attribute.code));
-      const missing = Object.keys(names).find(code => !codes.has(code));
-      if (missing !== undefined) {
-        throw new ApiError({ kind: 'business', message: '属性结构里找不到该字段，请刷新后重试' });
-      }
-      const attributes = detail.attributes.map(attribute =>
-        Object.hasOwn(names, attribute.code) ? withName(attribute, names[attribute.code] ?? null) : attribute
-      );
-      await saveResourceStruct(id, detail.resourceName, attributes);
-      return { detail, attributes };
+      return updateResourceFieldName(attrId, name);
     },
-    onSuccess: ({ detail, attributes }, { id, names, token }) => {
+    onSuccess: async (_data, { layerId, attrId, name, token }) => {
       if (!sessionGuard.isCurrent(token)) {
         return;
       }
-      const detailKey = resourceManagementKeys.detail(id);
-      const configKey = resourceManagementKeys.config(id);
-      queryClient.setQueryData<ResourceDetail>(detailKey, { ...detail, attributes });
-      queryClient.setQueryData<ResourceFieldConfig[]>(configKey, fields =>
-        fields?.map(field =>
-          Object.hasOwn(names, field.code) ? { ...field, name: names[field.code] ?? null } : field
-        )
-      );
-      void queryClient.invalidateQueries({ queryKey: detailKey });
-      void queryClient.invalidateQueries({ queryKey: configKey });
+      void queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(layerId) });
+      await patchFieldConfig(queryClient, layerId, attrId, { name }, () => sessionGuard.isCurrent(token));
     }
   });
 }
@@ -294,14 +293,34 @@ export function useFieldStatusMutation() {
       sessionGuard.assertCurrent(token);
       return setResourceFieldStatus(attrId, enabled);
     },
-    onSuccess: (_data, { layerId, attrId, enabled, token }) => {
-      if (!sessionGuard.isCurrent(token)) {
-        return;
+    onSuccess: async (_data, { layerId, attrId, enabled, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await patchFieldConfig(queryClient, layerId, attrId, { enabled }, () => sessionGuard.isCurrent(token));
       }
-      queryClient.setQueryData<ResourceFieldConfig[]>(
-        resourceManagementKeys.config(layerId),
-        fields => fields?.map(field => (field.attrId === attrId ? { ...field, enabled } : field))
-      );
+    }
+  });
+}
+
+interface FieldImportantSubmission {
+  layerId: string;
+  attrId: string;
+  important: boolean;
+  token: string | undefined;
+}
+
+/** 设为或取消重要字段，不同字段可并发；成功后原地更新该行缓存，同启停 */
+export function useFieldImportantMutation() {
+  const queryClient = useQueryClient();
+  const sessionGuard = useSessionGuard();
+  return useMutation({
+    mutationFn: ({ attrId, important, token }: FieldImportantSubmission) => {
+      sessionGuard.assertCurrent(token);
+      return setResourceFieldImportant(attrId, important);
+    },
+    onSuccess: async (_data, { layerId, attrId, important, token }) => {
+      if (sessionGuard.isCurrent(token)) {
+        await patchFieldConfig(queryClient, layerId, attrId, { important }, () => sessionGuard.isCurrent(token));
+      }
     }
   });
 }

@@ -1,9 +1,12 @@
 import { defineComponent, type PropType, useId, type VNode } from 'vue';
 import { patternPreviewSvg } from '../fill-patterns';
-import type { LegendSwatch } from '../legend';
+import type { LegendBadge, LegendSwatch } from '../legend';
 import {
+  badgeRadiusOf,
+  casingWidthOf,
   type CircleSwatch,
-  dashPixels,
+  dashedBoxSides,
+  fillBox,
   type FillSwatch,
   fittedDashPixels,
   haloWidthOf,
@@ -26,17 +29,34 @@ import styles from './LegendSwatchIcon.module.scss';
 
 export type { SwatchSize } from '../legend-swatch-geometry';
 
-// 线型以线宽为单位（同 MapLibre 的 line-dasharray），换成 SVG 的 stroke-dasharray
-function dasharray(dash: readonly number[] | null, width: number): string | undefined {
-  return dashPixels(dash, width)?.join(' ');
-}
-
 /** 折线一段上的线型，SVG 的写法；规则见 fittedDashPixels */
 export function fittedDash(dash: readonly number[] | null, width: number, length: number): string | undefined {
   return fittedDashPixels(dash, width, length)?.join(' ');
 }
 
 const pointsText = (points: readonly Point[]) => points.map(([x, y]) => `${round(x)},${round(y)}`).join(' ');
+
+type Box = ReturnType<typeof fillBox> & { readonly rx: number };
+
+// 面的描边：实线是圆角矩形；有线型时四条边分开画，每条边的线型按边长缩放、两端是实的，四个角对称（dashedBoxSides）
+function renderOutline(swatch: FillSwatch, box: Box, width: number): VNode {
+  if (!swatch.outlineDash) {
+    return <rect {...box} fill="none" stroke={swatch.outline} stroke-width={round(width)} />;
+  }
+  const { outlineDash } = swatch;
+  const [color, alpha] = splitAlpha(swatch.outline);
+  const sides = dashedBoxSides(box, width).map(([from, to]) => (
+    <polyline
+      points={pointsText([from, to])}
+      fill="none"
+      stroke={color}
+      stroke-width={round(width)}
+      stroke-dasharray={fittedDash(outlineDash, width, Math.hypot(to[0] - from[0], to[1] - from[1]))}
+      data-side
+    />
+  ));
+  return <g opacity={alpha < 1 ? alpha : undefined}>{sides}</g>;
+}
 
 // 一组线：不透明时不设透明度
 function renderGroup(alpha: number, children: VNode[]): VNode {
@@ -114,6 +134,20 @@ function renderPoint(swatch: CircleSwatch, center: Point, radius: number, stroke
     ),
     <path d={d} fill={swatch.fill} fill-rule="evenodd" data-piece />
   ].filter((node): node is VNode => typeof node === 'object');
+}
+
+// 面中间的徽标（叠加项）：形状带描边，不写字（预览框里放不下）
+function renderBadge(badge: LegendBadge, center: Point, radius: number): VNode {
+  const d = shapeSvgPath(badge.shape, center[0], center[1], radius);
+  const stroke = Math.min(badge.strokeWidth, 1);
+  return (
+    <g data-badge={badge.shape}>
+      {stroke > 0 && (
+        <path d={d} fill={badge.stroke} stroke={badge.stroke} stroke-width={stroke * 2} stroke-linejoin="round" />
+      )}
+      <path d={d} fill={badge.fill} fill-rule="evenodd" />
+    </g>
+  );
 }
 
 // 几个点排成三角，两个时斜对角；半径按预览框的高度定，描边最多 1 像素
@@ -225,7 +259,7 @@ function renderPatternDef(id: string, swatch: FillSwatch): VNode | null {
 }
 
 // 无填充的面：填充透明
-const isTransparent = (color: string) => /^rgba\(.*,\s*0\)$/.test(color);
+const isTransparent = (color: string) => splitAlpha(color)[1] === 0;
 
 /**
  * 一个符号（ADR 0159）：面是填充、花纹加描边，线是一条三段的折线，点是带描边的形状。
@@ -241,25 +275,19 @@ export const LegendSwatchIcon = defineComponent({
     // 同一页上有很多预览，花纹的 ID 不能重复
     const patternId = useId();
 
-    const renderFill = (swatch: FillSwatch, width: number, height: number): (VNode | null | false)[] => {
+    const renderFill = (swatch: FillSwatch, width: number, height: number): (VNode | null | false | undefined)[] => {
       const outline = outlineWidthOf(swatch, height);
-      // 描边画在矩形边上，往里收半个线宽才不被裁掉
-      const inset = outline / 2;
-      const box = { x: inset, y: inset, width: width - outline, height: height - outline, rx: 2 };
+      const casing = casingWidthOf(swatch, height);
+      // 描边（有衬底时连衬底）画在矩形边上，往里收半个线宽才不被裁掉；描边和衬底同一条中线，同地图
+      const box = { ...fillBox(swatch, width, height), rx: 2 };
       const pattern = renderPatternDef(patternId, swatch);
       return [
         pattern && <defs>{pattern}</defs>,
         <rect {...box} fill={swatch.fill} data-piece />,
         pattern && <rect {...box} fill={`url(#${patternId})`} />,
-        outline > 0 && (
-          <rect
-            {...box}
-            fill="none"
-            stroke={swatch.outline}
-            stroke-width={round(outline)}
-            stroke-dasharray={dasharray(swatch.outlineDash, outline)}
-          />
-        )
+        casing > 0 && <rect {...box} fill="none" stroke={swatch.casing} stroke-width={round(casing)} data-casing />,
+        outline > 0 && renderOutline(swatch, box, outline),
+        swatch.badge && renderBadge(swatch.badge, [width / 2, height / 2], badgeRadiusOf(height))
       ];
     };
 

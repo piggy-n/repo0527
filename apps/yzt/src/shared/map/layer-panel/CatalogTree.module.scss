@@ -72,7 +72,8 @@
   cursor: pointer;
 }
 
-.searching .branch {
+.searching .branch,
+.childless {
   cursor: default;
 }
 
@@ -105,8 +106,9 @@
   }
 }
 
-// 分类的行尾：悬停、键盘焦点时项数换成整类按钮，点完随即换成相反的操作；准备多选时不换
-.root:not(.modifying) .branch {
+// 分类的行尾：悬停、键盘焦点时项数换成整类按钮，点完随即换成相反的操作；准备多选时不换。
+// 没有项的分类没有整类按钮，一直是项数 0
+.root:not(.modifying) .branch:not(.leafless) {
   &:hover,
   &:focus-visible {
     .action {
@@ -121,7 +123,7 @@
 
 // 触屏没有悬停（用户 2026-11-22）：分类常显整类按钮、不显示项数；项的行尾本来就是复选框
 @media (hover: none) {
-  .branch {
+  .branch:not(.leafless) {
     .action {
       display: inline-flex;
     }

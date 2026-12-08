@@ -6,7 +6,23 @@ import { OTHER_ITEM } from '../classification';
 import { type FeatureFilter as Filter, NO_FILTER, normalizedFilter } from '../feature-filter';
 import { CLASS_FIELD, filterFieldsOf } from '../filter-fields';
 import { EMPTY_RESOURCE_LAYERS, mergeDisplayState, type ResourceLayersState } from '../resource-layers';
+import { RANGE_CODE, STATUS_CODE } from '../test-filter-fields';
 import { FeatureFilter } from './FeatureFilter';
+
+// 测试里登记的过滤字段：test_status 的"状态"分了组、只勾"正常"、兜底叫"没有状态"，test_ranges 的"人数"是数值分档
+// （test-filter-fields.ts），别的资源照登记表
+vi.mock('../filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('../filter-fields')>();
+  const fields = await import('../test-filter-fields');
+  const registered = new Map([
+    [fields.STATUS_CODE, [actual.registeredFilterField(fields.STATUS_FIELD)]],
+    [fields.RANGE_CODE, [actual.rangeFilterField(fields.STAFF_FIELD)]]
+  ]);
+  return {
+    ...actual,
+    filterFieldsOf: (code: string) => registered.get(code) ?? actual.filterFieldsOf(code)
+  };
+});
 
 const CATALOG = buildCatalog([
   {
@@ -14,13 +30,16 @@ const CATALOG = buildCatalog([
     name: '测试',
     children: [
       { code: 'csxhjctb_xxa', name: '学校面层', geoType: 'Polygon', yearList: [2025] },
-      { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] }
+      { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022] },
+      { code: 'csxhjctb_cya', name: '产业面', geoType: 'Polygon', yearList: [2026] },
+      { code: STATUS_CODE, name: '状态点', geoType: 'Point', yearList: [2026] },
+      { code: RANGE_CODE, name: '人数点', geoType: 'Point', yearList: [2026] }
     ]
   }
 ]);
 
-// 拥有者只用到状态和 setFilter：同拥有者，按能过滤的字段整理后写进显示状态
-function setup(code: string, filter: Filter = NO_FILTER) {
+// 拥有者只用到状态和 setFilter：同拥有者，按能过滤的字段整理后写进显示状态；不给条件时是合并目录得出的（新出现的资源的默认条件）
+function setup(code: string, filter?: Filter) {
   const merged = mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG);
   const withFilter = (state: ResourceLayersState, next: Filter): ResourceLayersState => {
     const display = state.displays.get(code);
@@ -30,7 +49,7 @@ function setup(code: string, filter: Filter = NO_FILTER) {
     const normalized = normalizedFilter(filterFieldsOf(code), next);
     return { ...state, displays: new Map([...state.displays, [code, { ...display, filter: normalized }]]) };
   };
-  const state = shallowRef(withFilter(merged, filter));
+  const state = shallowRef(filter ? withFilter(merged, filter) : merged);
   const setFilter = vi.fn<(target: string, next: Filter) => void>((target, next) => {
     expect(target).toBe(code);
     state.value = withFilter(state.value, next);
@@ -109,6 +128,21 @@ describe('FeatureFilter（ADR 0173）', () => {
     expect(wrapper.get<HTMLInputElement>('input[aria-label="搜索办学类型的取值"]').element.value).toBe('');
   });
 
+  it('产业面有 4 个字段；产业类型可以搜索，"仅此项"只留这一个行业', async () => {
+    const { wrapper, filterOf } = setup('csxhjctb_cya');
+    const tabs = () => wrapper.findAll('[data-filter-field]');
+    expect(tabs().map(tab => tab.text())).toStrictEqual(['空间类型', '利用状态', '产业阶段', '产业类型']);
+
+    await tabs()[3]?.trigger('click');
+    await wrapper.get('input[aria-label="搜索产业类型的取值"]').setValue('汽车');
+    expect(wrapper.findAll('[data-filter-value]').map(item => item.attributes('data-filter-value'))).toStrictEqual([
+      '汽车制造业'
+    ]);
+    await value(wrapper, '汽车制造业').get('[data-filter-only]').trigger('click');
+    expect(filterOf()).toStrictEqual({ type: ['汽车制造业'] });
+    expect(tabs()[3]?.text()).toBe('产业类型1');
+  });
+
   it('地类按一级类分组，组能整组勾掉、再整组勾上；地类写编码', async () => {
     const { wrapper, filterOf } = setup('bgdc_dltb');
     const group = wrapper.get('[data-filter-group="耕地"]');
@@ -123,6 +157,48 @@ describe('FeatureFilter（ADR 0173）', () => {
 
     await wrapper.get('[data-filter-group="耕地"]').get('input').setValue(true);
     expect(filterOf()).toBe(NO_FILTER);
+  });
+
+  it('登记了分组的字段：只有一项的组和兜底平铺，兜底用登记的叫法；新出现时只勾默认的，"清空过滤"就是全部显示', async () => {
+    const { wrapper, filterOf } = setup(STATUS_CODE);
+    const rows = () =>
+      wrapper
+        .findAll('[data-filter-value], [data-filter-group]')
+        .map(row => row.attributes('data-filter-group') ?? row.attributes('data-filter-value'));
+    expect(rows()).toStrictEqual(['正常', '异常', '吊销', '注销', OTHER_ITEM]);
+    expect(value(wrapper, OTHER_ITEM).text()).toContain('没有状态');
+    expect(wrapper.get('[data-filter-group="异常"]').text()).toContain('0/2');
+    expect(['正常', '吊销', '注销', OTHER_ITEM].map(key => checked(wrapper, key))).toStrictEqual([
+      true,
+      false,
+      false,
+      false
+    ]);
+    expect(allBox(wrapper).text()).toContain('1/4');
+
+    await clearButton(wrapper)?.trigger('click');
+    expect(filterOf()).toBe(NO_FILTER);
+    expect(['正常', '吊销', '注销', OTHER_ITEM].map(key => checked(wrapper, key))).toStrictEqual([true, true, true, true]);
+  });
+
+  it('数值分档的字段：各档平铺、最后是"没有值"，没有搜索；"仅此项"只留这一档', async () => {
+    const { wrapper, filterOf } = setup(RANGE_CODE);
+    expect(wrapper.findAll('[data-filter-value]').map(row => row.attributes('data-filter-value'))).toStrictEqual([
+      '0-10',
+      '10-50',
+      '50-100',
+      '100-',
+      OTHER_ITEM
+    ]);
+    expect(wrapper.find('[data-filter-group]').exists()).toBe(false);
+    expect(value(wrapper, OTHER_ITEM).text()).toContain('没有值');
+    expect(value(wrapper, '10-50').text()).toContain('10～49');
+    expect(wrapper.find('input[aria-label="搜索人数的取值"]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('按人数');
+    expect(allBox(wrapper).text()).toContain('5/5');
+
+    await value(wrapper, '10-50').get('[data-filter-only]').trigger('click');
+    expect(filterOf()).toStrictEqual({ staff: ['10-50'] });
   });
 
   it('只有字段、取值和"清空过滤"：不写图例怎么跟，底部不写条件（用户 2026-11-24）；一项都没勾时"全选"写 0 项', () => {

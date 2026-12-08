@@ -69,13 +69,15 @@ export function findCatalogNode(nodes: readonly CatalogNode[], key: string): Cat
 
 /**
  * 默认展开的分类：含有已加入的项的分类，进入页面时当前地图里的资源在目录里看得见；
- * 一项也没有加入时展开全部（ADR 0094）
+ * 一项也没有加入时展开全部（ADR 0094）；空分类没有可展开的，不算
  */
 export function expandedByDefault(nodes: readonly CatalogNode[]): Set<string> {
   const anyAdded = nodes.some(node => leavesOf(node).some(leaf => leaf.added));
   const walk = (list: readonly CatalogNode[]): string[] =>
     list.flatMap(node =>
-      node.kind === 'branch' && (!anyAdded || leavesOf(node).some(leaf => leaf.added))
+      node.kind === 'branch' &&
+      node.children.length > 0 &&
+      (!anyAdded || leavesOf(node).some(leaf => leaf.added))
         ? [node.key, ...walk(node.children)]
         : []
     );

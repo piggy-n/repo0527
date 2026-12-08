@@ -50,12 +50,12 @@
 | POST | `/resource-management/layer/config/update-status` | 表单正文 `attrId`、`status: 'true' \| 'false'` | 字段启停；后端按 `@RequestParam` 读取（2026-12-03 实测） |
 | POST | `/resource-management/layer/config/bind-dict` | query `{ attrId, dict }`（取消关联传空串） | 关联或取消关联字典；后端自动更新 control 与 dictName（2026-12-03 实测） |
 | GET | `/resource-management/layer/attribute` | query `{ id }` | data 为属性数组；旧页导入成功后刷新 |
-| PUT | `/resource-management/layer/edit-struct` | query `{ id, resourceName }` + JSON 属性数组 body | 整表保存分类和字段名称；2026-11-30 查看改成只读后不再调用，2026-12-02 起查询配置改字段名称用（分类原样带回），见文末"查询配置改成行内即时操作" |
+| POST | `/resource-management/layer/edit/field` | form-data `attrId`、`name`（可为空串） | 查询配置单字段改名；2026-12-08 取代原整表 `PUT /resource-management/layer/edit-struct` |
 | POST | `/resource-management/layer/status` | query `{ id, status: 'true' \| 'false' }`，无业务 body | 启停；成功 data 形状待确认 |
 | POST | `/resource-management/menu/add` | JSON `{ name, code: name, parentId, public: false, sort, children: [] }`；顶层的 parentId 是 null，sort 取同级最大值加 1 | 新增目录（任意层级），只返回 true、不返回 ID；成功后刷新目录 |
 | POST | `/resource-management/menu/edit` | JSON `{ id, name }` | 只改名称，带上 parentId、sort 也被忽略；名称没变也报"菜单名称重复"（2026-11-29 实测） |
 | POST | `/resource-management/menu/delete` | query `{ id }`，无业务 body | 只删这一个节点，有下级时下级成了看不见的孤儿（名称仍占着）；成功后刷新目录及选择状态 |
-| GET | `/resource-management/select/tree` | query `{ id }`：目标资源节点的 ID，必填 | 调入资源的可选树：去掉了目标（目标有下级时连同下级），目录有 `children`、没有 ID；资源是图层，`{ code, name, resource, geoType, yearList }`，没有 children（2026-11-30 实测） |
+| GET | `/resource-management/select/tree` | query `{ id }`：目标资源节点的 ID，必填 | 调入资源的可选树：去掉了目标（目标有下级时连同下级），目录有 `children`；资源是图层，`{ code, name, resource, geoType, yearList }`，没有 children，2026-12-08 起新增顶层「未分类」（`id/code: "unknown"`），其下资源的 `resource` 为 `null` |
 | POST | `/resource-management/select/resource` | 表单正文 `id`（目标资源节点的 ID）、`codes`（资源的 code，英文逗号连接） | 调入资源；后端按请求参数读取（空正文报"请求参数缺失:id"）；真实提交未验证 |
 | POST | `/resource-management/layer/create-attribute-by-excel` | multipart：`file`，有年份时附加字符串 `year`；**没有 id、resourceName 或 layerCode** | 返回 data 的格式、导入影响范围待确认；成功后刷新相关查询 |
 
@@ -628,17 +628,31 @@ pnpm test:smoke
 
 查询配置切换为后端持久化接口，移除 `useQueryConfigStore`，详见 [dictionary.md](dictionary.md)"接口对接（2026-12-03）"：
 
-- 字段读取改走 `GET /resource-management/layer/config?id=`，行内改名每次提交前重新读取最新 `layer/struct` 并校验待改字段代码存在后再整表提交（避免导入后用过期缓存覆盖属性或静默提交），成功后同步更新并失效 `detail` 与 `config` 缓存；Excel 导入成功后同步失效 `configs` 缓存
+- 字段读取改走 `GET /resource-management/layer/config?id=`；2026-12-08 起行内改名改走单字段接口 `POST /resource-management/layer/edit/field`（form-data `attrId`、`name`，清空传空串），按 `attrId` 防重复、不同字段可并发，成功后原地更新 `config` 缓存并后台失效 `detail` 缓存，不再读取整表 `layer/struct` 或调用 `PUT layer/edit-struct`；Excel 导入成功后同步失效 `configs` 缓存
 - 启用状态改走 `POST /resource-management/layer/config/update-status`（`URLSearchParams` 表单正文），按 `attrId` 并发隔离、防重复；2026-12-04 起成功后改为原地更新 `config` 缓存中该行的 `enabled`（不整表重拉，避免后端 `/layer/config` 缺少固定排序导致行跳动，问题已记入 `docs/backlog.md`）；关联与解除关联改走 `POST /resource-management/layer/config/bind-dict`（query 参数，取消关联 `dict=''`）
 - 控件类型列按用户确认改为只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），所有已关联字典的字段均可在弹窗点击"解除关联"；弹窗打开时才按需加载字典树与字典项预览
 - 2026-12-03 实测探查：`layer/config`、`update-status`、`bind-dict` 均已验证读写和恢复；部分资源（如 2025 拆除未尽区）在 `layer/config` 与 `layer/struct` 均返回 500"系统异常"，已记入 `docs/backlog.md`
 
 ## 目录树与来源返回调整（2026-12-03）
 
-- **来源返回与状态保留**：从查询配置点「配置字典项」跳转至系统管理的字典项管理时，通过 `useResourceReturnStore` 暂存当前目录选中、筛选草稿与条件、分页（页码、每页条数、总数）及查询配置目标；字典项管理标题右侧展示「返回查询配置」按钮，点击后回到原资源的查询配置并保留全部列表上下文（无论目录缓存热或冷均不重置筛选和页码），未点击返回而切走页面或换会话时自动清理来源
+- **来源返回与状态保留**（2026-12-08 随"配置字典项"一起去掉，见下面"重要字段"一节）：从查询配置点「配置字典项」跳转至系统管理的字典项管理时，通过 `useResourceReturnStore` 暂存当前目录选中、筛选草稿与条件、分页（页码、每页条数、总数）及查询配置目标；字典项管理标题右侧展示「返回查询配置」按钮，点击后回到原资源的查询配置并保留全部列表上下文（无论目录缓存热或冷均不重置筛选和页码），未点击返回而切走页面或换会话时自动清理来源
 - **目录判重改为仅同级判重**：因目录已按 ID 唯一关联，`useDirectoryEditor` 仅在同一父级下判重，允许跨级与父子重名；新增节点后按目标父级与提交前已有 ID 集合（`findAddedDirectory`）定位并选中新节点
 - **目录树节点图标精简**：`ResourceDirectoryPanel` 仅对末级资源节点（`isResourceNode`）统一显示 `resource-default` 图标，有下级的目录节点不显示前置图标；移除不再使用的 `directory-icons.ts`
 - **调入资源支持父级全选**：`ResourceTransferDialog` 移除 `checkStrictly` 与 `is-check-hidden`，所有含资源的父级目录均显示复选框，支持一键全选/取消全选下属全部资源节点并自动联动半选态（存在搜索筛选词时仅切换当前可见匹配的资源，不会连带勾选被隐藏项）；提交时仍仅收集并发送选中的叶资源 `codes`，不含目录 key
+
+## 重要字段，去掉"配置字典项"（2026-12-08）
+
+需求：查询配置的表格加"重要字段"开关（同"启用状态"），去掉最右边的"操作"列（"配置字典项"）和跳到字典项管理、再返回的逻辑；点选详情先显示重要字段、可以"显示全部"，没勾重要字段时显示全部，没有值的字段不再收起。
+
+- 重要字段：`layer/config` 返回 `enableImportant`（`'true'`、`'false'`，没设置过的是 null，2026-12-08 在 180 上实测），按 `'true'` 算重要；开关调 `POST /resource-management/layer/config/important-status`（form-data `attrId`、`status`），按 `attrId` 防重复、不同字段可并发，和启用状态的开关分开记，成功后原地更新 `config` 缓存（`useFieldImportantMutation`）；失败提示"「名称」重要字段修改失败：原因"。写接口没有在真实后端上提交过（往返验证被拦下，没改 180 的数据）
+- 去掉：查询配置的"操作"列、`configureDictionary` 事件、`useResourceReturnStore`、字典项管理的"返回查询配置"、`useResourceList` 的快照恢复、`useQueryConfig` 的初始目标
+- 点选详情（现状底图）：没有值的字段不再收起，按原来的顺序列出灰色的"-"（`featureRows` 只给一组）
+- 点选详情的重要字段（同日第二轮，后端定了详情用 `GET /api/query/attr/byId?layerCode=<资源编码>_<年份>&id=<guid>`）：
+  - 接口按属性结构描述表列出字段（`code`、`name`、`value`、`important`），重要字段在前，没有信封，查不到是空数组；不看"启用状态"（地类图斑全没启用照样全列）；绑了字典的值已换成名称（地类编码给"城镇住宅用地"），不含 guid、region_code 和几何，表里有、数据里没有的字段不给。没配名称的是"-"，有的资源（企业点、产业空间面层）给字段编码本身，前端两种都当没配。实测见 `api.ts` 的 `featureFieldsSchema`
+  - 完整几何照旧用 `scope/geojson`，和属性并行查；点选候选、要素搜索、挂接汇总照旧用分页接口
+  - 有重要字段时详情默认只列重要字段（按接口的顺序），下面"显示全部"切换，换了要素仍显示全部、关掉详情恢复；显示全部时登记的字段在前、其余按接口的顺序，`detail-fields.ts` 登记为隐藏的也列出。没有重要字段时没有按钮，列法同以前（隐藏的不列）
+  - 叫法：后端配的名称，再用 `detail-fields.ts` 登记的，再查三调的字段名表，最后显示编码（用户 2026-12-08）；登记的格式、附注、挂接汇总照用，汇总跟在登记的 after 字段后面（只列重要字段时 after 不在其中就不出）
+  - 不能查详情的资源（`feature-query.ts` 的 `DETAIL_PREFIXES` 以外，包括 `spec_*`）照旧显示地图上的属性，没有字段配置
 
 ## 目录设置与资源排序、改名（2026-12-07）
 

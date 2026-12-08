@@ -3,9 +3,12 @@ import { featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spe
 import type { Geometry } from 'geojson';
 import { type StyleGroup, StyleModel } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
+import { required } from '@/shared/testing/required';
+import { extrusionHeight } from './extrusion';
 import { type BatchHighlight, type PointHighlightOf, type SelectedHighlight, selectionGroup } from './selection-style';
 import { symbolLayers } from './symbols';
 import { paintValueOf } from './test-expression';
+import { EXTRUDED_STYLE } from './test-extrusion';
 
 const SQUARE: Geometry = {
   type: 'Polygon',
@@ -215,5 +218,71 @@ describe('selectionGroup：框选的批量高亮', () => {
 
     expect(() => model.setGroups({ resources, selection: selectionGroup(null, false, BATCH) })).not.toThrow();
     expect(() => model.setGroups({ resources: { sources: {}, layers: [] } })).toThrow('引用的数据源');
+  });
+});
+
+// 测试登记的楼高：top（米），没有时层数 levels 乘 4 米
+const CAP = extrusionHeight(required(EXTRUDED_STYLE.extrusion, '测试登记的拉伸'));
+
+// 顶盖图层的底、顶在一个要素上求出的高度
+function capRange(group: StyleGroup, id: string, properties: Record<string, unknown>) {
+  const layer = group.layers.find(item => item.id === id);
+  if (layer?.type !== 'fill-extrusion') {
+    return null;
+  }
+  const paint: Readonly<Record<string, unknown>> = layer.paint ?? {};
+  const at = (property: string) => paintValueOf('fill-extrusion', property, paint[property], properties, 16);
+  return [at('fill-extrusion-base'), at('fill-extrusion-height')];
+}
+
+describe('selectionGroup：三维里拉伸的面画楼顶的顶盖', () => {
+  const selected: SelectedHighlight = { ...SELECTED, cap: CAP };
+
+  it('选中的只画顶盖：从楼高到楼高加 1.5 米，高度按要素的属性；不画地面的填充和描边，闪烁时换成浅红', () => {
+    const group = selectionGroup(selected, false);
+
+    expect(group.layers.map(({ id, type }) => [id, type])).toStrictEqual([['selection-cap', 'fill-extrusion']]);
+    expect(drawnBy(group, 'Polygon')).toStrictEqual(['selection-cap']);
+    expect(drawnBy(group, 'MultiPolygon')).toStrictEqual(['selection-cap']);
+    expect(capRange(group, 'selection-cap', { top: 60 })).toStrictEqual([60, 61.5]);
+    expect(capRange(group, 'selection-cap', { top: -9999, levels: 2 })).toStrictEqual([8, 9.5]);
+    expect(capRange(group, 'selection-cap', {})).toStrictEqual([0, 1.5]);
+    expect(group.layers[0]).toMatchObject({ source: 'selection', paint: { 'fill-extrusion-color': '#f5222d' } });
+    expect(selectionGroup(selected, true).layers[0]).toMatchObject({ paint: { 'fill-extrusion-color': '#ff7875' } });
+    expect(dataOf(group)).toBe(SELECTED.feature);
+  });
+
+  it('框选的只画顶盖：画在资源的瓦片上、按 guid 过滤，最小显示级别同资源；和选中的同时有时画在它下面', () => {
+    const batch: BatchHighlight = { ...BATCH, minzoom: 9, cap: CAP };
+    const group = selectionGroup(null, false, batch);
+
+    expect(sourcesOf(group)).toStrictEqual([['selection-batch-cap', 'resources-bgdc_dltb', 'bgdc_dltb_2022']]);
+    expect(drawnFeature(group, 'Polygon', GUID_A)).toStrictEqual(['selection-batch-cap']);
+    expect(drawnFeature(group, 'Polygon', 'c'.repeat(32))).toStrictEqual([]);
+    expect(group.layers[0]).toMatchObject({ minzoom: 9, paint: { 'fill-extrusion-color': '#f5222d' } });
+    expect(capRange(group, 'selection-batch-cap', { top: '12.5' })).toStrictEqual([12.5, 14]);
+    expect(selectionGroup(selected, false, batch).layers.map(({ id }) => id)).toStrictEqual([
+      'selection-batch-cap',
+      'selection-cap'
+    ]);
+  });
+
+  it('cap 为 null 时照旧画地面的填充、描边', () => {
+    expect(selectionGroup({ ...SELECTED, cap: null }, false)).toStrictEqual(selectionGroup(SELECTED, false));
+    expect(selectionGroup(null, false, { ...BATCH, cap: null })).toStrictEqual(selectionGroup(null, false, BATCH));
+  });
+
+  it('顶盖和资源分组一起组合时通过校验', () => {
+    const resources: StyleGroup = {
+      sources: { 'resources-bgdc_dltb': { type: 'vector', tiles: ['http://localhost/{z}/{x}/{y}'] } },
+      layers: []
+    };
+    const model = new StyleModel({ groups: ['resources', 'selection', 'basemap-labels'] });
+    const group = selectionGroup(selected, true, { ...BATCH, cap: CAP });
+
+    const sources = { ...resources.sources, ...group.sources };
+
+    expect(() => model.setGroups({ resources, selection: group })).not.toThrow();
+    expect(validateStyleMin({ version: 8, sources, layers: [...group.layers] })).toStrictEqual([]);
   });
 });

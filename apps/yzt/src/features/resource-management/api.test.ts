@@ -5,7 +5,9 @@ import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
-  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, setResourceFieldStatus, setResourceStatus
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, setResourceFieldImportant, setResourceFieldStatus,
+  setResourceStatus,
+  updateResourceFieldName
 } from './api';
 import {
   resourceConfigResponse, resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse
@@ -71,18 +73,26 @@ describe('资源查询配置接口', () => {
     const fields = await fetchResourceConfig('layer-1');
 
     expect(received).toEqual(['layer-1']);
-    expect(fields.map(({ attrId, control, enabled, dictionaryId, dictionaryName }) => ({
+    expect(fields.map(({ attrId, control, enabled, important, dictionaryId, dictionaryName }) => ({
       attrId,
       control,
       enabled,
+      important,
       dictionaryId,
       dictionaryName
     }))).toEqual([
-      { attrId: 'attr-1', control: 'INPUT', enabled: true, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-2', control: 'INPUT', enabled: false, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-3', control: 'DATE', enabled: true, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-4', control: 'AREA', enabled: false, dictionaryId: null, dictionaryName: null },
-      { attrId: 'attr-5', control: 'SELECT', enabled: true, dictionaryId: 'dict-1', dictionaryName: '地类编码' }
+      { attrId: 'attr-1', control: 'INPUT', enabled: true, important: false, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-2', control: 'INPUT', enabled: false, important: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-3', control: 'DATE', enabled: true, important: true, dictionaryId: null, dictionaryName: null },
+      { attrId: 'attr-4', control: 'AREA', enabled: false, important: true, dictionaryId: null, dictionaryName: null },
+      {
+        attrId: 'attr-5',
+        control: 'SELECT',
+        enabled: true,
+        important: true,
+        dictionaryId: 'dict-1',
+        dictionaryName: '地类编码'
+      }
     ]);
   });
 
@@ -132,6 +142,61 @@ describe('资源查询配置接口', () => {
       { attrId: 'attr-1', dict: 'dict-1', body: '' },
       { attrId: 'attr-1', dict: '', body: '' }
     ]);
+  });
+
+  it('important-status 用 form-data 发送 attrId 和字符串 status', async () => {
+    const writes: unknown[] = [];
+    server.use(
+      mock.post('/backend/resource-management/layer/config/important-status', async ({ request }) => {
+        const form = await request.formData();
+        writes.push({ attrId: form.get('attrId'), status: form.get('status') });
+        return HttpResponse.json({ code: 200, data: null });
+      })
+    );
+
+    await setResourceFieldImportant('attr-1', true);
+    await setResourceFieldImportant('attr-1', false);
+
+    expect(writes).toEqual([
+      { attrId: 'attr-1', status: 'true' },
+      { attrId: 'attr-1', status: 'false' }
+    ]);
+  });
+
+  it('POST /layer/edit/field 用 form-data 发送 attrId 和 name，清空时传空串且保留服务端错误', async () => {
+    const writes: unknown[] = [];
+    const onError = vi.fn<() => void>();
+    configureHttp({ onError });
+    server.use(
+      mock.post('/backend/resource-management/layer/edit/field', async ({ request }) => {
+        const form = await request.formData();
+        const attrId = form.get('attrId');
+        const name = form.get('name');
+        writes.push({
+          multipart: request.headers.get('content-type')?.startsWith('multipart/form-data') ?? false,
+          attrId,
+          name
+        });
+        if (attrId === 'attr-bad') {
+          return HttpResponse.json({ code: 500, msg: '字段不存在' });
+        }
+        return HttpResponse.json({ success: true, code: 200, data: null, msg: '操作成功' });
+      })
+    );
+
+    await updateResourceFieldName('attr-1', '标识码');
+    await updateResourceFieldName('attr-1', null);
+    await expect(updateResourceFieldName('attr-bad', '失败')).rejects.toMatchObject({
+      kind: 'business',
+      message: '字段不存在'
+    });
+
+    expect(writes).toEqual([
+      { multipart: true, attrId: 'attr-1', name: '标识码' },
+      { multipart: true, attrId: 'attr-1', name: '' },
+      { multipart: true, attrId: 'attr-bad', name: '失败' }
+    ]);
+    expect(onError).not.toHaveBeenCalled();
   });
 });
 
@@ -347,5 +412,84 @@ describe('目录下的资源', () => {
     await expect(fetchDirectoryResources('full')).resolves.toEqual([{ code: 'b', name: '乙' }, { code: 'a', name: '甲' }]);
     await expect(fetchDirectoryResources('empty')).resolves.toEqual([]);
     expect(ids).toEqual(['full', 'empty']);
+  });
+});
+
+describe('调入资源可选树接口', () => {
+  it('支持「未分类」下 resource 为 null 的资源，同时仍拒绝缺少 resource 的损坏目录', async () => {
+    const received: (string | null)[] = [];
+    server.use(
+      mock.get('/backend/resource-management/select/tree', ({ request }) => {
+        received.push(new URL(request.url).searchParams.get('id'));
+        return HttpResponse.json({
+          success: true,
+          code: 200,
+          data: [
+            {
+              id: 'unknown',
+              code: 'unknown',
+              name: '未分类',
+              children: [
+                { code: 'spec_bhfw', geoType: null, resource: null, name: 'BHFW', resourceName: null, yearList: [null] },
+                { code: 'spec_btqy', geoType: null, resource: null, name: 'BTQY', resourceName: null, yearList: [null] }
+              ]
+            },
+            {
+              id: 'base',
+              code: null,
+              name: '基础库',
+              children: [
+                {
+                  id: 'bgdc',
+                  code: '变更调查',
+                  name: '三调及年度国土变更调查',
+                  children: [
+                    { code: 'bgdc_dltb', geoType: null, resource: 'bgdc', name: '地类图斑', resourceName: '三调及年度国土变更调查', yearList: [null] }
+                  ]
+                },
+                { id: 'empty', code: null, name: '空目录', children: [] }
+              ]
+            }
+          ]
+        });
+      })
+    );
+
+    const tree = await fetchTransferTree('target-1');
+
+    expect(received).toEqual(['target-1']);
+    expect(tree).toEqual([
+      {
+        code: 'unknown',
+        name: '未分类',
+        children: [
+          { code: 'spec_bhfw', name: 'BHFW', resource: null },
+          { code: 'spec_btqy', name: 'BTQY', resource: null }
+        ]
+      },
+      {
+        code: null,
+        name: '基础库',
+        children: [
+          {
+            code: '变更调查',
+            name: '三调及年度国土变更调查',
+            children: [{ code: 'bgdc_dltb', name: '地类图斑', resource: 'bgdc' }]
+          },
+          { code: null, name: '空目录', children: [] }
+        ]
+      }
+    ]);
+
+    // 损坏的目录节点（没有 resource 字段且 children 不合法）不能被误判为资源节点
+    server.use(
+      mock.get('/backend/resource-management/select/tree', () =>
+        HttpResponse.json({
+          code: 200,
+          data: [{ code: 'broken', name: '损坏目录', children: [{ code: 'dir', name: '子目录', children: 'bad' }] }]
+        })
+      )
+    );
+    await expect(fetchTransferTree('target-1')).rejects.toMatchObject({ kind: 'invalid-response' });
   });
 });

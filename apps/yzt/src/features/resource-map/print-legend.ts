@@ -8,9 +8,10 @@ import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/reg
 import { type PickResource, pickResources } from './feature-query';
 import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch } from './legend';
 import { drawLegendSwatch } from './legend-canvas';
-import type { ResourceLayersState } from './resource-layers';
+import { isResourceBodyLayer, overlayIdOfLayer, type ResourceLayersState } from './resource-layers';
 import type { SymbolOverrideOf } from './resource-symbols';
-import { classKeyOf } from './style-registry';
+import { classKeyOf, type ClassKeyOf } from './style-registry';
+import { drawsTint, overlayMatcher, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
 
 // 导出图片的资源图例（ADR 0174）：只列画面里画出来的资源，按属性配色的只列画面里出现的取值（用户 2026-11-24，
 // ADR 0043 第 3 节留下的按需统计）；整屏查一次渲染要素，按图层同一个 match 求出取值
@@ -26,14 +27,28 @@ export function printedResources(
   );
 }
 
-/** 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，没画出要素的资源不在里面 */
+/**
+ * 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，
+ * 没画出要素（或者只画出改色的点）的资源不在里面
+ */
 export type RenderedClasses = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** 画面里画出来的叠加项：键是资源的 code，值是画出了图层的叠加项 id；没画出叠加项的资源不在里面 */
+export type RenderedOverlays = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** 整屏查一次得到的：画出来的取值和叠加项 */
+export interface RenderedLegend {
+  readonly classes: RenderedClasses;
+  readonly overlays: RenderedOverlays;
+}
 
 export interface PrintLegendInput {
   readonly state: ResourceLayersState;
   readonly invalid: ReadonlyMap<string, unknown>;
   readonly overrideOf: SymbolOverrideOf;
   readonly zoom: number;
+  /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
+  readonly overlaysOf?: ValueOverlaysOf;
 }
 
 export interface RenderedClassesInput extends PrintLegendInput {
@@ -42,6 +57,8 @@ export interface RenderedClassesInput extends PrintLegendInput {
   readonly size: { readonly width: number; readonly height: number };
   /** 区划裁剪的范围：只算范围里的要素（同点选、框选，ADR 0051）；没有时为 null */
   readonly scope: RegionScope | null;
+  /** 三维里拉伸的面（拥有者的 extrudedInScene）：按立体形状查到，足迹在画面以外、楼身露出来的也算，只看足迹在不在区划里 */
+  readonly extruded?: (code: string) => boolean;
 }
 
 // 外包框的四角，首尾相接
@@ -81,52 +98,107 @@ function scopeInView(
   return whole ? scope : clipToScope(screen, scope);
 }
 
+// 要素的几何和范围相交；没有范围时都算
+const within =
+  (bounds: RegionScope | null) =>
+  ({ geometry }: RenderedFeature): boolean =>
+    bounds === null || (geometry !== undefined && intersectsScope(geometry, bounds));
+
+// 点的改色：叠加项的 id 和要素命不命中，按登记的先后
+interface DrawnTint {
+  readonly id: string;
+  readonly matches: (properties: Readonly<Record<string, unknown>>) => boolean;
+}
+
+// 一个资源画出来的取值和叠加项，都只算范围里的；已经有了的不再求交。叠加项按自己的图层认（描边、衬底、徽标、点的小标），这些图层上的
+// 要素不算取值。改色的点没有自己的图层：本体图层上
+// 命中改色的点算画出了这一项，同地图的 case 只算登记在前的一项；命中改色的点画成改过的颜色，在哪个图层上都不算它的取值
+// （标注图层、框选的批量高亮和资源共用数据源，也会查到，这些图层上的要素不算取值）。keys 为 null 是没有画出来、没改色的要素，统一符号的资源画出来时是空集合
+function drawnOf(
+  code: string,
+  features: readonly RenderedFeature[],
+  inside: (feature: RenderedFeature) => boolean,
+  keyOf: ClassKeyOf | null,
+  tints: readonly DrawnTint[]
+): { readonly keys: ReadonlySet<string> | null; readonly overlays: ReadonlySet<string> } {
+  const overlays = new Set<string>();
+  const keys = new Set<string>();
+  let drawn = false;
+  for (const feature of features) {
+    const layerOverlay = overlayIdOfLayer(code, feature.layerId);
+    if (layerOverlay !== null) {
+      if (!overlays.has(layerOverlay) && inside(feature)) {
+        overlays.add(layerOverlay);
+      }
+      continue;
+    }
+    const tint = tints.find(({ matches }) => matches(feature.properties));
+    if (tint) {
+      if (isResourceBodyLayer(code, feature.layerId) && !overlays.has(tint.id) && inside(feature)) {
+        overlays.add(tint.id);
+      }
+      continue;
+    }
+    if (!isResourceBodyLayer(code, feature.layerId)) {
+      continue;
+    }
+    if (!keyOf) {
+      drawn = drawn || inside(feature);
+      continue;
+    }
+    const key = keyOf(feature.properties);
+    if (!keys.has(key) && inside(feature)) {
+      keys.add(key);
+    }
+  }
+  const shown = keyOf ? keys.size > 0 : drawn;
+  return { keys: shown ? keys : null, overlays };
+}
+
 /**
- * 整屏查一次各资源画出来的要素，求出取值。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
- * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停
+ * 整屏查一次各资源画出来的要素，求出取值和画出来的叠加项。有区划范围时只算范围里的：先把区划裁到画面里，每个要素先求取值，
+ * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停（三维里拉伸的面和整个区划求交，同框选）。点的改色按命中条件认，
+ * 命中的点不算它的取值
  */
-export function renderedClasses({
+export function renderedLegend({
   view,
   state,
   invalid,
   overrideOf,
   zoom,
   size,
-  scope
-}: RenderedClassesInput): RenderedClasses {
+  scope,
+  extruded = () => false,
+  overlaysOf = valueOverlaysOf
+}: RenderedClassesInput): RenderedLegend {
   const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
   const queried = printedResources(state, invalid, zoom).map(target => ({
     target,
     features: view.queryRendered(box, { sources: [target.sourceId], withGeometry: scope !== null })
   }));
-  const rendered = new Map<string, ReadonlySet<string>>();
+  const classes = new Map<string, ReadonlySet<string>>();
+  const overlays = new Map<string, ReadonlySet<string>>();
   const area = scope && scopeInView(scope, box, view, queried.flatMap(({ features }) => features));
   if (scope && !area) {
-    return rendered;
+    return { classes, overlays };
   }
-  const inside = ({ geometry }: RenderedFeature) =>
-    area === null || (geometry !== undefined && intersectsScope(geometry, area));
+  const [inView, inScope] = [within(area), within(scope)];
   for (const { target, features } of queried) {
     const { resource } = target;
+    const inside = extruded(resource.code) ? inScope : inView;
+    const tints = overlaysOf(resource.code)
+      .filter(overlay => drawsTint(resource.geometry, overlay))
+      .map(overlay => ({ id: overlay.id, matches: overlayMatcher(overlay) }));
     const keyOf = classKeyOf(resource, zoom, overrideOf(resource.code));
-    if (!keyOf) {
-      if (features.some(inside)) {
-        rendered.set(resource.code, new Set());
-      }
-      continue;
+    const { keys, overlays: drawnOverlays } = drawnOf(resource.code, features, inside, keyOf, tints);
+    if (drawnOverlays.size > 0) {
+      overlays.set(resource.code, drawnOverlays);
     }
-    const keys = new Set<string>();
-    for (const feature of features) {
-      const key = keyOf(feature.properties);
-      if (!keys.has(key) && inside(feature)) {
-        keys.add(key);
-      }
-    }
-    if (keys.size > 0) {
-      rendered.set(resource.code, keys);
+    if (keys) {
+      classes.set(resource.code, keys);
     }
   }
-  return rendered;
+  return { classes, overlays };
 }
 
 /** 打印图例里的一个取值 */
@@ -138,7 +210,8 @@ export interface PrintItem {
 
 /**
  * 打印图例里的一个资源：统一符号是一行；按属性配色的是一组，只有画面里出现的取值，次序同右侧图例。不写过滤条件
- * （用户 2026-11-24）：画出来的要素已经按条件过滤，类别只列画面里出现的
+ * （用户 2026-11-24）：画出来的要素已经按条件过滤，类别只列画面里出现的。画面里有叠加项时接在类别后面；
+ * 统一符号的资源这时也是一组，第一行是资源名
  */
 export type PrintEntry =
   | {
@@ -158,39 +231,58 @@ export type PrintEntry =
       readonly items: readonly PrintItem[];
     };
 
-/** 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份 */
+const NO_RENDERED_OVERLAYS: RenderedOverlays = new Map();
+
+// 统一符号的资源有叠加项时那一组的第一行（资源本身）的键
+const UNIFORM_ITEM = '$uniform';
+
+/**
+ * 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份。
+ * 叠加项只列画面里画出来的；画面里只有改色的点时只列叠加项
+ */
 export function printEntries(
-  { state, invalid, overrideOf, zoom }: PrintLegendInput,
-  rendered: RenderedClasses
+  { state, invalid, overrideOf, zoom, overlaysOf = valueOverlaysOf }: PrintLegendInput,
+  rendered: RenderedClasses,
+  renderedOverlays: RenderedOverlays = NO_RENDERED_OVERLAYS
 ): PrintEntry[] {
   return printedResources(state, invalid, zoom).flatMap(({ resource, year, filter }): PrintEntry[] => {
     const present = rendered.get(resource.code);
-    if (!present) {
+    const drawnOverlays = renderedOverlays.get(resource.code);
+    if (!present && !drawnOverlays) {
       return [];
     }
     const { code, name } = resource;
     const opacity = state.displays.get(code)?.opacity ?? 1;
     const title = `${name}（${year}）`;
-    const entry = legendEntry(resource, year, overrideOf(code), filter);
+    const continued = `${name}（${year}，续）`;
+    const entry = legendEntry(resource, year, overrideOf(code), filter, overlaysOf);
+    const overlays: PrintItem[] = (entry.overlays ?? [])
+      .filter(({ id, excluded }) => !excluded && drawnOverlays?.has(id) === true)
+      .map(({ id, label, swatch }) => ({ key: id, label, swatch }));
     if (entry.kind === 'symbol' || entry.mode === 'uniform') {
-      return [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }];
+      if (overlays.length === 0) {
+        return present ? [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }] : [];
+      }
+      // 画面里只有改色的点时不列资源本身那一行
+      const own = present ? [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch }] : [];
+      return [{ kind: 'classes', code, title, continued, opacity, items: [...own, ...overlays] }];
     }
     let items: PrintItem[];
     if (entry.kind === 'values') {
       // 图例条目列出全部类别（过滤掉的在右侧图例里淡显，ADR 0175）；打印只列画在地图上的：没过滤掉、画面里出现的
-      items = entry.values.filter(({ key, excluded }) => !excluded && present.has(key));
+      items = entry.values.filter(({ key, excluded }) => !excluded && present?.has(key) === true);
     } else {
       const { swatches, excluded } = entry;
-      const shown = new Map([...swatches].filter(([key]) => !excluded.has(key) && present.has(key)));
+      const shown = new Map([...swatches].filter(([key]) => !excluded.has(key) && present?.has(key) === true));
       items = landuseLegendItems('', shown).flatMap(item => {
         const swatch = swatches.get(item.key);
         return swatch ? [{ key: item.key, label: landuseItemLabel(item), swatch }] : [];
       });
     }
-    if (items.length === 0) {
+    if (items.length === 0 && overlays.length === 0) {
       return [];
     }
-    return [{ kind: 'classes', code, title, continued: `${name}（${year}，续）`, opacity, items }];
+    return [{ kind: 'classes', code, title, continued, opacity, items: [...items, ...overlays] }];
   });
 }
 

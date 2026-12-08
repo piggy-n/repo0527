@@ -1,8 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { ref, shallowRef, watch } from 'vue';
 import { useSessionStore } from '@/shared/auth/session-store';
-import type { ConfigTarget } from './composables/useQueryConfig';
-import type { ResourceListSnapshot } from './composables/useResourceList';
 import {
   LAYER_SERVICE_TYPES,
   type LayerServiceDraft,
@@ -72,56 +70,6 @@ export const useLayerServiceStore = defineStore('resource-layer-services', () =>
   return { records, nextId, items, save, remove, reset };
 });
 
-/** 从查询配置跳转到字典项管理时暂存的资源管理上下文 */
-export interface ResourceQueryConfigReturnContext {
-  list: ResourceListSnapshot;
-  target: ConfigTarget;
-}
-
-/**
- * 字典项管理的来源返回状态：从资源管理的查询配置点「配置字典项」时记下目录、筛选、分页和目标资源，
- * 仅在点击「返回查询配置」时恢复一次；离开字典项管理到其他页面或换会话时自动清空
- */
-export const useResourceReturnStore = defineStore('resource-query-config-return', () => {
-  const session = useSessionStore();
-  const context = shallowRef<ResourceQueryConfigReturnContext | null>(null);
-  const pendingRestore = ref(false);
-
-  function clear() {
-    context.value = null;
-    pendingRestore.value = false;
-  }
-
-  watch(() => session.token, clear, { flush: 'sync' });
-
-  function save(snapshot: ResourceQueryConfigReturnContext) {
-    context.value = snapshot;
-    pendingRestore.value = false;
-  }
-
-  function requestRestore(): boolean {
-    if (!context.value) {
-      return false;
-    }
-    pendingRestore.value = true;
-    return true;
-  }
-
-  function cancelRestore() {
-    pendingRestore.value = false;
-  }
-
-  /** 仅当经由「返回查询配置」回来时消费并返回快照，其余情况清空残留并返回 null */
-  function consumeRestore(): ResourceQueryConfigReturnContext | null {
-    const restored = pendingRestore.value ? context.value : null;
-    clear();
-    return restored;
-  }
-
-  return { context, pendingRestore, save, requestRestore, cancelRestore, consumeRestore, clear };
-});
-
 if (import.meta.hot) {
   import.meta.hot.accept(acceptHMRUpdate(useLayerServiceStore, import.meta.hot));
-  import.meta.hot.accept(acceptHMRUpdate(useResourceReturnStore, import.meta.hot));
 }

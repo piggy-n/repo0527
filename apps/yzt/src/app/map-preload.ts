@@ -9,7 +9,7 @@ export interface MapPreloadOptions {
 }
 
 // 空闲时执行，最多等 2 秒；Safari 没有 requestIdleCallback，1 秒后执行
-function whenBrowserIdle(callback: () => void): void {
+export function whenBrowserIdle(callback: () => void): void {
   if (typeof requestIdleCallback === 'function') {
     requestIdleCallback(() => callback(), { timeout: 2000 });
   } else {
@@ -18,7 +18,7 @@ function whenBrowserIdle(callback: () => void): void {
 }
 
 // navigator.connection 只有 Chromium 内核支持，DOM 的类型里也没有；不支持时按没开处理
-function browserSaveData(): boolean {
+export function browserSaveData(): boolean {
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } };
   return connection?.saveData === true;
 }

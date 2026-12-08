@@ -194,6 +194,11 @@ export const CatalogTree = defineComponent({
     const focusOnly = (key: string) => emit('update:selection', focusKey(props.selection, key));
 
     const toggleExpanded = (key: string, open?: boolean) => {
+      // 空分类没有可展开的，不记展开状态
+      const node = findCatalogNode(props.nodes, key);
+      if (node?.kind === 'branch' && node.children.length === 0) {
+        return;
+      }
       const next = new Set(props.expanded);
       const shouldOpen = open ?? !next.has(key);
       if (shouldOpen === next.has(key)) {
@@ -345,12 +350,16 @@ export const CatalogTree = defineComponent({
 
     const renderNode = (node: CatalogNode, depth: number): VNode => {
       const selected = props.selection.keys.has(node.key);
-      const open = node.kind === 'branch' && (props.searching || props.expanded.has(node.key));
+      // 空分类没有可展开的：不画箭头，也不算展开或收起
+      const expandable = node.kind === 'branch' && node.children.length > 0;
+      const open = expandable && (props.searching || props.expanded.has(node.key));
       const row = (
         <div
           class={[
             styles.row,
             node.kind === 'branch' ? styles.branch : styles.leaf,
+            node.kind === 'branch' && node.children.length === 0 && styles.childless,
+            node.kind === 'branch' && leavesOf(node).length === 0 && styles.leafless,
             node.kind === 'leaf' && node.added && styles.added,
             selected && styles.selected,
             acted.value.has(node.key) && (acted.value.get(node.key) ? styles.actedAgain : styles.acted)
@@ -358,7 +367,7 @@ export const CatalogTree = defineComponent({
           role="treeitem"
           aria-level={depth + 1}
           aria-selected={node.kind === 'leaf' ? selected : undefined}
-          aria-expanded={node.kind === 'branch' ? open : undefined}
+          aria-expanded={expandable ? open : undefined}
           tabindex={node.key === roving.value ? 0 : -1}
           data-catalog-node={node.key}
           style={{ paddingLeft: `${depth * 18}px` }}
@@ -369,7 +378,7 @@ export const CatalogTree = defineComponent({
           }}
           onKeydown={(event: KeyboardEvent) => onRowKeydown(event, node)}
         >
-          {node.kind === 'branch' ? (
+          {expandable ? (
             <button
               type="button"
               class={[styles.arrow, open && styles.open]}

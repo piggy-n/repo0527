@@ -12,6 +12,9 @@ const SOURCE = SELECTION_GROUP;
 const HIGHLIGHT_COLOR = '#f5222d';
 const FLASH_COLOR = '#ff7875';
 
+// 三维里拉伸的面的顶盖厚度（米）：压在楼顶上，不和墙、屋顶共面
+const CAP_THICKNESS = 1.5;
+
 const POLYGONS: ExpressionSpecification = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
 // 面的描边和线
 const OUTLINES: ExpressionSpecification = ['match', ['geometry-type'], ['Point', 'MultiPoint'], false, true];
@@ -51,7 +54,34 @@ function pointLayer(
   };
 }
 
-function detailLayers(color: string, point: PointHighlightOf | null): LayerSpecification[] {
+// 楼顶的顶盖：从楼高到楼高加 CAP_THICKNESS 米。地面的填充、描边是二维图层，在三维图层之后不做深度测试，
+// 会整块盖在楼上、在墙上画出轮廓，所以有顶盖时不画它们
+function capLayer(
+  id: string,
+  color: string,
+  height: ExpressionSpecification,
+  common: Pick<LayerSpecification & { type: 'fill-extrusion' }, 'source' | 'source-layer' | 'minzoom' | 'filter'>
+): LayerSpecification {
+  return {
+    id: `${id}-cap`,
+    type: 'fill-extrusion',
+    ...common,
+    paint: {
+      'fill-extrusion-color': color,
+      'fill-extrusion-base': height,
+      'fill-extrusion-height': ['+', height, CAP_THICKNESS]
+    }
+  };
+}
+
+function detailLayers(
+  color: string,
+  point: PointHighlightOf | null,
+  cap: ExpressionSpecification | null
+): LayerSpecification[] {
+  if (cap) {
+    return [capLayer(SELECTION_GROUP, color, cap, { source: SOURCE, filter: POLYGONS })];
+  }
   return [
     {
       id: `${SELECTION_GROUP}-fill`,
@@ -83,13 +113,18 @@ export interface BatchHighlight {
   readonly guids: readonly string[];
   /** 点资源按它的形状高亮（ADR 0159） */
   readonly point: PointHighlightOf | null;
+  /** 三维里拉伸的面：楼高的表达式（按瓦片里的属性求），在楼顶画顶盖，不画地面的填充和描边；不是时为 null 或不写 */
+  readonly cap?: ExpressionSpecification | null;
 }
 
-function batchLayers({ sourceId, sourceLayer, minzoom, guids, point }: BatchHighlight): LayerSpecification[] {
+function batchLayers({ sourceId, sourceLayer, minzoom, guids, point, cap }: BatchHighlight): LayerSpecification[] {
   // match 的取值表按哈希查找，几千个 guid 也不逐个比较
   const listed: ExpressionSpecification = ['match', ['get', 'guid'], [...guids], true, false];
   const common = { source: sourceId, 'source-layer': sourceLayer, ...(minzoom === undefined ? {} : { minzoom }) };
   const id = `${SELECTION_GROUP}-batch`;
+  if (cap) {
+    return [capLayer(id, HIGHLIGHT_COLOR, cap, { ...common, filter: ['all', POLYGONS, listed] })];
+  }
   return [
     {
       id: `${id}-fill`,
@@ -119,11 +154,13 @@ export interface SelectedHighlight {
   readonly feature: Feature;
   /** 点资源按它的形状高亮（ADR 0159） */
   readonly point: PointHighlightOf | null;
+  /** 三维里拉伸的面：楼高的表达式（按要素的属性求），在楼顶画顶盖，不画地面的填充和描边；不是时为 null 或不写 */
+  readonly cap?: ExpressionSpecification | null;
 }
 
 /**
  * 推导 selection 分组：选中要素的完整几何（没选中、加载中、不能查详情时没有），框选结果的批量高亮画在它下面；
- * 都没有时是空分组
+ * 都没有时是空分组。三维里拉伸的面选中、框选都只画楼顶的顶盖（fill-extrusion）
  */
 export function selectionGroup(
   selected: SelectedHighlight | null,
@@ -134,6 +171,6 @@ export function selectionGroup(
   if (!selected) {
     return { sources: {}, layers: batched };
   }
-  const highlight = detailLayers(flashing ? FLASH_COLOR : HIGHLIGHT_COLOR, selected.point);
+  const highlight = detailLayers(flashing ? FLASH_COLOR : HIGHLIGHT_COLOR, selected.point, selected.cap ?? null);
   return { sources: { [SOURCE]: { type: 'geojson', data: selected.feature } }, layers: [...batched, ...highlight] };
 }

@@ -9,6 +9,8 @@ import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
 import { type ResourceLayers, useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { type ResourceSymbols, useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
+import { VACANT } from '@/features/resource-map/test-overlays';
+import type { ValueOverlay } from '@/features/resource-map/value-overlays';
 import { sceneManifestSchema } from '@/features/scene-models/api';
 import { buildModelCatalog } from '@/features/scene-models/catalog';
 import { ModelKindSelect } from '@/features/scene-models/components/ModelKindSelect';
@@ -25,6 +27,13 @@ import { CurrentMapLayerPanel } from './CurrentMapLayerPanel';
 import { type CurrentLayers, useCurrentLayers } from './useCurrentLayers';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
+
+// 叠加项的登记：默认没有，用到的用例自己登记（test-overlays.ts 的假登记），结束时清掉
+const OVERLAYS = vi.hoisted(() => ({ registered: {} as Readonly<Record<string, readonly ValueOverlay[]>> }));
+vi.mock('@/features/resource-map/value-overlays', async importOriginal => {
+  const actual = await importOriginal<typeof import('@/features/resource-map/value-overlays')>();
+  return { ...actual, valueOverlaysOf: (code: string) => OVERLAYS.registered[code] ?? [] };
+});
 
 function layer(code: string, name: string, geoType: 'Polygon' | 'Line' | 'Point' = 'Polygon') {
   return { code, name, geoType, yearList: [2023, 2024] as [number, ...number[]] };
@@ -290,6 +299,7 @@ async function pressRowIcon(wrapper: VueWrapper, key: string, icon: string) {
 afterEach(() => {
   // Element 的提示挂在 body 下，不归组件管
   document.body.innerHTML = '';
+  OVERLAYS.registered = {};
 });
 
 describe('CurrentMapLayerPanel', () => {
@@ -1321,6 +1331,31 @@ describe('CurrentMapLayerPanel', () => {
     const symbol = required(popoverBody().querySelector('[data-legend-settings]'), '单一符号的样式设置');
     expect(symbol.querySelector('[data-settings-heading]')).toBeNull();
     expect(symbol.firstElementChild?.hasAttribute('data-symbol-editor')).toBe(true);
+  });
+
+  it('有叠加项的统一符号：图例浮层先看图例，列出叠加项；点叠加项进样式设置，焦点给这一项的浅灰框', async () => {
+    OVERLAYS.registered = { bgdc_cjdcq: [VACANT] };
+    const { wrapper, owner } = await mountPanel();
+    owner.add(['bgdc_cjdcq']);
+    await nextTick();
+    await row(wrapper, 'bgdc_cjdcq').trigger('click');
+    await tool(wrapper, 'legend').trigger('click');
+
+    expect(legendShown()).toStrictEqual(LEGEND_BROWSING);
+    const overlay = required(layerPopover().querySelector<HTMLButtonElement>('[data-overlay="vacant"] button'), '空置');
+    expect(overlay.title).toBe('空置');
+    overlay.focus();
+    await editClass('[data-overlay="vacant"]');
+    await nextTick();
+    expect(legendShown()).toStrictEqual(LEGEND_SETTINGS);
+    expect(document.activeElement).toBe(layerPopover().querySelector('[data-overlay-settings="vacant"]'));
+
+    // 回到图例再按标题栏的样式设置：不再聚焦叠加项
+    settingsButton().click();
+    await nextTick();
+    settingsButton().click();
+    await nextTick();
+    expect(layerPopover().querySelector('[data-settings-focus]')).toBeNull();
   });
 
   it('图例浮层里点一类进设置时焦点到样式设置这一整块；按标题栏的样式设置回到图例后按 Esc，焦点回到图层行（2026-11-24 审查）', async () => {

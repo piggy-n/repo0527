@@ -201,15 +201,19 @@ export interface PointMark {
   readonly shape: PointShape;
   readonly iconSize: number;
   readonly strokeWidth: number;
+  /** 形状的锚点离要素位置多远（像素，y 向下）：点本身没有，点的小标在点的右上角 */
+  readonly offset?: readonly [number, number];
 }
 
 /**
  * 屏幕上相对要素位置 (dx, dy)（像素，y 向下）的一点到画出的点的距离，在里面为 0（ADR 0159 第 3 节）：
- * 形状按半径的圆算，定位针取到针尖和到针头里近的一个（针尖在要素的位置，同 shapeOffset），都算上描边
+ * 形状按半径的圆算，定位针取到针尖和到针头里近的一个（针尖在锚点，同 shapeOffset），都算上描边
  */
-export function markDistance({ shape, iconSize, strokeWidth }: PointMark, dx: number, dy: number): number {
+export function markDistance({ shape, iconSize, strokeWidth, offset }: PointMark, dx: number, dy: number): number {
   const radius = SHAPE_BASE_RADIUS * iconSize;
-  const outside = (x: number, y: number, extent: number) => Math.max(0, Math.hypot(dx - x, dy - y) - extent);
+  const [anchorX, anchorY] = offset ?? [0, 0];
+  const outside = (x: number, y: number, extent: number) =>
+    Math.max(0, Math.hypot(dx - anchorX - x, dy - anchorY - y) - extent);
   if (shape !== 'pin') {
     return outside(0, 0, radius + strokeWidth);
   }

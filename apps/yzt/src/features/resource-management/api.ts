@@ -81,7 +81,7 @@ export function fetchResourcePage(params: ResourcePageParams, signal?: AbortSign
   return http.post('/resource-management/layer/page', params, { schema: resourcePageSchema, signal, silent: true });
 }
 
-/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录行尾显示哪些操作，新增下级、删除前再查一次 */
+/** 资源节点下的资源条数：按目录 ID 查一条，取总数；决定目录设置里能不能删除，删除前再查一次 */
 export function fetchResourceCount(id: string, signal?: AbortSignal) {
   return fetchResourcePage({ resource: id, pageNum: 1, pageSize: 1 }, signal).then(page => page.total);
 }
@@ -115,9 +115,10 @@ export function changeResourceDirectory(change: ResourceDirectoryChange) {
   return http.post('/resource-management/menu/delete', undefined, { ...options, query: { id: change.id } });
 }
 
-// 调入资源的可选树（2026-11-30 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
-// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；目录有 children，没有 ID，code 可能是 null
-const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string() });
+// 调入资源的可选树（2026-11-30、2026-12-08 实测）：资源是图层（列表里同一图层的各个年份），没有 children；
+// code 是小写的"数据集代码_图层代码"，如 bgdc_ccwjq；「未分类」下资源的 resource 为 null（非 optional，保持与缺 resource 的目录区分）；
+// 目录有 children，code 可能是 null
+const transferResourceSchema = z.object({ code: z.string().min(1), name: z.string(), resource: z.string().nullable() });
 
 const transferDirectorySchema = z.object({
   code: z.string().nullable(),
@@ -185,7 +186,7 @@ export function renameResource(code: string, name: string) {
   });
 }
 
-// 属性仅 name 可编辑；其余字段及尚未识别的扩展字段原样往返，不能在校验时剥离
+// 详情里的属性，只读；name 没配时是 null
 const resourceAttributeSchema = z.looseObject({
   attrId: z.string().nullable(),
   name: z.string().nullable(),
@@ -227,18 +228,6 @@ export function fetchResourceDetail(id: string, signal?: AbortSignal) {
   });
 }
 
-/**
- * 保存属性结构（查询配置改字段名称用）：资源 ID 和数据分类在 query 里，全部属性是正文。后端没有单字段的接口，
- * edit-attribute 靠 attrId 定位，而实测很多字段的 attrId 是 null，只能整表提交
- */
-export function saveResourceStruct(id: string, resourceName: string, attributes: readonly ResourceAttribute[]) {
-  return http.put('/resource-management/layer/edit-struct', attributes, {
-    query: { id, resourceName },
-    schema: z.unknown(),
-    silent: true
-  });
-}
-
 /** 启用或停用图层；后端按 RequestParam 读取，状态是 query 里的字符串布尔值，没有正文 */
 export function setResourceStatus(id: string, enabled: boolean) {
   return http.post('/resource-management/layer/status', undefined, {
@@ -255,15 +244,18 @@ const resourceFieldConfigSchema = z.object({
   code: z.string(),
   fieldType: z.string(),
   enable: z.enum(['true', 'false']),
+  // 2026-12-08 实测：重要字段，没设置过的是 null
+  enableImportant: z.enum(['true', 'false']).nullable(),
   control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
   dict: z.string().nullable(),
   dictName: z.string().nullable()
 }).transform(row => ({
   attrId: row.attrId,
-  name: row.name,
+  name: row.name?.trim() || null,
   code: row.code,
   fieldType: row.fieldType,
   enabled: row.enable === 'true',
+  important: row.enableImportant === 'true',
   control: row.control,
   dictionaryId: row.dict?.trim() || null,
   dictionaryName: row.dictName?.trim() || null
@@ -281,10 +273,32 @@ export function fetchResourceConfig(id: string, signal?: AbortSignal) {
   });
 }
 
+/** 修改单个字段名称；后端按 form-data 读取 attrId 与 name（清空时 name 传空串） */
+export function updateResourceFieldName(attrId: string, name: string | null) {
+  const body = new FormData();
+  body.append('attrId', attrId);
+  body.append('name', name ?? '');
+  return http.post('/resource-management/layer/edit/field', body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
 /** 字段启用或禁用；2026-12-03 实测后端按请求参数读取（传 JSON 报请求参数缺失:attrId），用表单正文发送 */
 export function setResourceFieldStatus(attrId: string, enabled: boolean) {
   const body = new URLSearchParams({ attrId, status: enabled ? 'true' : 'false' });
   return http.post('/resource-management/layer/config/update-status', body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 设为重要字段或取消；后端按 form-data 读取 attrId 与字符串 status */
+export function setResourceFieldImportant(attrId: string, important: boolean) {
+  const body = new FormData();
+  body.append('attrId', attrId);
+  body.append('status', important ? 'true' : 'false');
+  return http.post('/resource-management/layer/config/important-status', body, {
     schema: z.unknown(),
     silent: true
   });

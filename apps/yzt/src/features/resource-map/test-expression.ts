@@ -15,8 +15,8 @@ export function parsesAsColor(expression: unknown): boolean {
   return createExpression(expression, 'fill-color', FILL_COLOR).result === 'success';
 }
 
-/** 按 MapLibre 的语义对一个面要素求颜色，结果统一成 Color 的字符串形式 */
-export function colorOf(expression: unknown, properties: Record<string, string>): string {
+/** 按 MapLibre 的语义对一个面要素求颜色，结果统一成 Color 的字符串形式；属性可以是数字、null（瓦片里的数值） */
+export function colorOf(expression: unknown, properties: Record<string, unknown>): string {
   const parsed = createExpression(expression, 'fill-color', FILL_COLOR);
   if (parsed.result !== 'success') {
     throw new Error(parsed.value.map(({ message }) => message).join('；'));
@@ -29,10 +29,10 @@ export function colorOf(expression: unknown, properties: Record<string, string>)
  * symbol 图层的 icon-image 求出的是图片，转成字符串是图片的 ID
  */
 export function paintValueOf(
-  layerType: 'fill' | 'line' | 'circle' | 'symbol',
+  layerType: 'fill' | 'line' | 'circle' | 'symbol' | 'fill-extrusion',
   property: string,
   value: unknown,
-  properties: Record<string, string>,
+  properties: Readonly<Record<string, unknown>>,
   zoom = 12
 ): unknown {
   const paint: Record<string, unknown> = latest[`paint_${layerType}`];
@@ -43,7 +43,13 @@ export function paintValueOf(
   if (parsed.result !== 'success') {
     throw new Error(parsed.value.map(({ message }) => message).join('；'));
   }
-  const geometry = { fill: 'Polygon', line: 'LineString', circle: 'Point', symbol: 'Point' } as const;
+  const geometry = {
+    fill: 'Polygon',
+    line: 'LineString',
+    circle: 'Point',
+    symbol: 'Point',
+    'fill-extrusion': 'Polygon'
+  } as const;
   return parsed.value.evaluate({ zoom }, { type: geometry[layerType], properties });
 }
 

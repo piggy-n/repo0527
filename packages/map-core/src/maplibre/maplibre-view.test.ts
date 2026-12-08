@@ -987,6 +987,8 @@ describe('MapLibreView', () => {
       expect(ctx.map.options).toMatchObject({ center: [118.8, 32.05], zoom: 8, bearing: 0, pitch: 0, maxZoom: 18 });
       // 不用 MapLibre 的版权控件（ADR 0053 第 5 节）
       expect(ctx.map.options.attributionControl).toBe(false);
+      // 地形不要裙边：模型层清了深度，后面半透明的注记会透出被竖着拉长的裙边
+      expect(ctx.map.options.terrainSkirtLength).toBe('none');
       expect(ctx.map.options.style).toBe(ctx.session.style.current);
       expect(ctx.map.options.container).toBeInstanceOf(HTMLElement);
       expect(ctx.view.state).toBe('initializing');
