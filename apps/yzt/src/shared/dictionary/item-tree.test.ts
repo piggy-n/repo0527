@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DictionaryItem } from './api';
-import { dictionaryItemBranch, dictionaryItemLevel, type DictionaryItemNode, dictionaryItemTree } from './item-tree';
+import { dictionaryItemLevel, type DictionaryItemNode, dictionaryItemTree } from './item-tree';
 
 const item = (id: string, code: string, parentId: string | null = null): DictionaryItem => ({
   id,
@@ -77,7 +77,6 @@ describe('dictionaryItemTree', () => {
       ['无代码一级', 1]
     ]);
     expect(dictionaryItemLevel(withBlanks, '无代码子项')).toBe(3);
-    expect([...dictionaryItemBranch(withBlanks, '农用地')].toSorted()).toEqual(['农用地', '无代码子项', '耕地'].toSorted());
   });
 });
 
@@ -91,14 +90,5 @@ describe('dictionaryItemLevel', () => {
 
     expect(shape(dictionaryItemTree(cycle))).toEqual([['环甲', 1, [['环乙', 2, [['环丙', 3]]]]]]);
     expect(['环甲', '环乙', '环丙'].map(id => dictionaryItemLevel(cycle, id))).toEqual([1, 2, 3]);
-  });
-});
-
-describe('dictionaryItemBranch', () => {
-  it('含自己和全部下级，不含同级；不存在时是空的', () => {
-    expect([...dictionaryItemBranch(items, '耕地')].toSorted()).toEqual(['水浇地', '水田', '渠灌地', '耕地'].toSorted());
-    expect([...dictionaryItemBranch(items, '水浇地')]).toEqual(['水浇地', '渠灌地']);
-    expect([...dictionaryItemBranch(items, '林地')]).toEqual(['林地']);
-    expect(dictionaryItemBranch(items, '缺失').size).toBe(0);
   });
 });

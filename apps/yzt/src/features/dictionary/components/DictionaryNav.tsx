@@ -234,7 +234,7 @@ export const DictionaryNav = defineComponent({
 
     expose({ reveal, focusRow });
 
-    // 换了选中（点选、删除后改选、从查询配置跳来）：让它露出来；不清空搜索，被滤掉时不留高亮
+    // 换了选中（点选、删除后改选、新增后选中）：让它露出来；不清空搜索，被滤掉时不留高亮
     watch(
       () => props.selected,
       selected => {

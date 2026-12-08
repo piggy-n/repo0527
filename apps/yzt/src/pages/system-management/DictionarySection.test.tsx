@@ -337,16 +337,6 @@ async function mountAt(
     history: createMemoryHistory(),
     routes: [
       {
-        path: '/resource-management',
-        name: RouteName.resourceManagement,
-        component: { render: () => null }
-      },
-      {
-        path: '/file-management',
-        name: RouteName.fileManagement,
-        component: { render: () => null }
-      },
-      {
         path: '/system-management',
         name: RouteName.systemManagement,
         component: SystemManagementPage,

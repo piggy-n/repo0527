@@ -37,7 +37,6 @@ import {
   overlayPartOverride,
   overlaySuffix,
   POINT_BADGE_RADIUS,
-  pointBadge,
   type ValueOverlay,
   valueOverlaysOf
 } from './value-overlays';
@@ -152,12 +151,9 @@ describe('默认的描边和徽标', () => {
     expect(overlayBaseSymbol('line', VACANT, 'outline')).toBeNull();
   });
 
-  it('点的小标：同面的徽标，登记了才画，不写、null 都不画', () => {
-    expect(pointBadge({ ...VACANT, badge: undefined })).toBeNull();
-    expect(pointBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
-    expect(pointBadge(STARRED)).toStrictEqual({ shape: 'star', color: '#F2A900' });
-    expect(pointBadge(GREYED)).toBeNull();
-    expect(overlayBadge(VACANT)).toStrictEqual({ shape: 'circle', color: OVERLAY_COLOR, text: '空' });
+  it('点的小标同面的徽标：登记了才画，不写、null 都不画', () => {
+    expect(overlayBadge(STARRED)).toStrictEqual({ shape: 'star', color: '#F2A900' });
+    expect(overlayBadge(GREYED)).toBeNull();
   });
 
   it('覆盖里只用这个部分能调的字段，存下的别的字段不使用', () => {

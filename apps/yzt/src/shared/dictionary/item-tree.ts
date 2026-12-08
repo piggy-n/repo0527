@@ -68,22 +68,3 @@ export function dictionaryItemLevel(items: readonly DictionaryItem[], id: string
   }
   return 0;
 }
-
-/** 这一项和它的全部下级（返回它们的 ID 集合） */
-export function dictionaryItemBranch(items: readonly DictionaryItem[], id: string): Set<string> {
-  const root = items.find(item => item.id === id);
-  if (!root) {
-    return new Set();
-  }
-  const groups = groupByParentId(items);
-  const branch = new Set<string>();
-  const pending: DictionaryItem[] = [root];
-  for (let current = pending.pop(); current !== undefined; current = pending.pop()) {
-    if (branch.has(current.id)) {
-      continue;
-    }
-    branch.add(current.id);
-    pending.push(...(groups.get(current.id) ?? []));
-  }
-  return branch;
-}

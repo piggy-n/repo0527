@@ -17,8 +17,6 @@ export interface DictionaryItem {
   readonly remark: string;
 }
 
-export type DictionaryItemDraft = Omit<DictionaryItem, 'id' | 'categoryId' | 'parentId'>;
-
 /** 字典：属于一个分类，同分类下名称唯一 */
 export interface Dictionary {
   readonly id: string;

@@ -39,7 +39,7 @@ function toChange(target: DirectoryTarget, name: string, tree: ResourceDirectory
 
 /**
  * 目录维护：任意节点新增下级、改名、删除，一个页面同时只有一次写入，不渲染、不提示；
- * 哪些节点不能删、不能加下级见 docs/modules/resource-management.md 的"多级目录"
+ * 哪些节点不能删见 docs/modules/resource-management.md 的"多级目录"
  */
 export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) {
   const mutation = useResourceDirectoryMutation();
@@ -105,7 +105,7 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
     check.value = { state: 'checking' };
     try {
       const count = await fetchResourceCount(node.id, signal);
-      // 行尾按它重新决定显示哪些操作（之前条数读失败或已经过时，按钮才会出现在这里）
+      // 目录设置按它重新决定删除能不能点（之前条数读失败或已经过时，删除才点得到这里）
       rememberCount(node.id, count);
       if (signal.aborted) {
         return;

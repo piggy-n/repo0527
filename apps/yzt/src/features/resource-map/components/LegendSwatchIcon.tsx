@@ -259,7 +259,7 @@ function renderPatternDef(id: string, swatch: FillSwatch): VNode | null {
 }
 
 // 无填充的面：填充透明
-const isTransparent = (color: string) => /^rgba\(.*,\s*0\)$/.test(color);
+const isTransparent = (color: string) => splitAlpha(color)[1] === 0;
 
 /**
  * 一个符号（ADR 0159）：面是填充、花纹加描边，线是一条三段的折线，点是带描边的形状。

@@ -176,11 +176,6 @@ export const BADGE_TEXT_SIZE = 10;
 /** 点的小标的半径（像素），不随级别变 */
 export const POINT_BADGE_RADIUS = 5;
 
-/** 点的小标：同面的徽标，登记了才画；登记的字不画（小标太小，登记检查不许写） */
-export function pointBadge(overlay: ValueOverlay): OverlayBadge | null {
-  return overlay.badge ?? null;
-}
-
 // 描边下面的衬底比描边宽 2 像素，两边各露出 1 像素白边；虚线的空隙也露出白色
 const CASING_EXTRA = 2;
 
@@ -237,7 +232,8 @@ export function overlayBaseSymbol(
       : null;
   }
   if (geometry === 'circle' && part === 'badge') {
-    const badge = pointBadge(overlay);
+    // 点的小标同面的徽标；登记的字不画（小标太小，登记检查不许写）
+    const badge = overlayBadge(overlay);
     return (
       badge && {
         geometry: 'circle',
