@@ -13,7 +13,7 @@ import type {
 import { isValidPolygonal, QUERY_VERTEX_LIMIT, screenBoxPolygon, vertexCount } from '@mx/map-tools';
 import { describe, expect, it } from 'vitest';
 import type { RegionScope } from '@/shared/map/region/region-scope';
-import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
+import type { FeatureField, ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
 import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
 import {
@@ -25,6 +25,7 @@ import {
   featureLabel,
   type FeatureRow,
   featureRows,
+  hasImportantFields,
   identifyGeometry,
   identifyStep,
   type IdentifyTask,
@@ -44,6 +45,7 @@ import {
   weightedEstimate
 } from './feature-query';
 import { NO_FILTER } from './feature-filter';
+import { LANDUSE_FIELD_LABELS } from './landuse';
 import { CLASS_FIELD } from './filter-fields';
 import type { ResourceDisplay, ResourceLayersState } from './resource-layers';
 import { type PointMarkOf, registeredStyleCodes, type ResourceStyle, resourceStyle } from './style-registry';
@@ -1536,11 +1538,11 @@ describe('featureRows', () => {
   ];
 
   it('挂接的汇总紧跟在登记的字段后面；那个字段没有值时照样跟在它后面', () => {
-    const rows = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, linkedRows);
+    const rows = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, { related: linkedRows });
     expect(keysOf(rows)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark', 'extra']);
     expect(rows.slice(2, 4)).toStrictEqual(linkedRows);
 
-    const blank = featureRows('test_linked', { name: '乙', land: -9999 }, LINKED, linkedRows);
+    const blank = featureRows('test_linked', { name: '乙', land: -9999 }, LINKED, { related: linkedRows });
     expect(keysOf(blank)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark']);
   });
 
@@ -1548,12 +1550,72 @@ describe('featureRows', () => {
     const plain: DetailSpec = { ...LINKED, related: undefined };
     const record = { name: '甲', land: 1200 };
 
-    expect(keysOf(featureRows('test_linked', record, plain, linkedRows))).toStrictEqual([
+    expect(keysOf(featureRows('test_linked', record, plain, { related: linkedRows }))).toStrictEqual([
       'name',
       'land',
       'remark'
     ]);
     expect(featureRows('test_linked', record, LINKED)).toStrictEqual(featureRows('test_linked', record, plain));
+  });
+});
+
+const field = (code: string, name: string | null, important = false): FeatureField => ({ code, name, important });
+
+describe('详情接口的字段配置：重要字段、后端的名称（用户 2026-12-08）', () => {
+  const SPEC: DetailSpec = {
+    title: ['name'],
+    category: [],
+    fields: [
+      { field: 'land', label: '用地', format: { kind: 'area' } },
+      { field: 'name', label: '名称', always: true }
+    ],
+    hidden: ['cc'],
+    related: { code: 'test_child', key: 'parent_guid', after: 'land', rows: [{ kind: 'count', label: '数量', unit: '个' }] }
+  };
+  // 属性和字段都是接口的顺序：重要字段在前
+  const properties = { dlbm: '城镇住宅用地', land: 1200, cc: '0601', bsm: '32', name: '甲', tbmj: 10 };
+  const fields = [
+    field('dlbm', '地类编码', true),
+    field('land', '占地', true),
+    field('cc', null),
+    field('bsm', null),
+    field('name', null),
+    field('tbmj', null)
+  ];
+  const related: FeatureRow[] = [{ key: 'related:0', label: '数量', value: '2 个' }];
+
+  it('有重要字段时只列重要字段，按接口的顺序；名称后端配了的用后端的，登记的格式照用，挂接的汇总跟在 after 后面', () => {
+    const rows = featureRows('test_config', properties, SPEC, { fields, related });
+
+    expect(keysOf(rows)).toStrictEqual(['dlbm', 'land', 'related:0']);
+    expect(rows.map(row => row.label)).toStrictEqual(['地类编码', '占地', '数量']);
+    expect(rows[1]?.value).toBe(featureRows('test_config', properties, SPEC)[0]?.value);
+    expect(hasImportantFields(fields)).toBe(true);
+  });
+
+  it('显示全部：登记的字段在前，其余按接口的顺序，登记为隐藏的也列出；后端没配名称时用登记的、再用三调的字段名表', () => {
+    const rows = featureRows('test_config', properties, SPEC, { fields, related, all: true });
+
+    expect(cells(rows)).toStrictEqual([
+      ['land', '占地', expect.any(String)],
+      ['related:0', '数量', '2 个'],
+      ['name', '名称', '甲'],
+      ['dlbm', '地类编码', '城镇住宅用地'],
+      ['cc', null, '0601'],
+      ['bsm', LANDUSE_FIELD_LABELS.BSM, '32'],
+      ['tbmj', LANDUSE_FIELD_LABELS.TBMJ, '10']
+    ]);
+  });
+
+  it('没有重要字段时列出全部、不列隐藏的，同没有字段配置时；后端的名称照用', () => {
+    const plain = fields.map(({ code, name }) => field(code, name));
+    const rows = featureRows('test_config', properties, SPEC, { fields: plain, related });
+
+    expect(hasImportantFields(plain)).toBe(false);
+    expect(keysOf(rows)).toStrictEqual(['land', 'related:0', 'name', 'dlbm', 'bsm', 'tbmj']);
+    expect(rows[0]?.label).toBe('占地');
+    expect(keysOf(featureRows('test_config', properties, SPEC, { related }))).toStrictEqual(keysOf(rows));
+    expect(featureRows('test_config', properties, SPEC)[0]?.label).toBe('用地');
   });
 });
 

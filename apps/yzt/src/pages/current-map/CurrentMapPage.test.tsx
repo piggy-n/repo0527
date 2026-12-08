@@ -36,7 +36,7 @@ import { createPinia } from 'pinia';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type ComponentPublicInstance, defineComponent, KeepAlive, nextTick, ref } from 'vue';
 import { builtInMinZooms } from '@/features/resource-map/min-zooms';
-import { resourceTreeResponse } from '@/features/resource-map/test-data';
+import { byIdFields, resourceTreeResponse } from '@/features/resource-map/test-data';
 import cityFile from '@/shared/map/boundary/data/jiangsu-city.json?raw';
 import countyFile from '@/shared/map/boundary/data/jiangsu-county.json?raw';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
@@ -1799,9 +1799,7 @@ describe('CurrentMapPage', () => {
       ]
     };
     server.use(
-      mock.get('/backend/api/query/attr/page', () =>
-        HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田', BSM: '320' }] })
-      ),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
     const { wrapper, map } = await readyPage();
@@ -1843,11 +1841,9 @@ describe('CurrentMapPage', () => {
     // 按 guid 查的是详情，其余是挂接的记录：三条
     const linked: string[] = [];
     server.use(
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田' }))),
       mock.get('/backend/api/query/attr/page', ({ request }) => {
         const conditions = new URL(request.url).searchParams.get('conditions') ?? '';
-        if (conditions.startsWith('"guid"')) {
-          return HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田' }] });
-        }
         linked.push(conditions);
         const list = ['b', 'c', 'd'].map(digit => ({ guid: digit.repeat(32), parent_guid: guid }));
         return HttpResponse.json({ total: list.length, list });
@@ -1890,9 +1886,7 @@ describe('CurrentMapPage', () => {
       ]
     };
     server.use(
-      mock.get('/backend/api/query/attr/page', () =>
-        HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田', BSM: '320' }] })
-      ),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
     const { wrapper, map } = await readyPage();
@@ -1950,9 +1944,7 @@ describe('CurrentMapPage', () => {
       ]
     };
     server.use(
-      mock.get('/backend/api/query/attr/page', () =>
-        HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田', BSM: '320' }] })
-      ),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
     const { wrapper, map } = await readyPage();
@@ -1999,9 +1991,7 @@ describe('CurrentMapPage', () => {
       ]
     };
     server.use(
-      mock.get('/backend/api/query/attr/page', () =>
-        HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田', BSM: '320' }] })
-      ),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
     const boundaries = deferBoundaryFetch();
@@ -2096,9 +2086,7 @@ describe('CurrentMapPage', () => {
       ]
     };
     server.use(
-      mock.get('/backend/api/query/attr/page', () =>
-        HttpResponse.json({ total: 1, list: [{ guid, DLMC: '水田', BSM: '320' }] })
-      ),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
     const { wrapper, map } = await readyPage();
@@ -2143,11 +2131,9 @@ describe('CurrentMapPage', () => {
     // 搜索发出的条件；按 guid 查详情的不算
     const searched: string[] = [];
     server.use(
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields(found))),
       mock.get('/backend/api/query/attr/page', ({ request }) => {
         const conditions = new URL(request.url).searchParams.get('conditions') ?? '';
-        if (conditions.startsWith('"guid"')) {
-          return HttpResponse.json({ total: 1, list: [found] });
-        }
         searched.push(conditions);
         return HttpResponse.json({ total: 2, list: [found, other] });
       }),
@@ -2318,7 +2304,7 @@ describe('CurrentMapPage', () => {
 
     // 从列表进入一个要素的详情，可以返回列表
     server.use(
-      mock.get('/backend/api/query/attr/page', () => HttpResponse.json({ total: 1, list: [{ guid: 'a'.repeat(32) }] })),
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ name: '甲' }))),
       mock.get('/backend/api/query/scope/geojson', () =>
         HttpResponse.json([{ guid: 'a'.repeat(32), geom: JSON.stringify(geometry) }])
       )

@@ -91,7 +91,7 @@ function sample(
   };
   const detail: FeatureDetailStatus = loading
     ? { kind: 'loading' }
-    : { kind: 'ready', detail: { properties, geometry: POINT } };
+    : { kind: 'ready', detail: { properties, fields: [], geometry: POINT } };
   return { id, label, candidate, detail };
 }
 

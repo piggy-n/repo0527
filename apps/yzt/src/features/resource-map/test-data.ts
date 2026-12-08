@@ -63,3 +63,10 @@ export function resourceTreeData(): RawCategory[] {
 export function resourceTreeResponse(data: unknown = resourceTreeData()) {
   return { code: 200, msg: '操作成功', success: true, data };
 }
+
+/** attr/byId 的返回：属性按顺序列成字段，guid 不列（同接口），名称没配（"-"），不是重要字段 */
+export function byIdFields(record: Readonly<Record<string, unknown>>) {
+  return Object.entries(record)
+    .filter(([code]) => code !== 'guid')
+    .map(([code, value]) => ({ code, name: '-', value, important: null }));
+}

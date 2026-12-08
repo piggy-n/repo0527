@@ -30,6 +30,7 @@ import type { PointMark } from '../point-shapes';
 import type { LabelTarget } from '../labels';
 import type { PointHighlightOf } from '../selection-style';
 import { type PointMarkOf, tilesetOf } from '../style-registry';
+import { byIdFields } from '../test-data';
 import { type FeaturePick, hasMorePages, useFeaturePick } from './useFeaturePick';
 
 // 五角星的高亮样式，描边是给的颜色（ADR 0159）
@@ -178,14 +179,16 @@ function mockIdentify(respond: (layerCode: string, pageNum: number) => JsonBodyT
 
 // 条件是 "guid" = '…'，取出其中的 guid
 const guidOf = (request: Request) => (new URL(request.url).searchParams.get('conditions') ?? '').slice(10, 42);
+// 详情的属性接口按 id 查
+const idOf = (request: Request) => new URL(request.url).searchParams.get('id') ?? '';
 
 /** 详情：按 guid 返回属性和同一个点；fail 返回 true 时属性接口出错 */
 function mockDetail(fail: () => boolean = () => false) {
   const requests: string[] = [];
   server.use(
-    mock.get('/backend/api/query/attr/page', ({ request }) => {
-      requests.push(guidOf(request));
-      return HttpResponse.json(fail() ? FAILURE : page(1, [{ guid: guidOf(request), name: '详情' }]));
+    mock.get('/backend/api/query/attr/byId', ({ request }) => {
+      requests.push(idOf(request));
+      return HttpResponse.json(fail() ? FAILURE : byIdFields({ name: `详情 ${idOf(request)}` }));
     }),
     mock.get('/backend/api/query/scope/geojson', ({ request }) =>
       HttpResponse.json([{ guid: guidOf(request), geom: JSON.stringify(POINT) }])
@@ -337,7 +340,7 @@ describe('useFeaturePick：识别', () => {
     expect(select).toHaveBeenLastCalledWith([{ sourceId: DLTB, featureId: guid(1) }]);
 
     await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
-    expect(owner.detail.value).toMatchObject({ detail: { properties: { guid: guid(1) }, geometry: POINT } });
+    expect(owner.detail.value).toMatchObject({ detail: { properties: { name: `详情 ${guid(1)}` }, geometry: POINT } });
     expect(highlighted(owner)).toBe(true);
     expect(fitBounds).not.toHaveBeenCalled();
   });
@@ -593,7 +596,7 @@ describe('useFeaturePick：候选与详情', () => {
 
     expect(owner.detail.value).toStrictEqual({ kind: 'loading' });
     expect(highlighted(owner)).toBe(false);
-    await vi.waitFor(() => expect(owner.detail.value).toMatchObject({ detail: { properties: { guid: guid(2) } } }));
+    await vi.waitFor(() => expect(owner.detail.value).toMatchObject({ detail: { properties: { name: `详情 ${guid(2)}` } } }));
   });
 
   it('只能选择当前列表里的候选', () => {
@@ -1555,9 +1558,9 @@ describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
   it('详情请求进行中换年份：关闭详情，晚到的详情不高亮、不定位', async () => {
     const slow = gate();
     server.use(
-      mock.get('/backend/api/query/attr/page', async ({ request }) => {
+      mock.get('/backend/api/query/attr/byId', async () => {
         await slow.opened;
-        return HttpResponse.json(page(1, [{ guid: guidOf(request), name: '详情' }]));
+        return HttpResponse.json(byIdFields({ name: '详情' }));
       }),
       mock.get('/backend/api/query/scope/geojson', async ({ request }) => {
         await slow.opened;

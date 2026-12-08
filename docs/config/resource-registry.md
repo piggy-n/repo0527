@@ -141,7 +141,7 @@ ADR 0173 的规则：
 
 ### 详情字段怎么选
 
-没登记的资源照 ADR 0047 第 3 节：详情按接口返回的顺序列全部字段，叫法查三调的字段名表（`LANDUSE_FIELD_LABELS`），查不到时显示字段编码；名称和分类按资源的前缀取（`feature-query.ts` 的 `defaultLabelFields`）。业务字段要排在前面、改叫法、换算面积时，在 `detail-fields.ts` 登记一行 `DetailSpec`：
+没登记的资源照 ADR 0047 第 3 节：详情按接口返回的顺序列全部字段，叫法先用详情接口（`attr/byId`）给的后端名称，再查三调的字段名表（`LANDUSE_FIELD_LABELS`），查不到时显示字段编码；资源管理里勾了重要字段的，默认只列重要字段、可以"显示全部"（[resource-management](../modules/resource-management.md)"重要字段"）；名称和分类按资源的前缀取（`feature-query.ts` 的 `defaultLabelFields`）。业务字段要排在前面、改叫法、换算面积时，在 `detail-fields.ts` 登记一行 `DetailSpec`：
 
 | 项 | 写法 | 不写时 |
 |---|---|---|
