@@ -120,11 +120,11 @@ features/resource-management/
 
 - 资源列表操作列：查看、查询配置、数据下载（原"下载"）
 - 字段与配置来自 `GET /resource-management/layer/config?id=`（不再从 `layer/struct` 拼接内存配置）；按 `attrId` 标识每一行
-- 没有全局的编辑和保存，每行即时生效：控件类型由后端只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），字段名称行内改（`POST layer/edit/field` form-data 按 `attrId` 单字段保存），启用状态调 `POST layer/config/update-status`（按 `attrId` 防重、不同字段可并发），关联/解除关联字典调 `POST layer/config/bind-dict`
+- 没有全局的编辑和保存，每行即时生效：控件类型由后端只读展示（`SELECT`/`INPUT`/`AREA`/`DATE`），字段名称行内改（`POST layer/edit/field` form-data 按 `attrId` 单字段保存），启用状态调 `POST layer/config/update-status`（按 `attrId` 防重、不同字段可并发），重要字段（`layer/config` 的 `enableImportant`，没设置过是 null，2026-12-08 加）调 `POST layer/config/important-status`（form-data `attrId`、字符串 `status`，同启用状态），关联/解除关联字典调 `POST layer/config/bind-dict`
 - 关联字典：每行一直有关联按钮，弹窗打开时才读取 `/zd-category/tree` 和选中字典的 `/type/item/list`，预选当前关联的字典并滚到看得见；所有已关联字段均可点击"解除关联"；提交后刷新 `layer/config`，控件类型与 `dictName` 以后端返回为准；控件是 `SELECT` 但未关联时"未关联"标签用警告色
 - 头部：只有"返回"；导入中或关联提交中不能离开
 - 导入：表格上方的区块标题"属性结构描述表"旁边，改名、关联保存中或字段加载失败时不能导入，导入中不能离开和修改；导入成功后刷新 `layer/config`、`layer/struct`、列表与年份
-- "配置字典项"：去系统管理的字典项管理，已关联时带上 `dict` 选中那个字典，未关联时只进入字典项管理；导入中不能去。跳转前通过 `useResourceReturnStore` 暂存资源管理的目录选中、筛选、分页和当前查询配置目标，字典项管理面板标题右侧展示「返回查询配置」按钮；在字典项管理内切换字典时保持可见，仅点击「返回查询配置」时返回原资源的查询配置页并完整恢复上下文；若未点击该按钮而离开字典项管理（含点击顶部导航或浏览器后退）或切换会话，则自动清空来源
+- 表格列：字段名称、字段代码、字段类型、控件类型、启用状态、重要字段、关联字典；没有操作列。原来的"配置字典项"（跳到字典项管理、再"返回查询配置"恢复列表上下文，`useResourceReturnStore`）2026-12-08 按需求去掉，字典项管理照旧用查询参数 `dict` 选中字典
 
 ## 待办
 

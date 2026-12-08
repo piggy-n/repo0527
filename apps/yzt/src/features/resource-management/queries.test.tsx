@@ -109,6 +109,7 @@ describe('资源写入的会话边界', () => {
           name: '标识码',
           fieldType: 'Long',
           enabled: true,
+          important: false,
           dictionaryId: null,
           dictionaryName: null,
           control: 'INPUT'

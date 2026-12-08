@@ -1328,36 +1328,30 @@ describe('featureRows', () => {
     extra: { a: 1 }
   };
 
-  it('不列主键和几何；有值的和没有值的分开，各自按返回的顺序', () => {
-    const { filled, empty } = featureRows('bgdc_dltb', properties);
-
-    expect(filled.map(row => [row.key, row.value])).toStrictEqual([
+  it('不列主键和几何；没有值的不另放，都按返回的顺序', () => {
+    expect(featureRows('bgdc_dltb', properties).map(row => [row.key, row.value])).toStrictEqual([
       ['bsm', '320826211000006380'],
       ['DLMC', '水田'],
       ['tbmj', '6033.8398'],
-      ['sfjz', 'false'],
-      ['kcmj', '0'],
-      ['extra', '{"a":1}']
-    ]);
-    expect(empty.map(row => [row.key, row.value])).toStrictEqual([
       ['bz', null],
       ['kcxs', null],
-      ['ngrade', null]
+      ['sfjz', 'false'],
+      ['ngrade', null],
+      ['kcmj', '0'],
+      ['extra', '{"a":1}']
     ]);
   });
 
   it('字段名按三调的字段名表（大小写不敏感），不分资源；表里没有的为 null', () => {
-    const { filled, empty } = featureRows('bgdc_dltb', properties);
-
-    expect([...filled, ...empty].map(row => row.label)).toStrictEqual([
+    expect(featureRows('bgdc_dltb', properties).map(row => row.label)).toStrictEqual([
       '标识码',
       '地类名称',
       '图斑面积',
-      null,
-      '扣除地类面积',
-      null,
       '备注',
       '扣除地类系数',
+      null,
+      null,
+      '扣除地类面积',
       null
     ]);
   });
@@ -1389,23 +1383,21 @@ describe('featureRows', () => {
   };
 
   it('登记了的资源：登记的字段按登记的顺序在前，没列出的按返回的顺序在后，隐藏的不列；叫法先用登记的', () => {
-    const { filled, empty } = featureRows('csxhjctb_parcel', parcel, PARCEL);
-
-    expect(cells(filled)).toStrictEqual([
+    expect(cells(featureRows('csxhjctb_parcel', parcel, PARCEL))).toStrictEqual([
       ['kind', '空间类型', '工业空间'],
       ['FAREA', '占地面积', '12,085 平方米'],
       ['status', '利用状态', null],
       ['dlmc', '地类名称', '工业用地'],
+      ['note', '说明', null],
       ['dlbm', '地类编码', '0601'],
       ['bsm', '标识码', '3201'],
       ['ifcon', null, '是']
     ]);
-    expect(cells(empty)).toStrictEqual([['note', '说明', null]]);
   });
 
-  it('面积带第二行的换算；必显字段没有值（占位值、0）时留在有值的一组，值为 null', () => {
+  it('面积带第二行的换算；没有值（占位值、0）时值为 null', () => {
     const area = (value: unknown) =>
-      featureRows('csxhjctb_parcel', { ...parcel, FAREA: value }, PARCEL).filled.find(row => row.key === 'FAREA');
+      featureRows('csxhjctb_parcel', { ...parcel, FAREA: value }, PARCEL).find(row => row.key === 'FAREA');
 
     expect(area('12085.0')).toStrictEqual({
       key: 'FAREA',
@@ -1418,19 +1410,16 @@ describe('featureRows', () => {
       expect(area(value)).toStrictEqual({ key: 'FAREA', label: '占地面积', value: null });
     }
     // 没有格式的字段没有第二行
-    const { filled } = featureRows('csxhjctb_parcel', parcel, PARCEL);
-    expect(filled.filter(row => row.secondary !== undefined).map(row => row.key)).toStrictEqual(['FAREA']);
+    const rows = featureRows('csxhjctb_parcel', parcel, PARCEL);
+    expect(rows.filter(row => row.secondary !== undefined).map(row => row.key)).toStrictEqual(['FAREA']);
   });
 
-  it('不必显的登记字段属性里没有时不列；登记的字段名大小写不敏感', () => {
-    const { filled, empty } = featureRows('csxhjctb_parcel', { KIND: '仓储空间', STATUS: '在用' }, PARCEL);
-
-    expect(cells(filled)).toStrictEqual([
+  it('不必显的登记字段属性里没有时不列，必显的列出；登记的字段名大小写不敏感', () => {
+    expect(cells(featureRows('csxhjctb_parcel', { KIND: '仓储空间', STATUS: '在用' }, PARCEL))).toStrictEqual([
       ['KIND', '空间类型', '仓储空间'],
       ['farea', '占地面积', null],
       ['STATUS', '利用状态', '在用']
     ]);
-    expect(empty).toStrictEqual([]);
   });
 
   // 测试用的登记：数值（必显、取整）、数值（一位小数）、百分比
@@ -1447,27 +1436,20 @@ describe('featureRows', () => {
   const measured = (record: Readonly<Record<string, unknown>>) => featureRows('test_measured', record, MEASURED);
 
   it('数值和百分比：按登记的单位和小数位，没有第二行；0 有值', () => {
-    const { filled, empty } = measured({ name: '甲', FLOORS: '4.0', depth: 18.44, share: '0.375' });
-
-    expect(filled).toStrictEqual([
+    expect(measured({ name: '甲', FLOORS: '4.0', depth: 18.44, share: '0.375' })).toStrictEqual([
       { key: 'name', label: '名称', value: '甲' },
       { key: 'FLOORS', label: '层数', value: '4 层' },
       { key: 'depth', label: '深度', value: '18.4 米' },
       { key: 'share', label: '占比', value: '37.5%' }
     ]);
-    expect(empty).toStrictEqual([]);
-    const zeros = measured({ name: '乙', floors: 0, depth: 0, share: 0 }).filled;
+    const zeros = measured({ name: '乙', floors: 0, depth: 0, share: 0 });
     expect(zeros.map(row => row.value)).toStrictEqual(['乙', '0 层', '0 米', '0%']);
   });
 
-  it('数值和百分比没有值（占位值、空串、负数）时：必显的留在有值的一组，其余进没有值的一组', () => {
-    const { filled, empty } = measured({ name: '丙', floors: -9999, depth: '', share: -0.2 });
-
-    expect(cells(filled)).toStrictEqual([
+  it('数值和百分比没有值（占位值、空串、负数）时值为 null，照样在原来的位置', () => {
+    expect(cells(measured({ name: '丙', floors: -9999, depth: '', share: -0.2 }))).toStrictEqual([
       ['name', '名称', '丙'],
-      ['floors', '层数', null]
-    ]);
-    expect(cells(empty)).toStrictEqual([
+      ['floors', '层数', null],
       ['depth', '深度', null],
       ['share', '占比', null]
     ]);
@@ -1486,7 +1468,7 @@ describe('featureRows', () => {
   };
   const building = (record: Readonly<Record<string, unknown>>) => featureRows('test_building', record, BUILDING);
   const builtRow = (record: Readonly<Record<string, unknown>>) =>
-    building(record).filled.find(({ key }) => key.toLowerCase() === 'jcrq');
+    building(record).find(({ key }) => key.toLowerCase() === 'jcrq');
 
   it('附注：本字段有值时附注字段的值写进第二行，前后加上登记的字；附注字段不列；字段名不分大小写', () => {
     const built = { name: '甲', jcrq: '2019-03-15', JCNX: 7 };
@@ -1503,8 +1485,7 @@ describe('featureRows', () => {
       value: '2019-03-15',
       secondary: '建成 7 年'
     });
-    const { filled, empty } = building(built);
-    expect([...filled, ...empty].map(({ key }) => key)).toStrictEqual(['name', 'jcrq']);
+    expect(building(built).map(({ key }) => key)).toStrictEqual(['name', 'jcrq']);
   });
 
   it('附注字段是 0 时照写；没有值（缺、null、空串、-9999）时只写本字段', () => {
@@ -1517,18 +1498,18 @@ describe('featureRows', () => {
     expect(missing).toStrictEqual([dateOnly, dateOnly, dateOnly, dateOnly]);
   });
 
-  it('本字段没有值时整行"-"、不写附注（不推算、不借附注字段的值）；不必显的进没有值的一组，同样没有附注', () => {
+  it('本字段没有值时整行"-"、不写附注（不推算、不借附注字段的值）；不必显的同样没有附注', () => {
     const undated = { key: 'jcrq', label: '建成日期', value: null };
     expect(builtRow({ jcrq: '', jcnx: 7 })).toStrictEqual(undated);
     // 属性里没有这个字段，必显的照样列出
     expect(builtRow({ jcnx: 7 })).toStrictEqual(undated);
 
-    const { empty } = building({ opened: '', age: 3 });
-    expect(empty).toStrictEqual([{ key: 'opened', label: '启用日期', value: null }]);
+    const opened = building({ opened: '', age: 3 }).find(({ key }) => key === 'opened');
+    expect(opened).toStrictEqual({ key: 'opened', label: '启用日期', value: null });
   });
 
   it('附注没写前后的字时只写值', () => {
-    const opened = building({ opened: '2020-01-01', age: 6 }).filled.find(({ key }) => key === 'opened');
+    const opened = building({ opened: '2020-01-01', age: 6 }).find(({ key }) => key === 'opened');
 
     expect(opened?.secondary).toBe('6');
   });
@@ -1554,22 +1535,20 @@ describe('featureRows', () => {
     { key: 'related:1', label: '合计', value: null, pending: true }
   ];
 
-  it('挂接的汇总紧跟在登记的字段后面，在有值的一组；那个字段没有值、进了没有值的一组时照样在它的位置', () => {
-    const { filled, empty } = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, linkedRows);
-    expect(keysOf(filled)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark', 'extra']);
-    expect(filled.slice(2, 4)).toStrictEqual(linkedRows);
-    expect(empty).toStrictEqual([]);
+  it('挂接的汇总紧跟在登记的字段后面；那个字段没有值时照样跟在它后面', () => {
+    const rows = featureRows('test_linked', { name: '甲', land: 1200, extra: '是' }, LINKED, linkedRows);
+    expect(keysOf(rows)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark', 'extra']);
+    expect(rows.slice(2, 4)).toStrictEqual(linkedRows);
 
     const blank = featureRows('test_linked', { name: '乙', land: -9999 }, LINKED, linkedRows);
-    expect(keysOf(blank.filled)).toStrictEqual(['name', 'related:0', 'related:1', 'remark']);
-    expect(keysOf(blank.empty)).toStrictEqual(['land']);
+    expect(keysOf(blank)).toStrictEqual(['name', 'land', 'related:0', 'related:1', 'remark']);
   });
 
   it('没登记挂接时不插；不传汇总的行时同原来', () => {
     const plain: DetailSpec = { ...LINKED, related: undefined };
     const record = { name: '甲', land: 1200 };
 
-    expect(keysOf(featureRows('test_linked', record, plain, linkedRows).filled)).toStrictEqual([
+    expect(keysOf(featureRows('test_linked', record, plain, linkedRows))).toStrictEqual([
       'name',
       'land',
       'remark'
@@ -1596,9 +1575,9 @@ describe('产业面、产业点的详情字段', () => {
   };
 
   it('产业面：业务字段和占地面积在前，地类和年份在后，ifcon 接在最后；cc、changetype 不列', () => {
-    const { filled, empty } = featureRows('csxhjctb_cya', industry);
+    const rows = featureRows('csxhjctb_cya', industry);
 
-    expect(cells(filled)).toStrictEqual([
+    expect(cells(rows)).toStrictEqual([
       ['ccn', '空间类型', '工业空间'],
       ['status', '利用状态', '在用'],
       ['stage', '产业阶段', '传统产业'],
@@ -1609,10 +1588,9 @@ describe('产业面、产业点的详情字段', () => {
       ['sjnf', '数据年份', '2026'],
       ['ifcon', null, '是']
     ]);
-    expect(filled[4]?.secondary).toBe('1.21 公顷 · 18.13 亩');
-    expect(empty).toStrictEqual([]);
+    expect(rows[4]?.secondary).toBe('1.21 公顷 · 18.13 亩');
     // 占地面积为 0 时没有值，仍在原来的位置
-    expect(featureRows('csxhjctb_cya', { ...industry, farea: 0 }).filled[4]).toStrictEqual({
+    expect(featureRows('csxhjctb_cya', { ...industry, farea: 0 })[4]).toStrictEqual({
       key: 'farea',
       label: '占地面积',
       value: null
@@ -1620,20 +1598,17 @@ describe('产业面、产业点的详情字段', () => {
     expect(featureLabel('csxhjctb_cya', industry)).toStrictEqual({ name: '医药制造业', category: '工业空间' });
   });
 
-  it('产业点：占地面积不登记，-9999 和 ifcon 的 -9999 一起在没有值的一组；业务字段没有值时仍列出', () => {
+  it('产业点：占地面积不登记，和 ifcon 的 -9999 一起按接口顺序接在后面；业务字段没有值时仍列出', () => {
     const point = { ...industry, ifcon: -9999, farea: -9999, status: '', ccn: '研发设计空间' };
-    const { filled, empty } = featureRows('csxhjctb_cyp', point);
 
-    expect(cells(filled)).toStrictEqual([
+    expect(cells(featureRows('csxhjctb_cyp', point))).toStrictEqual([
       ['ccn', '空间类型', '研发设计空间'],
       ['status', '利用状态', null],
       ['stage', '产业阶段', '传统产业'],
       ['type', '产业类型', '医药制造业'],
       ['dlmc', '地类名称', '工业用地'],
       ['dlbm', '地类编码', '0601'],
-      ['sjnf', '数据年份', '2026']
-    ]);
-    expect(cells(empty)).toStrictEqual([
+      ['sjnf', '数据年份', '2026'],
       ['ifcon', null, null],
       ['farea', null, null]
     ]);

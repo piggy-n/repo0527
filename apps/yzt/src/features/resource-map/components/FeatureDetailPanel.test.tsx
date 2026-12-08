@@ -252,7 +252,7 @@ describe('FeatureDetailPanel', () => {
     expect(pick.locate).toHaveBeenCalledOnce();
   });
 
-  it('没有值的字段收在最后、默认不显示，点"显示"后列出，值是灰色的"-"；字段名表里没有的显示字段编码', async () => {
+  it('没有值的字段不收起，照返回的顺序列出，值是灰色的"-"；字段名表里没有的显示字段编码', () => {
     const properties = { guid: FIRST.guid, BSM: '3201', ngrade: '7', ZLDWMC: '', name: '-9999', tbmj: -9999 };
     const { pick } = fakePick(
       { kind: 'detail', candidate: FIRST, back: null },
@@ -262,13 +262,6 @@ describe('FeatureDetailPanel', () => {
 
     expect(rows(wrapper)).toStrictEqual([
       ['标识码', '3201'],
-      ['ngrade', '7']
-    ]);
-    expect(wrapper.text()).toContain('另有 3 个字段没有值');
-
-    await button(wrapper, '显示').trigger('click');
-    expect(rows(wrapper)).toStrictEqual([
-      ['标识码', '3201'],
       ['ngrade', '7'],
       ['坐落单位名称', '-'],
       ['name', '-'],
@@ -276,22 +269,8 @@ describe('FeatureDetailPanel', () => {
     ]);
     const dims = wrapper.findAll('dd').map(item => item.attributes('data-empty') !== undefined);
     expect(dims).toStrictEqual([false, false, true, true, true]);
-
-    await button(wrapper, '收起没有值的字段').trigger('click');
-    expect(rows(wrapper)).toHaveLength(2);
-  });
-
-  it('字段都没有值时写明，没有"另有"', () => {
-    const properties = { guid: FIRST.guid, bz: '', name: -9999 };
-    const { pick } = fakePick(
-      { kind: 'detail', candidate: FIRST, back: null },
-      { kind: 'ready', detail: { properties, geometry: POINT } }
-    );
-    const wrapper = mountPanel(pick);
-
-    expect(rows(wrapper)).toStrictEqual([]);
-    expect(wrapper.text()).toContain('2 个字段都没有值');
-    expect(wrapper.text()).not.toContain('另有');
+    expect(wrapper.text()).not.toContain('没有值');
+    expect(wrapper.findAll('button').some(item => item.text() === '显示')).toBe(false);
   });
 
   it('从列表进入的详情可以返回列表', async () => {
@@ -373,7 +352,7 @@ describe('FeatureDetailPanel', () => {
     ]);
   });
 
-  it('登记了详情字段的资源：标题和字段按登记；必显字段没有值时直接列出灰色的"-"，不算进"另有"；面积两行', async () => {
+  it('登记了详情字段的资源：标题和字段按登记；没有值的列出灰色的"-"；面积两行', () => {
     const properties = {
       guid: '7'.repeat(32),
       cc: '1001',
@@ -392,10 +371,10 @@ describe('FeatureDetailPanel', () => {
 
     expect(titleOf(wrapper)).toBe('工业空间');
     const fields = wrapper.findAll('dl > div');
-    expect(fields.map(row => row.get('dt').text())).toStrictEqual(['空间类型', '利用状态', '占地面积', '标识码']);
+    expect(fields.map(row => row.get('dt').text())).toStrictEqual(['空间类型', '利用状态', '占地面积', '标识码', 'ifcon']);
     const status = required(fields[1], '利用状态的行').get('dd');
     expect([status.text(), status.attributes('data-empty')]).toStrictEqual(['-', 'true']);
-    expect(wrapper.text()).toContain('另有 1 个字段没有值');
+    expect(rows(wrapper).at(-1)).toStrictEqual(['ifcon', '-']);
 
     // 面积：值一行，下面灰色的换算一行；数字不从中间断开
     const area = required(fields[2], '占地面积的行').get('dd');
@@ -405,9 +384,6 @@ describe('FeatureDetailPanel', () => {
     expect(area.classes()).toContain(styles.measured);
     // 别的值没有第二行
     expect(wrapper.findAll(`.${styles.secondary}`)).toHaveLength(1);
-
-    await button(wrapper, '显示').trigger('click');
-    expect(rows(wrapper).at(-1)).toStrictEqual(['ifcon', '-']);
   });
 
   it('框选的列表：标题注明框选；渲染要素的写"地图上已画出的"，后端的写总数并提示低级别看不到高亮', async () => {

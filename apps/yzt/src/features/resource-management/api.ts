@@ -244,6 +244,8 @@ const resourceFieldConfigSchema = z.object({
   code: z.string(),
   fieldType: z.string(),
   enable: z.enum(['true', 'false']),
+  // 2026-12-08 实测：重要字段，没设置过的是 null
+  enableImportant: z.enum(['true', 'false']).nullable(),
   control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
   dict: z.string().nullable(),
   dictName: z.string().nullable()
@@ -253,6 +255,7 @@ const resourceFieldConfigSchema = z.object({
   code: row.code,
   fieldType: row.fieldType,
   enabled: row.enable === 'true',
+  important: row.enableImportant === 'true',
   control: row.control,
   dictionaryId: row.dict?.trim() || null,
   dictionaryName: row.dictName?.trim() || null
@@ -285,6 +288,17 @@ export function updateResourceFieldName(attrId: string, name: string | null) {
 export function setResourceFieldStatus(attrId: string, enabled: boolean) {
   const body = new URLSearchParams({ attrId, status: enabled ? 'true' : 'false' });
   return http.post('/resource-management/layer/config/update-status', body, {
+    schema: z.unknown(),
+    silent: true
+  });
+}
+
+/** 设为重要字段或取消；后端按 form-data 读取 attrId 与字符串 status */
+export function setResourceFieldImportant(attrId: string, important: boolean) {
+  const body = new FormData();
+  body.append('attrId', attrId);
+  body.append('status', important ? 'true' : 'false');
+  return http.post('/resource-management/layer/config/important-status', body, {
     schema: z.unknown(),
     silent: true
   });

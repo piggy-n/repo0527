@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from '@element-plus/icons-vue';
+import { Plus } from '@element-plus/icons-vue';
 import { MxPanel } from '@mx/ui';
 import { useElementSize } from '@vueuse/core';
 import { ElAlert, ElButton, ElEmpty } from 'element-plus';
@@ -8,7 +8,6 @@ import { DictionaryItems } from '@/features/dictionary/components/DictionaryItem
 import { DictionaryNameDialog } from '@/features/dictionary/components/DictionaryNameDialog';
 import { DictionaryNav } from '@/features/dictionary/components/DictionaryNav';
 import { type DictionaryEditKind, useDictionaryEditor } from '@/features/dictionary/composables/useDictionaryEditor';
-import { useResourceReturnStore } from '@/features/resource-management/store';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { useDictionaryTreeQuery } from '@/shared/dictionary/queries';
@@ -22,7 +21,7 @@ const TWO_COLUMN_MIN_WIDTH = 948;
 
 /**
  * 字典项管理栏目：一张面板，左边导航列找字典，右边是选中字典的字典项（设计见 docs/modules/dictionary.md）。
- * 选中的字典是路由的查询参数 dict，查询配置的"配置字典项"带着它跳过来；换字典时 replace，不在历史记录里多留
+ * 选中的字典是路由的查询参数 dict；换字典时 replace，不在历史记录里多留
  */
 export const DictionarySection = defineComponent({
   name: 'DictionarySection',
@@ -32,7 +31,6 @@ export const DictionarySection = defineComponent({
   setup(props) {
     const router = useRouter();
     const session = useSessionStore();
-    const returnStore = useResourceReturnStore();
     const treeQuery = useDictionaryTreeQuery();
     const categories = computed(() => treeQuery.data.value ?? []);
     const showLoading = useDelayedFlag(() => treeQuery.isLoading.value);
@@ -51,20 +49,7 @@ export const DictionarySection = defineComponent({
     let disposed = false;
     onScopeDispose(() => {
       disposed = true;
-      // 未点击「返回查询配置」而切到其他页面时清空来源，避免下次直接进入时残留返回按钮
-      if (!returnStore.pendingRestore) {
-        returnStore.clear();
-      }
     });
-
-    async function backToQueryConfig() {
-      if (!returnStore.requestRestore()) {
-        return;
-      }
-      if (!(await navigate(router, { name: RouteName.resourceManagement }))) {
-        returnStore.cancelRestore();
-      }
-    }
 
     // 进行中的换字典：完成前不按旧参数纠正选中，否则删掉选中的字典时，选相邻字典的导航会被"选第一个"顶掉
     let pending: Promise<boolean> | null = null;
@@ -223,13 +208,6 @@ export const DictionarySection = defineComponent({
     return () => (
       <MxPanel headerTone="muted" title="字典项管理" flush>
         {{
-          actions: returnStore.context
-            ? () => (
-                <ElButton icon={ArrowLeft} onClick={() => void backToQueryConfig()}>
-                  返回查询配置
-                </ElButton>
-              )
-            : undefined,
           default: () => [
             <div key="body" class={styles.panelBody}>
               {treeQuery.isError.value && (

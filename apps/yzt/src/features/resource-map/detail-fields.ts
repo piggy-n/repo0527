@@ -18,7 +18,7 @@ export interface DetailField {
   readonly field: string;
   /** 叫法；不写时查三调的字段名表，再查不到显示字段编码 */
   readonly label?: string;
-  /** 没有值时也留在有值的那组，显示"-"；属性里没有这个字段时也列出 */
+  /** 属性里没有这个字段时也列出，显示"-" */
   readonly always?: boolean;
   readonly format?: FieldFormat;
   /** 值下面灰色的附注：本字段没有值时不写，附注字段没有值时只写本字段；不和 format 同时用 */
