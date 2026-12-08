@@ -145,6 +145,29 @@ describe('CatalogTree（浏览器）', () => {
     }
   });
 
+  it('空分类（用户 2026-12-07）：悬停、键盘焦点时项数 0 照样显示，光标是箭头', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.width = '320px';
+    const nodes: CatalogNode[] = [{ kind: 'branch', key: 'ocean', label: '海洋资源', children: [] }];
+    mount(
+      defineComponent(() => () => (
+        <CatalogTree nodes={nodes} expanded={new Set()} selection={EMPTY_CATALOG_SELECTION} label="资源" />
+      )),
+      { attachTo: host }
+    );
+    try {
+      const row = required(host.querySelector<HTMLElement>('[data-catalog-node="ocean"]'), '海洋资源');
+      const badge = required(row.querySelector<HTMLElement>('[class*="_badge_"]'), '项数');
+      expect(cursorOf(row)).toBe('default');
+      await userEvent.hover(row);
+      expect(getComputedStyle(badge).display).not.toBe('none');
+      row.focus();
+      expect(getComputedStyle(badge).display).not.toBe('none');
+    } finally {
+      host.remove();
+    }
+  });
+
   it('悬停的底色不分添加、移除，都是淡蓝（用户 2026-11-24 去掉了淡红）；整类移除按钮同整类添加', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.width = '320px';
