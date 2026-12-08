@@ -108,7 +108,7 @@ describe('sampleRow', () => {
   it('只读到最后一行、只有一行或一列的 DEM 时，DEM 以内照样有值', () => {
     const constantDem = (header: EnviHeader): DemSource => ({
       header,
-      readLines: (first, count) => new Int16Array(count * header.samples).fill(50)
+      readLines: (_first, count) => new Int16Array(count * header.samples).fill(50)
     });
     // 一行一列，和两行里只落在最后一行南半边的一行瓦片（第 12 级，35.1° 附近）
     const cases: [EnviHeader, number, number][] = [
