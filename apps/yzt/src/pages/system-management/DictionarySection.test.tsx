@@ -223,6 +223,9 @@ function createBackend(): MockBackend {
         return HttpResponse.json({ code: 500, msg: '编辑字典项失败' });
       }
       const body = (await request.json()) as RawItem;
+      if (body.dm !== null && body.pdm !== null && body.dm === body.pdm) {
+        return HttpResponse.json({ code: 40000, msg: '父级代码不能与自身代码相同' });
+      }
       if (
         body.dm !== null &&
         items.some(item => item.categoryId === body.categoryId && item.id !== body.id && item.dm === body.dm)
@@ -865,12 +868,13 @@ describe('字典项管理', () => {
     expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地']);
   });
 
-  it('有下级的字典项禁止删除但修改时允许编辑代码；逐级删除子项后才能删除父项', async () => {
-    await mountAt({}, api => {
+  it('有下级的字典项禁止删除，修改时允许编辑代码但不可清空；孤立项不可改成与上级代码相同；逐级删子项后可删父项', async () => {
+    const { backend } = await mountAt({}, api => {
       seedLand(api);
       const landCode = api.dictionaryId('地类编码');
       api.addItem(landCode, '水浇地', '0102', 1, '', '01');
       api.addItem(landCode, '渠灌地', '010201', 1, '', '0102');
+      api.addItem(landCode, '孤立项', '9901', 3, '', '99');
     });
     const removeButton = (name: string) => required(button(tableRow(name), '删除'), `${name}的删除按钮`);
     expect(['耕地', '水浇地', '渠灌地', '园地'].map(name => removeButton(name).disabled)).toEqual([
@@ -880,19 +884,58 @@ describe('字典项管理', () => {
       false
     ]);
 
-    // 有子项的行编辑时名称与代码均可修改
+    const codeFormItem = () =>
+      required(
+        [...(openDialog()?.querySelectorAll<HTMLElement>('.el-form-item') ?? [])].find(
+          item => item.querySelector('.el-form-item__label')?.textContent?.trim() === '代码'
+        ),
+        '代码表单项'
+      );
+
+    // 有子项的行编辑时名称与代码均可修改，但代码不可清空（避免破坏子项 pdm 关联）
     await click(tableRow('耕地'), '修改');
     expect(required(fieldInput(openDialog(), '名称'), '名称输入').disabled).toBe(false);
     expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);
-    await click(openDialog(), '取消');
-    await click(tableRow('园地'), '修改');
-    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);
+    expect(codeFormItem().classList.contains('is-required')).toBe(true);
+    type(openDialog(), '代码', '   ');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() =>
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('存在子项时代码不能为空')
+    );
+    expect(backend.items.find(item => item.mc === '耕地')?.dm).toBe('01');
     await click(openDialog(), '取消');
 
+    // 无子项的行编辑时代码仍为非必填
+    await click(tableRow('园地'), '修改');
+    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);
+    expect(codeFormItem().classList.contains('is-required')).toBe(false);
+    await click(openDialog(), '取消');
+
+    // 上级不存在的孤立项也不能把自身代码改成与上级代码 pdm 相同
+    await click(tableRow('孤立项'), '修改');
+    type(openDialog(), '代码', '99');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() =>
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码不能与上级代码相同')
+    );
+    expect(backend.items.find(item => item.mc === '孤立项')?.dm).toBe('9901');
+    await click(openDialog(), '取消');
+
+    // 叶子父项下可添加留空代码的子项（dm: null, pdm: '01'），二级空代码行禁用「添加子项」且可直接删除
+    await click(tableRow('耕地'), '添加子项');
+    type(openDialog(), '名称', '无码子项');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+    expect(backend.items.find(item => item.mc === '无码子项')).toMatchObject({ dm: null, pdm: '01' });
+    expect(required(button(tableRow('无码子项'), '添加子项'), '无码子项的添加子项').disabled).toBe(true);
+
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
+    await click(tableRow('无码子项'), '删除');
+    await settle();
     await click(tableRow('渠灌地'), '删除');
     await settle();
-    const [message] = required(confirm.mock.calls[0], '确认框');
+    const [message] = required(confirm.mock.calls[1], '确认框');
     const container = document.createElement('div');
     render(message as VNode, container);
     expect(container.textContent?.trim()).toBe('确定删除字典项「渠灌地」吗？删除后不能恢复。');
@@ -904,7 +947,7 @@ describe('字典项管理', () => {
 
     await click(tableRow('耕地'), '删除');
     await settle();
-    expect(rows().map(row => row[1])).toEqual(['园地']);
+    expect(rows().map(row => row[1])).toEqual(['园地', '孤立项']);
   });
 
   it('地址里的字典不存在时选第一个字典；有下级分类隐藏删除，有字典项的字典展示后端拒删原因，删空后可删分类', async () => {

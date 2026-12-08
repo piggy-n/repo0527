@@ -52,6 +52,17 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     { flush: 'sync' }
   );
 
+  /** 修改存在子项的字典项时代码不可清空，避免破坏子项的 pdm 关联 */
+  const codeRequired = computed(() => {
+    const current = target.value;
+    if (current?.kind !== 'edit') {
+      return false;
+    }
+    const list = toValue(items) ?? [];
+    const edited = list.find(item => item.id === current.itemId);
+    return Boolean(edited?.code && list.some(item => item.id !== edited.id && item.parentCode === edited.code));
+  });
+
   /** 添加子项时上级的路径（含上级自己），如"耕地 / 水浇地"；其余情况是空字符串 */
   const parentPath = computed(() => {
     const current = target.value;
@@ -114,16 +125,27 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     return current !== null && itemCodeTaken(toValue(items) ?? [], code, exceptId);
   }
 
+  /** 非空代码是否与当前项的上级代码 pdm 相同（空代码与无上级不判重） */
+  function sameAsParentCode(code: string): boolean {
+    const current = target.value;
+    const trimmed = code.trim();
+    return current !== null && current.parentCode !== null && trimmed !== '' && trimmed === current.parentCode;
+  }
+
   /** 成功时关闭弹窗并返回 true；失败保留弹窗并将原因写入 error */
   async function submit(): Promise<boolean> {
     const current = target.value;
     if (disposed || pending.value || !current || form.sort === null) {
       return false;
     }
+    const code = form.code.trim() || null;
+    if ((codeRequired.value && code === null) || (code !== null && code === current.parentCode)) {
+      return false;
+    }
     const payload = {
       categoryId: current.dictionaryId,
       mc: form.name.trim(),
-      dm: form.code.trim() || null,
+      dm: code,
       xh: form.sort,
       bz: form.remark.trim(),
       pdm: current.parentCode
@@ -157,6 +179,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
   return {
     target: readonly(target),
     form,
+    codeRequired,
     parentPath,
     pending: readonly(pending),
     error: readonly(error),
@@ -164,6 +187,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     openEdit,
     close,
     codeTaken,
+    sameAsParentCode,
     submit
   };
 }

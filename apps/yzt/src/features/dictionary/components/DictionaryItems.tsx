@@ -17,7 +17,6 @@ import {
   ElTooltip,
   type ButtonInstance,
   type FormInstance,
-  type FormItemRule,
   type FormRules
 } from 'element-plus';
 import { computed, defineComponent, onBeforeUnmount, type PropType, reactive, ref, shallowRef, watch } from 'vue';
@@ -134,17 +133,27 @@ export const DictionaryItems = defineComponent({
       collapsed.value = next;
     }
 
-    const codeRule: FormItemRule = {
-      validator: (_rule, value: string, callback) => {
-        callback(owner.codeTaken(value) ? new Error('代码已被其他字典项使用') : undefined);
-      },
-      trigger: 'blur'
-    };
-    const rules: FormRules = {
+    const rules = computed<FormRules>(() => ({
       name: [{ required: true, whitespace: true, message: '请输入名称', trigger: 'blur' }],
-      code: [codeRule],
+      code: [
+        {
+          required: owner.codeRequired.value,
+          validator: (_rule, value: string, callback) => {
+            if (owner.codeRequired.value && !value.trim()) {
+              callback(new Error('存在子项时代码不能为空'));
+              return;
+            }
+            if (owner.sameAsParentCode(value)) {
+              callback(new Error('代码不能与上级代码相同'));
+              return;
+            }
+            callback(owner.codeTaken(value) ? new Error('代码已被其他字典项使用') : undefined);
+          },
+          trigger: 'blur'
+        }
+      ],
       sort: [{ required: true, type: 'number', message: '请输入排序', trigger: 'change' }]
-    };
+    }));
 
     // ElMessageBox 不随组件卸载关闭：卸载时只关掉本组件打开的确认框
     let confirmingRemoval = false;
@@ -273,7 +282,7 @@ export const DictionaryItems = defineComponent({
                   ref={formRef}
                   class={styles.itemForm}
                   model={form}
-                  rules={rules}
+                  rules={rules.value}
                   labelPosition="top"
                 >
                   {owner.parentPath.value && (
