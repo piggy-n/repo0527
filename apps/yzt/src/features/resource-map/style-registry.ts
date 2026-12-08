@@ -168,6 +168,50 @@ const INDUSTRY_THEMES: ResourceThemes = {
   label: '空间类型',
   others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', INDUSTRY_STAGES) }]
 };
+const INDUSTRY_STYLE: ResourceStyle = {
+  color: valueRule('cc', INDUSTRY_SPACE_TYPES),
+  themes: INDUSTRY_THEMES,
+  hideOther: true
+};
+
+// 单体建筑（docs/modules/industry-space.md 决定 2、3）：地上层数四档照《产业空间与单体建筑配色》，高度专题四档用同一组冷灰蓝；
+// 层数、高度 180 实测全有值，"没有值"的灰只是兜底
+const BUILDING_NO_VALUE = '#BFBFBF';
+const BUILDING_COLORS = ['#E2E8ED', '#B8C7D4', '#879CB0', '#556B80'] as const;
+const BUILDING_THEMES: ResourceThemes = {
+  label: '地上层数',
+  others: [
+    {
+      id: 'height',
+      label: '建筑高度',
+      color: rangeRule(
+        'height',
+        [
+          { label: '6 米以下', color: BUILDING_COLORS[0] },
+          { min: 6, label: '6～12 米', color: BUILDING_COLORS[1] },
+          { min: 12, label: '12～24 米', color: BUILDING_COLORS[2] },
+          { min: 24, label: '24 米及以上', color: BUILDING_COLORS[3] }
+        ],
+        BUILDING_NO_VALUE
+      )
+    }
+  ]
+};
+// 三维里按高度拉伸；没有高度时地上层数乘 3.5 米（180 的高度全有值，用不到）
+const BUILDING_STYLE: ResourceStyle = {
+  color: rangeRule(
+    'dscs',
+    [
+      { label: '1 层', color: BUILDING_COLORS[0] },
+      { min: 2, label: '2～3 层', color: BUILDING_COLORS[1] },
+      { min: 4, label: '4～6 层', color: BUILDING_COLORS[2] },
+      { min: 7, label: '7 层及以上', color: BUILDING_COLORS[3] }
+    ],
+    BUILDING_NO_VALUE
+  ),
+  themes: BUILDING_THEMES,
+  extrusion: { height: 'height', floors: 'dscs', storey: 3.5 }
+};
 
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
 // 图例摘要的代表取值（summary，ADR 0159）：用户 2026-11-16 确认。地类按 2026-11-01 探查的抽样次数取最常见的、各大类一个，
@@ -205,8 +249,16 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_syfwya', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_syfwyp', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
-  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
-  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
+  ['csxhjctb_cya', INDUSTRY_STYLE],
+  ['csxhjctb_cyp', INDUSTRY_STYLE],
+  // 分区县的产业面、产业点和单体建筑（180 的 spec_*，2026-12-07 探查）；企业点两个市的字段不同，统一字段定了以后再配色
+  ['spec_cya_sqsy', INDUSTRY_STYLE],
+  ['spec_cya_wxbh', INDUSTRY_STYLE],
+  ['spec_cya_wxxw', INDUSTRY_STYLE],
+  ['spec_cyp_sqsy', INDUSTRY_STYLE],
+  ['spec_cyp_wxxw', INDUSTRY_STYLE],
+  ['spec_jza_sq', BUILDING_STYLE],
+  ['spec_jza_wx', BUILDING_STYLE],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],
