@@ -1,9 +1,12 @@
 import type { SwatchBox } from '@/shared/map/print/print-legend';
 import { patternPreviewTile, PREVIEW_STROKE } from './fill-patterns';
-import type { LegendSwatch } from './legend';
+import type { LegendBadge, LegendSwatch } from './legend';
 import {
+  badgeRadiusOf,
+  casingWidthOf,
   type CircleSwatch,
-  dashPixels,
+  dashedBoxSides,
+  fillBox,
   type FillSwatch,
   fittedDashPixels,
   haloWidthOf,
@@ -21,11 +24,28 @@ import { shapeSvgPath } from './point-shapes';
 // 点最外一圈的颜色同它的 halo（--color-border），图片是导出的数据，用固定的颜色
 const HALO = '#e6ebf3';
 
-// 面的预览框：描边画在矩形边上，往里收半个线宽才不被裁掉；圆角 2 同 SVG
-function fillPath(context: CanvasRenderingContext2D, width: number, height: number, outline: number): void {
-  const inset = outline / 2;
+// 面的预览框：描边（有衬底时连衬底）画在矩形边上，往里收半个线宽才不被裁掉；圆角 2 同 SVG
+function fillPath(context: CanvasRenderingContext2D, swatch: FillSwatch, width: number, height: number): void {
+  const box = fillBox(swatch, width, height);
   context.beginPath();
-  context.roundRect(inset, inset, width - outline, height - outline, 2);
+  context.roundRect(box.x, box.y, box.width, box.height, 2);
+}
+
+// 面中间的徽标（叠加项）：形状带描边，不写字（预览框里放不下，同 LegendSwatchIcon）
+function drawBadge(context: CanvasRenderingContext2D, badge: LegendBadge, width: number, height: number): void {
+  const radius = badgeRadiusOf(height);
+  const path = new Path2D(shapeSvgPath(badge.shape, width / 2, height / 2, radius));
+  const stroke = Math.min(badge.strokeWidth, 1);
+  context.setLineDash([]);
+  context.lineJoin = 'round';
+  if (stroke > 0) {
+    context.strokeStyle = badge.stroke;
+    context.lineWidth = stroke * 2;
+    context.stroke(path);
+  }
+  context.fillStyle = badge.fill;
+  // oxlint-disable-next-line unicorn/no-array-fill-with-reference-type -- 这是 canvas 按路径填充，不是数组的 fill
+  context.fill(path, 'evenodd');
 }
 
 // 花纹：同 patternPreviewSvg 的图块，从左上角平铺，裁在面的范围里
@@ -58,18 +78,52 @@ function drawPattern(context: CanvasRenderingContext2D, swatch: FillSwatch, widt
   context.restore();
 }
 
+// 面的描边：实线是圆角矩形；有线型时四条边分开画，同 LegendSwatchIcon（dashedBoxSides），四条互不重叠，半透明时不叠深
+function drawOutline(
+  context: CanvasRenderingContext2D,
+  swatch: FillSwatch,
+  outline: number,
+  box: ReturnType<typeof fillBox>
+): void {
+  context.strokeStyle = swatch.outline;
+  context.lineWidth = outline;
+  if (!swatch.outlineDash) {
+    context.beginPath();
+    context.roundRect(box.x, box.y, box.width, box.height, 2);
+    context.setLineDash([]);
+    context.stroke();
+    return;
+  }
+  context.lineCap = 'butt';
+  for (const [from, to] of dashedBoxSides(box, outline)) {
+    context.beginPath();
+    context.moveTo(from[0], from[1]);
+    context.lineTo(to[0], to[1]);
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    context.setLineDash(fittedDashPixels(swatch.outlineDash, outline, length) ?? []);
+    context.stroke();
+  }
+  context.setLineDash([]);
+}
+
 function drawFill(context: CanvasRenderingContext2D, swatch: FillSwatch, width: number, height: number): void {
   const outline = outlineWidthOf(swatch, height);
-  fillPath(context, width, height, outline);
+  const casing = casingWidthOf(swatch, height);
+  fillPath(context, swatch, width, height);
   context.fillStyle = swatch.fill;
   context.fill();
   drawPattern(context, swatch, width, height);
-  if (outline > 0) {
-    fillPath(context, width, height, outline);
-    context.strokeStyle = swatch.outline;
-    context.lineWidth = outline;
-    context.setLineDash(dashPixels(swatch.outlineDash, outline) ?? []);
+  if (casing > 0 && swatch.casing !== undefined) {
+    fillPath(context, swatch, width, height);
+    context.strokeStyle = swatch.casing;
+    context.lineWidth = casing;
     context.stroke();
+  }
+  if (outline > 0) {
+    drawOutline(context, swatch, outline, fillBox(swatch, width, height));
+  }
+  if (swatch.badge) {
+    drawBadge(context, swatch.badge, width, height);
   }
 }
 

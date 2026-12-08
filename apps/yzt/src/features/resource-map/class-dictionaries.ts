@@ -70,8 +70,21 @@ export const COMMERCE_TYPES = fromPalette(['05H101', '零售商业场所'], ['05
 
 export const HOUSING_TYPES = fromPalette(['070101', '商品住房（地上）'], ['070102', '保障性住房（地上）']);
 
-// 产业面、产业点共用（2026-11-17 探查 192.168.15.111，只有 2026 年有数据）
-export const INDUSTRY_SPACE_TYPES = fromPalette(['060101', '工业空间'], ['050801', '仓储空间'], ['08H228', '研发设计空间']);
+// 产业面、产业点共用（2026-11-17 探查 192.168.15.111，只有 2026 年有数据）。颜色按《产业空间与单体建筑配色》（用户 2026-12-06）
+export const INDUSTRY_SPACE_TYPES: readonly ClassEntry[] = [
+  { value: '060101', label: '工业空间', color: '#FFAA00' },
+  { value: '050801', label: '仓储空间', color: '#A85C22' },
+  { value: '08H228', label: '研发设计空间', color: '#45C8C5' }
+];
+
+// 产业阶段（stage），产业面、产业点的专题"产业阶段"共用；取值同过滤登记（180 实测 2026 年：面 传统 600 / 战略性新兴 330 /
+// 未来 5，点 传统 129 / 战略性新兴 113 / 未来 3）。颜色按《产业空间与单体建筑配色》（灰蓝、蓝、紫），
+// 和空间类型的橙、棕、青分得开，两个专题来回切换时不会把同色看成同一类
+export const INDUSTRY_STAGES: readonly ClassEntry[] = [
+  { value: '传统产业', label: '传统产业', color: '#6B7A8F' },
+  { value: '战略性新兴产业', label: '战略性新兴产业', color: '#2B7FD4' },
+  { value: '未来产业', label: '未来产业', color: '#7A4FD0' }
+];
 
 // 水域类别（ccn）：蓝色系，水域线层只有河流、水渠
 export const WATER_TYPES: readonly ClassEntry[] = [

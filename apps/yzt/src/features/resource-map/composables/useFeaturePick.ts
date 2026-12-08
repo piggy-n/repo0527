@@ -39,7 +39,7 @@ import {
 } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
-import { type FeatureDetail, queryFeaturesAt } from '../api';
+import { type FeatureDetail, type FeatureRecord, queryFeaturesAt } from '../api';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
@@ -187,6 +187,11 @@ export interface FeaturePick {
   readonly tools: Readonly<Record<typeof FEATURE_PICK_TOOL, MapTool>>;
   /** 从候选列表进入详情：记下视角，详情到了以后定位并闪烁；不是当前列表里的候选时抛错 */
   readonly choose: (candidate: PickCandidate) => void;
+  /**
+   * 从别处（如搜索结果）打开一个要素的详情：作废进行中的识别和加载更多，没有可返回的列表，详情到了以后定位并闪烁。
+   * 资源没画在地图上、年份或过滤条件和 target 的不同、被校验拦下，或者记录没有 guid、被当前条件滤掉时抛错，状态不变
+   */
+  readonly open: (target: PickResource, record: Readonly<FeatureRecord>) => void;
   /** 回到候选列表和进入前的视角；没有可返回的列表时什么也不做 */
   readonly back: () => void;
   /** 加载下一页候选；没有更多、正在加载时什么也不做 */
@@ -215,6 +220,8 @@ export interface FeaturePickOptions {
   readonly onIdentifyStart?: () => void;
   /** 三维里画在模型上面的资源（ADR 0161）：点到模型时按鼠标下的地面识别；不传时都按模型脚下（规则甲） */
   readonly overModels?: (code: string) => boolean;
+  /** 三维开了地形：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
+  readonly terrain?: boolean;
 }
 
 /** 后端识别还有没加载的页 */
@@ -285,7 +292,14 @@ export function useFeaturePick(
   >,
   resources: Pick<
     ResourceLayers,
-    'state' | 'configErrors' | 'hiddenInScene' | 'pointHighlight' | 'pointMark' | 'labelTarget'
+    | 'state'
+    | 'configErrors'
+    | 'hiddenInScene'
+    | 'pointHighlight'
+    | 'pointMark'
+    | 'labelTarget'
+    | 'extrudedInScene'
+    | 'extrusionCap'
   >,
   options: FeaturePickOptions = {}
 ): FeaturePick {
@@ -574,7 +588,9 @@ export function useFeaturePick(
         area,
         target => resources.pointMark(target.resource.code, zoom),
         target => overModels(target.resource.code),
-        target => resources.labelTarget(target.resource.code) !== null
+        target => resources.labelTarget(target.resource.code) !== null,
+        target => resources.extrudedInScene(target.resource.code),
+        options.terrain ?? false
       );
       return tasks && { tasks, how };
     });
@@ -583,7 +599,7 @@ export function useFeaturePick(
   const identifyBox = (box: ScreenBox, view: ToolView) => {
     hintOpen.value = false;
     start((targets, zoom, area) => {
-      const tasks = planBox(targets, box, zoom, view, area);
+      const tasks = planBox(targets, box, zoom, view, area, target => resources.extrudedInScene(target.resource.code));
       return tasks && { tasks, how: { mode: 'box', anchor: null } };
     });
   };
@@ -600,6 +616,24 @@ export function useFeaturePick(
     pages.abort();
     // 从列表选择是一次新的意图，开始新的相机操作
     showDetail(candidate, { list: current.list, camera: camera.value }, map.beginCameraOperation());
+  };
+
+  const open = (target: PickResource, record: Readonly<FeatureRecord>) => {
+    const { code, name } = target.resource;
+    // 先校验（同 choose），不合法时什么也不作废；isShown 不传属性时还比过滤条件没变
+    if (resources.configErrors.value.has(code) || !isShown(resources.state.value, target)) {
+      throw new Error(`${name}没有画在地图上，不能打开它的要素`);
+    }
+    // 和后端识别的结果同一个筛法（ADR 0173）：没有 guid、被当前条件滤掉的不算
+    const [candidate] = serverCandidates(target, [record]);
+    if (!candidate) {
+      throw new Error('只能打开有 guid、符合当前过滤条件的要素');
+    }
+    identifications.abort();
+    pages.abort();
+    remaining = null;
+    // 打开是一次新的意图，开始新的相机操作；详情到了以后由 watch(detail) 定位、闪烁
+    showDetail(candidate, null, map.beginCameraOperation());
   };
 
   const back = () => {
@@ -731,7 +765,7 @@ export function useFeaturePick(
   );
 
   // 三维里照常识别（ADR 0157）：登记的数据集查后端（identifyStep），点到模型上时画在模型下面的查模型脚下、
-  // 画在上面的按鼠标下的地面（planIdentify，ADR 0161）
+  // 画在上面的按鼠标下的地面（planIdentify，ADR 0161）；拉伸的面只取最前面一个（extrudedInScene）
   const handleInput = (event: MapInputEvent, view: ToolView): boolean => {
     // 引擎不能在三维里识别（能力 identify 为 false）时三维期间单击、框选什么也不做，Esc 照样清除二维的结果（ADR 0080 第 5 节）；
     // app 注入的引擎是 true（ADR 0157），这个分支留给别的引擎
@@ -823,7 +857,8 @@ export function useFeaturePick(
       sourceLayer: sourceLayerOf(code, target.year),
       minzoom: target.resource.minzoom,
       guids: candidates.map(({ guid }) => guid),
-      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code) : null
+      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code) : null,
+      cap: target.resource.geometry === 'fill' ? resources.extrusionCap(code) : null
     };
   };
 
@@ -848,6 +883,7 @@ export function useFeaturePick(
     detail,
     tools: { [FEATURE_PICK_TOOL]: pickTool },
     choose,
+    open,
     back,
     loadMore,
     retry,
@@ -856,12 +892,11 @@ export function useFeaturePick(
     deriveGroup: () => {
       const feature = selectedFeature.value;
       const candidate = selected.value;
-      // 只有点资源的高亮读资源的状态和符号：面、线的高亮不随透明度、取色预览重新推导
-      const point =
-        feature && candidate?.target.resource.geometry === 'circle'
-          ? resources.pointHighlight(candidate.target.resource.code)
-          : null;
-      return selectionGroup(feature && { feature, point }, flashing.value, batchHighlight());
+      // 只有点资源、面资源的高亮读资源的状态：点读符号，面读三维里拉伸的楼高（顶盖）；线的高亮不随透明度、取色预览重新推导
+      const resource = feature ? candidate?.target.resource : undefined;
+      const point = resource?.geometry === 'circle' ? resources.pointHighlight(resource.code) : null;
+      const cap = resource?.geometry === 'fill' ? resources.extrusionCap(resource.code) : null;
+      return selectionGroup(feature && { feature, point, cap }, flashing.value, batchHighlight());
     },
     labelEmphasis: computed(() => {
       const current = emphasis.value;

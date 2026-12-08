@@ -25,15 +25,17 @@ function groupByParentCode(items: readonly DictionaryItem[]): Map<string | null,
 /** 按上级代码（pdm）组成树，同级保持 items 里的先后（已按排序排好）；找不到上级的孤立项与环节点挂为一级，不静默丢弃 */
 export function dictionaryItemTree(items: readonly DictionaryItem[]): DictionaryItemNode[] {
   const groups = groupByParentCode(items);
-  const existingCodes = new Set(items.map(item => item.code));
+  const existingCodes = new Set(items.map(item => item.code).filter(code => code !== ''));
   const visited = new Set<string>();
 
   function attach(item: DictionaryItem, level: number): DictionaryItemNode {
     visited.add(item.id);
     const children: DictionaryItemNode[] = [];
-    for (const child of groups.get(item.code) ?? []) {
-      if (!visited.has(child.id)) {
-        children.push(attach(child, level + 1));
+    if (item.code !== '') {
+      for (const child of groups.get(item.code) ?? []) {
+        if (!visited.has(child.id)) {
+          children.push(attach(child, level + 1));
+        }
       }
     }
     return children.length > 0 ? { ...item, level, children } : { ...item, level };
@@ -63,7 +65,7 @@ export function dictionaryItemLevel(items: readonly DictionaryItem[], id: string
   if (!start) {
     return 0;
   }
-  const byCode = new Map(items.map(item => [item.code, item]));
+  const byCode = new Map(items.filter(item => item.code !== '').map(item => [item.code, item]));
   const visited = new Set<string>();
   let level = 0;
   for (
@@ -91,7 +93,9 @@ export function dictionaryItemBranch(items: readonly DictionaryItem[], id: strin
       continue;
     }
     branch.add(current.id);
-    pending.push(...(groups.get(current.code) ?? []));
+    if (current.code !== '') {
+      pending.push(...(groups.get(current.code) ?? []));
+    }
   }
   return branch;
 }

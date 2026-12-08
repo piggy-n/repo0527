@@ -147,6 +147,18 @@ describe('点选的距离（ADR 0159）', () => {
     expect(markDistance(pin, 0, 5)).toBe(4);
     expect(markDistance({ ...pin, iconSize: 2 }, 0, -12.8)).toBe(0);
   });
+
+  it('锚点挪开（点的小标在点的右上角）：按挪开后的锚点算，定位针的针尖也在锚点', () => {
+    const badge = { shape: 'star', iconSize: 1.25, strokeWidth: 1, offset: [15, -15] } as const;
+
+    expect(markDistance(badge, 15, -15)).toBe(0);
+    expect(markDistance(badge, 15, -21)).toBe(0);
+    expect(markDistance(badge, 15, -26)).toBe(5);
+    expect(markDistance(badge, 0, 0)).toBeCloseTo(Math.hypot(15, 15) - 6, 6);
+    const pin = { shape: 'pin', iconSize: 1, strokeWidth: 1, offset: [10, 0] } as const;
+    expect(markDistance(pin, 10, -6.4)).toBe(0);
+    expect(markDistance(pin, 10, 5)).toBe(4);
+  });
 });
 
 describe('描边宽度的上限', () => {

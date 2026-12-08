@@ -1,7 +1,14 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { classExpression, OTHER_ITEM } from './classification';
-import { CLASS_FIELD, type FilterField, filterFieldsOf, registeredFieldOf } from './filter-fields';
-import { matchExpression } from './match-expression';
+import {
+  CLASS_FIELD,
+  type FilterField,
+  filterFieldsOf,
+  rangeBandsOf,
+  rangeFieldOf,
+  registeredFieldOf
+} from './filter-fields';
+import { containsCondition, matchExpression, rangeCondition } from './match-expression';
 import { resourceStyle } from './style-registry';
 
 // 要素过滤（ADR 0173）：按字段勾选取值，勾着的显示；纯函数，状态在资源的显示状态里（ResourceDisplay.filter）
@@ -43,6 +50,15 @@ export function normalizedFilter(fields: readonly FilterField[], filter: Feature
   return sameFilter(next, filter) ? filter : next;
 }
 
+/**
+ * 资源第一次出现时的条件：登记了默认勾选（initial）的字段只勾这些，经 normalizedFilter 整理；都没登记时是 NO_FILTER。
+ * 只给新出现的资源用，存下的条件（包括清空以后的）照旧
+ */
+export function defaultFilterOf(fields: readonly FilterField[]): FeatureFilter {
+  const initial = fields.flatMap(field => (field.initial ? [[field.id, field.initial] as const] : []));
+  return normalizedFilter(fields, Object.fromEntries(initial));
+}
+
 /** 两个条件相同（字段和取值都一样，不管先后） */
 export function sameFilter(a: FeatureFilter, b: FeatureFilter): boolean {
   return filterKey(a) === filterKey(b);
@@ -75,7 +91,8 @@ export function keptKeys(field: FilterField, filter: FeatureFilter): ReadonlySet
   return new Set(filter[field.id] ?? field.values.map(value => value.key));
 }
 
-// 一个字段的条件：分类字段用分类样式的匹配结构（和配色同一个），登记的字段按属性的取值，列表以外的算兜底
+// 一个字段的条件：分类字段用分类样式的匹配结构（和配色同一个），登记的字段按属性的取值，列表以外的算兜底；
+// 多值字段按"包含"，一个列出的取值都不含的算兜底；数值分档按档，没有数值的算兜底
 function conditionOf(code: string, id: string, kept: ReadonlySet<string>): ExpressionSpecification | boolean {
   if (id === CLASS_FIELD) {
     const rule = resourceStyle(code).color;
@@ -84,15 +101,21 @@ function conditionOf(code: string, id: string, kept: ReadonlySet<string>): Expre
     }
     return classExpression<boolean>(rule, item => kept.has(item.key));
   }
+  const range = rangeFieldOf(code, id);
+  if (range) {
+    const bands = rangeBandsOf(range).map(({ key, min }) => [min, kept.has(key)] as const);
+    return rangeCondition(['get', range.property], bands, kept.has(OTHER_ITEM));
+  }
   const field = registeredFieldOf(code, id);
   if (!field) {
     throw new Error(`资源 ${code} 没有登记字段 ${id}`);
   }
-  return matchExpression<boolean>(
-    ['get', field.property],
-    field.values.map(value => [value, kept.has(value)] as const),
-    kept.has(OTHER_ITEM)
-  );
+  const input: ExpressionSpecification = ['get', field.property];
+  const cases = field.values.map(value => [value, kept.has(value)] as const);
+  if (field.separator !== undefined) {
+    return containsCondition(input, field.separator, cases, kept.has(OTHER_ITEM));
+  }
+  return matchExpression<boolean>(input, cases, kept.has(OTHER_ITEM));
 }
 
 /**
@@ -110,13 +133,29 @@ export function filterExpression(code: string, filter: FeatureFilter): Expressio
   return conditions.length === 1 ? conditions[0] : ['all', ...conditions];
 }
 
-/** 一个要素（按属性）有没有被过滤掉：和地图同一个表达式，按 style-spec 求值（map.md）；没有条件时都通过 */
-export function featurePasses(code: string, filter: FeatureFilter, properties: Readonly<Record<string, unknown>>): boolean {
+/**
+ * 按条件判断要素（按属性）的函数：表达式只编译一次，逐条判断后端的结果（点选、搜索）时用；和地图同一个表达式，
+ * 按 style-spec 求值（map.md）；没有条件时都通过
+ */
+export function filterMatcher(
+  code: string,
+  filter: FeatureFilter
+): (properties: Readonly<Record<string, unknown>>) => boolean {
   const expression = filterExpression(code, filter);
   if (!expression) {
-    return true;
+    return () => true;
   }
-  return featureFilter(expression, 'filter').filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+  const compiled = featureFilter(expression, 'filter');
+  return properties => compiled.filter({ zoom: 0 }, { type: 1, properties: { ...properties } });
+}
+
+/** 一个要素（按属性）有没有被过滤掉：判断一条时用，多条用 filterMatcher */
+export function featurePasses(
+  code: string,
+  filter: FeatureFilter,
+  properties: Readonly<Record<string, unknown>>
+): boolean {
+  return filterMatcher(code, filter)(properties);
 }
 
 /** 一个字段的条件：字段的叫法和勾着的取值的名称 */

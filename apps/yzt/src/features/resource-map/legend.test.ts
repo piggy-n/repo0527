@@ -1,12 +1,14 @@
 // @vitest-environment node
 import { validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
 import type { FeatureFilter } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import {
+  allClassesExcluded,
   fillOpacityOf,
   landuseItemLabel,
   landuseLegendItems,
@@ -14,9 +16,11 @@ import {
   legendEntries,
   legendEntry,
   type LegendSwatch,
+  overlayFieldOf,
   SUMMARY_LIMITS,
   summaryItems,
-  swatchOf
+  swatchOf,
+  themeFieldOf
 } from './legend';
 import { RESOURCE_PALETTE } from './palette';
 import {
@@ -29,6 +33,33 @@ import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
 import { sizeCurve } from './symbols';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
+import { RANGED_CODE } from './test-ranges';
+import { NAMED_CODE, THEMED_CODE } from './test-themes';
+import { OVERLAY_COLOR, type ValueOverlay } from './value-overlays';
+
+// 专题、分档配色用测试的登记（test-themes.ts、test-ranges.ts）：样式和过滤字段，不依赖真实资源登记的专题
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const themes = await import('./test-themes');
+  const ranges = await import('./test-ranges');
+  return {
+    ...actual,
+    resourceStyle: (code: string) =>
+      themes.testThemedStyle(code) ?? ranges.testRangedStyle(code) ?? actual.resourceStyle(code)
+  };
+});
+vi.mock('./filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('./filter-fields')>();
+  const themes = await import('./test-themes');
+  return {
+    ...actual,
+    registeredFieldOf: (code: string, id: string) =>
+      code === themes.THEMED_CODE
+        ? themes.THEMED_FIELDS.find(field => field.property === id)
+        : actual.registeredFieldOf(code, id)
+  };
+});
 
 function layer(
   code: string,
@@ -576,5 +607,327 @@ describe('过滤着的图例（ADR 0173、0175）', () => {
       ['$other', true]
     ]);
     expect(colors(valuesOf(entry).summary)).toStrictEqual(['#1E88E5']);
+  });
+});
+
+// 面的预览取填充色
+const fills = (swatches: readonly LegendSwatch[]) =>
+  swatches.map(swatch => (swatch.geometry === 'fill' ? swatch.fill : swatch.geometry));
+
+describe('专题的图例', () => {
+  const THEMED = buildCatalog([{ code: null, name: '测试', children: [layer(THEMED_CODE, '专题', 'Polygon')] }]);
+  const themed = required(THEMED.resources.get(THEMED_CODE), '登记了专题的资源');
+  const STAGE = { theme: 'stage' };
+
+  it('基本专题：类别按基本规则，带上能切换的专题，没有当前专题；没登记专题的资源不带', () => {
+    const entry = valuesOf(legendEntry(themed, 2022, undefined));
+
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['a', '甲类'],
+      ['b', '乙类'],
+      ['$other', '其他']
+    ]);
+    expect(entry.themes).toStrictEqual([
+      { id: undefined, label: '类型' },
+      { id: 'stage', label: '阶段' },
+      { id: 'tag', label: '标签' }
+    ]);
+    expect('theme' in entry).toBe(false);
+    const hydl = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
+    expect('themes' in legendEntry(hydl, 2025, undefined)).toBe(false);
+  });
+
+  it('只给基本专题起名时不带专题，存下的专题不起作用', () => {
+    const catalog = buildCatalog([{ code: null, name: '测试', children: [layer(NAMED_CODE, '起名', 'Point')] }]);
+    const named = required(catalog.resources.get(NAMED_CODE), '只给基本专题起名的资源');
+    const entry = valuesOf(legendEntry(named, 2022, STAGE));
+
+    expect('themes' in entry).toBe(false);
+    expect('theme' in entry).toBe(false);
+    expect(entry.values.map(({ key }) => key)).toStrictEqual(['a', 'b', '$other']);
+  });
+
+  it('别的专题：类别、颜色和摘要按这个专题，用户对这个专题的改动叠加上去；登记里没有的专题按基本专题', () => {
+    const override = { theme: 'stage', themes: { stage: { items: { 新兴: { fillColor: '#000000' } } } } };
+    const entry = valuesOf(legendEntry(themed, 2022, override));
+
+    expect(entry.theme).toBe('stage');
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['传统', '传统'],
+      ['新兴', '新兴'],
+      ['未来', '未来'],
+      ['$other', '其他']
+    ]);
+    expect(fills(entry.values.map(value => value.swatch))).toStrictEqual(['#2278BE', '#000000', '#7A4FC0', '#777777']);
+    // 摘要按专题登记的代表取值
+    expect(fills(entry.summary)).toStrictEqual(['#7A4FC0', '#2278BE']);
+    expect(valuesOf(legendEntry(themed, 2022, { theme: 'gone' })).values[0]?.key).toBe('a');
+  });
+
+  it('淡显看和当前专题对应的过滤字段：基本专题看分类字段，别的专题看同属性的登记字段', () => {
+    const filter = { [CLASS_FIELD]: ['a'], stage: ['传统', '$other'] };
+
+    expect(marks(legendEntry(themed, 2022, undefined, filter))).toStrictEqual([
+      ['a', false],
+      ['b', true],
+      ['$other', true]
+    ]);
+    const stage = legendEntry(themed, 2022, STAGE, filter);
+    expect(marks(stage)).toStrictEqual([
+      ['传统', false],
+      ['新兴', true],
+      ['未来', true],
+      ['$other', false]
+    ]);
+    // 摘要只用画出来的
+    expect(fills(valuesOf(stage).summary)).toStrictEqual(['#2278BE']);
+    // 按分类字段过滤时，别的专题的图例看不出来
+    expect(marks(legendEntry(themed, 2022, STAGE, { [CLASS_FIELD]: ['a'] })).every(([, excluded]) => !excluded)).toBe(
+      true
+    );
+  });
+
+  it('一类都不剩时什么都不画：盖住模型按当前专题算', () => {
+    const entry = legendEntry(themed, 2022, STAGE, { stage: [] });
+
+    expect(allClassesExcluded(entry)).toBe(true);
+    expect(fillOpacityOf(entry)).toBe(0);
+    expect(allClassesExcluded(legendEntry(themed, 2022, undefined, { stage: [] }))).toBe(false);
+  });
+
+  it('专题对应的过滤字段：没有同属性的登记字段、登记的是多值字段时没有（不淡显）', () => {
+    expect(themeFieldOf(THEMED_CODE, undefined)).toBe(CLASS_FIELD);
+    expect(themeFieldOf(THEMED_CODE, 'stage')).toBe('stage');
+    expect(themeFieldOf(THEMED_CODE, 'tag')).toBeNull();
+    expect(themeFieldOf(THEMED_CODE, 'gone')).toBeNull();
+    const tagged = legendEntry(themed, 2022, { theme: 'tag' }, { tags: ['甲'] });
+    expect(marks(tagged).every(([, excluded]) => !excluded)).toBe(true);
+  });
+});
+
+describe('按数值分档配色的图例', () => {
+  const RANGED = buildCatalog([{ code: null, name: '测试', children: [layer(RANGED_CODE, '分档', 'Polygon')] }]);
+  const ranged = required(RANGED.resources.get(RANGED_CODE), '按数值分档配色的资源');
+
+  it('同按取值配色的条目：各档和"没有值"按登记的先后，颜色是档的颜色，摘要取前四档（不含兜底）', () => {
+    const entry = valuesOf(legendEntry(ranged, 2022, undefined));
+
+    expect(entry.values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['0-5', '5 以下'],
+      ['5-20', '5～19'],
+      ['20-60', '20～59'],
+      ['60-', '60 以上'],
+      ['$other', '没有值']
+    ]);
+    expect(fills(entry.values.map(value => value.swatch))).toStrictEqual([
+      '#C8E6C9',
+      '#81C784',
+      '#388E3C',
+      '#1B5E20',
+      '#BDBDBD'
+    ]);
+    expect(fills(entry.summary)).toStrictEqual(['#C8E6C9', '#81C784', '#388E3C', '#1B5E20']);
+  });
+
+  it('按分类字段过滤时淡显过滤掉的档，摘要只用画的；用户改了一档的颜色时图例跟着变', () => {
+    const filter = { [CLASS_FIELD]: ['20-60', '60-'] };
+    const entry = legendEntry(ranged, 2022, { items: { '60-': { fillColor: '#000000' } } }, filter);
+
+    expect(marks(entry)).toStrictEqual([
+      ['0-5', true],
+      ['5-20', true],
+      ['20-60', false],
+      ['60-', false],
+      ['$other', true]
+    ]);
+    expect(fills(valuesOf(entry).summary)).toStrictEqual(['#388E3C', '#000000']);
+  });
+
+  it('分档的专题：类别和兜底的叫法按这个专题；没有对应的过滤字段，按分类字段过滤时不淡显', () => {
+    const entry = legendEntry(ranged, 2022, { theme: 'depth' }, { [CLASS_FIELD]: ['0-5'] });
+
+    expect(valuesOf(entry).values.map(({ key, label }) => [key, label])).toStrictEqual([
+      ['0-3', '浅'],
+      ['3-', '深'],
+      ['$other', '未测']
+    ]);
+    expect(themeFieldOf(RANGED_CODE, undefined)).toBe(CLASS_FIELD);
+    expect(themeFieldOf(RANGED_CODE, 'depth')).toBeNull();
+    expect(marks(entry).every(([, excluded]) => !excluded)).toBe(true);
+  });
+
+  it('叠加项的属性对不上分档的分类字段：取值是属性原值，分类字段的键是档', () => {
+    expect(overlayFieldOf(RANGED_CODE, 'score')).toBeNull();
+  });
+});
+
+// 点上的空置：登记的徽标画成右上角的小标（红色的圆，不带字），半径 5、白色 1 像素描边
+const VACANT_POINT: LegendSwatch = {
+  geometry: 'circle',
+  shape: 'circle',
+  fill: OVERLAY_COLOR,
+  stroke: '#FFFFFF',
+  radius: 5,
+  strokeWidth: 1
+};
+
+describe('叠加项的图例', () => {
+  const OVERLAID = buildCatalog([
+    {
+      code: null,
+      name: '测试',
+      children: [
+        layer('bgdc_dltb', '地类图斑', 'Polygon'),
+        layer('bgdc_ccwjq', '坑塘', 'Polygon'),
+        layer(THEMED_CODE, '专题', 'Polygon'),
+        layer('csxhjctb_xxa', '学校面', 'Polygon'),
+        layer('csxhjctb_hydl', '水域线层', 'Line'),
+        layer('csxhjctb_tyhdp', '公用设施点层', 'Point')
+      ]
+    }
+  ]);
+  const resourceOf = (code: string) => required(OVERLAID.resources.get(code), code);
+  // 都登记"空置"；专题资源再登记一项按基本专题的属性（kind），学校面登记一项按过滤字段 type
+  const overlaysOf = testOverlaysOf({
+    bgdc_dltb: [VACANT],
+    bgdc_ccwjq: [VACANT],
+    [THEMED_CODE]: [VACANT, { id: 'akind', label: '甲类', property: 'kind', values: ['a'] }],
+    csxhjctb_xxa: [{ id: 'primary', label: '小学', property: 'type', values: ['小学'] }],
+    csxhjctb_hydl: [VACANT],
+    csxhjctb_tyhdp: [VACANT]
+  });
+  const overlaidEntry = (code: string, override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
+    legendEntry(resourceOf(code), 2022, override, filter, overlaysOf);
+  // 默认的"空置"：透明的面、白色衬底上的 XL 档（2.4 像素）虚线，中间是带白边的圆（预览里不写字）
+  const VACANT_SWATCH: LegendSwatch = {
+    geometry: 'fill',
+    fill: 'rgba(0, 0, 0, 0)',
+    outline: OVERLAY_COLOR,
+    outlineWidth: 2.4,
+    outlineDash: [3, 2],
+    casing: '#FFFFFF',
+    badge: { shape: 'circle', fill: OVERLAY_COLOR, stroke: '#FFFFFF', strokeWidth: 1 }
+  };
+
+  it('三种条目（统一符号、按取值、地类）都带上叠加项；没登记的资源、线没有这个字段，点上的空置是登记的小标', () => {
+    const vacant = { id: 'vacant', label: '空置', swatch: VACANT_SWATCH, excluded: false };
+
+    expect(overlaidEntry('bgdc_ccwjq')).toMatchObject({ kind: 'symbol', overlays: [vacant] });
+    expect(overlaidEntry('bgdc_dltb')).toMatchObject({ kind: 'landuse', overlays: [vacant] });
+    expect(overlaidEntry(THEMED_CODE)).toMatchObject({ kind: 'values', overlays: [vacant, { id: 'akind' }] });
+    expect('overlays' in overlaidEntry('csxhjctb_hydl')).toBe(false);
+    expect(overlaidEntry('csxhjctb_tyhdp').overlays).toStrictEqual([
+      { id: 'vacant', label: '空置', swatch: VACANT_POINT, excluded: false }
+    ]);
+    expect('overlays' in legendEntry(resourceOf('bgdc_ccwjq'), 2022, undefined)).toBe(false);
+  });
+
+  it('预览跟着用户覆盖：实线没有线型，无描边时没有衬底；徽标换颜色。统一配色、换专题时叠加项照旧', () => {
+    const overlays = { vacant: { outline: { outlineDash: 'solid' }, badge: { fillColor: '#0000FF' } } } as const;
+    const [solid] = overlaidEntry('bgdc_ccwjq', { overlays }).overlays ?? [];
+    expect(solid?.swatch).toMatchObject({ outlineDash: null, badge: { fill: '#0000FF' } });
+
+    const noOutline = { overlays: { vacant: { outline: { outlineWidth: 0 } } } };
+    const [none] = overlaidEntry('bgdc_ccwjq', noOutline).overlays ?? [];
+    expect(none?.swatch).toMatchObject({ outlineWidth: 0 });
+    expect(none?.swatch && 'casing' in none.swatch).toBe(false);
+
+    const themed = overlaidEntry(THEMED_CODE, { theme: 'stage', mode: 'uniform', overlays });
+    expect(themed.overlays?.[0]?.swatch).toStrictEqual(solid?.swatch);
+  });
+
+  // 各叠加项淡不淡显
+  const excludedOf = (code: string, filter: FeatureFilter) =>
+    (overlaidEntry(code, undefined, filter).overlays ?? []).map(({ id, excluded }) => [id, excluded]);
+
+  it('过滤把命中的取值都滤掉时淡显：按属性找过滤字段，分类字段和登记的字段都行；按别的字段过滤时不淡显', () => {
+    expect(overlayFieldOf(THEMED_CODE, 'kind')).toBe(CLASS_FIELD);
+    expect(overlayFieldOf('csxhjctb_xxa', 'type')).toBe('type');
+    expect(overlayFieldOf('bgdc_ccwjq', 'status')).toBeNull();
+    expect(excludedOf(THEMED_CODE, { [CLASS_FIELD]: ['b'] })).toStrictEqual([
+      ['vacant', false],
+      ['akind', true]
+    ]);
+    expect(excludedOf(THEMED_CODE, { [CLASS_FIELD]: ['a', 'b'] })).toStrictEqual([
+      ['vacant', false],
+      ['akind', false]
+    ]);
+    expect(excludedOf('csxhjctb_xxa', { type: ['幼儿园'] })).toStrictEqual([['primary', true]]);
+    expect(excludedOf('csxhjctb_xxa', { type: ['小学', '幼儿园'] })).toStrictEqual([['primary', false]]);
+    expect(excludedOf('csxhjctb_xxa', { [CLASS_FIELD]: ['08H213'] })).toStrictEqual([['primary', false]]);
+  });
+
+  it('盖住模型只看资源的填充，叠加项不算', () => {
+    const resource = resourceOf('bgdc_ccwjq');
+    expect(fillOpacityOf(overlaidEntry('bgdc_ccwjq'))).toBe(fillOpacityOf(legendEntry(resource, 2022, undefined)));
+  });
+});
+
+describe('点的叠加项的图例', () => {
+  const POINTS = buildCatalog([
+    { code: null, name: '测试', children: [layer('csxhjctb_xxp', '学校点层', 'Point')] }
+  ]);
+  const school = required(POINTS.resources.get('csxhjctb_xxp'), '学校点层');
+  // 停用（status 没有过滤字段）和按分类字段的幼托，都只改色
+  const NURSERY: ValueOverlay = {
+    id: 'nursery',
+    label: '幼托',
+    property: 'cc',
+    values: ['08H214'],
+    outline: null,
+    badge: null,
+    tint: { color: '#808080' }
+  };
+  const overlaysOf = testOverlaysOf({ csxhjctb_xxp: [GREYED, NURSERY, VACANT] });
+  const overlaysIn = (override?: ResourceSymbolOverride, filter: FeatureFilter = {}) =>
+    legendEntry(school, 2025, override, filter, overlaysOf).overlays ?? [];
+
+  it('改色一行是改过颜色的圆点（M 档、白色 1 像素描边），跟着覆盖换颜色；没有改色的叠加项是登记的小标', () => {
+    expect(overlaysIn()).toStrictEqual([
+      {
+        id: 'greyed',
+        label: '停用',
+        swatch: { geometry: 'circle', shape: 'circle', fill: '#9AA0A6', stroke: '#FFFFFF', radius: 4, strokeWidth: 1 },
+        excluded: false
+      },
+      {
+        id: 'nursery',
+        label: '幼托',
+        swatch: { geometry: 'circle', shape: 'circle', fill: '#808080', stroke: '#FFFFFF', radius: 4, strokeWidth: 1 },
+        excluded: false
+      },
+      { id: 'vacant', label: '空置', swatch: VACANT_POINT, excluded: false }
+    ]);
+    const [greyed] = overlaysIn({ overlays: { greyed: { tint: { fillColor: '#000000' } } } });
+    expect(greyed?.swatch).toMatchObject({ fill: '#000000' });
+  });
+
+  it('命中的类别被过滤掉时淡显，按没有过滤字段的属性改色的不淡显', () => {
+    const faded = overlaysIn(undefined, { [CLASS_FIELD]: ['08H213'] }).map(({ id, excluded }) => [id, excluded]);
+
+    expect(faded).toStrictEqual([
+      ['greyed', false],
+      ['nursery', true],
+      ['vacant', false]
+    ]);
+  });
+
+  it('小标一行是登记的小标（半径 5），跟着覆盖换颜色；同一项既改色又有小标时预览是改过颜色的点', () => {
+    const both: ValueOverlay = { ...STARRED, id: 'both', label: '两样', tint: { color: '#808080' } };
+    const starredIn = (override?: ResourceSymbolOverride) =>
+      legendEntry(school, 2025, override, {}, testOverlaysOf({ csxhjctb_xxp: [STARRED, both] })).overlays ?? [];
+    const [starred, mixed] = starredIn();
+
+    expect(starred?.swatch).toStrictEqual({
+      geometry: 'circle',
+      shape: 'star',
+      fill: '#F2A900',
+      stroke: '#FFFFFF',
+      radius: 5,
+      strokeWidth: 1
+    });
+    expect(mixed?.swatch).toMatchObject({ shape: 'circle', fill: '#808080', radius: 4 });
+    const [changed] = starredIn({ overlays: { starred: { badge: { fillColor: '#FF00FF' } } } });
+    expect(changed?.swatch).toMatchObject({ shape: 'star', fill: '#FF00FF' });
   });
 });

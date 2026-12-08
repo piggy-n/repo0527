@@ -10,7 +10,8 @@ import {
   printedResources,
   printEntries,
   type RenderedClasses,
-  renderedClasses,
+  type RenderedClassesInput,
+  renderedLegend,
   resourcePrintBlocks
 } from './print-legend';
 import {
@@ -21,6 +22,9 @@ import {
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { resourceStyle } from './style-registry';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
+import { RANGED_CODE } from './test-ranges';
+import type { ValueOverlay } from './value-overlays';
 
 // 每次求交时区划有几个顶点、裁了几次区划：区划边界上万个坐标，每个要素都对着整个边界求交要几秒，
 // 精确裁剪整个区划也要近 200 毫秒（ADR 0174 审查）
@@ -37,6 +41,19 @@ vi.mock('@/shared/map/region/region-scope', async importOriginal => {
       calls.clips += 1;
       return actual.clipToScope(...args);
     }
+  };
+});
+
+// 按数值分档配色用测试的登记（test-ranges.ts），别的资源照登记表；classKeyOf 不传样式时取登记表内部的，一起换掉
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const ranges = await import('./test-ranges');
+  const styleOf = (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code);
+  return {
+    ...actual,
+    resourceStyle: styleOf,
+    classKeyOf: (...[resource, zoom, override, style]: Parameters<typeof actual.classKeyOf>) =>
+      actual.classKeyOf(resource, zoom, override, style ?? styleOf(resource.code))
   };
 });
 
@@ -163,7 +180,10 @@ describe('printedResources', () => {
   });
 });
 
-describe('renderedClasses', () => {
+// 画出来的取值；叠加项见后面的用例
+const renderedClasses = (input: RenderedClassesInput) => renderedLegend(input).classes;
+
+describe('renderedLegend', () => {
   const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, size: SIZE };
   const FEATURES = {
     'resources-bgdc_dltb': [
@@ -259,6 +279,17 @@ describe('renderedClasses', () => {
     expect(queries.every(({ options }) => options.withGeometry)).toBe(true);
   });
 
+  it('三维里拉伸的面（extruded 认可的）：足迹在画面下沿以外、楼身露出来的楼只看在不在区划里', () => {
+    // 区划北纬 29～31，一半在画面（北纬 30～35）下面；地块的足迹在画面下面、区划里面
+    const { view } = fakeView({ 'resources-bgdc_dltb': [parcel('0101', 118.5, 29.5)] });
+    const scope = square(118, 29, 2);
+
+    expect(renderedClasses({ ...INPUT, view, zoom: 12, scope })).toStrictEqual(new Map());
+    expect(renderedClasses({ ...INPUT, view, zoom: 12, scope, extruded: code => code === 'bgdc_dltb' })).toStrictEqual(
+      new Map([['bgdc_dltb', new Set(['0101'])]])
+    );
+  });
+
   it('区划整个在画面里时不裁区划（精确裁剪整个区划要近 200 毫秒），要素直接和区划求交', () => {
     const { view } = fakeView({
       'resources-bgdc_dltb': [
@@ -328,6 +359,122 @@ describe('renderedClasses', () => {
   });
 });
 
+// 资源某个图层上画出来的要素：数据源是图层 ID 去掉叠加项的后缀
+const onLayer = (layerId: string, geometry?: RenderedFeature['geometry']) => ({
+  ...feature(layerId.replace(/-overlay-.*$/, ''), { dlbm: '0101' }, geometry),
+  layerId
+});
+
+// 学校点数据源上画出来的要素，默认在主图层上
+const school = (
+  properties: Record<string, unknown>,
+  layerId = 'resources-csxhjctb_xxp',
+  geometry?: RenderedFeature['geometry']
+) => ({ ...feature('resources-csxhjctb_xxp', properties, geometry), layerId });
+
+// 打印图例一组里各行的名称
+const labelsOf = (entry: PrintEntry | undefined) =>
+  entry?.kind === 'classes' ? entry.items.map(item => item.label) : [];
+
+describe('renderedLegend 的叠加项', () => {
+  const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, size: SIZE };
+
+  it('按要素所在的图层记下画出来的叠加项；资源自己的图层、别的资源不算；同一次整屏查询，不多查', () => {
+    const { view, queries } = fakeView({
+      'resources-bgdc_dltb': [
+        onLayer('resources-bgdc_dltb'),
+        onLayer('resources-bgdc_dltb-outline'),
+        onLayer('resources-bgdc_dltb-overlay-vacant-badge'),
+        onLayer('resources-bgdc_dltb-overlay-idle-casing')
+      ],
+      'resources-test_farmland': [onLayer('resources-test_farmland-overlay-vacant')]
+    });
+
+    const { classes, overlays } = renderedLegend({ ...INPUT, view, zoom: 13, scope: null });
+
+    expect(overlays).toStrictEqual(
+      new Map([
+        ['bgdc_dltb', new Set(['vacant', 'idle'])],
+        ['test_farmland', new Set(['vacant'])]
+      ])
+    );
+    expect(classes.get('bgdc_dltb')).toStrictEqual(new Set(['0101']));
+    expect(queries).toHaveLength(3);
+  });
+
+  it('有区划范围时只算范围里的', () => {
+    const { view } = fakeView({
+      'resources-bgdc_dltb': [
+        onLayer('resources-bgdc_dltb', point(118.5, 31.5)),
+        onLayer('resources-bgdc_dltb-overlay-vacant-badge', point(120, 33))
+      ]
+    });
+
+    const { overlays } = renderedLegend({ ...INPUT, view, zoom: 12, scope: SQUARE });
+
+    expect(overlays.size).toBe(0);
+  });
+
+  // 学校点登记"停用"（status）、"标记"（mark）两项改色
+  const MARKED: ValueOverlay = { ...GREYED, id: 'marked', label: '标记', property: 'mark', values: ['是'] };
+  const TINTED = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [GREYED, MARKED] }) };
+  const tintedIn = (features: readonly RenderedFeature[], scope: Polygon | null = null) =>
+    renderedLegend({ ...TINTED, view: fakeView({ 'resources-csxhjctb_xxp': features }).view, zoom: 12, scope });
+
+  it('点的改色按命中条件认：本体图层上命中的点记下这一项，不算它的类别；只画出改色的点时资源不在取值里', () => {
+    const mixed = tintedIn([school({ cc: '08H213', status: '停用' }), school({ cc: '08H214', status: '在用' })]);
+    expect(mixed.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H214']));
+    expect(mixed.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+
+    const inUse = tintedIn([school({ cc: '08H214', status: '在用' })]);
+    expect(inUse.overlays.has('csxhjctb_xxp')).toBe(false);
+
+    const only = tintedIn([school({ cc: '08H213', status: '停用' })]);
+    expect(only.classes.has('csxhjctb_xxp')).toBe(false);
+    expect(only.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+  });
+
+  it('几项改色都命中同一个点时只记登记在前的一项（同地图的 case）', () => {
+    const both = tintedIn([school({ cc: '08H213', status: '停用', mark: '是' })]);
+    expect(both.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['greyed']));
+
+    const marked = tintedIn([school({ cc: '08H213', mark: '是' })]);
+    expect(marked.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['marked']));
+  });
+
+  it('标注图层上的要素命中改色时不记这一项，也不算类别；有区划范围时范围外的不算', () => {
+    const labelled = tintedIn([school({ cc: '08H213', status: '停用' }, 'resource-labels-csxhjctb_xxp')]);
+    expect(labelled.overlays.size).toBe(0);
+    expect(labelled.classes.has('csxhjctb_xxp')).toBe(false);
+
+    const scoped = tintedIn(
+      [
+        school({ cc: '08H213', status: '停用' }, undefined, point(120, 33)),
+        school({ cc: '08H214' }, undefined, point(118.5, 31.5))
+      ],
+      SQUARE
+    );
+    expect(scoped.overlays.size).toBe(0);
+    expect(scoped.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H214']));
+  });
+
+  it('点的小标按图层认：小标图层上的要素记下这一项，不算取值；主图层上同一个点照常算它的类别', () => {
+    const starred = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [STARRED] }) };
+    const badge = 'resources-csxhjctb_xxp-overlay-starred-badge';
+    const both = renderedLegend({
+      ...starred,
+      view: fakeView({
+        'resources-csxhjctb_xxp': [school({ cc: '08H213', tags: '重点' }), school({ cc: '08H214', tags: '重点' }, badge)]
+      }).view,
+      zoom: 12,
+      scope: null
+    });
+
+    expect(both.overlays.get('csxhjctb_xxp')).toStrictEqual(new Set(['starred']));
+    expect(both.classes.get('csxhjctb_xxp')).toStrictEqual(new Set(['08H213']));
+  });
+});
+
 describe('printEntries', () => {
   const INPUT = { state: STATE, invalid: NONE, overrideOf: noOverride, zoom: 13 };
   const RENDERED: RenderedClasses = new Map([
@@ -379,6 +526,63 @@ describe('printEntries', () => {
 
     expect(schools?.kind === 'classes' && schools.items.map(item => item.key)).toStrictEqual(['08H214']);
   });
+
+  it('画面里画出来的叠加项接在类别后面；统一符号的资源这时是一组，第一行是资源名；没画出来的不列', () => {
+    const overlaysOf = testOverlaysOf({ bgdc_dltb: [VACANT], test_farmland: [VACANT] });
+    const drawn = new Map([
+      ['bgdc_dltb', new Set(['vacant'])],
+      ['test_farmland', new Set(['vacant'])]
+    ]);
+
+    const [landuse, , farmland] = printEntries({ ...INPUT, overlaysOf }, RENDERED, drawn);
+
+    expect(landuse?.kind === 'classes' && landuse.items.map(item => item.label)).toStrictEqual([
+      '0101 水田',
+      '1101 河流水面',
+      '未匹配的地类',
+      '空置'
+    ]);
+    expect(landuse?.kind === 'classes' && landuse.items.at(-1)?.swatch).toMatchObject({ casing: '#FFFFFF' });
+    expect(farmland).toMatchObject({
+      kind: 'classes',
+      title: '永久基本农田（2023）',
+      continued: '永久基本农田（2023，续）'
+    });
+    expect(farmland?.kind === 'classes' && farmland.items.map(item => item.label)).toStrictEqual(['永久基本农田', '空置']);
+
+    // 没画出来：同原来
+    const [, , plain] = printEntries({ ...INPUT, overlaysOf }, RENDERED);
+    expect(plain).toMatchObject({ kind: 'symbol', code: 'test_farmland' });
+  });
+
+  // 学校点的两项改色："停用"按 status（没有过滤字段），"幼托"按分类字段
+  const NURSERY: ValueOverlay = { ...GREYED, id: 'nursery', label: '幼托', property: 'cc', values: ['08H214'] };
+  const tinted = { ...INPUT, overlaysOf: testOverlaysOf({ csxhjctb_xxp: [GREYED, NURSERY] }) };
+  const greyedDrawn = new Map([['csxhjctb_xxp', new Set(['greyed'])]]);
+
+  it('画出了改色的点时那一组末尾多一行，符号是改过颜色的点', () => {
+    const [, schools] = printEntries(tinted, RENDERED, greyedDrawn);
+
+    expect(labelsOf(schools)).toStrictEqual([schoolLabel('08H213'), '停用']);
+    expect(schools?.kind === 'classes' && schools.items.at(-1)?.swatch).toMatchObject({
+      geometry: 'circle',
+      fill: '#9AA0A6'
+    });
+  });
+
+  it('画面里只有改色的点：按类别配色的只列叠加项；统一配色时不列资源名那一行；叠加项被过滤掉时这个资源不列', () => {
+    expect(printEntries(tinted, new Map(), greyedDrawn)).toMatchObject([
+      { kind: 'classes', code: 'csxhjctb_xxp', items: [{ key: 'greyed', label: '停用' }] }
+    ]);
+
+    const uniform = { ...tinted, overrideOf: (code: string) => (code === 'csxhjctb_xxp' ? UNIFORM : undefined) };
+    const [only] = printEntries(uniform, new Map(), greyedDrawn);
+    expect(labelsOf(only)).toStrictEqual(['停用']);
+
+    const nursery = new Map([['csxhjctb_xxp', new Set(['nursery'])]]);
+    const state = withFilters({ csxhjctb_xxp: { [CLASS_FIELD]: ['08H213'] } });
+    expect(printEntries({ ...tinted, state }, new Map(), nursery)).toStrictEqual([]);
+  });
 });
 
 describe('resourcePrintBlocks', () => {
@@ -403,5 +607,39 @@ describe('resourcePrintBlocks', () => {
 
   it('没有资源时没有组', () => {
     expect(resourcePrintBlocks([] as PrintEntry[])).toStrictEqual([]);
+  });
+});
+
+describe('按数值分档配色的打印图例', () => {
+  const catalog = buildCatalog([
+    { code: null, name: '测试', children: [{ code: RANGED_CODE, name: '分档', geoType: 'Polygon', yearList: [2025] }] }
+  ]);
+  const merged = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog);
+  const state: ResourceLayersState = {
+    ...merged,
+    displays: new Map([...merged.displays].map(([code, display]) => [code, { ...display, added: true, checked: true }]))
+  };
+  const source = `resources-${RANGED_CODE}`;
+
+  it('画面里的要素按档求出取值（数值串照数值，没有数值的是兜底），只列出现的档，次序同登记', () => {
+    const { view } = fakeView({
+      [source]: [
+        feature(source, { score: '60.0' }),
+        feature(source, { score: 7 }),
+        feature(source, { score: null }),
+        feature(source, { score: '8' })
+      ]
+    });
+    const input = { view, state, invalid: NONE, overrideOf: noOverride, zoom: 13, size: SIZE, scope: null };
+
+    const rendered = renderedClasses(input);
+    const [entry] = printEntries(input, rendered);
+
+    expect(rendered).toStrictEqual(new Map([[RANGED_CODE, new Set(['60-', '5-20', OTHER_ITEM])]]));
+    expect(entry?.kind === 'classes' && entry.items.map(item => item.label)).toStrictEqual([
+      '5～19',
+      '60 以上',
+      '没有值'
+    ]);
   });
 });

@@ -14,7 +14,7 @@ export interface MapPageLayout {
   readonly toolbarColumns: boolean;
 }
 
-// 业务组排成一列要多高的地图区域：现状底图 6 组 10 个按钮是 733（ADR 0174），三维原型少了打印是 692
+// 业务组排成一列要多高的地图区域：现状底图 6 组 11 个按钮是 765（ADR 0174 的 733 加上要素搜索），三维原型 5 组 9 个是 692
 function singleColumnHeight(toolbarGroups: readonly (readonly string[])[]): number {
   const buttons = toolbarGroups.reduce((sum, group) => sum + group.length, 0);
   const separators = Math.max(toolbarGroups.length - 1, 0);

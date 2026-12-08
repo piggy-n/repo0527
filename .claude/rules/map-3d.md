@@ -11,7 +11,8 @@ paths:
   - "apps/yzt/tools/site/**"
   - "apps/yzt/tools/3dt-ground/**"
   - "packages/map-core/src/maplibre/terrain*"
-  - "packages/map-core/src/tiles/tianditu-terrain*"
+  - "packages/map-core/src/tiles/terrarium-tiles*"
+  - "apps/yzt/tools/terrain-tiles/**"
 ---
 
 # 三维（ADR 0078、0147、0153，设计见 `docs/modules/map-three.md`）
@@ -21,14 +22,14 @@ paths:
 - 页面和拥有者不判断引擎，按上下文的 `sceneCapabilities`（三维里显示样式图层、三维里识别、高斯泼溅）和 `dimension` 决定资源图层、图例、点/框选怎样显示；三维里照常显示资源图层、点/框选（ADR 0157）：app 注入的能力（`app/map-runtime-provider.ts`）原样，三项都是 true，没有开关。模型永远不是点/框选的结果：点到模型上时，画在模型下面的资源查模型脚下（命中点正下方的地面投影回屏幕，渲染要素和容差框围着它），画在模型上面的按鼠标下的地面（ADR 0161），框和容差框的四角用只打地面的拾取（`PickOptions.ground`）
 - 契约：三维实现会话的三维内容（`SceneContent`、`sceneStatus`、`sceneActivity`、`roamStatus`）、`MapView` 和 `ToolView`；契约测试是 map-vue 的 `scene-contract.browser.test.tsx`（真实的 MapLibre + Three），改契约时同步改它
 - 模型层的位置（ADR 0161）：`provideMap` 的 `sceneBelow` 是上限，这个分组及以上永远画在模型上面；页面用 `map.bindSceneSlot` 绑定运行时的插槽，模型层插在推导出的图层下面（不在样式里、在上限及以上时按上限放）。现状底图的上限是 `selection`，插槽是"图层"列表里排在最上面那个模型上面的资源里最下面的一层；改这套规则时同步契约测试
-- 贴地（ADR 0170，`.env` 的 `VITE_SCENE_GROUND_CLAMP`）：清单写了 `ground`（模型里一处地面）的倾斜摄影、白膜、高斯泼溅由视图整体竖直平移，地面点落到引擎表面（没有地形是 0 米，有地形取那里的地形高度）；平移和抬高一样只在渲染适配器里，拾取、漫游、导航网格、出生点和路线对外仍是真实高度。地面点用 `3dt:ground` 估、人看过再写，不按包围盒的底面；同一处配准过的模型写同一个点；室内、地下的不写（schema 检查）。三维的地形（`VITE_SCENE_TERRAIN`）只经 app 注入的 `MAP_TERRAIN` 进视图，只在三维、不在漫游接管时打开，天地图的地形要开着天地图，内网没有（map-three.md"贴地和地形"）
+- 贴地（ADR 0170，`.env` 的 `VITE_SCENE_GROUND_CLAMP`）：清单写了 `ground`（模型里一处地面）的倾斜摄影、白膜、高斯泼溅由视图整体竖直平移，地面点落到引擎表面（没有地形是 0 米，有地形取那里的地形高度）；平移和抬高一样只在渲染适配器里，拾取、漫游、导航网格、出生点和路线对外仍是真实高度。地面点用 `3dt:ground` 估、人看过再写，不按包围盒的底面；同一处配准过的模型写同一个点；室内、地下的不写（schema 检查）。三维的地形（`VITE_SCENE_TERRAIN`）只经 app 注入的 `MAP_TERRAIN` 进视图，只在三维、不在漫游接管时打开；数据是服务器上的静态 terrarium 瓦片（ALOS，`terrain:tiles` 生成，ADR 0183），公网、内网都开，不用天地图的地形；服务器上先放好瓦片再发布前端（map-three.md"贴地和地形"）
 - 地下的模型要抬高（MapLibre 把相机限制在 0 米以上，ADR 0147 第 4 节）：抬高只存在于渲染适配器内部，拾取、相机、漫游状态对外都是真实椭球高。漫游在 map-core 的 `maplibre/roam/`：路线、步行只用真实坐标，经 `RoamHost` 设相机、拾取，抬高只在 `MapLibreRoam` 的相机换算和渲染器里（[map-three.md](../../docs/modules/map-three.md)"漫游"）
 - 缓存放不下时放宽屏幕误差：一放宽就锁在这个姿态，相机离开之前收紧不到放不下的倍数以下，不能写成"低于收回线就收紧"（整级丢掉后又加载回来，来回折腾）；动着的时候离开那个姿态、需求低于上限的 80% 可以收紧，收紧过又放不下，这一路就不再试；新瓦片在算加载完之前按每帧字节数上传；相机在一块瓦片加载完之前走的路达到瓦片直径就不请求这块瓦片（加载时间按动着时请求的瓦片实测，不用固定的秒数：本机和服务器差几倍），相机停下的那一帧起全部放行，这些瓦片要算进需求，有它们时要再画一帧（map-three.md"缓存""上传""动着的时候不请求"）
 - 三维的预算按设备分档（ADR 0155，工作站档、按显存的 auto、本浏览器的设定见 ADR 0166）：数值和档位的顺序只在 `shared/config/scene-tier-options.ts`，降档按 `SCENE_TIERS` 的顺序一次一档，代码里不写死哪一档最高；auto 按 `shared/map/scene-tier/gpu-memory.ts` 的显存表定档，表里按整个名字比较、同名几种显存记最小的，认不出的给标准档；地址栏的 `?scene-tier=` 只在启动时读一次（`app/scene-tier-setting.ts`），现状底图的地址由路由守卫补上；map-three 不读配置、不判断显卡，只按 app 交给它的预算来源（map-core 的 `SceneBudgetSource`）做；档位、降档、崩溃标记在 `shared/map/scene-tier`，由 app 注入的三维引擎（`app/map-runtime-provider.ts`）交给渲染器（`docs/config/scene-tier.md`）
 - 性能实测要测生产包，不测 PoC：`pnpm --filter yzt measure:3d`，在显卡机器上跑（map-three.md"性能验收"）
 - LCC2 高斯泼溅（ADR 0149）：会话的 `splats`，能力声明 `splats` 为 false 时面板不列出；清单存配准后的 `placement`，运行时不用 proj4、不用数据带的 `offset`；`gaussian-splat-lite` 只由 map-three 动态导入、精确锁版本，它在渲染回调外调 GL，靠每帧两头的 `resetState`，升级时重跑 GL 监听；同一处的倾斜模型（`clippedBySplats`）在泼溅的包围盒里用裁剪平面裁掉、拾取也跳过；每帧都调的拾取（状态栏读数、跟着鼠标的预览）传 `{ hover: true }`，不打泼溅（map-three.md"高斯泼溅"）
 - 二三维切换用上下文的 `map.setDimension(kind)`，上下文的 `view` 等只反映当前种类；切换时要做的业务（如 `basemap.selectForDimension`：有影像时三维选影像，二维回到二维的默认，公网矢量、内网有标准时标准、没有时静态，ADR 0165）由页面在同一处调用。地图的运行时由 app 的 `withMapRuntime` 随地图页加载，不在 `main.ts` 里安装（会把 maplibre-gl 带进入口，ADR 0061、0079 第 2 节）
-- 覆盖物是二维样式的图层，三维里照常显示，拥有者不为三维另写分组；三维独有的读数（视点高度、朝向）用就绪视图的 `eyeHeight()`、`heading()`
+- 覆盖物是二维样式的图层，三维里照常显示，拥有者不为三维另写分组（登记了拉伸的面资源三维里画成同 ID 的 `fill-extrusion`，见 resource-map.md）；三维独有的读数（视点高度、朝向）用就绪视图的 `eyeHeight()`、`heading()`
 - 三维独有的内容（3D Tiles 瓦片集、高斯泼溅、地下、漫游）由会话的 `scene` 持有，页面用 `map.bindScene(() => SceneContent)` 绑定拥有者的推导函数（一个上下文只绑定一个）；瓦片集的状态从上下文的 `sceneStatus` 读，就绪时带建议的相机，定位用它做相机操作；漫游的进度从 `roamStatus` 读，漫游开始时开始一次相机操作，被别的定位作废就退出。模型清单 `public/3dt/manifest.json` 入库、模型数据不入库（ADR 0081、0083），也不进构建产物；本机放在 `local/3dt/`（ADR 0141），服务器上放在发布目录之外、由 nginx 提供（`docs/deployment.md`）。清单只有一份全集，每台服务器缺哪些模型记在部署站点 `tools/site/sites.json`，构建时用 `YZT_SITE` 选（ADR 0164）；不为某台服务器另抄一份清单，也不让站点改路径或模型的字段
 - 新增或修改清单里的模型时，按 `docs/config/3dt-manifest.md` 的"新增一个模型"做：先判断能不能不改代码接入，再按瓦片集或高斯泼溅的步骤，最后过检查清单
 - 改种类相关的分支（`deriveSceneContent`、`buildModelCatalog`、`roamPlaceOf`、`startRoute` 和 `startWalk`、`loadNavigation` 和 `loadSplatNavigation` 的选择、`chooseSpawn`、`NAV_DEFAULTS` 和 `SCAN_NAV_OPTIONS`、`navigationFrame` 和 `splatNavigationFrame` 的地面）时，同步那一节的"各种类的行为"表

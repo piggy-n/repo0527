@@ -1,13 +1,15 @@
 // @vitest-environment node
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GRASSLAND_LANDUSE } from './class-dictionaries';
 import { OTHER_ITEM } from './classification';
 import {
   conditionText,
+  defaultFilterOf,
   featurePasses,
   filterConditions,
   filterExpression,
   filterKey,
+  filterMatcher,
   filterText,
   isFiltering,
   keptKeys,
@@ -16,7 +18,38 @@ import {
   sameFilter,
   withFieldKept
 } from './feature-filter';
-import { CLASS_FIELD, type FilterField, filterFieldsOf } from './filter-fields';
+import {
+  CLASS_FIELD,
+  type FilterField,
+  filterFieldsOf,
+  pickValues,
+  registeredFieldOf,
+  registeredFilterField
+} from './filter-fields';
+import { RANGE_CODE, STATUS_FIELD, TAG_FIELD } from './test-filter-fields';
+import { RANGED_CODE } from './test-ranges';
+
+// 按数值分档配色用测试的登记（test-ranges.ts）：分类字段是各档
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const ranges = await import('./test-ranges');
+  return { ...actual, resourceStyle: (code: string) => ranges.testRangedStyle(code) ?? actual.resourceStyle(code) };
+});
+
+// 测试里登记的数值分档：test_ranges 的"人数"（test-filter-fields.ts），别的资源照登记表
+vi.mock('./filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('./filter-fields')>();
+  const fields = await import('./test-filter-fields');
+  const ranged = [actual.rangeFilterField(fields.STAFF_FIELD)];
+  return {
+    ...actual,
+    filterFieldsOf: (code: string) => (code === fields.RANGE_CODE ? ranged : actual.filterFieldsOf(code)),
+    rangeFieldOf: (code: string, id: string) =>
+      code === fields.RANGE_CODE && id === fields.STAFF_FIELD.property
+        ? fields.STAFF_FIELD
+        : actual.rangeFieldOf(code, id)
+  };
+});
 
 const SCHOOL = 'csxhjctb_xxa';
 
@@ -70,6 +103,12 @@ describe('能过滤的字段（ADR 0173）', () => {
     expect(filterFieldsOf('没有这个资源')).toStrictEqual([]);
   });
 
+  it('部分取值先后同全表，不按列出的先后；全表里没有的取值抛错', () => {
+    const all = ['在用', '在建', '空置'];
+    expect(pickValues(all, '空置', '在用')).toStrictEqual(['在用', '空置']);
+    expect(() => pickValues(all, '在用', '闲置')).toThrow('取值表里没有 闲置');
+  });
+
   it('地类写编码、按一级类分组，历史地类一组，未匹配的地类单独一项；写了 only 的只列资源有的', () => {
     const landuse = fieldOf('bgdc_dltb', CLASS_FIELD);
     expect(landuse.label).toBe('地类');
@@ -90,6 +129,61 @@ describe('能过滤的字段（ADR 0173）', () => {
     const grass = fieldOf('lcsh_cdtb', CLASS_FIELD);
     expect(keysOf(grass).every(key => key === OTHER_ITEM || GRASSLAND_LANDUSE.includes(key))).toBe(true);
     expect(keysOf(grass).length).toBeLessThan(keysOf(landuse).length);
+  });
+});
+
+describe('产业面、产业点的登记', () => {
+  const INDUSTRY = ['csxhjctb_cya', 'csxhjctb_cyp'];
+
+  it('字段：空间类型（分类字段，叫专题的名称）、利用状态、产业阶段、产业类型；取值不重复，产业类型按 / 拆开的单项不含分隔符', () => {
+    for (const code of INDUSTRY) {
+      const fields = filterFieldsOf(code);
+      expect(fields.map(field => [field.id, field.label])).toStrictEqual([
+        [CLASS_FIELD, '空间类型'],
+        ['status', '利用状态'],
+        ['stage', '产业阶段'],
+        ['type', '产业类型']
+      ]);
+      for (const field of fields) {
+        expect(new Set(keysOf(field)).size, `${code}.${field.id}`).toBe(field.values.length);
+      }
+      const kinds = registeredFieldOf(code, 'type');
+      expect(kinds?.separator).toBe('/');
+      expect(kinds?.values.filter(value => value === '' || value.includes('/'))).toStrictEqual([]);
+    }
+  });
+
+  it('产业面：产业类型 47 项按行业分类代码排，不在分类里的写法在最后；没有点层才有的修理业；不列未列出的取值（hideOther）', () => {
+    expect(keysOf(fieldOf('csxhjctb_cya', 'status'))).toStrictEqual(['在用', '在建', '空置']);
+    expect(keysOf(fieldOf('csxhjctb_cya', 'stage'))).toStrictEqual(['传统产业', '战略性新兴产业', '未来产业']);
+    const kinds = keysOf(fieldOf('csxhjctb_cya', 'type'));
+    expect(kinds).toHaveLength(47);
+    expect(kinds.slice(0, 3)).toStrictEqual(['农、林、牧、渔专业及辅助活动', '农副食品加工业', '食品制造业']);
+    expect(kinds.slice(-4)).toStrictEqual(['制造业', '专业设备制造业', '纺织、服装服饰业', '战略性新兴产业']);
+    expect(kinds).not.toContain('金属制品、机械和设备修理业');
+  });
+
+  it('产业点：利用状态只有在用、空置，产业类型 31 项', () => {
+    expect(keysOf(fieldOf('csxhjctb_cyp', 'status'))).toStrictEqual(['在用', '空置']);
+    const kinds = keysOf(fieldOf('csxhjctb_cyp', 'type'));
+    expect(kinds).toHaveLength(31);
+    expect(kinds).toContain('金属制品、机械和设备修理业');
+    expect(kinds).not.toContain('制造业');
+  });
+
+  it('产业类型按包含过滤：勾汽车制造业时组合取值也显示，勾"制造业"不误中别的制造业', () => {
+    expect(featurePasses('csxhjctb_cya', { type: ['汽车制造业'] }, { type: '汽车制造业/通用设备制造业' })).toBe(true);
+    expect(featurePasses('csxhjctb_cya', { type: ['汽车制造业'] }, { type: '通用设备制造业' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', { type: ['制造业'] }, { type: '汽车制造业' })).toBe(false);
+    expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '空置' })).toBe(true);
+    expect(featurePasses('csxhjctb_cyp', { status: ['空置'] }, { status: '在用' })).toBe(false);
+  });
+
+  it('不列"其他""未列出的取值"（hideOther）：分类字段只有三类；字段有条件时，字典以外的取值跟着不画，没有条件时照画', () => {
+    expect(keysOf(fieldOf('csxhjctb_cya', CLASS_FIELD))).toStrictEqual(['060101', '050801', '08H228']);
+    expect(featurePasses('csxhjctb_cya', { status: ['在用', '在建'] }, { status: '待核实' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', { [CLASS_FIELD]: ['060101'] }, { cc: '新的代码' })).toBe(false);
+    expect(featurePasses('csxhjctb_cya', {}, { status: '待核实', cc: '新的代码' })).toBe(true);
   });
 });
 
@@ -128,6 +222,24 @@ describe('过滤条件的整理', () => {
     expect(keptKeys(kinds, NO_FILTER).size).toBe(kinds.values.length);
     expect(withFieldKept(fields, filter, 'type', keysOf(kinds))).toBe(NO_FILTER);
     expect(() => withFieldKept(fields, filter, 'name', ['某某学校'])).toThrow('不能按 name 过滤');
+  });
+
+  it('资源第一次出现时的条件：登记了默认勾选的字段只勾这些（兜底不勾），别的字段不过滤', () => {
+    const status = registeredFilterField(STATUS_FIELD);
+    const tags = registeredFilterField(TAG_FIELD);
+
+    expect(defaultFilterOf([status, tags])).toStrictEqual({ state: ['正常'] });
+    expect(defaultFilterOf([tags, { ...tags, id: 'kinds', initial: ['乙'] }])).toStrictEqual({ kinds: ['乙'] });
+  });
+
+  it('默认条件经过整理：都没登记默认勾选时是 NO_FILTER；不认识的取值去掉，勾了全部等于不过滤', () => {
+    const status = registeredFilterField(STATUS_FIELD);
+
+    expect(defaultFilterOf([registeredFilterField(TAG_FIELD)])).toBe(NO_FILTER);
+    expect(defaultFilterOf([])).toBe(NO_FILTER);
+    expect(defaultFilterOf(filterFieldsOf(SCHOOL))).toBe(NO_FILTER);
+    expect(defaultFilterOf([{ ...status, initial: ['注销', '迁出'] }])).toStrictEqual({ state: ['注销'] });
+    expect(defaultFilterOf([{ ...status, initial: keysOf(status) }])).toBe(NO_FILTER);
   });
 
   it('比较条件不管字段和取值的先后', () => {
@@ -184,6 +296,115 @@ describe('过滤表达式：地图和属性求值用同一个', () => {
   it('没有分类、没有登记这个字段时抛错（拥有者整理过的条件不会走到这里）', () => {
     expect(() => filterExpression('bgdc_cjdcq', { [CLASS_FIELD]: ['x'] })).toThrow('没有分类');
     expect(() => filterExpression(SCHOOL, { name: ['x'] })).toThrow('没有登记字段 name');
+  });
+
+  it('逐条判断多条记录（后端的结果）：编译一次的判断和逐个 featurePasses 一样；没有条件时都通过', () => {
+    const filter = { [CLASS_FIELD]: ['08H213'], type: ['小学', OTHER_ITEM] };
+    const records = [
+      { cc: '08H213', type: '小学' },
+      { cc: '08H213', type: '新的类型' },
+      { cc: '08H213', type: '初级中学' },
+      { cc: '08H211', type: '小学' },
+      {}
+    ];
+    const passes = filterMatcher(SCHOOL, filter);
+
+    const expected = [true, true, false, false, false];
+    expect(records.map(record => passes(record))).toStrictEqual(expected);
+    expect(records.map(record => featurePasses(SCHOOL, filter, record))).toStrictEqual(expected);
+    const all = filterMatcher(SCHOOL, NO_FILTER);
+    expect(records.map(record => all(record))).toStrictEqual([true, true, true, true, true]);
+  });
+});
+
+// 测试的"人数"只勾一项时，人数是 staff 的要素通过没有
+const staffPasses = (kept: string, staff: unknown) => featurePasses(RANGE_CODE, { staff: [kept] }, { staff });
+
+describe('数值分档（瓦片里的数值常是字符串）', () => {
+  const RANGE_KEYS = ['0-10', '10-50', '50-100', '100-', OTHER_ITEM];
+
+  // 属性落进的项：每次只勾一项求值，档不重叠、没有缺口时正好一项
+  const bandsOf = (properties: Record<string, unknown>): string[] =>
+    RANGE_KEYS.filter(key => featurePasses(RANGE_CODE, { staff: [key] }, properties));
+
+  it('能过滤的字段：各档的键按上下限写，最后是"没有值"；没有分组和默认勾选', () => {
+    const staff = fieldOf(RANGE_CODE, 'staff');
+    expect(keysOf(staff)).toStrictEqual(RANGE_KEYS);
+    expect(staff.values.at(-1)).toStrictEqual({ key: OTHER_ITEM, label: '没有值' });
+    expect(staff.groups).toBeUndefined();
+    expect(staff.initial).toBeUndefined();
+    expect(defaultFilterOf(filterFieldsOf(RANGE_CODE))).toBe(NO_FILTER);
+  });
+
+  it('逐值落档：数字和数字串照数值；空串、null、"-"、-9999、没有这个属性、转不成数字的算没有值', () => {
+    const cases: readonly (readonly [Record<string, unknown>, string])[] = [
+      [{ staff: 9 }, '0-10'],
+      [{ staff: 10 }, '10-50'],
+      [{ staff: 49 }, '10-50'],
+      [{ staff: 50 }, '50-100'],
+      [{ staff: 100 }, '100-'],
+      [{ staff: '34' }, '10-50'],
+      [{ staff: '' }, OTHER_ITEM],
+      [{ staff: null }, OTHER_ITEM],
+      [{ staff: '-' }, OTHER_ITEM],
+      [{ staff: -9999 }, OTHER_ITEM],
+      [{}, OTHER_ITEM],
+      [{ staff: 0 }, '0-10'],
+      [{ staff: '-9999.0' }, OTHER_ITEM],
+      [{ staff: '34人' }, OTHER_ITEM]
+    ];
+    expect(cases.map(([properties]) => bandsOf(properties))).toStrictEqual(cases.map(([, key]) => [key]));
+  });
+
+  it('瓦片和接口的写法不同时结果一样（详情用接口的属性，候选用瓦片的，不一致时详情会被误关）', () => {
+    expect([staffPasses('10-50', '34'), staffPasses('10-50', 34)]).toStrictEqual([true, true]);
+    expect([staffPasses('100-', '100.0'), staffPasses('100-', 100)]).toStrictEqual([true, true]);
+  });
+
+  it('一项都没勾时都不通过；全勾等于不过滤；改了边界的档存下的勾选不再认', () => {
+    const fields = filterFieldsOf(RANGE_CODE);
+    expect(featurePasses(RANGE_CODE, { staff: [] }, { staff: 10 })).toBe(false);
+    expect(normalizedFilter(fields, { staff: RANGE_KEYS })).toBe(NO_FILTER);
+    expect(normalizedFilter(fields, { staff: ['10-50', '10-60'] })).toStrictEqual({ staff: ['10-50'] });
+    expect(normalizedFilter(fields, { staff: ['10-60'] })).toBe(NO_FILTER);
+  });
+
+  it('条件的文字写档的叫法', () => {
+    expect(filterText(RANGE_CODE, { staff: ['10-50', '50-100'] })).toBe('人数：10～49、50～99');
+    expect(filterText(RANGE_CODE, { staff: [OTHER_ITEM] })).toBe('人数：没有值');
+  });
+});
+
+describe('按数值分档配色的分类字段', () => {
+  const SCORE_KEYS = ['0-5', '5-20', '20-60', '60-', OTHER_ITEM];
+
+  // 属性落进的档：每次只勾一项求值，和配色同一个匹配结构，正好一项
+  const bandsOf = (score: unknown): string[] =>
+    SCORE_KEYS.filter(key => featurePasses(RANGED_CODE, { [CLASS_FIELD]: [key] }, { score }));
+
+  it('按档过滤：和配色一样换成数值再分档，没有数值的（null、空串、-9999、转不成数字的）只落进"没有值"', () => {
+    const cases: readonly (readonly [unknown, string])[] = [
+      [0, '0-5'],
+      ['3.0', '0-5'],
+      [5, '5-20'],
+      [59, '20-60'],
+      ['60', '60-'],
+      [null, OTHER_ITEM],
+      ['', OTHER_ITEM],
+      [-9999, OTHER_ITEM],
+      ['3层', OTHER_ITEM]
+    ];
+    expect(keysOf(fieldOf(RANGED_CODE, CLASS_FIELD))).toStrictEqual(SCORE_KEYS);
+    expect(cases.map(([score]) => bandsOf(score))).toStrictEqual(cases.map(([, key]) => [key]));
+  });
+
+  it('勾几档时表达式能被 MapLibre 解析；全勾时不过滤；条件的文字写档的叫法', () => {
+    const filter = { [CLASS_FIELD]: ['0-5', OTHER_ITEM] };
+    const passes = filterMatcher(RANGED_CODE, filter);
+
+    expect([passes({ score: 2 }), passes({ score: 30 }), passes({})]).toStrictEqual([true, false, true]);
+    expect(normalizedFilter(filterFieldsOf(RANGED_CODE), { [CLASS_FIELD]: SCORE_KEYS })).toBe(NO_FILTER);
+    expect(filterText(RANGED_CODE, filter)).toBe('得分：5 以下、没有值');
   });
 });
 

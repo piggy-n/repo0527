@@ -31,6 +31,58 @@ export function outlineWidthOf(swatch: FillSwatch, height: number): number {
   return Math.min(swatch.outlineWidth, height / 5);
 }
 
+/** 描边下面的衬底（叠加项）比描边宽 2 像素，同地图；没有衬底、没有描边时为 0 */
+export function casingWidthOf(swatch: FillSwatch, height: number): number {
+  const outline = outlineWidthOf(swatch, height);
+  return swatch.casing !== undefined && outline > 0 ? outline + 2 : 0;
+}
+
+/** 面的预览框：描边（有衬底时是衬底）画在矩形边上，往里收半个线宽才不被裁掉 */
+export function fillBox(swatch: FillSwatch, width: number, height: number) {
+  const inset = Math.max(outlineWidthOf(swatch, height), casingWidthOf(swatch, height)) / 2;
+  return { x: inset, y: inset, width: width - inset * 2, height: height - inset * 2 };
+}
+
+/**
+ * 有线型的框分成四条边画（中线的两端）：一整圈的虚线从一个角起算，四个角长短不一；分开以后每条边按自己的长度缩放线型、
+ * 两端落在实的部分（fittedDashPixels），对边一样长，四个角对称。上下两条各伸出半个线宽盖住拐角，左右两条夹在中间，
+ * 四条互不重叠，半透明时拐角不叠深
+ */
+export function dashedBoxSides(
+  box: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
+  lineWidth: number
+): [Point, Point][] {
+  const half = lineWidth / 2;
+  const right = box.x + box.width;
+  const bottom = box.y + box.height;
+  return [
+    [
+      [box.x - half, box.y],
+      [right + half, box.y]
+    ],
+    [
+      [right, box.y + half],
+      [right, bottom - half]
+    ],
+    [
+      [right + half, bottom],
+      [box.x - half, bottom]
+    ],
+    [
+      [box.x, bottom - half],
+      [box.x, box.y + half]
+    ]
+  ];
+}
+
+/**
+ * 面中间徽标的半径：按预览框的高度，子图例 22 × 16 里是 4，四周露出虚线框。预览框里放不下徽标上的字（1 倍屏上 8 号的字
+ * 糊成一团，2026-11-30 截图比较），只画形状，名称写在旁边
+ */
+export function badgeRadiusOf(height: number): number {
+  return round(height * 0.25);
+}
+
 /** 线型以线宽为单位（同 MapLibre 的 line-dasharray），换成像素 */
 export function dashPixels(dash: readonly number[] | null, width: number): number[] | undefined {
   return dash?.map(value => round(value * width));

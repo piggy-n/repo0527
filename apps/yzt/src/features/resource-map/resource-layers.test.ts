@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { featureFilter, type LayerSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
 import { buildCatalog } from './catalog';
-import { NO_FILTER } from './feature-filter';
-import { CLASS_FIELD } from './filter-fields';
+import { OTHER_ITEM } from './classification';
+import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
+import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
   batchYearOptions,
@@ -15,6 +16,7 @@ import {
   isResourceBodyLayer,
   labelTargetOf,
   lowestLayerOf,
+  overlayIdOfLayer,
   type ResourceDisplay,
   type ResourceLayersState,
   resourceLabelsGroup,
@@ -30,8 +32,42 @@ import {
 import { BLANK_PATTERN_IMAGE_ID, patternImageId, patternImages } from './fill-patterns';
 import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
-import type { ResourceSymbolOverride } from './resource-symbols';
-import { resourceStyle } from './style-registry';
+import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
+import { fromStoredResourceLayers } from './resource-layers-preference';
+import { type ResourceStyle, resourceStyle } from './style-registry';
+import { EXTRUDED_CODE } from './test-extrusion';
+import { normalizeColor, paintValueOf } from './test-expression';
+import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
+import type { ValueOverlaysOf } from './value-overlays';
+
+// 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），staff 是数值分档
+// （test-filter-fields.ts 的"人数"），别的资源照登记表
+const TAGS = vi.hoisted(() => ({
+  code: 'test_tags',
+  fields: [
+    { property: 'status', label: '状态', values: ['在用', '空置'] },
+    { property: 'tags', label: '标签', values: ['制造业', '汽车制造业', '通用设备制造业'], separator: '/' }
+  ]
+}));
+vi.mock('./filter-fields', async importOriginal => {
+  const actual = await importOriginal<typeof import('./filter-fields')>();
+  const { STAFF_FIELD } = await import('./test-filter-fields');
+  return {
+    ...actual,
+    registeredFieldOf: (code: string, id: string) =>
+      code === TAGS.code ? TAGS.fields.find(field => field.property === id) : actual.registeredFieldOf(code, id),
+    rangeFieldOf: (code: string, id: string) =>
+      code === TAGS.code && id === STAFF_FIELD.property ? STAFF_FIELD : actual.rangeFieldOf(code, id)
+  };
+});
+
+// 测试里登记的拉伸：test_extruded（test-extrusion.ts），别的资源照登记表
+vi.mock('./style-registry', async importOriginal => {
+  const actual = await importOriginal<typeof import('./style-registry')>();
+  const { testExtrudedStyle } = await import('./test-extrusion');
+  return { ...actual, resourceStyle: (code: string) => testExtrudedStyle(code) ?? actual.resourceStyle(code) };
+});
 
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
 
@@ -195,6 +231,59 @@ describe('mergeDisplayState', () => {
 
     expect(next.displays.get('csxhjctb_hydl')?.year).toBe(2023);
     expect(next.displays.get('bgdc_cjdcq')?.year).toBe(2025);
+  });
+});
+
+// test_status 的条件
+const statusFilterOf = (state: ResourceLayersState) => state.displays.get(STATUS_CODE)?.filter;
+
+// 存下的一套只有 test_status：filter 不给时是登记默认勾选以前存下的
+const storedStatus = (filter?: Record<string, readonly string[]>) =>
+  fromStoredResourceLayers({
+    displays: { [STATUS_CODE]: { added: true, checked: true, opacity: 1, year: 2026, ...(filter ? { filter } : {}) } },
+    order: [STATUS_CODE]
+  });
+
+describe('mergeDisplayState：过滤字段登记了默认勾选时', () => {
+  // test_status 的"状态"登记了只勾"正常"，别的资源照登记表
+  const STATUS = layer(STATUS_CODE, 'Point', 2026);
+  const statusFields = [registeredFilterField(STATUS_FIELD)];
+  const fieldsOf: FilterFieldsOf = code => (code === STATUS_CODE ? statusFields : filterFieldsOf(code));
+
+  it('新出现的资源按默认勾选过滤，加入当前地图时照旧；没登记默认勾选的资源不过滤', () => {
+    const state = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, STATUS), fieldsOf);
+
+    expect(state.displays.get(STATUS_CODE)).toStrictEqual({
+      added: false,
+      checked: false,
+      opacity: 1,
+      year: 2026,
+      labeled: false,
+      filter: { state: ['正常'] }
+    });
+    expect(statusFilterOf(withAdded(state, [STATUS_CODE]))).toStrictEqual({ state: ['正常'] });
+    expect(state.displays.get('bgdc_dltb')?.filter).toBe(NO_FILTER);
+  });
+
+  it('目录刷新时不重设：清空了的仍是不过滤，改过的照旧', () => {
+    const first = mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, STATUS), fieldsOf);
+    const cleared = withDisplay(first, STATUS_CODE, { filter: NO_FILTER });
+    const changed = withDisplay(first, STATUS_CODE, { filter: { state: ['吊销', OTHER_ITEM] } });
+
+    expect(statusFilterOf(mergeDisplayState(cleared, catalogOf(DLTB, STATUS, HYDL), fieldsOf))).toBe(NO_FILTER);
+    expect(statusFilterOf(mergeDisplayState(changed, catalogOf(STATUS), fieldsOf))).toStrictEqual({
+      state: ['吊销', OTHER_ITEM]
+    });
+  });
+
+  it('存下的条件照旧（ADR 0042）：清空以后存下的 {}、登记默认勾选以前存下的没有 filter，都不换成默认的', () => {
+    expect(statusFilterOf(mergeDisplayState(storedStatus({}), catalogOf(STATUS), fieldsOf))).toBe(NO_FILTER);
+    expect(statusFilterOf(mergeDisplayState(storedStatus(), catalogOf(STATUS), fieldsOf))).toBe(NO_FILTER);
+    // 存下的资源以外，新出现的照样按默认勾选
+    const next = mergeDisplayState(storedStatus({}), catalogOf(STATUS, layer('test_other', 'Point', 2026)), code =>
+      code === 'test_other' ? statusFields : fieldsOf(code)
+    );
+    expect(next.displays.get('test_other')?.filter).toStrictEqual({ state: ['正常'] });
   });
 });
 
@@ -566,6 +655,26 @@ describe('validateCatalog', () => {
     expect([...invalid.keys()]).toStrictEqual(['csxhjctb_hydl']);
     expect(invalid.get('csxhjctb_hydl')?.join()).toContain('unique');
   });
+
+  it('登记了专题的资源逐个专题校验：只有别的专题不合法也记下，原因前面写专题名', () => {
+    const base = styleWithDuplicateValues('csxhjctb_hydl').color;
+    const valid = resourceStyle('csxhjctb_hydl').color;
+    if (!base || !valid) {
+      throw new Error('水域线层没有配色规则');
+    }
+    const themes = (color: typeof base) => ({ label: '类别', others: [{ id: 'dup', label: '重复', color }] });
+    const styleOf = (code: string) =>
+      code === 'csxhjctb_hydl' ? { color: valid, themes: themes(base) } : resourceStyle(code);
+    const invalid = validateCatalog(CATALOG, TILE_BASE, styleOf);
+
+    expect([...invalid.keys()]).toStrictEqual(['csxhjctb_hydl']);
+    const reasons = invalid.get('csxhjctb_hydl') ?? [];
+    expect(reasons.length).toBeGreaterThan(0);
+    expect(reasons.every(reason => reason.startsWith('重复：') && reason.includes('unique'))).toBe(true);
+    const fine = (code: string) =>
+      code === 'csxhjctb_hydl' ? { color: valid, themes: themes(valid) } : resourceStyle(code);
+    expect(validateCatalog(CATALOG, TILE_BASE, fine)).toStrictEqual(new Map());
+  });
 });
 
 const idsOf = (group: StyleGroup) => group.layers.map(({ id }) => id);
@@ -744,6 +853,54 @@ describe('要素过滤（ADR 0173）', () => {
     expect(drawing(group, 'LineString', { ccn: '水渠' })).not.toContain(labels);
   });
 
+  it('多值字段按包含过滤：样式合法，组合取值里有一项勾着就画，一项是另一项的一部分时不误中；和单值字段同时满足；点选按同一个表达式', () => {
+    const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
+    const id = resourceSourceId(TAGS.code);
+    const filter = { status: ['在用'], tags: ['制造业', '汽车制造业'] };
+    const group = derive(withDisplay(tagged, TAGS.code, { filter }));
+
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+    const features = [
+      { status: '在用', tags: '汽车制造业/通用设备制造业' },
+      { status: '在用', tags: '通用设备制造业/制造业' },
+      { status: '在用', tags: '通用设备制造业' },
+      { status: '在用', tags: '新的行业/汽车' },
+      { status: '空置', tags: '汽车制造业' },
+      { status: '在用' }
+    ];
+    const drawn = features.map(properties => drawing(group, 'Polygon', properties).includes(id));
+    expect(drawn).toStrictEqual([true, true, false, false, false, false]);
+    expect(features.map(properties => featurePasses(TAGS.code, filter, properties))).toStrictEqual(drawn);
+    // 别的资源照常
+    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb');
+
+    // 一项都没勾时这一层不画，样式同样合法
+    const none = derive(withDisplay(tagged, TAGS.code, { filter: { tags: [] } }));
+    expect(validateStyleMin({ version: 8, sources: none.sources, layers: [...none.layers] })).toStrictEqual([]);
+    expect(drawing(none, 'Polygon', { tags: '汽车制造业' })).not.toContain(id);
+  });
+
+  it('数值分档：样式合法（let、step）；数字、数字串按档画，空、null、没有属性、带单位的不画，勾上"没有值"时画；点选按同一个表达式', () => {
+    const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
+    const id = resourceSourceId(TAGS.code);
+    // 按条件画出的样式合法，逐个要素画不画，和点选的求值一致
+    const drawnWith = (filter: FeatureFilter, items: readonly Record<string, unknown>[]) => {
+      const group = derive(withDisplay(tagged, TAGS.code, { filter }));
+      expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+      const drawn = items.map(properties => drawing(group, 'Polygon', properties).includes(id));
+      expect(items.map(properties => featurePasses(TAGS.code, filter, properties))).toStrictEqual(drawn);
+      return drawn;
+    };
+
+    // 前四个有数值（两个在 10～49），后五个没有数值
+    const valued = [{ staff: 10 }, { staff: '49' }, { staff: 9 }, { staff: 50 }];
+    const empty = [{ staff: '' }, { staff: null }, {}, { staff: '34人' }, { staff: -9999 }];
+    const features = [...valued, ...empty];
+    const middle = [true, true, false, false];
+    expect(drawnWith({ staff: ['10-50'] }, features)).toStrictEqual([...middle, ...empty.map(() => false)]);
+    expect(drawnWith({ staff: ['10-50', OTHER_ITEM] }, features)).toStrictEqual([...middle, ...empty.map(() => true)]);
+  });
+
   it('目录到了以后按能过滤的字段整理存下的条件：去掉不认识的取值和字段，没有可过滤字段的资源不过滤', () => {
     let restored = withDisplay(initial, 'bgdc_dltb', { filter: { [CLASS_FIELD]: ['0101', '没有的地类'], type: ['x'] } });
     restored = withDisplay(restored, 'bgdc_cjdcq', { filter: { [CLASS_FIELD]: ['x'] } });
@@ -753,5 +910,338 @@ describe('要素过滤（ADR 0173）', () => {
     expect(merged.displays.get('bgdc_cjdcq')?.filter).toBe(NO_FILTER);
     // 不用整理的保留原来的对象
     expect(merged.displays.get('csxhjctb_hydl')).toBe(restored.displays.get('csxhjctb_hydl'));
+  });
+});
+
+// 分组里一个图层的 paint
+function paintOf(group: StyleGroup, id: string) {
+  const found = group.layers.find(item => item.id === id);
+  return found && 'paint' in found ? found.paint : undefined;
+}
+
+describe('叠加项', () => {
+  // 测试的登记：两个面、一个点、一条线都登记"空置"，只有面画得出来
+  const overlaysOf = testOverlaysOf({
+    bgdc_dltb: [VACANT],
+    [TAGS.code]: [VACANT],
+    csxhjctb_gyssp: [VACANT],
+    csxhjctb_hydl: [VACANT]
+  });
+  const TAGGED = catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026), HYDL, GYSSP);
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TAGGED));
+  const overlaid = (state: ResourceLayersState, overrideOf: SymbolOverrideOf = () => undefined) =>
+    resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
+  const dltb = resourceSourceId('bgdc_dltb');
+  const ids = [`${dltb}-overlay-vacant-casing`, `${dltb}-overlay-vacant`, `${dltb}-overlay-vacant-badge`];
+
+  it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点只有登记了的小标，线不叠加', () => {
+    const group = overlaid(initial);
+    const own = idsOf(group).filter(id => id === dltb || id.startsWith(`${dltb}-`));
+
+    expect(own).toStrictEqual([dltb, ...ids]);
+    for (const id of ids) {
+      const found = group.layers.find(item => item.id === id);
+      expect(found && 'source' in found && found.source).toBe(dltb);
+      expect(found && 'source-layer' in found && found['source-layer']).toBe('bgdc_dltb_2022');
+    }
+    // 点上的空置画登记的小标，在点自己的矢量数据源上；线没有叠加图层
+    const gyssp = resourceSourceId('csxhjctb_gyssp');
+    expect(idsOf(group).filter(id => id.includes('overlay') && !id.startsWith(dltb))).toStrictEqual([
+      `${gyssp}-overlay-vacant-badge`,
+      `${resourceSourceId(TAGS.code)}-overlay-vacant-casing`,
+      `${resourceSourceId(TAGS.code)}-overlay-vacant`,
+      `${resourceSourceId(TAGS.code)}-overlay-vacant-badge`
+    ]);
+    const star = group.layers.find(item => item.id === `${gyssp}-overlay-vacant-badge`);
+    expect(star && 'source' in star && star.source).toBe(gyssp);
+    expect(star && 'source-layer' in star && star['source-layer']).toBe('csxhjctb_gyssp_2025');
+    expect(group.images?.[shapeImageId('circle')]).toBeDefined();
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+  });
+
+  it('只画命中的面，同时按要素过滤（ADR 0173）：过滤掉空置时叠加项也不画', () => {
+    const group = overlaid(initial);
+    expect(drawing(group, 'Polygon', { status: '空置' })).toEqual(expect.arrayContaining(ids));
+    expect(drawing(group, 'Polygon', { status: '在用' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
+    expect(drawing(group, 'LineString', { status: '空置' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
+
+    const tags = resourceSourceId(TAGS.code);
+    const filtered = overlaid(withDisplay(initial, TAGS.code, { filter: { status: ['在用'] } }));
+    expect(drawing(filtered, 'Polygon', { status: '空置' }).filter(id => id.startsWith(`${tags}-overlay`))).toStrictEqual(
+      []
+    );
+    expect(validateStyleMin({ version: 8, sources: filtered.sources, layers: [...filtered.layers] })).toStrictEqual([]);
+  });
+
+  it('透明度乘在线和徽标上，徽标的图标和字不低于 10%（SDF，ADR 0159）；点资源的图层没有字的透明度', () => {
+    const half = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.5 }));
+    expect(paintOf(half, ids[0] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, ids[1] ?? '')).toMatchObject({ 'line-opacity': 0.5 });
+    expect(paintOf(half, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.5, 'text-opacity': 0.5 });
+    const faint = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.05 }));
+    expect(paintOf(faint, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.1, 'text-opacity': 0.1 });
+    expect(Object.keys(paintOf(half, resourceSourceId('csxhjctb_gyssp')) ?? {})).not.toContain('text-opacity');
+  });
+
+  it('统一配色、按类别配色都有叠加项；用户覆盖改描边：实线不设线型，无描边时只剩徽标', () => {
+    const uniform = overlaid(initial, () => ({ mode: 'uniform' }));
+    expect(idsOf(uniform)).toEqual(expect.arrayContaining(ids));
+
+    const solid = overlaid(initial, code =>
+      code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineDash: 'solid' } } } } : undefined
+    );
+    const line = solid.layers.find(item => item.id === ids[1]);
+    expect(line && 'paint' in line && line.paint && 'line-dasharray' in line.paint).toBe(false);
+
+    const none = overlaid(initial, code =>
+      code === 'bgdc_dltb' ? { overlays: { vacant: { outline: { outlineWidth: 0 } } } } : undefined
+    );
+    expect(idsOf(none).filter(id => id.startsWith(`${dltb}-overlay`))).toStrictEqual([ids[2]]);
+  });
+
+  it('叠加项的图层不算画出要素本身的图层（框选的估数不数它），能反查是哪个叠加项；三维插槽仍是资源的主图层', () => {
+    for (const id of ids) {
+      expect(isResourceBodyLayer('bgdc_dltb', id)).toBe(false);
+      expect(overlayIdOfLayer('bgdc_dltb', id)).toBe('vacant');
+    }
+    expect(overlayIdOfLayer('bgdc_dltb', dltb)).toBeNull();
+    expect(overlayIdOfLayer('bgdc_dltb', `${dltb}-outline-dotted`)).toBeNull();
+    expect(overlayIdOfLayer('bgdc_cjdcq', ids[0] ?? '')).toBeNull();
+    expect(lowestLayerOf(initial, new Map(), ['bgdc_dltb'])).toBe(dltb);
+  });
+
+  it('校验时叠加项的图层和资源的一起校验', () => {
+    expect(validateCatalog(TAGGED, TILE_BASE, resourceStyle, overlaysOf)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ bgdc_dltb: [{ ...VACANT, badge: { shape: 'circle', color: '不是颜色' } }] });
+    expect([...validateCatalog(TAGGED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['bgdc_dltb']);
+  });
+});
+
+// 公用设施点的主图层的填充色按要素求值
+function pointFillAt(derived: StyleGroup, properties: Record<string, string>): string {
+  const found = layerOf(derived, 'csxhjctb_gyssp');
+  const color = found.type === 'symbol' ? found.paint?.['icon-color'] : undefined;
+  return String(paintValueOf('symbol', 'icon-color', color, properties));
+}
+
+describe('点的改色', () => {
+  // 点和面都登记"停用"：只有点改色，面上什么也不画
+  const tinted = testOverlaysOf({ csxhjctb_gyssp: [GREYED], bgdc_dltb: [GREYED] });
+  const TINTED = catalogOf(DLTB, GYSSP);
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TINTED));
+  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const group = (
+    state: ResourceLayersState = initial,
+    overrideOf: SymbolOverrideOf = () => undefined,
+    overlaysOf: ValueOverlaysOf = tinted
+  ) => resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
+  const plain = (state: ResourceLayersState = initial, overrideOf: SymbolOverrideOf = () => undefined) =>
+    group(state, overrideOf, testOverlaysOf({}));
+
+  it('命中的点画成改过的颜色，别的点照旧按类别、统一配色上色；只有主图层，不加图层，仍是本体图层', () => {
+    const derived = group();
+
+    expect(pointFillAt(derived, { cc: '080901', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(derived, { cc: '080905', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(derived, { cc: '080901', status: '在用' })).toBe(pointFillAt(plain(), { cc: '080901' }));
+    expect(pointFillAt(derived, { cc: '080905' })).toBe(pointFillAt(plain(), { cc: '080905' }));
+    expect(pointFillAt(plain(), { cc: '080901' })).not.toBe(pointFillAt(plain(), { cc: '080905' }));
+
+    const uniform = group(initial, () => ({ mode: 'uniform', uniform: { fillColor: '#123456' } }));
+    expect(pointFillAt(uniform, { cc: '080901', status: '停用' })).toBe(normalizeColor('#9AA0A6'));
+    expect(pointFillAt(uniform, { cc: '080901' })).toBe(normalizeColor('#123456'));
+
+    expect(idsOf(derived).filter(id => id.startsWith(gyssp))).toStrictEqual([gyssp]);
+    expect(isResourceBodyLayer('csxhjctb_gyssp', gyssp)).toBe(true);
+    expect(validateStyleMin({ version: 8, sources: derived.sources, layers: [...derived.layers] })).toStrictEqual([]);
+  });
+
+  it('改色的颜色跟着覆盖（叠加项的 tint 部分）变', () => {
+    const changed = group(initial, code =>
+      code === 'csxhjctb_gyssp' ? { overlays: { greyed: { tint: { fillColor: '#000000' } } } } : undefined
+    );
+
+    expect(pointFillAt(changed, { cc: '080901', status: '停用' })).toBe(normalizeColor('#000000'));
+  });
+
+  it('只换填充：形状、大小、描边、透明度、过滤和不改色时一样；面登记了改色不生效', () => {
+    const half = withDisplay(initial, 'csxhjctb_gyssp', { opacity: 0.5, filter: { [CLASS_FIELD]: ['080901'] } });
+    const tintedLayer = layerOf(group(half), 'csxhjctb_gyssp');
+    const plainLayer = layerOf(plain(half), 'csxhjctb_gyssp');
+
+    expect(tintedLayer.type === 'symbol' && tintedLayer.layout).toStrictEqual(
+      plainLayer.type === 'symbol' && plainLayer.layout
+    );
+    expect('filter' in tintedLayer && tintedLayer.filter).toStrictEqual('filter' in plainLayer && plainLayer.filter);
+    expect({ ...paintOf(group(half), gyssp), 'icon-color': null }).toStrictEqual({
+      ...paintOf(plain(half), gyssp),
+      'icon-color': null
+    });
+    expect(paintOf(group(half), gyssp)).toMatchObject({ 'icon-opacity': 0.5 });
+
+    const dltb = resourceSourceId('bgdc_dltb');
+    const onFill = group().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`));
+    expect(onFill).toStrictEqual(plain().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`)));
+  });
+
+  it('校验时改色和资源的图层一起校验：颜色写错时这个资源不合法', () => {
+    expect(validateCatalog(TINTED, TILE_BASE, resourceStyle, tinted)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...GREYED, tint: { color: '不是颜色' } }] });
+    expect([...validateCatalog(TINTED, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
+  });
+});
+
+// 资源自己的矢量数据源上画得出这个点的图层
+function vectorPointsDrawn(group: StyleGroup, code: string, properties: Record<string, unknown>): string[] {
+  return group.layers
+    .filter(
+      item =>
+        'source' in item &&
+        item.source === resourceSourceId(code) &&
+        'filter' in item &&
+        featureFilter(item.filter, item.id).filter({ zoom: 12 }, { type: 'Point', properties })
+    )
+    .map(({ id }) => id);
+}
+
+describe('点的小标', () => {
+  const starred = testOverlaysOf({ csxhjctb_gyssp: [STARRED] });
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, GYSSP)));
+  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const star = `${gyssp}-overlay-starred-badge`;
+  const group = (state: ResourceLayersState = initial) =>
+    resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overlaysOf: starred });
+  // 小标在某个透明度下的 paint
+  const opacityAt = (opacity: number) => paintOf(group(withDisplay(initial, 'csxhjctb_gyssp', { opacity })), star);
+
+  it('接在点图层后面，只画命中、没被过滤掉的点；多值属性按"包含"', () => {
+    const derived = group();
+
+    expect(idsOf(derived).filter(id => id.startsWith(gyssp))).toStrictEqual([gyssp, star]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '重点' })).toStrictEqual([gyssp, star]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '示范/重点' })).toContain(star);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901', tags: '重点工程' })).toStrictEqual([gyssp]);
+    expect(vectorPointsDrawn(derived, 'csxhjctb_gyssp', { cc: '080901' })).toStrictEqual([gyssp]);
+
+    // 要素过滤滤掉这一类时点和小标都不画
+    const filtered = group(withDisplay(initial, 'csxhjctb_gyssp', { filter: { [CLASS_FIELD]: ['080905'] } }));
+    expect(vectorPointsDrawn(filtered, 'csxhjctb_gyssp', { cc: '080901', tags: '重点' })).toStrictEqual([]);
+    expect(vectorPointsDrawn(filtered, 'csxhjctb_gyssp', { cc: '080905', tags: '重点' })).toStrictEqual([gyssp, star]);
+    expect(validateStyleMin({ version: 8, sources: filtered.sources, layers: [...filtered.layers] })).toStrictEqual([]);
+  });
+
+  it('透明度乘在小标上，不低于 10%（SDF），0 时不画；没有字的透明度', () => {
+    expect(opacityAt(0.5)).toMatchObject({ 'icon-opacity': 0.5 });
+    expect(opacityAt(0.05)).toMatchObject({ 'icon-opacity': 0.1 });
+    expect(opacityAt(0)).toMatchObject({ 'icon-opacity': 0 });
+    expect(Object.keys(opacityAt(0.5) ?? {})).not.toContain('text-opacity');
+  });
+
+  it('小标的图层不算画出要素本身的图层，能反查是哪个叠加项；插槽仍是主图层', () => {
+    expect(isResourceBodyLayer('csxhjctb_gyssp', star)).toBe(false);
+    expect(overlayIdOfLayer('csxhjctb_gyssp', star)).toBe('starred');
+    expect(lowestLayerOf(initial, new Map(), ['csxhjctb_gyssp'])).toBe(gyssp);
+  });
+
+  it('校验时小标和资源的图层一起校验：颜色写错时这个资源不合法', () => {
+    const catalog = catalogOf(DLTB, GYSSP);
+    expect(validateCatalog(catalog, TILE_BASE, resourceStyle, starred)).toStrictEqual(new Map());
+    const broken = testOverlaysOf({ csxhjctb_gyssp: [{ ...STARRED, badge: { shape: 'star', color: '不是颜色' } }] });
+    expect([...validateCatalog(catalog, TILE_BASE, resourceStyle, broken).keys()]).toStrictEqual(['csxhjctb_gyssp']);
+  });
+});
+
+// 登记了拉伸的面：甲类用花纹、乙类用虚线描边，平面拆出纹理、描边图层
+const patterned: SymbolOverrideOf = code =>
+  code === EXTRUDED_CODE
+    ? { items: { a: { fillStyle: 'diagonal' }, b: { outlineWidth: 'L', outlineDash: 'dashed' } } }
+    : undefined;
+
+// 图层除了类型、样式以外的部分：数据源、瓦片图层名、过滤、级别
+const placement = (item: LayerSpecification) =>
+  Object.fromEntries(Object.entries(item).filter(([key]) => !['type', 'paint', 'layout'].includes(key)));
+
+describe('三维拉伸', () => {
+  const EXTRUDED = layer(EXTRUDED_CODE, 'Polygon', 2026);
+  const catalog = catalogOf(DLTB, EXTRUDED, HYDL);
+  const shown = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog));
+  const state = withDisplay(shown, EXTRUDED_CODE, { opacity: 0.6, filter: { [CLASS_FIELD]: ['a'] } });
+  const main = resourceSourceId(EXTRUDED_CODE);
+  const group = (extruded?: boolean, overrideOf?: SymbolOverrideOf) =>
+    resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      ...(overrideOf ? { overrideOf } : {}),
+      ...(extruded === undefined ? {} : { extruded })
+    });
+  const othersOf = (derived: StyleGroup) => derived.layers.filter(({ id }) => !id.startsWith(main));
+
+  it('三维：登记了拉伸的面换成同 ID 的 fill-extrusion，数据源、过滤、级别同平面，资源的透明度写在 fill-extrusion-opacity', () => {
+    const flat = group(false);
+    const solid = group(true);
+
+    expect(layerOf(flat, EXTRUDED_CODE).type).toBe('fill');
+    expect(layerOf(group(), EXTRUDED_CODE).type).toBe('fill');
+    expect(layerOf(solid, EXTRUDED_CODE).type).toBe('fill-extrusion');
+    expect(placement(layerOf(solid, EXTRUDED_CODE))).toStrictEqual(placement(layerOf(flat, EXTRUDED_CODE)));
+    expect(layerOf(solid, EXTRUDED_CODE)).toMatchObject({ paint: { 'fill-extrusion-opacity': 0.6 } });
+    expect(solid.sources).toStrictEqual(flat.sources);
+    expect(validateStyleMin({ version: 8, sources: solid.sources, layers: [...solid.layers] })).toStrictEqual([]);
+  });
+
+  it('只画面、按要素过滤：过滤同平面', () => {
+    const solid = layerOf(group(true), EXTRUDED_CODE);
+    const drawn = (type: 'Polygon' | 'MultiPolygon' | 'LineString', kind: string) =>
+      'filter' in solid && featureFilter(solid.filter, solid.id).filter({ zoom: 16 }, { type, properties: { kind } });
+
+    const cases = [drawn('Polygon', 'a'), drawn('MultiPolygon', 'a'), drawn('Polygon', 'b'), drawn('LineString', 'a')];
+    expect(cases).toStrictEqual([true, true, false, false]);
+  });
+
+  it('改了花纹、描边时平面拆出纹理、描边图层，三维只有主图层；别的资源二三维一样', () => {
+    const flat = group(false, patterned);
+    const solid = group(true, patterned);
+
+    expect(idsOf(flat).filter(id => id.startsWith(main))).toStrictEqual([
+      main,
+      `${main}-pattern`,
+      `${main}-outline`,
+      `${main}-outline-dashed`
+    ]);
+    expect(idsOf(solid).filter(id => id.startsWith(main))).toStrictEqual([main]);
+    expect(othersOf(solid)).toStrictEqual(othersOf(flat));
+    expect(solid.images).toBeUndefined();
+  });
+
+  it('拉伸的主图层仍是画出要素本身的图层（框选估数），三维插槽仍是它', () => {
+    expect(isResourceBodyLayer(EXTRUDED_CODE, main)).toBe(true);
+    expect(lowestLayerOf(state, new Map(), [EXTRUDED_CODE], patterned)).toBe(layerOf(group(true), EXTRUDED_CODE).id);
+  });
+
+  it('校验：登记了拉伸的面再按拉伸的样子逐个专题校验，原因前面写"三维："；平面合法、拉伸不合法时也记下', () => {
+    const extrusion = { height: 'top', floors: 'levels', storey: '四米' as unknown as number };
+    const brokenOf = (style: ResourceStyle) => (code: string) =>
+      code === EXTRUDED_CODE ? { ...style, extrusion } : resourceStyle(code);
+    const themed: ResourceStyle = {
+      ...resourceStyle(EXTRUDED_CODE),
+      themes: { label: '类型', others: [{ id: 'tone', label: '色调', color: { kind: 'landuse-code' } }] }
+    };
+
+    expect(validateCatalog(catalog, TILE_BASE)).toStrictEqual(new Map());
+    const plain = validateCatalog(catalog, TILE_BASE, brokenOf(resourceStyle(EXTRUDED_CODE))).get(EXTRUDED_CODE) ?? [];
+    expect(plain.length).toBeGreaterThan(0);
+    expect(plain.every(reason => reason.startsWith('三维：'))).toBe(true);
+    const reasons = validateCatalog(catalog, TILE_BASE, brokenOf(themed)).get(EXTRUDED_CODE) ?? [];
+    expect(reasons.some(reason => reason.startsWith('三维：色调：'))).toBe(true);
+    expect(reasons.every(reason => reason.startsWith('三维：'))).toBe(true);
+  });
+
+  it('校验：线、点登记了拉伸不按拉伸校验', () => {
+    const extrusion = { height: 'top', floors: 'levels', storey: '四米' as unknown as number };
+    const styleOf = (code: string) =>
+      code === 'csxhjctb_hydl' ? { ...resourceStyle(code), extrusion } : resourceStyle(code);
+
+    expect(validateCatalog(catalog, TILE_BASE, styleOf)).toStrictEqual(new Map());
   });
 });

@@ -4,8 +4,8 @@ import { computed, defineComponent, type PropType, ref, type VNode, watch } from
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { type FeatureFilter as Filter, isFiltering, keptKeys, NO_FILTER, withFieldKept } from '../feature-filter';
-import { CLASS_FIELD, type FilterField, filterFieldsOf, type FilterGroup, type FilterValue } from '../filter-fields';
-import { legendEntry, type LegendSwatch } from '../legend';
+import { type FilterField, filterFieldsOf, type FilterGroup, type FilterValue } from '../filter-fields';
+import { legendEntry, type LegendSwatch, themeFieldOf } from '../legend';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './FeatureFilter.module.scss';
 
@@ -29,7 +29,8 @@ const matches = (value: FilterValue, keyword: string) =>
 /**
  * 一个资源的要素过滤（ADR 0173），放在图层的过滤浮层里：选字段（只有一个时只写名称），取值是复选框，勾着的显示、默认全勾，
  * "全选"三态，悬停一项"仅此项"；地类按一级类分组，取值多时可以搜索；勾了立即交给拥有者，底部只有"清空过滤"
- * （不写条件和图例怎么跟，用户 2026-11-24）。分类字段的取值前面是图例的符号（统一样式时不画）
+ * （不写条件和图例怎么跟，用户 2026-11-24）。分类字段（当前是别的专题时，和它同属性的字段）的取值前面是图例的符号
+ * （统一样式时不画）
  */
 export const FeatureFilter = defineComponent({
   name: 'FeatureFilter',
@@ -57,15 +58,18 @@ export const FeatureFilter = defineComponent({
     );
     const field = computed(() => fields.value.find(item => item.id === fieldId.value) ?? fields.value[0]);
 
-    // 分类字段的符号：取全部类别的图例（不按条件），统一样式时没有
+    // 和当前专题的类别对应的字段才有符号（基本专题是分类字段）：取全部类别的图例（不按条件），统一样式时没有
     const swatches = computed((): ReadonlyMap<string, LegendSwatch> => {
       const item = resource.value;
       const shown = display.value;
-      if (!item || !shown || field.value?.id !== CLASS_FIELD) {
+      if (!item || !shown) {
         return new Map();
       }
       const entry = legendEntry(item, shown.year, props.symbols.overrideOf(props.code));
       if (entry.kind === 'symbol' || entry.mode === 'uniform') {
+        return new Map();
+      }
+      if (field.value?.id !== themeFieldOf(props.code, entry.theme)) {
         return new Map();
       }
       return entry.kind === 'landuse' ? entry.swatches : new Map(entry.values.map(value => [value.key, value.swatch]));
@@ -149,7 +153,7 @@ export const FeatureFilter = defineComponent({
     const renderGroup = (current: FilterField, group: FilterGroup, kept: ReadonlySet<string>): VNode[] => {
       const values = group.keys.flatMap(key => current.values.find(value => value.key === key) ?? []);
       const [single] = values;
-      // 只有一项的组（未匹配的地类）直接列出
+      // 只有一项的组（未匹配的地类、登记的字段的兜底）直接列出
       if (values.length === 1 && single) {
         return [renderValue(current, single, kept)];
       }

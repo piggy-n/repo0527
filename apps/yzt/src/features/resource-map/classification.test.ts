@@ -25,13 +25,26 @@ const CODES: ColorRule = {
   fallback: '#999999'
 };
 
+// 按数值分档：5 以下、5～19、20～59、60 以上
+const SCORE: ColorRule = {
+  kind: 'ranges',
+  property: 'score',
+  bands: [
+    { label: '5 以下', color: '#C8E6C9' },
+    { min: 5, label: '5～19', color: '#81C784' },
+    { min: 20, label: '20～59', color: '#388E3C' },
+    { min: 60, label: '60 以上', color: '#1B5E20' }
+  ],
+  fallback: '#BDBDBD'
+};
+
 const blackForCanal = (item: { key: string }) => (item.key === '水渠' ? '#000000' : '#FFFFFF');
 
 // 每个取值一个不同的颜色，求值后反查是哪个取值
 function routeOf(rule: ColorRule) {
   const keys = classItems(rule).map(item => item.key);
   const expression = classExpression(rule, item => `rgb(${keys.indexOf(item.key)}, 0, 0)`);
-  return (properties: Record<string, string>) => {
+  return (properties: Record<string, unknown>) => {
     const index = keys.findIndex((_, position) => color(`rgb(${position}, 0, 0)`) === colorOf(expression, properties));
     return keys[index];
   };
@@ -133,5 +146,59 @@ describe('classExpression', () => {
 
     expect(classes.items).toStrictEqual(classItems(HYDL));
     expect(classes.combine(blackForCanal)).toStrictEqual(classExpression(HYDL, blackForCanal));
+  });
+});
+
+describe('按数值分档配色', () => {
+  it('取值是各档加兜底：键按上下限写（同过滤的分档字段），兜底不写叫法时是"没有值"', () => {
+    expect(classItems(SCORE)).toStrictEqual([
+      { key: '0-5', label: '5 以下', color: '#C8E6C9' },
+      { key: '5-20', label: '5～19', color: '#81C784' },
+      { key: '20-60', label: '20～59', color: '#388E3C' },
+      { key: '60-', label: '60 以上', color: '#1B5E20' },
+      { key: OTHER_ITEM, label: '没有值', color: '#BDBDBD' }
+    ]);
+    expect(classItems({ ...SCORE, otherLabel: '未评分' }).at(-1)).toStrictEqual({
+      key: OTHER_ITEM,
+      label: '未评分',
+      color: '#BDBDBD'
+    });
+  });
+
+  it('按 MapLibre 求值：数字和能转成数字的字符串按档，含下限、不含上限，最后一档没有上限', () => {
+    const route = routeOf(SCORE);
+    const cases: readonly (readonly [unknown, string])[] = [
+      [0, '0-5'],
+      [1, '0-5'],
+      ['3.0', '0-5'],
+      [4.99, '0-5'],
+      [5, '5-20'],
+      [7, '5-20'],
+      ['19.9', '5-20'],
+      [20, '20-60'],
+      [60, '60-'],
+      ['100.0', '60-'],
+      [1e6, '60-']
+    ];
+
+    expect(cases.map(([score]) => route({ score }))).toStrictEqual(cases.map(([, key]) => key));
+  });
+
+  it('没有数值的都用兜底，不当成 0：null、空串、没有这个属性、转不成数字的（"3层"、"-"）、小于 0 的（-9999）', () => {
+    const route = routeOf(SCORE);
+    const empty = [null, '', '3层', '-', -9999, '-9999', -0.5];
+
+    expect(empty.map(score => route({ score }))).toStrictEqual(empty.map(() => OTHER_ITEM));
+    expect(route({})).toBe(OTHER_ITEM);
+  });
+
+  it('颜色就是档的颜色；symbolClasses 交出同样的取值和匹配结构', () => {
+    const expression = classExpression(SCORE, item => item.color);
+    const classes = symbolClasses(SCORE);
+
+    expect(colorOf(expression, { score: 7 })).toBe(color('#81C784'));
+    expect(colorOf(expression, { score: null })).toBe(color('#BDBDBD'));
+    expect(classes.items).toStrictEqual(classItems(SCORE));
+    expect(classes.combine(item => item.color)).toStrictEqual(expression);
   });
 });

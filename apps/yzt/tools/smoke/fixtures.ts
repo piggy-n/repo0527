@@ -1,4 +1,6 @@
 import { expect, test as base } from 'playwright/test';
+import { encodePngRgb } from '../terrain-tiles/png.ts';
+import { terrariumRgb } from '../terrain-tiles/tiles.ts';
 
 // 测试 JWT 的头部和载荷共用 Base64URL 编码
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
@@ -9,6 +11,21 @@ export function sessionToken(): string {
   const payload = encode({ sub: 'smoke', exp: Math.floor(Date.now() / 1000) + 3600 });
   return `${header}.${payload}.signature`;
 }
+
+/** 冒烟给的地形：TileJSON 和瓦片都在 /terrain/smoke/ 下，部署配置写的 TileJSON 地址也回这一份 */
+export const SMOKE_TERRAIN_TILE = /^\/terrain\/smoke\/\d+\/\d+\/\d+\.png$/;
+
+// 0 米的平地：三维的画面和没有地形时一样，各用例的截图判断不受影响
+const FLAT_TERRAIN_TILE = encodePngRgb(256, 256, terrariumRgb(new Float32Array(256 * 256)));
+const SMOKE_TERRAIN_JSON = {
+  tilejson: '3.0.0',
+  tiles: ['/terrain/smoke/{z}/{x}/{y}.png'],
+  minzoom: 5,
+  maxzoom: 12,
+  bounds: [115, 30, 122, 36],
+  encoding: 'terrarium',
+  tileSize: 256
+};
 
 /** 现状底图的地址：总带着三维档位的参数，新的浏览器上下文没有本浏览器的设定，是 default（ADR 0166） */
 export const CURRENT_MAP_URL = /\/current-map\?scene-tier=default$/;
@@ -31,6 +48,17 @@ export const test = base.extend<{ localBackend: undefined }>({
       // 设了 YZT_BASEMAP_PROXY 时还会转到真的服务器，用例不依赖这些；要服务器底图的用例自己用 page.route 提供
       if (url.pathname.startsWith('/basemap/')) {
         await route.fulfill({ status: 404, body: '' });
+        return;
+      }
+      // 地形瓦片（ADR 0183）不进产物，预览服务器没有：内网配置开着地形时三维会读，这里给一份平地
+      if (url.pathname.startsWith('/terrain/')) {
+        if (url.pathname.endsWith('.json')) {
+          await route.fulfill({ json: SMOKE_TERRAIN_JSON });
+        } else if (SMOKE_TERRAIN_TILE.test(url.pathname)) {
+          await route.fulfill({ body: FLAT_TERRAIN_TILE, contentType: 'image/png' });
+        } else {
+          await route.fulfill({ status: 404, body: '' });
+        }
         return;
       }
       if (!url.pathname.startsWith('/backend/')) {

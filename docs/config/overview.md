@@ -13,7 +13,7 @@
 
 用户偏好不是配置：它是存在 IndexedDB 里的用户数据（`shared/storage`）。哪些偏好会被存下来，由下面的 `VITE_PREFERENCE_*` 决定（ADR 0140）。
 
-发布的默认符号（`apps/yzt/src/features/resource-map/resource-symbol-defaults.json`，ADR 0154）也不在这四类里：它是图例样式的默认值，属于 feature 的数据，和字典、登记表放在一起，不是 `shared/config` 的开关，部署时也不能换。由 `symbols:import` 从某个人调好的样式写入，提交后重新构建生效，步骤见 [storage.md](../modules/storage.md)"发布的默认符号"。资源的分类、标注、最小显示级别同样是按资源登记的数据，后端加了资源时怎么登记见 [resource-registry.md](resource-registry.md)。
+发布的默认符号（`apps/yzt/src/features/resource-map/resource-symbol-defaults.json`，ADR 0154）也不在这四类里：它是图例样式的默认值，属于 feature 的数据，和字典、登记表放在一起，不是 `shared/config` 的开关，部署时也不能换。由 `symbols:import` 从某个人调好的样式写入，提交后重新构建生效，步骤见 [storage.md](../modules/storage.md)"发布的默认符号"。资源的分类、标注、过滤、详情字段、专题、叠加项、最小显示级别同样是按资源登记的数据，后端加了资源时怎么登记见 [resource-registry.md](resource-registry.md)。
 
 ## 构建时的环境变量
 
@@ -29,7 +29,7 @@
 | 资源的最小显示级别 | `VITE_RESOURCE_MIN_ZOOM_ENABLED` | 0132、0137 |
 | 二维、三维的鼠标操作方式 | `VITE_MAP_MOUSE_2D`、`VITE_MAP_MOUSE_3D` | 0168 |
 | 现状底图的二维、三维各自维护已添加的资源 | `VITE_LAYERS_PER_DIMENSION` | 0169 |
-| 三维模型贴地、三维的地形（内网没有地形） | `VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN` | 0170 |
+| 三维模型贴地、三维的地形 | `VITE_SCENE_GROUND_CLAMP`、`VITE_SCENE_TERRAIN`、`VITE_SCENE_TERRAIN_URL` | 0170、0183 |
 
 三维引擎不再用变量选择，只有 MapLibre + Three.js（ADR 0153）。
 

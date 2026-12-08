@@ -1,12 +1,26 @@
-import type { GeoJSONSourceSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
-import { type CameraState, type MapLibreMapOptions, MapLibreView, MapSession, type StyleGroup } from '@mx/map-core';
+import {
+  Color,
+  type GeoJSONSourceSpecification,
+  type LayerSpecification,
+  validateStyleMin
+} from '@maplibre/maplibre-gl-style-spec';
+import {
+  type CameraState,
+  type MapLibreMapOptions,
+  MapLibreView,
+  MapSession,
+  type StyleGroup,
+  type ToolView
+} from '@mx/map-core';
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import { buildCatalog } from '@/features/resource-map/catalog';
+import { classItems } from '@/features/resource-map/classification';
 import type { FeatureFilter } from '@/features/resource-map/feature-filter';
-import { pointsInBox } from '@/features/resource-map/feature-query';
+import { pickResources, planIdentify, pointsInBox } from '@/features/resource-map/feature-query';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
+import { pointReach } from '@/features/resource-map/labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from '@/features/resource-map/point-shapes';
 import {
   EMPTY_RESOURCE_LAYERS,
@@ -16,7 +30,10 @@ import {
 } from '@/features/resource-map/resource-layers';
 import type { ResourceSymbolOverride } from '@/features/resource-map/resource-symbols';
 import { selectionGroup } from '@/features/resource-map/selection-style';
-import { resourceHighlightStyle } from '@/features/resource-map/style-registry';
+import { pointLooks, pointMarkOf, resourceHighlightStyle, resourceStyle } from '@/features/resource-map/style-registry';
+import { GREYED, STARRED, testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
+import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
+import { required } from '@/shared/testing/required';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素、读画面，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -52,11 +69,12 @@ const LINES: FeatureCollection = {
   }))
 };
 
+// 每 4 块有一块空置（叠加项的用例用）
 const AREAS: FeatureCollection = {
   type: 'FeatureCollection',
   features: grid<Feature>((x, y, index) => ({
     type: 'Feature',
-    properties: { dlbm: ['0101', '0102', '0103'][index % 3] },
+    properties: { dlbm: ['0101', '0102', '0103'][index % 3], status: index % 4 === 0 ? '空置' : '在用' },
     geometry: {
       type: 'Polygon',
       coordinates: [
@@ -72,18 +90,31 @@ const AREAS: FeatureCollection = {
   }))
 };
 
-// 学校点：5 × 5 个，12 级时相距约 58 像素，按 cc 分四类
+// 学校点：5 × 5 个，12 级时相距约 58 像素，按 cc 分四类；每 6 个有一个停用（正中间的 12 号停用），单数号的标签带"重点"
+// （13 号是"重点"，左右的 12、14 号不带），点的叠加项的用例用
 const POINT_CENTER: [number, number] = [119.5, 33];
 const POINT_SPACING = 0.02;
 const SCHOOL_CLASSES = ['08H212', '08H213', '08H214', '08H215'];
+const SCHOOL_TAGS = [undefined, '重点', '示范', '示范/重点'];
 
 const pointGuid = (index: number) => index.toString(16).padStart(32, '0');
+
+// 第 index 个学校点的标签属性：没有标签的不写这个属性
+function schoolTags(index: number): { readonly tags?: string } {
+  const tags = SCHOOL_TAGS[index % SCHOOL_TAGS.length];
+  return tags === undefined ? {} : { tags };
+}
 
 const POINTS: FeatureCollection = {
   type: 'FeatureCollection',
   features: Array.from({ length: 25 }, (_, index): Feature => ({
     type: 'Feature',
-    properties: { cc: SCHOOL_CLASSES[index % SCHOOL_CLASSES.length], guid: pointGuid(index) },
+    properties: {
+      cc: SCHOOL_CLASSES[index % SCHOOL_CLASSES.length],
+      guid: pointGuid(index),
+      status: index % 6 === 0 ? '停用' : '在用',
+      ...schoolTags(index)
+    },
     geometry: {
       type: 'Point',
       coordinates: [
@@ -153,13 +184,18 @@ function withFilter(code: string, filter: FeatureFilter): ResourceLayersState {
   return { ...STATE, displays: new Map([...STATE.displays, [code, { ...display, filter }]]) };
 }
 
-// 推导出的分组，数据源换成内联 GeoJSON（不请求瓦片），图层去掉瓦片图层名
-function groupOf(overrides: Readonly<Record<string, ResourceSymbolOverride>>, state = STATE): StyleGroup {
+// 推导出的分组，数据源换成内联 GeoJSON（不请求瓦片），图层去掉瓦片图层名；叠加项默认用登记表的
+function groupOf(
+  overrides: Readonly<Record<string, ResourceSymbolOverride>>,
+  state = STATE,
+  overlaysOf?: ValueOverlaysOf
+): StyleGroup {
   const derived = resourcesGroup({
     state,
     invalid: new Map(),
     tileBase: 'http://localhost/',
-    overrideOf: code => overrides[code]
+    overrideOf: code => overrides[code],
+    ...(overlaysOf ? { overlaysOf } : {})
   });
   const sources = Object.fromEntries(Object.keys(derived.sources).map(id => [id, dataOf(id)]));
   // GeoJSON 数据源的图层不能有瓦片图层名
@@ -327,6 +363,107 @@ function centerBlock(map: MapLibreMap): string {
 function uniform(fillStyle: 'diagonal' | 'backDiagonal'): Readonly<Record<string, ResourceSymbolOverride>> {
   return { [DLTB]: { mode: 'uniform', uniform: { fillStyle, fillColor: '#FFFF00', patternColor: '#0000FF' } } };
 }
+
+describe('叠加项', () => {
+  // 测试的登记：地类图斑登记"空置"（默认的 XL 档虚线和写着"空"的徽标）
+  const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
+  const prefix = `resources-${DLTB}-overlay-vacant`;
+  const overlaid = (overlays?: ResourceSymbolOverride['overlays']): Readonly<Record<string, ResourceSymbolOverride>> =>
+    overlays ? { [DLTB]: { overlays } } : {};
+
+  // 叠加项的各图层画出来的要素的利用状态
+  function renderedStatuses(map: MapLibreMap): Record<string, string[]> {
+    const ids = map
+      .getStyle()
+      .layers.map(({ id }) => id)
+      .filter(id => id.startsWith(prefix));
+    return Object.fromEntries(
+      ids.map(id => {
+        const features = map.queryRenderedFeatures({ layers: [id] });
+        return [id, [...new Set(features.map(feature => String(feature.properties.status)))]];
+      })
+    );
+  }
+
+  it('画出命中的面的衬底、描边和徽标，样式合法、不请求字形；描边线型来回切换没有未捕获的错误', async () => {
+    const glyphRequests: string[] = [];
+    using ctx = setup(undefined, {
+      transformRequest: (url, resourceType) => {
+        if (String(resourceType) === 'Glyphs') {
+          glyphRequests.push(url);
+        }
+        return { url };
+      }
+    });
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+    expect(ctx.uncaught).toStrictEqual([]);
+
+    const steps: readonly (readonly [string, ResourceSymbolOverride['overlays']])[] = [
+      ['默认的虚线', undefined],
+      ['实线', { vacant: { outline: { outlineDash: 'solid' } } }],
+      ['点线', { vacant: { outline: { outlineDash: 'dotted' } } }],
+      ['无描边', { vacant: { outline: { outlineWidth: 0 } } }],
+      ['点划线', { vacant: { outline: { outlineDash: 'dashDot', outlineWidth: 3 } } }],
+      ['回到默认', undefined]
+    ];
+    const layers: Record<string, Record<string, string[]>> = {};
+    for (const [label, overlays] of steps) {
+      const derived = resourcesGroup({
+        state: STATE,
+        invalid: new Map(),
+        tileBase: 'http://localhost/',
+        overrideOf: code => overlaid(overlays)[code],
+        overlaysOf
+      });
+      const problems = validateStyleMin({ version: 8, sources: derived.sources, layers: [...derived.layers] });
+      expect(problems, `${label}的样式`).toStrictEqual([]);
+      const rendered = nextRender(map, `${label}渲染完成`);
+      session.style.setGroup('resources', groupOf(overlaid(overlays), STATE, overlaysOf));
+      // oxlint-disable-next-line no-await-in-loop -- 每一步要等上一步画完，才是"旧瓦片画新样式"的切换
+      await rendered;
+      expect(ctx.uncaught, `切换到${label}时`).toStrictEqual([]);
+      layers[label] = renderedStatuses(map);
+    }
+
+    expect(ctx.errors).toStrictEqual([]);
+    expect(ctx.view.state).toBe('ready');
+    expect(glyphRequests).toStrictEqual([]);
+    const all = { [`${prefix}-casing`]: ['空置'], [prefix]: ['空置'], [`${prefix}-badge`]: ['空置'] };
+    expect(layers).toStrictEqual({
+      默认的虚线: all,
+      实线: all,
+      点线: all,
+      无描边: { [`${prefix}-badge`]: ['空置'] },
+      点划线: all,
+      回到默认: all
+    });
+  });
+
+  it('徽标画在图斑中间，点在徽标上查得到这个图斑；描边内收，不压到旁边的图斑', async () => {
+    // 15 级时一块约 140 × 80 像素；西南角那块是空置的
+    using ctx = setup({ center: [118.303, 31.8015], zoom: 15, bearing: 0, pitch: 0 });
+    const { map, session } = ctx;
+    const drawn = nextRender(map, '叠加项渲染完成');
+    session.style.setGroup('resources', groupOf({}, STATE, overlaysOf));
+    await drawn;
+
+    const center = map.project([118.303, 31.8015]);
+    const hits = ctx.view.queryRendered({ x: center.x, y: center.y }, { sources: [`resources-${DLTB}`] });
+    expect(hits.map(({ layerId }) => layerId)).toEqual(
+      expect.arrayContaining([`${prefix}-badge`, `resources-${DLTB}`])
+    );
+    expect(new Set(hits.map(({ properties }) => properties.status))).toStrictEqual(new Set(['空置']));
+
+    // 西边的邻块（在用）里贴着共用的边：查不到叠加项的线
+    const edge = map.project([118.303 - 0.003, 31.8015]);
+    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    expect(outside.filter(({ layerId }) => layerId.startsWith(prefix))).toStrictEqual([]);
+    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    expect(inside.map(({ layerId }) => layerId)).toEqual(expect.arrayContaining([`${prefix}-casing`]));
+    expect(ctx.errors).toStrictEqual([]);
+  });
+});
 
 describe('面的花纹（ADR 0045）', () => {
   // 统一样式的花纹只随级别变化，MapLibre 会给它做过渡；过渡期间按旧图片取图集位置，而重新加载的瓦片里只有新图片，
@@ -549,6 +686,261 @@ describe('点的形状（ADR 0159）', () => {
     }
   );
 });
+
+// 颜色换成读出的像素（不透明的颜色，0～255）
+function rgbaOf(value: string): number[] {
+  const parsed = Color.parse(value);
+  if (!parsed) {
+    throw new Error(`颜色 ${value} 解析不了`);
+  }
+  return [parsed.r, parsed.g, parsed.b, parsed.a].map(channel => Math.round(channel * 255));
+}
+
+// 学校点一类的默认颜色
+function schoolColor(key: string): string {
+  const rule = resourceStyle(XXP).color;
+  return required(rule && classItems(rule).find(item => item.key === key), `学校点的 ${key} 类`).color;
+}
+
+// 第 index 个学校点在屏幕上的位置
+function projectedPoint(map: MapLibreMap, index: number) {
+  const geometry = required(POINTS.features[index], `第 ${index} 个点`).geometry;
+  const [lng = 0, lat = 0] = geometry.type === 'Point' ? geometry.coordinates : [];
+  return map.project([lng, lat]);
+}
+
+// 点中心的一个像素
+async function centerPixel(map: MapLibreMap, index: number): Promise<number[]> {
+  const at = projectedPoint(map, index);
+  return [...(await pixelsAt(map, at.x, at.y, 0.5))];
+}
+
+describe('点的叠加项', () => {
+  // 学校点登记"停用"：按 status 把点的填充换成灰色
+  const overlaysOf = testOverlaysOf({ [XXP]: [GREYED] });
+  const GREY = rgbaOf('#9AA0A6');
+
+  it('改色：命中的点画成灰色，别的点照旧按类别上色；只有主图层，查到的点不变，没有报错', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+    const rendered = nextRender(map, '改色后渲染完成');
+    session.style.setGroup('resources', groupOf({}, STATE, overlaysOf));
+    // 样式没变时也要画一帧：等的是 idle，否则改坏的代码会超时而不是断言失败
+    map.triggerRepaint();
+    await rendered;
+
+    // 正中间的 12 号停用（08H212 类），右边的 13 号在用（08H213 类）
+    expect(difference(await centerPixel(map, CENTER_POINT), GREY)).toBeLessThanOrEqual(12);
+    const beside = await centerPixel(map, CENTER_POINT + 1);
+    expect(difference(beside, rgbaOf(schoolColor('08H213')))).toBeLessThanOrEqual(12);
+    expect(difference(beside, GREY)).toBeGreaterThan(40);
+    const ids = map.getStyle().layers.map(({ id }) => id);
+    expect(ids.filter(id => id.startsWith(`resources-${XXP}`))).toStrictEqual([`resources-${XXP}`]);
+    expect(renderedGuids(map.queryRenderedFeatures({ layers: [`resources-${XXP}`] }))).toHaveLength(25);
+    expect(ctx.uncaught).toStrictEqual([]);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('选中高亮：停用的点选中时仍是灰色，描边是红色', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, session } = ctx;
+    const resource = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+    const feature = required(POINTS.features[CENTER_POINT], '正中间的点');
+    await nextRender(map, '首次渲染完成');
+    const rendered = nextRender(map, '选中停用的点');
+    session.style.setGroups({
+      resources: groupOf({}, STATE, overlaysOf),
+      selection: selectionGroup(
+        { feature, point: color => resourceHighlightStyle(resource, color, undefined, undefined, overlaysOf) },
+        false
+      )
+    });
+    await rendered;
+
+    expect(map.queryRenderedFeatures({ layers: ['selection-point'] })).toHaveLength(1);
+    expect(difference(await centerPixel(map, CENTER_POINT), GREY)).toBeLessThanOrEqual(12);
+    const at = projectedPoint(map, CENTER_POINT);
+    expect(reddish(await pixelsAt(map, at.x, at.y - 9, 5))).toBeGreaterThan(0);
+    expect(reddish(await pixelsAt(map, at.x, at.y + 9, 5))).toBeGreaterThan(0);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  // 学校点登记"重点"：多值属性 tags 含"重点"的点右上角画小标，颜色改成品红（学校的四类没有这种颜色），按颜色找出小标
+  const starredOf = testOverlaysOf({ [XXP]: [STARRED] });
+  const MAGENTA: ResourceSymbolOverride = { overlays: { starred: { badge: { fillColor: '#FF00FF' } } } };
+  const BADGE_LAYER = `resources-${XXP}-overlay-starred-badge`;
+  const STARRED_POINT = 13;
+
+  // 画上小标：样式没变时也要画一帧（等的是 idle）
+  async function drawStars(ctx: ReturnType<typeof setup>, state = STATE, override = MAGENTA): Promise<void> {
+    await nextRender(ctx.map, '首次渲染完成');
+    const rendered = nextRender(ctx.map, '画上小标');
+    ctx.session.style.setGroup('resources', groupOf({ [XXP]: override }, state, starredOf));
+    ctx.map.triggerRepaint();
+    await rendered;
+  }
+
+  it('小标画在点的右上角：中心在点伸出的 [side, -up]，12 级、15 级都是；只画带"重点"的点', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map } = ctx;
+    await drawStars(ctx);
+
+    const at = projectedPoint(map, STARRED_POINT);
+    expect(offsetCheck(await magentaCentroid(map, at.x, at.y, 14), reachAt(12))).toBe('ok');
+    // 左右的 12、14 号不带"重点"
+    const others = await Promise.all(
+      [STARRED_POINT - 1, STARRED_POINT + 1].map(index => {
+        const other = projectedPoint(map, index);
+        return magentaCentroid(map, other.x, other.y, 14);
+      })
+    );
+    expect(others.map(({ count }) => count)).toStrictEqual([0, 0]);
+    const drawn = renderedGuids(map.queryRenderedFeatures({ layers: [BADGE_LAYER] }));
+    const tagged = POINTS.features.flatMap(({ properties }) =>
+      String(properties?.tags ?? '').split('/').includes('重点') ? [String(properties?.guid)] : []
+    );
+    expect(drawn).toStrictEqual(tagged.toSorted());
+
+    // 15 级时 13 号点在画面外，移到中间
+    const zoomed = nextRender(map, '放大到 15 级');
+    map.jumpTo({ center: map.unproject([at.x, at.y]), zoom: 15 });
+    await zoomed;
+    const near = projectedPoint(map, STARRED_POINT);
+    expect(offsetCheck(await magentaCentroid(map, near.x, near.y, 16), reachAt(15))).toBe('ok');
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('倾斜 60°、旋转 90° 时小标仍在屏幕上点的右上角，不被压扁、不按透视缩小', async () => {
+    using ctx = setup({ ...POINT_CAMERA, pitch: 60 }, { maxPitch: 85 });
+    const { map } = ctx;
+    await drawStars(ctx);
+    expect(map.getPitch()).toBe(60);
+
+    const tilted = projectedPoint(map, STARRED_POINT);
+    expect(offsetCheck(await magentaCentroid(map, tilted.x, tilted.y, 14), reachAt(12))).toBe('ok');
+
+    const rotated = nextRender(map, '平视、旋转 90°');
+    map.jumpTo({ pitch: 0, bearing: 90 });
+    await rotated;
+    const turned = projectedPoint(map, STARRED_POINT);
+    expect(offsetCheck(await magentaCentroid(map, turned.x, turned.y, 14), reachAt(12))).toBe('ok');
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('过滤掉点时小标一起不画；点在小标上选中这个点', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, view } = ctx;
+    await drawStars(ctx);
+    const toolView: ToolView = {
+      kind: '2d',
+      pick: (point, options) => view.pick(point, options),
+      project: lngLat => view.project(lngLat),
+      queryRendered: (area, options) => view.queryRendered(area, options)
+    };
+    const school = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+    const targets = pickResources(STATE, new Map(), 12).filter(target => target.resource.code === XXP);
+    const at = projectedPoint(map, STARRED_POINT);
+    const star = await magentaCentroid(map, at.x, at.y, 14);
+    const click = { x: at.x + star.x, y: at.y + star.y };
+
+    const markOf = () => pointMarkOf(school, 12, MAGENTA, undefined, starredOf);
+    const [task] = planIdentify(targets, click, 12, toolView, null, markOf) ?? [];
+    const candidates = task?.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : [];
+    expect(candidates[0]).toBe(pointGuid(STARRED_POINT));
+
+    // 去掉 13 号的一类（08H213）：它的小标也不画、查不到
+    const kept = withFilter(XXP, { [CLASS_FIELD]: SCHOOL_CLASSES.filter(key => key !== '08H213') });
+    const filtered = nextRender(map, '过滤后渲染完成');
+    ctx.session.style.setGroup('resources', groupOf({ [XXP]: MAGENTA }, kept, starredOf));
+    await filtered;
+    const drawn = renderedGuids(map.queryRenderedFeatures({ layers: [BADGE_LAYER] }));
+    expect(drawn).not.toContain(pointGuid(STARRED_POINT));
+    expect(drawn.length).toBeGreaterThan(0);
+    expect((await magentaCentroid(map, at.x, at.y, 14)).count).toBe(0);
+    expect(ctx.uncaught).toStrictEqual([]);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+
+  it('只把一类改大时小标都按它让开：别的类的点的小标离点远了，点在小标上照样选中这个点', async () => {
+    using ctx = setup(POINT_CAMERA);
+    const { map, view } = ctx;
+    // 08H212 一类改成 20 像素：13 号（08H213，M 档，半径 4）的小标中心在 [21, -21]，到点本身约 25 像素
+    const enlarged: ResourceSymbolOverride = { ...MAGENTA, items: { '08H212': { size: 20 } } };
+    await drawStars(ctx, STATE, enlarged);
+    const toolView: ToolView = {
+      kind: '2d',
+      pick: (point, options) => view.pick(point, options),
+      project: lngLat => view.project(lngLat),
+      queryRendered: (area, options) => view.queryRendered(area, options)
+    };
+    const school = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+    const targets = pickResources(STATE, new Map(), 12).filter(target => target.resource.code === XXP);
+    const at = projectedPoint(map, STARRED_POINT);
+    const star = await magentaCentroid(map, at.x, at.y, 30);
+    expect(offsetCheck(star, { x: 21, y: -21 })).toBe('ok');
+
+    const markOf = () => pointMarkOf(school, 12, enlarged, undefined, starredOf);
+    const [task] = planIdentify(targets, { x: at.x + star.x, y: at.y + star.y }, 12, toolView, null, markOf) ?? [];
+    const candidates = task?.kind === 'rendered' ? task.candidates.map(({ guid }) => guid) : [];
+    expect(candidates[0]).toBe(pointGuid(STARRED_POINT));
+    expect(ctx.uncaught).toStrictEqual([]);
+    expect(ctx.errors).toStrictEqual([]);
+  });
+});
+
+// 以 (x, y) 为中心、半边长 half 的一块里品红（小标）像素的质心，相对 (x, y) 的 CSS 像素。块的位置同 pixelsAt 的取整，
+// 读出的行从下往上
+async function magentaCentroid(
+  map: MapLibreMap,
+  x: number,
+  y: number,
+  half: number
+): Promise<{ readonly x: number; readonly y: number; readonly count: number }> {
+  const gl = required(map.getCanvas().getContext('webgl2'), '地图的 WebGL2 上下文');
+  const ratio = gl.drawingBufferWidth / map.getCanvas().clientWidth;
+  const size = Math.round(half * 2 * ratio);
+  const left = Math.round((x - half) * ratio);
+  const bottom = Math.round(gl.drawingBufferHeight - (y + half) * ratio);
+  const pixels = await pixelsAt(map, x, y, half);
+  let sumX = 0;
+  let sumY = 0;
+  let count = 0;
+  for (let index = 0; index < pixels.length; index += 4) {
+    const [r = 0, g = 0, b = 0] = pixels.subarray(index, index + 3);
+    if (r > 200 && g < 80 && b > 200) {
+      const pixel = index / 4;
+      sumX += (left + (pixel % size) + 0.5) / ratio;
+      sumY += (gl.drawingBufferHeight - bottom - Math.floor(pixel / size) - 0.5) / ratio;
+      count += 1;
+    }
+  }
+  return count === 0 ? { x: 0, y: 0, count } : { x: sumX / count - x, y: sumY / count - y, count };
+}
+
+// 学校点（默认符号）在某一整数级伸出多远：小标的中心应在 [side, -up]
+function reachAt(zoom: number): { readonly x: number; readonly y: number } {
+  const school = required(STATE.catalog?.resources.get(XXP), '目录里的学校点层');
+  const stops = pointReach(pointLooks(school));
+  const upper = stops.findIndex(stop => stop.zoom >= zoom);
+  const high = required(stops[upper], `${zoom} 级以上的断点`);
+  const low = stops[upper - 1] ?? high;
+  const t = high.zoom === low.zoom ? 0 : (zoom - low.zoom) / (high.zoom - low.zoom);
+  return { x: low.side + (high.side - low.side) * t, y: -(low.up + (high.up - low.up) * t) };
+}
+
+// 小标的质心离期望的位置不超过 1.5 像素（SDF 的边缘、读像素取整）时是 'ok'，否则是实测的偏移，失败的信息里看得到数字
+function offsetCheck(
+  actual: { readonly x: number; readonly y: number; readonly count: number },
+  expected: { readonly x: number; readonly y: number }
+): string {
+  const near = actual.count > 0 && Math.abs(actual.x - expected.x) <= 1.5 && Math.abs(actual.y - expected.y) <= 1.5;
+  if (near) {
+    return 'ok';
+  }
+  const at = `(${actual.x.toFixed(2)}, ${actual.y.toFixed(2)})`;
+  return `小标在 ${at}，${actual.count} 个像素；应在 (${expected.x}, ${expected.y}) ± 1.5`;
+}
 
 describe('要素过滤（ADR 0173）', () => {
   it('点按分类过滤：只画勾着的类别，查到的也只有它们，没有报错', async () => {

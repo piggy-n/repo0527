@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { appConfig } from '@/shared/config/app-config';
 import { http } from '@/shared/http/client';
 import { geometryTextSchema } from '@/shared/map/geometry-schema';
+import type { SearchSpec } from './detail-fields';
+import { type IndustryStats, industryStatsSchema } from './industry-stats';
 import { builtInMinZooms, type ResourceMinZooms, resourceMinZoomsSchema } from './min-zooms';
 
 // 结构按 2026-10-09、10-11 实测的返回确定（docs/archive/migration.md）；resource（所属分类名）与分类路径重复，不声明
@@ -135,12 +137,23 @@ export function isFeatureGuid(value: unknown): value is string {
   return typeof value === 'string' && GUID_PATTERN.test(value);
 }
 
-/** guid 拼成查询条件；格式不对时抛错，不发请求 */
-export function guidCondition(guid: string): string {
+// 写进条件双引号里的字段：小写的属性名
+const FIELD_PATTERN = /^[a-z][a-z0-9_]*$/;
+
+/** 这个字段等于 guid 的查询条件；guid 格式不对、字段不是小写的属性名时抛错，不发请求 */
+export function guidEquals(field: string, guid: string): string {
   if (!GUID_PATTERN.test(guid)) {
     throw new Error(`要素主键格式不对：${guid}`);
   }
-  return `"guid" = '${guid}'`;
+  if (!FIELD_PATTERN.test(field)) {
+    throw new Error(`字段名不对：${field}`);
+  }
+  return `"${field}" = '${guid}'`;
+}
+
+/** guid 拼成查询条件；格式不对时抛错，不发请求 */
+export function guidCondition(guid: string): string {
+  return guidEquals('guid', guid);
 }
 
 /** 和这个点或范围相交的要素（只有属性），分页；图层编码是"资源编码_年份" */
@@ -163,6 +176,73 @@ export function queryFeaturesAt(
 /** 按 guid 查属性 */
 export function queryFeatureAttributes(layerCode: string, guid: string, signal?: AbortSignal) {
   const query = { layerCode, xzqdm: PROVINCE_CODE, conditions: guidCondition(guid), pageNum: 1, pageSize: 2 };
+  return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
+}
+
+/** 挂接汇总一次取的条数：挂接的记录比它多时不汇总，不算半份 */
+export const RELATED_PAGE_SIZE = 1000;
+
+/**
+ * 挂接在要素上的记录（详情里按编号汇总）：field 等于这个 guid 的全部记录，查全省；
+ * 总数比取到的多时抛错（后端一页给得比 RELATED_PAGE_SIZE 少时也是），字段名、guid 不对时抛错、不发请求
+ */
+export async function queryRelatedRecords(
+  layerCode: string,
+  field: string,
+  guid: string,
+  signal?: AbortSignal
+): Promise<FeatureRecord[]> {
+  const conditions = guidEquals(field, guid);
+  const query = { layerCode, xzqdm: PROVINCE_CODE, conditions, pageNum: 1, pageSize: RELATED_PAGE_SIZE };
+  const page = await http.get('/api/query/attr/page', {
+    schema: featurePageSchema,
+    envelope: false,
+    silent: true,
+    query,
+    signal
+  });
+  if (page.total > page.list.length) {
+    throw new Error(`共 ${page.total} 条，只取到 ${page.list.length} 条`);
+  }
+  return page.list;
+}
+
+// 统一社会信用代码（GB 32100）：18 位，数字和除 I、O、S、V、Z 以外的大写字母；不验校验位
+const USCC_PATTERN = /^[0-9A-HJ-NP-RTUWXY]{18}$/;
+// LIKE 的通配符和转义符：从输入里去掉，按字面包含查
+const LIKE_SPECIALS = /[%_\\]/g;
+
+/** 搜索的条件 */
+export interface SearchCondition {
+  /** attr/page 的 conditions */
+  readonly conditions: string;
+  /** 按名称包含查时是整理过的关键字（结果里标出来）；按代码精确查时为 null */
+  readonly match: string | null;
+}
+
+/**
+ * 搜索框的输入拼成属性查询的条件：登记了代码字段、输入是 18 位统一社会信用代码（不分大小写）时按代码精确查，
+ * 否则按名称包含查（去掉 % _ \，单引号写两次）；整理后没有字时为 null，不查。
+ * 不抛错：拥有者在 computed 里调用（AGENTS.md），字段名由 detail-fields.test.ts 的登记检查保证
+ */
+export function searchCondition({ name, code }: SearchSpec, keyword: string): SearchCondition | null {
+  const text = keyword.trim();
+  const upper = text.toUpperCase();
+  if (code && USCC_PATTERN.test(upper)) {
+    return { conditions: `"${code}" = '${upper}'`, match: null };
+  }
+  const words = text.replaceAll(LIKE_SPECIALS, '').trim();
+  return words === '' ? null : { conditions: `"${name}" LIKE '%${words.replaceAll("'", "''")}%'`, match: words };
+}
+
+/** 按条件查属性（全省，不按区划，用户 2026-12-01），分页；条件由 searchCondition 给出，图层编码是"资源编码_年份" */
+export function searchFeatures(
+  layerCode: string,
+  conditions: string,
+  { pageNum, pageSize }: { readonly pageNum: number; readonly pageSize: number },
+  signal?: AbortSignal
+) {
+  const query = { layerCode, xzqdm: PROVINCE_CODE, conditions, pageNum, pageSize };
   return http.get('/api/query/attr/page', { schema: featurePageSchema, envelope: false, silent: true, query, signal });
 }
 
@@ -203,4 +283,21 @@ export async function fetchFeatureDetail(
     throw new Error('主键对应多条记录，无法确定要素');
   }
   return { properties, geometry: shape.geom };
+}
+
+/**
+ * 产业统计（契约见 docs/modules/industry-stats.md）：xzqdm 是 6 位区划代码，全省是 320000；
+ * 回显的区划和查的不一样时抛错（面板按它认数据是哪个区划的）。失败由统计面板显示并重试，不弹全局提示
+ */
+export async function fetchIndustryStats(xzqdm: string, signal?: AbortSignal): Promise<IndustryStats> {
+  const stats = await http.get('/api/statistics/industry-space', {
+    schema: industryStatsSchema,
+    silent: true,
+    query: { xzqdm },
+    signal
+  });
+  if (stats.xzqdm !== xzqdm) {
+    throw new Error(`返回的是 ${stats.xzqdm} 的统计，不是 ${xzqdm} 的`);
+  }
+  return stats;
 }

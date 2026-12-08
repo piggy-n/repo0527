@@ -4,10 +4,11 @@ import { ElButton, ElOption, ElRadioButton, ElRadioGroup, ElSelect } from 'eleme
 import { defineComponent, type PropType } from 'vue';
 import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
-import { classItems } from '../classification';
-import { type LegendEntry, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
+import { type LegendEntry, type LegendOverlay, landuseItemLabel, landuseLegendItems, swatchOf } from '../legend';
 import type { SymbolMode, SymbolTarget } from '../resource-symbols';
-import { resourceStyle } from '../style-registry';
+import { listedClassItems, resourceStyle, themeStyle } from '../style-registry';
+import type { ColorField } from '../symbols';
+import { OVERLAY_FIELDS } from '../value-overlays';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './ResourceLegend.module.scss';
 import { SymbolEditor } from './SymbolEditor';
@@ -21,20 +22,30 @@ const MODES: readonly { readonly value: SymbolMode; readonly label: string }[] =
 // 地类的平铺目录，按编码排好；下拉里只留资源实际有的
 const LANDUSE_ITEMS = landuseLegendItems();
 
+// 叠加项的徽标是点，填充色就是徽标的颜色
+const BADGE_LABELS: Partial<Record<ColorField, string>> = { fillColor: '徽标色' };
+
+// 点的小标：填充色就是小标的颜色
+const POINT_BADGE_LABELS: Partial<Record<ColorField, string>> = { fillColor: '小标色' };
+
 interface Choice {
   readonly key: string;
   readonly name: string;
   readonly label: string;
 }
 
-// 选类别的下拉：资源实际有的全部类别（地类按规则的 only），不跟着要素过滤（ADR 0173）：过滤掉的类别在图例里淡显，
+// 选类别的下拉：当前专题里资源实际有的全部类别（地类按规则的 only），不跟着要素过滤（ADR 0173）：过滤掉的类别在图例里淡显，
 // 也能从这里选来改。原来地类列全表，选到资源没有的一类时编辑器是空的（2026-11-24 审查）
 function choicesOf(entry: LegendEntry): Choice[] {
-  const rule = resourceStyle(entry.code).color;
-  if (!rule || entry.kind === 'symbol') {
+  if (entry.kind === 'symbol') {
     return [];
   }
-  const items = classItems(rule);
+  const style = themeStyle(resourceStyle(entry.code), entry.theme);
+  const rule = style?.color;
+  if (!style || !rule) {
+    return [];
+  }
+  const items = listedClassItems(style, rule);
   if (entry.kind === 'landuse') {
     const keys = new Set(items.map(item => item.key));
     return LANDUSE_ITEMS.filter(item => keys.has(item.key)).map(item => ({
@@ -63,7 +74,9 @@ export const LegendSettings = defineComponent({
      * 标题行（资源名和"返回图例"）：右侧"图例"页有；图层浮层的标题栏已经有名称和按下的"样式设置"，再点它就回到图例，
      * 没有这一行（用户 2026-11-25）
      */
-    heading: { type: Boolean, default: true }
+    heading: { type: Boolean, default: true },
+    /** 从图例的叠加项进来时是它的 id：这一块标上 data-settings-focus，上层进设置时把焦点给它 */
+    focusOverlay: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     back: () => true,
@@ -76,8 +89,14 @@ export const LegendSettings = defineComponent({
         props.symbols.setMode(props.entry.code, mode.value);
       }
     };
+    // 分类样式里一类的目标：带上当前专题
+    const itemTarget = (item: string): SymbolTarget => {
+      const { entry } = props;
+      const theme = entry.kind === 'symbol' ? undefined : entry.theme;
+      return { code: entry.code, item, ...(theme === undefined ? {} : { theme }) };
+    };
     const swatchOfItem = (item: string) => {
-      const symbol = props.symbols.symbolOf({ code: props.entry.code, item });
+      const symbol = props.symbols.symbolOf(itemTarget(item));
       return symbol && <LegendSwatchIcon swatch={swatchOf(symbol)} />;
     };
 
@@ -113,12 +132,70 @@ export const LegendSettings = defineComponent({
       </div>
     );
 
+    // 一个叠加项一块浅灰框：名称和符号，描边的三行、点的填充色、徽标色（点上叫小标色）（同一个符号编辑器的行和取色预览；
+    // 这种几何上不画的部分符号为 null，编辑器什么也不画），最后是恢复这一项的默认
+    const renderOverlay = (code: string, overlay: LegendOverlay) => {
+      const outline: SymbolTarget = { code, overlay: overlay.id, part: 'outline' };
+      const tint: SymbolTarget = { code, overlay: overlay.id, part: 'tint' };
+      const badge: SymbolTarget = { code, overlay: overlay.id, part: 'badge' };
+      const customized = [outline, tint, badge].some(target => props.symbols.hasOverride(target));
+      const point = props.layers.state.value.catalog?.resources.get(code)?.geometry === 'circle';
+      return (
+        <section
+          key={overlay.id}
+          class={[editorStyles.editor, styles.overlaySettings]}
+          tabindex={-1}
+          aria-label={overlay.label}
+          data-overlay-settings={overlay.id}
+          data-settings-focus={props.focusOverlay === overlay.id || undefined}
+        >
+          <div class={styles.overlayName}>
+            <LegendSwatchIcon swatch={overlay.swatch} size="item" />
+            <span>{overlay.label}</span>
+          </div>
+          <SymbolEditor
+            symbols={props.symbols}
+            target={outline}
+            name={overlay.label}
+            fields={OVERLAY_FIELDS.outline}
+            bare
+          />
+          <SymbolEditor
+            symbols={props.symbols}
+            target={tint}
+            name={overlay.label}
+            fields={OVERLAY_FIELDS.tint}
+            bare
+          />
+          <SymbolEditor
+            symbols={props.symbols}
+            target={badge}
+            name={overlay.label}
+            fields={OVERLAY_FIELDS.badge}
+            colorLabels={point ? POINT_BADGE_LABELS : BADGE_LABELS}
+            bare
+          />
+          <div class={editorStyles.footer}>
+            <ElButton
+              link
+              type="primary"
+              size="small"
+              disabled={!customized}
+              onClick={() => props.symbols.resetOverlay(code, overlay.id)}
+            >
+              {`恢复${overlay.label}的默认`}
+            </ElButton>
+          </div>
+        </section>
+      );
+    };
+
     return () => {
       const { entry } = props;
       const classified = entry.kind !== 'symbol' && entry.mode === 'classified';
       const choices = classified ? choicesOf(entry) : [];
       const current = choices.find(choice => choice.key === props.selected) ?? choices[0];
-      const target: SymbolTarget = current ? { code: entry.code, item: current.key } : { code: entry.code };
+      const target: SymbolTarget = current ? itemTarget(current.key) : { code: entry.code };
       return (
         <div
           class={styles.configuration}
@@ -158,7 +235,8 @@ export const LegendSettings = defineComponent({
           >
             {{ lead: () => current && renderPicker(choices, current) }}
           </SymbolEditor>
-          {entry.kind !== 'symbol' && (
+          {entry.overlays?.map(overlay => renderOverlay(entry.code, overlay))}
+          {(entry.kind !== 'symbol' || entry.overlays) && (
             <ElButton
               class={styles.resetLayer}
               link

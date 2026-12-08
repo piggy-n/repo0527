@@ -26,6 +26,7 @@
 | 三维的性能实测、高斯泼溅的预算（显卡机器上，ADR 0149 L.3） | `pnpm --filter yzt measure:3d` |
 | 算 LCC2 模型在清单里的摆放（ADR 0149） | `pnpm --filter yzt lcc2:register <索引> --datum <米>` |
 | 估计三维模型贴地的参照点（ADR 0170） | `pnpm --filter yzt 3dt:ground [模型 ID ...] --origin <服务器>` |
+| 由 DEM 生成三维地形的静态瓦片（ADR 0183） | `pnpm --filter yzt terrain:tiles --input <DEM.gd>` |
 | 探查资源的分类字段、瓦片是否合并（只读，要能连后端） | `pnpm --filter yzt probe:resource-classes` |
 | 生成自定义监测范围的验收文件 | `pnpm --filter yzt scope-files:generate` |
 | 把调好的图例样式作为默认（先用控制台片段导出，ADR 0154） | `pnpm --filter yzt symbols:import <导出文件>`，确认后加 `--write` |
@@ -274,6 +275,19 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
 - 本机连不到 `192.168.15.111`、`192.168.153.194` 时，要在能访问的机器上运行，把输出带回来
 - 有模型读失败时退出码 1，其余照常打印
 
+### `pnpm --filter yzt terrain:tiles --input <DEM.gd>`
+
+**作用**：由 ENVI 的 DEM（单波段 int16 小端、经纬度，同名 `.hdr` 是头文件）生成三维地形的 terrarium 瓦片（ADR 0183）：`<输出>/{z}/{x}/{y}.png` 和 `tiles.json`。最后打印各级的块数、大小和 DEM 的负值分布。
+
+**什么时候用**：换了 DEM、改了级别或噪声线（`--floor`）时。现在的数据是 `JS_ALOS_DEM\jiangsu_alos.gd`（ALOS AW3D30，同名的 `.tif` 是彩色渲染图，不能用），格式和核查见 [industry-space.md](modules/industry-space.md)"地形"。
+
+**执行了什么**：Node 运行 `tools/terrain-tiles/cli.ts`，不用 GDAL、Python。按瓦片行一次读几百行 DEM（不把 1 GB 的文件读进内存）；最细一级（默认 12）按每个像素的经纬度双线性取值，像素 i 在瓦片的 i/256 处（和 MapLibre 读 raster-dem 的方式一致），低于 `--floor`（默认 -20 米）的值当噪声改成 0；粗的级别由细一级按 1:2:1 的 3 × 3 加权平均合成（一直到 `--min-zoom`，默认 5），每级只留最近三行。高度取整到米、编码成 terrarium 的 RGB PNG（B 全是 0，每行挑压缩得最好的过滤）。DEM 范围以外的像素是 0 米。`tiles.json` 写 `tiles`（`--url` 加 `/{z}/{x}/{y}.png`，默认 `/terrain/jiangsu-alos`）、级别、`bounds`、`encoding`、`tileSize` 和署名 `© JAXA`。
+
+**注意事项**：
+- 默认输出到 `local/terrain/jiangsu-alos`（`YZT_LOCAL_DIR` 生效；worktree 里没设时是它自己的 `local/`，生成后挪到主目录），`--output` 可以改；已有的同名文件直接覆盖，不删目录里别的文件
+- MapLibre 不按 TileJSON 的地址解析相对的瓦片地址，所以 `tiles` 是站点上的绝对路径：部署路径不是 `/terrain/jiangsu-alos` 时用 `--url` 重新生成，或者只改 `tiles.json`
+- 部署见 [deployment.md](deployment.md)"地形瓦片单独部署"
+
 ### `pnpm --filter yzt probe:resource-classes`
 
 **作用**：只读探查现状底图的资源：每个瓦片集有哪些字段、取值和分布，各瓦片级别保留了哪些字段；给出候选的分类字段和要交给切片的字段清单。
@@ -300,7 +314,7 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
 
 **执行了什么**：Node 运行 `tools/symbol-defaults/cli.ts`，它用 Vite 的 `runnerImport` 加载 `symbol-defaults/import.ts`，用页面的 schema 和登记表校验、合并，打印"资源 / 取值 / 字段：旧 → 新"的差异；默认只打印，`--write` 才写入。`--login <登录名>` 在文件里有几个账号时选一个，`--only code1,code2` 只导入部分资源。导出文件的相对路径按运行 pnpm 时所在的目录解析。
 
-**注意事项**：导出文件含登录名，放在 `local/symbol-defaults/`，不要提交。只有统一样式的资源离线确认不了还在不在目录里，工具列出来，对照页面核对。写入后看 `git diff`，按级别 1 检查后提交。
+**注意事项**：导出文件含登录名，放在 `local/symbol-defaults/`，不要提交。只有统一样式的资源离线确认不了还在不在目录里，工具列出来，对照页面核对。专题和叠加项的样式不导入，列为跳过，现在的发布默认里有的原样写回。写入后看 `git diff`，按级别 1 检查后提交。
 
 ### `pnpm --filter yzt land-space:data <xlsx 路径>`
 
@@ -454,7 +468,7 @@ pnpm --filter yzt test:smoke
 
 **执行了什么**：已有 Playwright Test 从 `tools/smoke/playwright.config.ts` 读取配置，自动启动并关闭 4173 端口上的产物预览；接口在浏览器中替换为固定响应，地图使用本地省界和真实引擎，未知接口与公网请求使测试失败。
 
-**注意事项**：需要已安装 Chromium；4173 端口须空闲，不复用已有服务。三维的模型数据不入库，冒烟拦下清单和瓦片，换成自己生成的一间 12 米见方的屋子（`tools/smoke/scene-model.ts`）；软件渲染下这个用例约 30 秒，用例的时限放到 3 分钟。服务器底图的瓦片也不入库：公共夹具让 `/basemap/` 一律回 404（同没配的 nginx，不用预览服务器的回落，也不受 `YZT_BASEMAP_PROXY` 影响），要用的用例自己 `page.route` 生成的 bundle。不会自动构建，不能在公网产物上运行；输出写入已忽略的 `local/smoke-results/`，不依赖账号、私有字体或真实后端，不设毫秒性能门槛。`pnpm test` 不包含这组 `*.spec.ts` 用例。
+**注意事项**：需要已安装 Chromium；4173 端口须空闲，不复用已有服务。三维的模型数据不入库，冒烟拦下清单和瓦片，换成自己生成的一间 12 米见方的屋子（`tools/smoke/scene-model.ts`）；软件渲染下这个用例约 30 秒，用例的时限放到 3 分钟。服务器底图的瓦片也不入库：公共夹具让 `/basemap/` 一律回 404（同没配的 nginx，不用预览服务器的回落，也不受 `YZT_BASEMAP_PROXY` 影响），要用的用例自己 `page.route` 生成的 bundle。地形瓦片（ADR 0183）同样不进产物：公共夹具对 `/terrain/` 下的 TileJSON 一律回一份 0 米的平地（瓦片在 `/terrain/smoke/`，画面和没有地形一样），`scene.spec.ts` 按内网配置检查三维读了配置的 TileJSON 和瓦片、二维不读。不会自动构建，不能在公网产物上运行；输出写入已忽略的 `local/smoke-results/`，不依赖账号、私有字体或真实后端，不设毫秒性能门槛。`pnpm test` 不包含这组 `*.spec.ts` 用例。
 
 构建时决定的开关，冒烟和构建读同一份配置，只验证这次构建的取值（如 `resource-min-zooms.spec.ts`：`.env` 的 `VITE_RESOURCE_MIN_ZOOM_ENABLED` 现在是 `false`，打开时的用例被跳过；`application.spec.ts` 的底图偏好同样按 `VITE_PREFERENCES_ENABLED`、`VITE_PREFERENCE_BASEMAP` 选用例，见 ADR 0140）。要验证另一个取值，不改 `.env`，在同一个终端设环境变量后构建和冒烟（`loadEnv` 优先取环境变量），PowerShell 里写 `$env:VITE_RESOURCE_MIN_ZOOM_ENABLED = 'true'`，结束后 `Remove-Item Env:VITE_RESOURCE_MIN_ZOOM_ENABLED`，再按原来的配置构建一次。
 

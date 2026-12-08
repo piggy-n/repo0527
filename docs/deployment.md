@@ -179,6 +179,25 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://<主机>/basemap/nothing/conf.x
 - 192.168.15.111（2026-11-17）：4 个前缀都按上面配好，4 套都通过这几项（`.bundlx` 带 `ETag` 和 `Cache-Control: no-cache`，`Content-Type: application/octet-stream`）；中文出现在 `alias` 的磁盘路径里也正常
 - 页面上看：登录后打开底图面板，有标准时第一行是标准、影像、静态，第二行是黑色、极夜蓝、无底图，没配的不占位；地图默认是标准底图。开发机上看某台服务器的底图用 `YZT_BASEMAP_PROXY`（[config/local-files.md](config/local-files.md)"服务器底图"）
 
+### 地形瓦片单独部署
+
+三维的地形是静态的 terrarium 瓦片（ADR 0183），公网、内网的 `.env` 都打开（`VITE_SCENE_TERRAIN=tiles`、`VITE_SCENE_TERRAIN_URL=/terrain/jiangsu-alos/tiles.json`）。瓦片不入库、不进产物，由 `pnpm --filter yzt terrain:tiles` 生成（[commands.md](commands.md)），本机放在 `local/terrain/`。
+
+- **先部署瓦片，再发布前端**：前端读不到瓦片时三维里报数据源错误，贴了地的模型按 0 米摆。每台服务器（180、15.111、内网 153.194）各放一份
+- 几千个小文件直接拷太慢，先打成一个包：在 `local/` 下 `tar -cf terrain.tar terrain`（目录名后面不加 `/`：Windows 自带的 tar 遇到 `terrain/` 报"Couldn't visit directory"，打出 1 KB 的空包），打完用 `tar -tf terrain.tar` 看一眼条目数，传到服务器后在前端目录的同级解开，例如 180 上 `scp terrain.tar root@192.168.1.180:/opt/front/`，再 `tar -xf terrain.tar -C /opt/front/`
+- nginx（提供前端的那个 server，同 `/3dt/` 的写法）加下面的 `location`，然后 `nginx -t && nginx -s reload`（Windows 版在 nginx 的目录里运行 `.\nginx.exe -t`、`.\nginx.exe -s reload`）。和页面同源，不用跨域头；静态文件不校验 token
+
+  ```nginx
+  location /terrain/ {
+      alias /opt/front/terrain/;
+      add_header Cache-Control "public, max-age=2592000";
+  }
+  ```
+
+- 路径要和 `tiles.json` 的 `tiles` 一致（默认 `/terrain/jiangsu-alos/{z}/{x}/{y}.png`）；放在别的路径时改 `tiles.json` 和 `.env` 的 `VITE_SCENE_TERRAIN_URL`
+- 验收：`curl -s -o /dev/null -w "%{http_code} %{content_type}\n" http://<主机>/terrain/jiangsu-alos/tiles.json`，再取一块 12 级的瓦片（如 `/terrain/jiangsu-alos/12/3393/1652.png`），都应是 200，不能是回落的 `index.html`
+- 换了瓦片（重新生成）时浏览器可能还用着缓存的旧瓦片（30 天），要立刻生效就换一个目录名（如 `jiangsu-alos-2`），同时改 `tiles.json` 和 `VITE_SCENE_TERRAIN_URL`
+
 ### 后端新增资源或重新切片以后
 
 资源目录来自后端，新资源不改前端也会出现在资源图层面板里，但只有默认样式：按在树里的顺序取一种颜色、不按属性分类，不限最小显示级别，不能开标注（ADR 0041、0123、0132、0160）。要分类、开标注、限级别，先用只读的探查脚本 `pnpm --filter yzt probe:resource-classes` 采样后端的字段和取值，人工确认后再改代码、重新构建发布。完整的步骤（建输出目录、采样、找出新资源和新年份、分类和标注怎么选、改哪些文件、新年份的覆盖检查）见 [config/resource-registry.md](config/resource-registry.md)。

@@ -55,23 +55,22 @@ function tianditu(enabled: string | undefined, key: string | undefined): Tiandit
   return { key: matching('VITE_TIANDITU_KEY', key, TIANDITU_KEY_PATTERN, '不是有效的天地图 key（应为 32 位十六进制）') };
 }
 
-/** 三维的地形（ADR 0170）：none 是没有地形，tianditu 是天地图的三维地形服务 */
-export type SceneTerrain = 'none' | 'tianditu';
+/** 三维的地形（ADR 0183）：静态 terrarium 瓦片的 TileJSON 地址，可以是站点上的路径 */
+export interface SceneTerrainConfig {
+  readonly url: string;
+}
 
-// 天地图的地形要开着天地图：内网没有天地图，写成 tianditu 时启动就报错，不悄悄当成没有地形（ADR 0031）
-function sceneTerrain(value: string | undefined, tiandituConfig: TiandituConfig | null): SceneTerrain {
+// none 是没有地形；tiles 是静态瓦片，地址写在 VITE_SCENE_TERRAIN_URL，没写时启动就报错
+function sceneTerrain(value: string | undefined, url: string | undefined): SceneTerrainConfig | null {
   const name = 'VITE_SCENE_TERRAIN';
   const text = required(name, value);
   if (text === 'none') {
-    return text;
+    return null;
   }
-  if (text !== 'tianditu') {
-    throw new Error(`环境变量 ${name} 只能是 none 或 tianditu，当前是 "${text}"`);
+  if (text !== 'tiles') {
+    throw new Error(`环境变量 ${name} 只能是 none 或 tiles，当前是 "${text}"`);
   }
-  if (!tiandituConfig) {
-    throw new Error(`环境变量 ${name} 是 tianditu，但 VITE_TIANDITU_ENABLED 关着天地图`);
-  }
-  return text;
+  return { url: required('VITE_SCENE_TERRAIN_URL', url) };
 }
 
 // 总开关和分项开关都为 true 才生效；总开关关闭时分项开关照样校验，拼错了不等到打开时才发现（ADR 0140）
@@ -149,8 +148,8 @@ export const appConfig = {
    * 有地形时是那里的地形高度）；为 false 时按真实高度摆
    */
   sceneGroundClamp: flag('VITE_SCENE_GROUND_CLAMP', import.meta.env.VITE_SCENE_GROUND_CLAMP),
-  /** 三维的地形（ADR 0170）：tianditu 要开着天地图；只在三维、不在漫游时显示 */
-  sceneTerrain: sceneTerrain(import.meta.env.VITE_SCENE_TERRAIN, tiandituConfig)
+  /** 三维的地形（ADR 0170、0183）：静态瓦片，null 是没有；只在三维、不在漫游时显示 */
+  sceneTerrain: sceneTerrain(import.meta.env.VITE_SCENE_TERRAIN, import.meta.env.VITE_SCENE_TERRAIN_URL)
 } as const;
 
 /** 偏好的名称：新增偏好先在 preferenceSwitches 登记开关，否则 usePreference 的 name 通不过类型检查 */

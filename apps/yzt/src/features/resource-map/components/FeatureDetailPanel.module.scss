@@ -1,4 +1,6 @@
-// 设计稿 5D.6；放在独立详情窗口里，外观和滚动由外壳负责
+// 设计稿 5D.6；放在独立详情窗口里，外观和滚动由外壳负责；提示条和居中状态在 PanelNotice
+
+@use './panel-link';
 
 .panel {
   display: flex;
@@ -54,30 +56,9 @@
   }
 }
 
-// 文字链接：返回列表、显示没有值的字段、重试、加载更多
+// 文字链接：返回列表、显示没有值的字段、加载更多
 .link {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-compact);
-  color: var(--color-primary);
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:hover {
-    color: var(--color-primary-border-hover);
-  }
-
-  &:disabled {
-    color: var(--color-text-placeholder);
-    cursor: not-allowed;
-  }
+  @include panel-link.text-link;
 }
 
 .iconButton {
@@ -138,6 +119,26 @@
   .dim {
     color: var(--color-text-placeholder);
   }
+
+  // 有换算（面积）、附注的值按词折行，数字不从中间断开
+  .measured {
+    word-break: normal;
+  }
+}
+
+// 值下面灰色的换算或附注
+.secondary {
+  display: block;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  color: var(--color-text-secondary);
+}
+
+// 挂接的汇总还在加载：值的位置转圈，和值的文字一样大
+.pending {
+  font-size: var(--font-size-base);
+  color: var(--color-primary);
+  vertical-align: -2px;
 }
 
 // 字段名表里没有的字段编码
@@ -153,75 +154,6 @@
   font-size: var(--font-size-xs);
   line-height: var(--line-height-compact);
   color: var(--color-text-secondary);
-}
-
-.notice {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: var(--space-sm) 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-compact);
-  color: var(--color-text-regular);
-}
-
-// 图标和第一行文字对齐
-.noticeIcon {
-  flex: none;
-  margin-top: 2px;
-}
-
-.noticeText {
-  flex: 1;
-  min-width: 0;
-}
-
-.info {
-  background-color: var(--color-neutral-bg-light);
-
-  .noticeIcon {
-    color: var(--color-text-secondary);
-  }
-}
-
-.warning {
-  background-color: var(--color-warning-bg);
-
-  .noticeIcon {
-    color: var(--color-warning);
-  }
-}
-
-.error {
-  background-color: var(--color-danger-bg-solid);
-
-  .noticeIcon,
-  .noticeText {
-    color: var(--color-danger);
-  }
-}
-
-.state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-sm);
-  padding: var(--space-lg) 0 var(--space-sm);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-base);
-  color: var(--color-text-secondary);
-  text-align: center;
-}
-
-.spinner {
-  font-size: 16px;
-  color: var(--color-primary);
-}
-
-.hint {
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-compact);
 }
 
 // 虚拟滚动的容器：最多显示 10 行，再多在里面滚动

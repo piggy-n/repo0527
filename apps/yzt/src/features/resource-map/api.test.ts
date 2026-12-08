@@ -5,7 +5,19 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import { required } from '@/shared/testing/required';
-import { fetchFeatureDetail, fetchResourceMinZooms, fetchResourceTree, guidCondition, queryFeaturesAt } from './api';
+import {
+  fetchFeatureDetail,
+  fetchIndustryStats,
+  fetchResourceMinZooms,
+  fetchResourceTree,
+  guidCondition,
+  guidEquals,
+  queryFeaturesAt,
+  queryRelatedRecords,
+  RELATED_PAGE_SIZE,
+  searchCondition,
+  searchFeatures
+} from './api';
 import { builtInMinZooms } from './min-zooms';
 import { resourceTreeData, resourceTreeResponse } from './test-data';
 
@@ -250,5 +262,176 @@ describe('要素查询（ADR 0047）', () => {
   it('guid 格式不对时不发请求，直接抛错', async () => {
     expect(() => guidCondition("a' OR '1'='1")).toThrow('要素主键格式不对');
     await expect(fetchFeatureDetail('bgdc_dltb_2022', 'ABC')).rejects.toThrow('要素主键格式不对');
+  });
+});
+
+describe('挂接的记录（详情里按编号汇总）', () => {
+  const LAYER = 'test_child_2026';
+  const children = [
+    { guid: 'a'.repeat(32), parent_guid: GUID, size: 120 },
+    { guid: 'b'.repeat(32), parent_guid: GUID, size: 80 }
+  ];
+
+  it('按字段等于 guid 查属性：全省、一页取 1000 条，返回没有信封', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    const records = await queryRelatedRecords(LAYER, 'parent_guid', GUID);
+
+    expect(records).toStrictEqual(children);
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: LAYER,
+      xzqdm: '320000',
+      conditions: `"parent_guid" = '${GUID}'`,
+      pageNum: '1',
+      pageSize: String(RELATED_PAGE_SIZE)
+    });
+  });
+
+  it('总数比取到的多时抛错，不算半份；正好取全时照常', async () => {
+    mockQuery('/api/query/attr/page', { total: 1001, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 1001 条，只取到 2 条');
+
+    // 后端一页给得比要的少：总数不到一页的条数，也不算半份
+    mockQuery('/api/query/attr/page', { total: 3, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).rejects.toThrow('共 3 条，只取到 2 条');
+
+    mockQuery('/api/query/attr/page', { total: 2, list: children });
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', GUID)).resolves.toHaveLength(2);
+  });
+
+  it('字段不是小写的属性名、guid 格式不对时不发请求，直接抛错', async () => {
+    const received = mockQuery('/api/query/attr/page', page(children));
+
+    expect(guidEquals('parent_guid', GUID)).toBe(`"parent_guid" = '${GUID}'`);
+    for (const field of ['Parent_guid', 'parent guid', 'a" OR "1', '']) {
+      expect(() => guidEquals(field, GUID)).toThrow(`字段名不对：${field}`);
+    }
+    await expect(queryRelatedRecords(LAYER, 'Parent_guid', GUID)).rejects.toThrow('字段名不对');
+    await expect(queryRelatedRecords(LAYER, 'parent_guid', "a' OR '1'='1")).rejects.toThrow('要素主键格式不对');
+    expect(received).toStrictEqual([]);
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await queryRelatedRecords(LAYER, 'parent_guid', GUID).catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+const STATS_PATH = '/api/statistics/industry-space';
+
+// 一个区划的统计；没有企业数据
+const stats = (xzqdm: string) => ({
+  year: 2025,
+  xzqdm,
+  parcels: { count: 3, area: 12_000 },
+  enterprises: null,
+  buildings: { count: 5, floorArea: 20_000 },
+  industries: [{ name: '纺织业', parcels: 3, area: 12_000, enterprises: 0 }],
+  spaces: [{ code: '060101', parcels: 3, area: 12_000, buildings: 5, floorArea: 20_000, footprint: 4_800 }]
+});
+
+const envelope = (data: unknown) => ({ code: 200, msg: '操作成功', success: true, data });
+
+describe('产业统计', () => {
+  it('按区划代码查，返回带信封；没有企业数据时为 null', async () => {
+    const received = mockQuery(STATS_PATH, envelope(stats('320102')));
+
+    await expect(fetchIndustryStats('320102')).resolves.toStrictEqual(stats('320102'));
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({ xzqdm: '320102' });
+  });
+
+  it('回显的区划和查的不一样时抛错', async () => {
+    mockQuery(STATS_PATH, envelope(stats('320000')));
+
+    await expect(fetchIndustryStats('320102')).rejects.toThrow('返回的是 320000 的统计，不是 320102 的');
+  });
+
+  it('结构不符时是 invalid-response；出错的信封抛 business 的 ApiError；都不弹全局提示（失败由面板显示）', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery(STATS_PATH, envelope({ ...stats('320102'), parcels: { count: -1, area: 0 } }));
+    await expect(fetchIndustryStats('320102')).rejects.toMatchObject({ kind: 'invalid-response' });
+
+    mockQuery(STATS_PATH, { success: false, code: 500, data: null, msg: '系统异常' });
+    const failed = await fetchIndustryStats('320102').catch((error: unknown) => error);
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
+  });
+});
+
+// 按名称包含查的条件
+const byName = (words: string) => ({ conditions: `"qymc" LIKE '%${words}%'`, match: words });
+
+describe('要素搜索', () => {
+  const FIRM = { name: 'qymc', code: 'uscc' };
+
+  it('按名称包含查：去掉首尾空白，去掉 % _ \\（按字面查），单引号写两次；关键字是整理过的', () => {
+    expect(searchCondition(FIRM, ' 无锡 ')).toStrictEqual(byName('无锡'));
+    expect(searchCondition(FIRM, "百'合")).toStrictEqual({ conditions: `"qymc" LIKE '%百''合%'`, match: "百'合" });
+    expect(searchCondition(FIRM, '100%_无\\锡')).toStrictEqual(byName('100无锡'));
+    expect(searchCondition(FIRM, ' 鼓楼 % ')).toStrictEqual(byName('鼓楼'));
+  });
+
+  it('整理后没有字时为 null，不查', () => {
+    expect(['%_', '   ', '', '\\', ' % _ '].map(keyword => searchCondition(FIRM, keyword))).toStrictEqual([
+      null,
+      null,
+      null,
+      null,
+      null
+    ]);
+  });
+
+  it('18 位统一社会信用代码（不分大小写）按代码精确查；字符集不对、位数不对、没登记代码字段时按名称', () => {
+    const exact = { conditions: `"uscc" = '12320000MB0000000A'`, match: null };
+    expect(searchCondition(FIRM, '12320000mb0000000a')).toStrictEqual(exact);
+    expect(searchCondition(FIRM, ' 12320000MB0000000A ')).toStrictEqual(exact);
+
+    const named = [
+      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `12320000MB0000000${letter}`),
+      '12320000MB0000000',
+      '12320000MB0000000AB',
+      '12320000MB00000无锡'
+    ];
+    expect(named.map(keyword => searchCondition(FIRM, keyword))).toStrictEqual(named.map(byName));
+    expect(searchCondition({ name: 'qymc' }, '12320000MB0000000A')).toStrictEqual(byName('12320000MB0000000A'));
+  });
+
+  it('按条件查属性：全省、分页，返回没有信封', async () => {
+    const record = { guid: GUID, qymc: '无锡宏达电子有限公司' };
+    const body = { total: 41, list: [record], pageNum: 3, pageSize: 20, pages: 3 };
+    const received = mockQuery('/api/query/attr/page', body);
+    const conditions = `"qymc" LIKE '%宏达%'`;
+
+    const result = await searchFeatures('csxhjctb_test_2026', conditions, { pageNum: 3, pageSize: 20 });
+
+    expect(result).toStrictEqual({ total: 41, list: [record] });
+    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
+      layerCode: 'csxhjctb_test_2026',
+      xzqdm: '320000',
+      conditions,
+      pageNum: '3',
+      pageSize: '20'
+    });
+  });
+
+  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
+    const onError = vi.fn<(error: ApiError) => void>();
+    configureHttp({ onError });
+    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
+
+    const failed = await searchFeatures('csxhjctb_test_2026', `"qymc" LIKE '%宏达%'`, { pageNum: 1, pageSize: 20 }).catch(
+      (error: unknown) => error
+    );
+
+    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
+    expect(onError).not.toHaveBeenCalled();
   });
 });

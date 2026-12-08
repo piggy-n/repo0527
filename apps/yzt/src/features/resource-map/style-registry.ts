@@ -16,6 +16,7 @@ import {
   HIGHWAY_TYPES,
   HOUSING_TYPES,
   INDUSTRY_SPACE_TYPES,
+  INDUSTRY_STAGES,
   MEDICAL_TYPES,
   PARK_TYPES,
   PERMANENT_FARMLAND_TYPES,
@@ -47,9 +48,18 @@ import {
   classItems,
   type ColorRule,
   OTHER_ITEM,
+  type RangeColorBand,
   symbolClasses
 } from './classification';
-import { codeDefaultLabel, type PointLook, type ResourceLabel, resolveLabel } from './labels';
+import { extrusionHeight, type ResourceExtrusion } from './extrusion';
+import {
+  codeDefaultLabel,
+  type PointLook,
+  pointReach,
+  type PointReachStop,
+  type ResourceLabel,
+  resolveLabel
+} from './labels';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 import { paletteColor } from './palette';
 import type { PointMark } from './point-shapes';
@@ -58,6 +68,7 @@ import {
   CODE_DEFAULT_MODE,
   fromStoredSymbols,
   layerMode,
+  type OverlayPart,
   type ResourceSymbolOverride,
   storedSymbolsSchema,
   type SymbolMode
@@ -65,7 +76,10 @@ import {
 import {
   classifiedLayers,
   darkenColor,
+  extrudedLayers,
+  extrudedSymbolLayers,
   pointIconSize,
+  type PointTint,
   type ResourceLayerStyle,
   type ResourceStyleLayers,
   type ResourceSymbol,
@@ -73,6 +87,16 @@ import {
   symbolLayers,
   withAlpha
 } from './symbols';
+import {
+  overlayBaseSymbol,
+  overlayCondition,
+  overlayLayers,
+  overlayPartOverride,
+  pointBadgeMark,
+  type ValueOverlay,
+  valueOverlaysOf,
+  type ValueOverlaysOf
+} from './value-overlays';
 
 // 样式登记表（ADR 0041 第 2 节）：接口只给 code、名称、几何类型和年份，渲染细节按 code 登记在这里；
 // 只登记和默认值不同的部分。地图样式里的颜色是数据，不走 CSS 令牌
@@ -89,6 +113,40 @@ export interface ResourceStyle {
   readonly summary?: readonly string[];
   /** 发布的默认符号（ADR 0154）：叠加在算出的默认符号上，用户的覆盖再叠加在它上面 */
   readonly symbols?: ResourceSymbolOverride;
+  /** 基本专题的名称和另外几套按属性配色（专题），用户在图例上切换；只在有 color 时登记 */
+  readonly themes?: ResourceThemes;
+  /**
+   * 图例、样式设置、过滤不列兜底的"其他"和登记字段的"未列出的取值"（用户 2026-12-06，产业面、产业点先去掉）；
+   * 地图照旧按兜底色画没对上字典的要素，按字段过滤时它们跟着不勾的取值一起不画。地类的"未匹配的地类"不受影响
+   */
+  readonly hideOther?: boolean;
+  /** 三维里拉伸成立体：面资源的主图层换成同 ID 的 fill-extrusion，高度按登记的字段；不登记叠加项 */
+  readonly extrusion?: ResourceExtrusion;
+}
+
+/** 资源的一个专题：另一套按属性配色。基本专题是 ResourceStyle.color */
+export interface ResourceTheme {
+  /** 符号覆盖里的键（theme、themes），登记后不改名、不复用 */
+  readonly id: string;
+  /** 图例上专题标签的名称 */
+  readonly label: string;
+  readonly color: ColorRule;
+  /** 图例摘要的代表取值（ADR 0159），同 ResourceStyle.summary */
+  readonly summary?: readonly string[];
+}
+
+/** 资源登记的专题 */
+export interface ResourceThemes {
+  /** 基本专题的名称，也是分类字段的叫法 */
+  readonly label: string;
+  /** 另外的专题，按界面上的先后；为空时只给基本专题起名，图例不出专题标签 */
+  readonly others: readonly ResourceTheme[];
+}
+
+/** 图例上能选的一个专题；基本专题的 id 是 undefined */
+export interface ThemeChoice {
+  readonly id: string | undefined;
+  readonly label: string;
 }
 
 // 按取值配色的规则：字段加字典（ADR 0123）
@@ -96,8 +154,20 @@ function valueRule(property: string, entries: readonly ClassEntry[], fallback = 
   return { kind: 'values', property, entries, fallback };
 }
 
+/** 按数值分档配色的规则：数值字段加各档（从低到高，至少两档），没有数值的用 fallback，叫"没有值" */
+export function rangeRule(property: string, bands: readonly RangeColorBand[], fallback: string): ColorRule {
+  return { kind: 'ranges', property, bands, fallback };
+}
+
 // 水域的兜底色和类别同是蓝色系
 const WATER_FALLBACK = '#2F80ED';
+
+// 产业面、产业点的专题（用户 2026-11-30 的字段表，叫法见 docs/config/resource-registry.md）：基本专题按空间类型（cc），
+// 另有产业阶段（stage）；产业阶段的过滤字段在 filter-fields.ts 登记，图例按它淡显
+const INDUSTRY_THEMES: ResourceThemes = {
+  label: '空间类型',
+  others: [{ id: 'stage', label: '产业阶段', color: valueRule('stage', INDUSTRY_STAGES) }]
+};
 
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
 // 图例摘要的代表取值（summary，ADR 0159）：用户 2026-11-16 确认。地类按 2026-11-01 探查的抽样次数取最常见的、各大类一个，
@@ -135,8 +205,8 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_syfwya', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_syfwyp', { color: valueRule('cc', COMMERCE_TYPES) }],
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
-  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES) }],
-  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES) }],
+  ['csxhjctb_cya', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
+  ['csxhjctb_cyp', { color: valueRule('cc', INDUSTRY_SPACE_TYPES), themes: INDUSTRY_THEMES, hideOther: true }],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
   ['csxhjctb_yjbna', { color: valueRule('type', SHELTER_TYPES) }],
   ['csxhjctb_hydl', { color: valueRule('ccn', pickEntries(WATER_TYPES, '河流', '水渠'), WATER_FALLBACK) }],
@@ -190,6 +260,17 @@ const NO_STYLE: ResourceStyle = {};
 
 export function resourceStyle(code: string): ResourceStyle {
   return STYLES.get(code) ?? NO_STYLE;
+}
+
+/** 图例、样式设置、过滤列出的类别：登记了 hideOther 时去掉兜底的"其他"；地图的匹配仍用规则的全部取值 */
+export function listedClassItems(style: ResourceStyle, rule: ColorRule): readonly ClassItem[] {
+  const items = classItems(rule);
+  return style.hideOther && rule.kind === 'values' ? items.filter(item => item.key !== OTHER_ITEM) : items;
+}
+
+/** 登记表里有样式的资源（含只有发布的默认符号的），登记检查用 */
+export function registeredStyleCodes(): readonly string[] {
+  return [...STYLES.keys()];
 }
 
 /** 新出现的资源的透明度：100%（ADR 0053 第 6 节；旧项目是 0.9）。已经存下的透明度保留原值 */
@@ -293,40 +374,181 @@ export function symbolModeOf(style: ResourceStyle, override?: ResourceSymbolOver
   return layerMode(override, defaultSymbolMode(style));
 }
 
+/** 图例上能选的专题：基本专题在前；没登记专题、只给基本专题起名、不按属性配色的资源为空（不出专题标签） */
+export function themeChoices(style: ResourceStyle): readonly ThemeChoice[] {
+  const { color, themes } = style;
+  if (!color || !themes || themes.others.length === 0) {
+    return [];
+  }
+  return [{ id: undefined, label: themes.label }, ...themes.others.map(({ id, label }) => ({ id, label }))];
+}
+
+// 登记里的专题；基本专题、没登记的专题为 null
+function registeredTheme(style: ResourceStyle, id: string | undefined): ResourceTheme | null {
+  if (id === undefined || !style.color) {
+    return null;
+  }
+  return style.themes?.others.find(theme => theme.id === id) ?? null;
+}
+
+// 样式换到专题上：配色规则、摘要和发布默认的取值换成这个专题的，其余字段照旧
+function styleOnTheme(style: ResourceStyle, theme: ResourceTheme): ResourceStyle {
+  const { symbols } = style;
+  const themeSymbols = symbols && {
+    ...symbols,
+    items: symbols.themes?.[theme.id]?.items,
+    theme: undefined,
+    themes: undefined
+  };
+  return { ...style, color: theme.color, summary: theme.summary, themes: undefined, symbols: themeSymbols };
+}
+
+/** 资源在某个专题上的样式；基本专题（undefined）是它本身，登记里没有的专题为 null */
+export function themeStyle(style: ResourceStyle, theme: string | undefined): ResourceStyle | null {
+  if (theme === undefined) {
+    return style;
+  }
+  const registered = registeredTheme(style, theme);
+  return registered && styleOnTheme(style, registered);
+}
+
+/** 覆盖选中、登记里也有的专题；基本专题（没选、选的已经不在登记里）为 undefined */
+export function activeTheme(style: ResourceStyle, override?: ResourceSymbolOverride): string | undefined {
+  return registeredTheme(style, override?.theme)?.id;
+}
+
+/** 投影后的样式和覆盖：交给只认基本专题的推导 */
+export interface ThemedStyle {
+  readonly style: ResourceStyle;
+  readonly override: ResourceSymbolOverride | undefined;
+}
+
+/**
+ * 按当前专题投影（推导的入口先调一次，下游只认基本专题）：样式换到专题上，覆盖的取值换成这个专题的取值。
+ * 样式方式是整层的，按投影前的覆盖算好写死；只换 items、theme、themes 和样式方式，覆盖的其余字段原样保留。
+ * 基本专题时原样返回，投影的结果再投影不变
+ */
+export function themed(style: ResourceStyle, override?: ResourceSymbolOverride): ThemedStyle {
+  const theme = registeredTheme(style, override?.theme);
+  if (!theme) {
+    return { style, override };
+  }
+  const projected: ResourceSymbolOverride = {
+    ...override,
+    mode: symbolModeOf(style, override),
+    items: override?.themes?.[theme.id]?.items,
+    theme: undefined,
+    themes: undefined
+  };
+  return { style: styleOnTheme(style, theme), override: projected };
+}
+
 /**
  * 资源的图层和样式图片（ADR 0044 第 4 节、ADR 0045 第 2 节）：统一样式是默认符号叠加覆盖；
- * 分类样式由各取值叠加覆盖后的符号组合。图例用同样的 uniformSymbol、classSymbol 得出预览
+ * 分类样式由各取值叠加覆盖后的符号组合，取值按当前专题。图例用同样的 uniformSymbol、classSymbol 得出预览。
+ * 给了 tints 时点的填充按条件换色（叠加项的改色，pointTints）。extruded 时登记了拉伸的面只有一个同 ID 的 fill-extrusion
+ * 主图层（extrudedLayers），颜色同样按样式方式、专题和覆盖
  */
 export function resourceStyleLayers(
   resource: Resource,
-  style: ResourceStyle = resourceStyle(resource.code),
-  override?: ResourceSymbolOverride
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  baseOverride?: ResourceSymbolOverride,
+  tints: readonly PointTint[] = [],
+  extruded = false
 ): ResourceStyleLayers {
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
+  const height = extruded && resource.geometry === 'fill' && style.extrusion ? extrusionHeight(style.extrusion) : null;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
-    return symbolLayers(uniformSymbol(resource, override, style));
+    const symbol = uniformSymbol(resource, override, style);
+    return height ? extrudedSymbolLayers(symbol, height) : symbolLayers(symbol, undefined, tints);
   }
-  return classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style));
+  const symbolOf = (item: ClassItem) => classSymbol(resource, item, override, style);
+  const classes = symbolClasses(rule);
+  return height ? extrudedLayers(classes, symbolOf, height) : classifiedLayers(classes, symbolOf, undefined, tints);
+}
+
+/**
+ * 叠加项一个部分的默认符号：登记给出的叠加发布的默认（style.symbols 的 overlays）；资源的几何不叠加、这个部分不画时为 null。
+ * 覆盖里只用这个部分能调的字段
+ */
+export function overlayDefaultSymbol(
+  resource: Resource,
+  overlay: ValueOverlay,
+  part: OverlayPart,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceSymbol | null {
+  const base = overlayBaseSymbol(resource.geometry, overlay, part);
+  return base && resolveSymbol(base, overlayPartOverride(part, style.symbols?.overlays?.[overlay.id]?.[part]));
+}
+
+/** 叠加项一个部分叠加用户覆盖后的符号；和样式方式、专题无关 */
+export function overlaySymbol(
+  resource: Resource,
+  overlay: ValueOverlay,
+  part: OverlayPart,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceSymbol | null {
+  const defaults = overlayDefaultSymbol(resource, overlay, part, style);
+  return defaults && resolveSymbol(defaults, overlayPartOverride(part, override?.overlays?.[overlay.id]?.[part]));
+}
+
+/** 叠加项的图层和样式图片（value-overlays.ts），接在资源自己的图层后面；图例用同样的 overlaySymbol 得出预览 */
+export function overlayStyleLayers(
+  resource: Resource,
+  overlay: ValueOverlay,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code)
+): ResourceStyleLayers {
+  const outline = overlaySymbol(resource, overlay, 'outline', override, style);
+  const badge = overlaySymbol(resource, overlay, 'badge', override, style);
+  // 点的小标按画出的点让开：各类的点伸出多远取最大，跟着当前专题和覆盖（同标注）
+  const reach = resource.geometry === 'circle' ? pointReach(pointLooks(resource, override, style)) : [];
+  return overlayLayers(resource.geometry, overlay, outline, badge, reach);
+}
+
+/**
+ * 点资源的改色（叠加项的 tint），按登记的先后：命中的条件和叠加了发布的默认、用户覆盖（含预览）的颜色，和样式方式、专题无关。
+ * 不是点资源、没有登记改色时为空
+ */
+export function pointTints(
+  resource: Resource,
+  override?: ResourceSymbolOverride,
+  style: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
+): PointTint[] {
+  if (resource.geometry !== 'circle') {
+    return [];
+  }
+  return overlaysOf(resource.code).flatMap(overlay => {
+    const symbol = overlaySymbol(resource, overlay, 'tint', override, style);
+    return symbol?.geometry === 'circle' ? [{ condition: overlayCondition(overlay), color: symbol.fillColor }] : [];
+  });
 }
 
 /**
  * 点资源的选中高亮（ADR 0159）：和资源的点图层同样按要素的属性取形状、大小，描边换成高亮色、加宽；
- * 图片就是资源分组里的那几张。不是点资源时为 null
+ * 命中改色的点高亮时仍是改过的颜色。图片就是资源分组里的那几张。不是点资源时为 null
  */
 export function resourceHighlightStyle(
   resource: Resource,
   color: string,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): Extract<ResourceLayerStyle, { type: 'symbol' }> | null {
   if (resource.geometry !== 'circle') {
     return null;
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
+  // 改色按投影前的覆盖和样式取：叠加项的覆盖、发布的默认在投影时原样保留
+  const tints = pointTints(resource, baseOverride, baseStyle, overlaysOf);
   const { parts } =
     !rule || symbolModeOf(style, override) === 'uniform'
-      ? symbolLayers(uniformSymbol(resource, override, style), color)
-      : classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), color);
+      ? symbolLayers(uniformSymbol(resource, override, style), color, tints)
+      : classifiedLayers(symbolClasses(rule), item => classSymbol(resource, item, override, style), color, tints);
   const [part] = parts;
   return part?.type === 'symbol' ? { type: 'symbol', layout: part.layout, paint: part.paint } : null;
 }
@@ -353,12 +575,13 @@ export function resourceLabel(
 /** 点资源画出的各种点（统一样式一种，分类样式每个取值一种），标注据此让开点；不是点资源时为空 */
 export function pointLooks(
   resource: Resource,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): PointLook[] {
   if (resource.geometry !== 'circle') {
     return [];
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   const symbols =
     !rule || symbolModeOf(style, override) === 'uniform'
@@ -369,8 +592,8 @@ export function pointLooks(
   );
 }
 
-/** 按要素的属性给出它在地图上画出的样子 */
-export type PointMarkOf = (properties: Readonly<Record<string, unknown>>) => PointMark;
+/** 按要素的属性给出它在地图上画出的样子；overlay 是查到它的小标图层的叠加项时，给出这一项画在它右上角的小标 */
+export type PointMarkOf = (properties: Readonly<Record<string, unknown>>, overlay?: string | null) => PointMark;
 
 // 取值的键按 MapLibre 的语义求值：和图层的 match 是同一个表达式（map.md：地图以外的求值一律用 style-spec）
 const CLASS_KEY_SPEC = {
@@ -382,31 +605,70 @@ const CLASS_KEY_SPEC = {
 
 /**
  * 点资源的要素在这一级画出的样子（ADR 0159 第 3 节）：按属性找到它的取值和符号，给出形状、icon-size 和描边宽度，
- * 点选按到它的距离过滤和排序；icon-size 同图层的曲线。不是点资源时为 null
+ * 点选按到它的距离过滤和排序；icon-size 同图层的曲线。查到的是小标图层上的要素时给出那个小标（点在小标上按到小标的距离算，
+ * 点改大以后小标离点远了也选得中）。不是点资源时为 null
  */
 export function pointMarkOf(
   resource: Resource,
   zoom: number,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code),
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf
 ): PointMarkOf | null {
   if (resource.geometry !== 'circle') {
     return null;
   }
+  const { style, override } = themed(baseStyle, baseOverride);
   const markOf = (symbol: ResourceSymbol): PointMark =>
     symbol.geometry === 'circle'
       ? { shape: symbol.shape, iconSize: pointIconSize(symbol.size, zoom), strokeWidth: symbol.strokeWidth }
       : { shape: 'circle', iconSize: 0, strokeWidth: 0 };
+  const badges = pointBadgeMarks(resource, zoom, baseOverride, baseStyle, overlaysOf);
+  const badgeOf = (overlay?: string | null) => (overlay ? badges.get(overlay) : undefined);
   const rule = style.color;
   if (!rule || symbolModeOf(style, override) === 'uniform') {
     const mark = markOf(uniformSymbol(resource, override, style));
-    return () => mark;
+    return (_, overlay) => badgeOf(overlay) ?? mark;
   }
   const items = classItems(rule);
   const marks = new Map(items.map(item => [item.key, markOf(classSymbol(resource, item, override, style))]));
   const fallback = marks.get(OTHER_ITEM) ?? markOf(uniformSymbol(resource, override, style));
   const keyOf = classKeyEvaluator(rule, zoom);
-  return properties => marks.get(keyOf(properties)) ?? fallback;
+  return (properties, overlay) => badgeOf(overlay) ?? marks.get(keyOf(properties)) ?? fallback;
+}
+
+// 各叠加项的小标在这一级画出的样子，按叠加项的 id：同小标图层（overlayStyleLayers）。icon-offset 是 layout 属性，
+// MapLibre 按瓦片的整数级求值，所以位置取这一级取整后的 reach
+function pointBadgeMarks(
+  resource: Resource,
+  zoom: number,
+  override: ResourceSymbolOverride | undefined,
+  style: ResourceStyle,
+  overlaysOf: ValueOverlaysOf
+): ReadonlyMap<string, PointMark> {
+  const overlays = overlaysOf(resource.code);
+  if (overlays.length === 0) {
+    return new Map();
+  }
+  const reach = reachAt(pointReach(pointLooks(resource, override, style)), Math.floor(zoom));
+  return new Map(
+    overlays.flatMap(overlay => {
+      const mark = pointBadgeMark(overlaySymbol(resource, overlay, 'badge', override, style), reach);
+      return mark ? [[overlay.id, mark] as const] : [];
+    })
+  );
+}
+
+// 按断点线性插值的 reach，断点以外取两端的值（同图层的 interpolate）
+function reachAt(stops: readonly PointReachStop[], zoom: number): Pick<PointReachStop, 'side' | 'up'> {
+  const upper = stops.findIndex(stop => stop.zoom >= zoom);
+  const high = stops[upper === -1 ? stops.length - 1 : upper];
+  const low = stops[Math.max(0, upper - 1)];
+  if (!high || !low || upper <= 0) {
+    return { side: high?.side ?? 0, up: high?.up ?? 0 };
+  }
+  const ratio = (zoom - low.zoom) / (high.zoom - low.zoom);
+  return { side: low.side + (high.side - low.side) * ratio, up: low.up + (high.up - low.up) * ratio };
 }
 
 /** 按要素的属性给出它属于哪个取值（分类样式里取值的键） */
@@ -423,15 +685,16 @@ function classKeyEvaluator(rule: ColorRule, zoom: number): ClassKeyOf {
 }
 
 /**
- * 要素在地图上按哪个取值画（ADR 0174，打印的图例只列画面里出现的取值）：资源没有分类、或者用统一样式时为 null。
+ * 要素在地图上按哪个取值画（ADR 0174，打印的图例只列画面里出现的取值），取值按当前专题：资源没有分类、或者用统一样式时为 null。
  * 没对上任何取值的要素是兜底的键（OTHER_ITEM），同图层
  */
 export function classKeyOf(
   resource: Resource,
   zoom: number,
-  override?: ResourceSymbolOverride,
-  style: ResourceStyle = resourceStyle(resource.code)
+  baseOverride?: ResourceSymbolOverride,
+  baseStyle: ResourceStyle = resourceStyle(resource.code)
 ): ClassKeyOf | null {
+  const { style, override } = themed(baseStyle, baseOverride);
   const rule = style.color;
   return rule && symbolModeOf(style, override) !== 'uniform' ? classKeyEvaluator(rule, zoom) : null;
 }
