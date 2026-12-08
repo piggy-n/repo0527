@@ -90,8 +90,7 @@ export function useQueryConfig() {
   const importTarget = computed(() =>
     fields.value !== undefined && target.value ? { id: target.value.id, year: target.value.year } : undefined
   );
-  const importer = useResourceImport(
-    importTarget,
+  const importAvailable = computed(
     () =>
       !savingNames.value &&
       !linkPending.value &&
@@ -99,6 +98,9 @@ export function useQueryConfig() {
       importantOps.size === 0 &&
       !query.isError.value
   );
+  const importer = useResourceImport(importTarget, importAvailable);
+  /** 导入按钮能不能点：同导入自己的判断，再加上没在导入 */
+  const canImport = computed(() => importAvailable.value && !importer.pending.value);
 
   const rows = computed<QueryConfigRow[]>(() => {
     const list = fields.value;
@@ -339,6 +341,7 @@ export function useQueryConfig() {
     fields,
     rows,
     importer,
+    canImport,
     savingNames,
     linking: readonly(linking),
     linkingRow,
