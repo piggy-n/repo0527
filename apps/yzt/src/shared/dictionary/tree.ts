@@ -59,8 +59,8 @@ export function dictionaryNameTaken(
   return category?.dictionaries.some(dictionary => dictionary.id !== exceptId && dictionary.name === trimmed) ?? false;
 }
 
-/** 字典项代码是否已被当前字典内其他项使用 */
+/** 非空字典项代码是否已被当前字典内其他项使用（代码非必填，留空不判重） */
 export function itemCodeTaken(items: readonly DictionaryItem[], code: string, exceptId?: string): boolean {
   const trimmed = code.trim();
-  return items.some(item => item.id !== exceptId && item.code === trimmed);
+  return trimmed !== '' && items.some(item => item.id !== exceptId && item.code === trimmed);
 }

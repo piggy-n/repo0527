@@ -719,6 +719,57 @@ describe('字典项管理', () => {
     expect(rows().map(row => row[1])).toEqual(['水田', '耕地']);
   });
 
+  it('字典项代码非必填：无必填星号、可多次留空保存且不判重；空代码行禁用「添加子项」，补填代码后恢复可点', async () => {
+    await mountAt({}, seedLand);
+
+    await click(document, '新增字典项');
+    const dialog = required(openDialog(), '新增字典项弹窗');
+    const formItem = (label: string) =>
+      required(
+        [...dialog.querySelectorAll<HTMLElement>('.el-form-item')].find(
+          item => item.querySelector('.el-form-item__label')?.textContent?.trim() === label
+        ),
+        `${label}表单项`
+      );
+    expect(formItem('名称').classList.contains('is-required')).toBe(true);
+    expect(formItem('代码').classList.contains('is-required')).toBe(false);
+    expect(formItem('排序').classList.contains('is-required')).toBe(true);
+
+    // 留空代码可直接保存
+    type(dialog, '名称', 'PD');
+    await click(dialog, '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+
+    // 再次新增并留空（含纯空白）不会触发重复代码报错
+    await click(document, '新增字典项');
+    type(openDialog(), '名称', 'PD2');
+    type(openDialog(), '代码', '   ');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+
+    expect(rows().slice(-2)).toEqual([
+      ['一级', 'PD', '', '3', '', '修改添加子项删除'],
+      ['一级', 'PD2', '', '4', '', '修改添加子项删除']
+    ]);
+    expect(required(button(tableRow('PD'), '添加子项'), 'PD 的添加子项').disabled).toBe(true);
+    expect(required(button(tableRow('PD2'), '添加子项'), 'PD2 的添加子项').disabled).toBe(true);
+
+    // 修改补填非空代码后，重码仍拦截，填新代码保存后恢复可添加子项
+    await click(tableRow('PD'), '修改');
+    type(openDialog(), '代码', '01');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() =>
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码已被其他字典项使用')
+    );
+    type(openDialog(), '代码', 'PD_CODE');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+    expect(required(button(tableRow('PD'), '添加子项'), 'PD 的添加子项').disabled).toBe(false);
+  });
+
   it('字典项按 pdm 组成最多三级树：层级标签、展开箭头在名称列、三级置灰；添加子项传上级代码 pdm', async () => {
     const { backend } = await mountAt({}, api => {
       seedLand(api);
@@ -793,7 +844,7 @@ describe('字典项管理', () => {
     expect(itemNames()).toEqual(['耕地', '水田', '水浇地', '园地']);
   });
 
-  it('有下级的字典项禁止删除且修改时锁定代码；逐级删除子项后才能删除父项', async () => {
+  it('有下级的字典项禁止删除但修改时允许编辑代码；逐级删除子项后才能删除父项', async () => {
     await mountAt({}, api => {
       seedLand(api);
       const landCode = api.dictionaryId('地类编码');
@@ -808,10 +859,10 @@ describe('字典项管理', () => {
       false
     ]);
 
-    // 有子项的行编辑时只锁定代码（名称照常可改），末级行代码可编辑
+    // 有子项的行编辑时名称与代码均可修改
     await click(tableRow('耕地'), '修改');
     expect(required(fieldInput(openDialog(), '名称'), '名称输入').disabled).toBe(false);
-    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(true);
+    expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);
     await click(openDialog(), '取消');
     await click(tableRow('园地'), '修改');
     expect(required(fieldInput(openDialog(), '代码'), '代码输入').disabled).toBe(false);

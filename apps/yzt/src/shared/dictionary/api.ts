@@ -5,7 +5,7 @@ export const DICTIONARY_NAME_MAX_LENGTH = 30;
 export const DICTIONARY_CODE_MAX_LENGTH = 30;
 export const DICTIONARY_REMARK_MAX_LENGTH = 100;
 
-/** 字典项：最多三级，代码在同一个字典里（所有级）唯一，同级按排序从小到大显示 */
+/** 字典项：最多三级，非空代码在同一个字典里（所有级）唯一，同级按排序从小到大显示 */
 export interface DictionaryItem {
   readonly id: string;
   readonly categoryId: string;
@@ -60,12 +60,12 @@ const dictionaryTreeSchema = z.array(rawDictionaryNodeSchema).transform((nodes):
   }))
 );
 
-// 字典项列表按新增/编辑字段约定解析；pdm 为空串或 null 时视为一级，列表按 xh 升序稳定排序
+// 字典项列表按新增/编辑字段约定解析；dm 为空或 null 时规范化为空串，pdm 为空串或 null 时视为一级，列表按 xh 升序稳定排序
 const rawDictionaryItemSchema = z.object({
   id: z.string().min(1),
   categoryId: z.string().min(1),
   mc: z.string(),
-  dm: z.string(),
+  dm: z.string().nullish(),
   xh: z.number(),
   bz: z.string().nullish(),
   pdm: z.string().nullish()
@@ -78,7 +78,7 @@ const dictionaryItemListSchema = z.array(rawDictionaryItemSchema).transform((row
       categoryId: row.categoryId,
       parentCode: row.pdm?.trim() || null,
       name: row.mc,
-      code: row.dm,
+      code: row.dm?.trim() ?? '',
       sort: row.xh,
       remark: row.bz ?? ''
     }))

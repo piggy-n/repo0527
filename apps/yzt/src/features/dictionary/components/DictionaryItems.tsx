@@ -142,7 +142,7 @@ export const DictionaryItems = defineComponent({
     };
     const rules: FormRules = {
       name: [{ required: true, whitespace: true, message: '请输入名称', trigger: 'blur' }],
-      code: [{ required: true, whitespace: true, message: '请输入代码', trigger: 'blur' }, codeRule],
+      code: [codeRule],
       sort: [{ required: true, type: 'number', message: '请输入排序', trigger: 'change' }]
     };
 
@@ -214,7 +214,7 @@ export const DictionaryItems = defineComponent({
       }
     }
 
-    // 三级是末级，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
+    // 三级是末级、代码为空时无法按 pdm 挂子项，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
     function renderActions({ row }: { row: DictionaryItemNode }) {
       const busy = removingIds.has(row.id);
       const hasChildren = Boolean(row.children?.length);
@@ -224,14 +224,14 @@ export const DictionaryItems = defineComponent({
             link
             type="primary"
             disabled={busy}
-            onClick={() => owner.openEdit(dictionaryId.value, row, hasChildren)}
+            onClick={() => owner.openEdit(dictionaryId.value, row)}
           >
             修改
           </ElButton>
           <ElButton
             link
             type="primary"
-            disabled={busy || row.level >= DICTIONARY_ITEM_MAX_LEVEL}
+            disabled={busy || row.level >= DICTIONARY_ITEM_MAX_LEVEL || row.code === ''}
             onClick={() => owner.openAdd(dictionaryId.value, row)}
           >
             添加子项
@@ -302,7 +302,7 @@ export const DictionaryItems = defineComponent({
                       placeholder="请输入代码"
                       maxlength={DICTIONARY_CODE_MAX_LENGTH}
                       showWordLimit
-                      disabled={pending || owner.codeLocked.value}
+                      disabled={pending}
                     />
                   </ElFormItem>
                   <ElFormItem key="sort" label="排序" prop="sort">

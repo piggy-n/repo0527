@@ -15,10 +15,10 @@ export interface DictionaryItemFormModel {
   remark: string;
 }
 
-// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID、原 pdm 与是否有子项
+// 新增时记上级代码 pdm（null 是一级）和上级 ID（用于展开收起的行）；修改时记字典项 ID 与原 pdm
 type FormTarget =
   | { kind: 'add'; dictionaryId: string; parentId: string | null; parentCode: string | null }
-  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null; hasChildren: boolean };
+  | { kind: 'edit'; dictionaryId: string; itemId: string; parentCode: string | null };
 
 // 新增时排序默认排在同级的最后
 function nextSort(list: readonly DictionaryItem[], parentCode: string | null): number {
@@ -58,7 +58,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     if (current?.kind !== 'add' || current.parentCode === null) {
       return '';
     }
-    const byCode = new Map((toValue(items) ?? []).map(item => [item.code, item]));
+    const byCode = new Map((toValue(items) ?? []).filter(item => item.code !== '').map(item => [item.code, item]));
     const visited = new Set<string>();
     const names: string[] = [];
     for (
@@ -72,10 +72,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     return names.join(' / ');
   });
 
-  /** 修改有子项的字典项时锁定代码：后端不级联更新子项 pdm，修改父代码会导致子项从列表消失 */
-  const codeLocked = computed(() => target.value?.kind === 'edit' && target.value.hasChildren);
-
-  /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（三级末级不可添加） */
+  /** 新增字典项；未加载到当前字典的项列表时不允许打开；parent 不传是一级，传入上级项时添加子项（无代码或三级末级不可添加） */
   function openAdd(dictionaryId: string, parent: DictionaryItem | null = null) {
     const list = toValue(items);
     if (disposed || pending.value || list === undefined) {
@@ -83,7 +80,8 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     }
     if (parent !== null) {
       const level = dictionaryItemLevel(list, parent.id);
-      if (level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
+      // 后端按 pdm（上级代码 dm）建立父子关系，没有代码或已是三级的项不能添加子项
+      if (!parent.code.trim() || level === 0 || level >= DICTIONARY_ITEM_MAX_LEVEL) {
         return;
       }
     }
@@ -93,11 +91,11 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     Object.assign(form, { name: '', code: '', sort: nextSort(list, parentCode), remark: '' });
   }
 
-  function openEdit(dictionaryId: string, item: DictionaryItem, hasChildren = false) {
+  function openEdit(dictionaryId: string, item: DictionaryItem) {
     if (disposed || pending.value) {
       return;
     }
-    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode, hasChildren };
+    target.value = { kind: 'edit', dictionaryId, itemId: item.id, parentCode: item.parentCode };
     error.value = '';
     Object.assign(form, { name: item.name, code: item.code, sort: item.sort, remark: item.remark });
   }
@@ -160,7 +158,6 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
     target: readonly(target),
     form,
     parentPath,
-    codeLocked,
     pending: readonly(pending),
     error: readonly(error),
     openAdd,

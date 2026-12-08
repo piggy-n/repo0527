@@ -78,7 +78,7 @@ describe('字典分类与字典接口', () => {
 });
 
 describe('字典项接口', () => {
-  it('GET /type/item/list 按 xh 升序稳定排序，空 pdm 转为 null，null bz 转为空串', async () => {
+  it('GET /type/item/list 按 xh 升序稳定排序，空 pdm 转为 null，null dm 与 bz 转为空串', async () => {
     const received: (string | null)[] = [];
     server.use(
       mock.get('/backend/type/item/list', ({ request }) => {
@@ -87,6 +87,7 @@ describe('字典项接口', () => {
           code: 200,
           data: [
             { id: 'i-2', categoryId: 'dict-1', mc: '水田', dm: '0101', xh: 2, bz: null, pdm: '01' },
+            { id: 'i-3', categoryId: 'dict-1', mc: '无代码项', dm: null, xh: 3, bz: null, pdm: null },
             { id: 'i-1', categoryId: 'dict-1', mc: '耕地', dm: '01', xh: 1, bz: '一级类', pdm: '' }
           ]
         });
@@ -98,7 +99,8 @@ describe('字典项接口', () => {
     expect(received).toEqual(['dict-1']);
     expect(items).toEqual([
       { id: 'i-1', categoryId: 'dict-1', parentCode: null, name: '耕地', code: '01', sort: 1, remark: '一级类' },
-      { id: 'i-2', categoryId: 'dict-1', parentCode: '01', name: '水田', code: '0101', sort: 2, remark: '' }
+      { id: 'i-2', categoryId: 'dict-1', parentCode: '01', name: '水田', code: '0101', sort: 2, remark: '' },
+      { id: 'i-3', categoryId: 'dict-1', parentCode: null, name: '无代码项', code: '', sort: 3, remark: '' }
     ]);
   });
 
