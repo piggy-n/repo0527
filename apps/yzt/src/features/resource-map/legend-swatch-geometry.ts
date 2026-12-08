@@ -90,13 +90,13 @@ export function dashPixels(dash: readonly number[] | null, width: number): numbe
 
 /**
  * 折线一段上的线型（像素）：两端都落在实的部分（整数个周期再加第一段），折线的拐角不断开；
- * 单位不超过线宽（同地图上的比例），短的线段里线型按比例缩小，至少一个周期
+ * 单位不超过线宽（同地图上的比例），短的线段里线型按比例缩小，至少一个周期；线宽或周期不是正数时没有线型
  */
 export function fittedDashPixels(dash: readonly number[] | null, width: number, length: number): number[] | undefined {
-  if (!dash) {
+  const period = dash?.reduce((sum, value) => sum + value, 0) ?? 0;
+  if (!dash || width <= 0 || period <= 0) {
     return undefined;
   }
-  const period = dash.reduce((sum, value) => sum + value, 0);
   const first = dash[0] ?? 0;
   let count = 1;
   let unit = length / (period + first);
