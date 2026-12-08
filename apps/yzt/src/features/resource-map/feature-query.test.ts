@@ -19,6 +19,7 @@ import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from '.
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
+  canShowAllFields,
   drawnResource,
   featureAlert,
   featureBounds,
@@ -1616,6 +1617,29 @@ describe('详情接口的字段配置：重要字段、后端的名称（用户 
     expect(rows[0]?.label).toBe('占地');
     expect(keysOf(featureRows('test_config', properties, SPEC, { related }))).toStrictEqual(keysOf(rows));
     expect(featureRows('test_config', properties, SPEC)[0]?.label).toBe('用地');
+  });
+
+  it('没有重要字段、没有字段配置时"显示全部"不起作用，隐藏的照样不列（换要素后显示全部留着）', () => {
+    const plain = fields.map(({ code, name }) => field(code, name));
+
+    expect(canShowAllFields(plain)).toBe(false);
+    expect(featureRows('test_config', properties, SPEC, { fields: plain, related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { fields: plain, related })
+    );
+    expect(featureRows('test_config', properties, SPEC, { related, all: true })).toStrictEqual(
+      featureRows('test_config', properties, SPEC, { related })
+    );
+  });
+
+  it('字段全是重要字段时没有"显示全部"，只列重要字段', () => {
+    const important = fields.map(({ code, name }) => field(code, name, true));
+    const rows = featureRows('test_config', properties, SPEC, { fields: important, related });
+
+    expect(hasImportantFields(important)).toBe(true);
+    expect(canShowAllFields(important)).toBe(false);
+    expect(canShowAllFields(fields)).toBe(true);
+    expect(keysOf(rows)).toStrictEqual(['dlbm', 'land', 'related:0', 'cc', 'bsm', 'name', 'tbmj']);
+    expect(featureRows('test_config', properties, SPEC, { fields: important, related, all: true })).toStrictEqual(rows);
   });
 });
 

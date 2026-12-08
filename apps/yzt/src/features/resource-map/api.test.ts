@@ -241,6 +241,21 @@ describe('要素查询（ADR 0047）', () => {
     });
   });
 
+  it('详情：后端的名称去掉首尾空格；空的、"-"、和字段编码只差大小写的算没配', async () => {
+    mockQuery('/api/query/attr/byId', [
+      { code: 'dlbm', name: ' 地类编码 ', value: '0101', important: null },
+      { code: 'bsm', name: '', value: '1', important: null },
+      { code: 'tbmj', name: '  ', value: 2, important: null },
+      { code: 'zldwmc', name: ' - ', value: '', important: null },
+      { code: 'cbrs', name: 'CBRS', value: '', important: null }
+    ]);
+    mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);
+
+    const { fields } = await fetchFeatureDetail('bgdc_dltb_2022', GUID);
+
+    expect(fields.map(({ name }) => name)).toStrictEqual(['地类编码', null, null, null, null]);
+  });
+
   it('详情：属性是空数组、几何多于一条时抛错', async () => {
     mockQuery('/api/query/attr/byId', []);
     mockQuery('/api/query/scope/geojson', [{ guid: GUID, geom: JSON.stringify(SQUARE) }]);

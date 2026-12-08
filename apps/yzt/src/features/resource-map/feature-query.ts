@@ -888,13 +888,18 @@ export interface FeatureRowsOptions {
   readonly related?: readonly FeatureRow[];
   /** 详情接口给的字段配置（顺序同属性）；没有时（不能查详情的资源用地图上的属性）不按重要字段筛，叫法不用后端的 */
   readonly fields?: readonly FeatureField[] | null;
-  /** 显示全部：有重要字段时也列出全部字段，连登记为隐藏的 */
+  /** 显示全部：同时有重要和不重要的字段时列出全部字段，连登记为隐藏的；否则不起作用 */
   readonly all?: boolean;
 }
 
 /** 字段里有勾了重要字段的：详情默认只列这些，可以切换显示全部 */
 export function hasImportantFields(fields: readonly FeatureField[] | null | undefined): boolean {
   return fields?.some(field => field.important) ?? false;
+}
+
+/** 同时有重要和不重要的字段：只有这时"显示全部"才有区别，才给切换的按钮 */
+export function canShowAllFields(fields: readonly FeatureField[] | null | undefined): boolean {
+  return hasImportantFields(fields) && (fields?.some(field => !field.important) ?? false);
 }
 
 /**
@@ -915,7 +920,9 @@ export function featureRows(
   const registered = new Map(spec?.fields.map(field => [field.field, field]));
   const rows: FeatureRow[] = [];
   const after = spec?.related?.after;
-  if (fields && !all && hasImportantFields(fields)) {
+  // 换要素时显示全部留着，对没有切换按钮的要素不起作用
+  const showAll = all && canShowAllFields(fields);
+  if (fields && !showAll && hasImportantFields(fields)) {
     for (const { code: key } of fields.filter(field => field.important)) {
       const field = registered.get(key.toLowerCase());
       const value = properties[key];
@@ -937,7 +944,7 @@ export function featureRows(
       rows.push(...related);
     }
   }
-  const hidden = new Set([...HIDDEN_FIELDS, ...(all ? [] : (spec?.hidden ?? []))]);
+  const hidden = new Set([...HIDDEN_FIELDS, ...(showAll ? [] : (spec?.hidden ?? []))]);
   for (const [key, value] of Object.entries(properties)) {
     const lower = key.toLowerCase();
     if (!hidden.has(lower) && !registered.has(lower)) {
