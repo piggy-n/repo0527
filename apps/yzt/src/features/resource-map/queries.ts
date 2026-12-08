@@ -135,16 +135,16 @@ export function useIndustryStatsQuery(xzqdm: MaybeRefOrGetter<string>) {
   const queryClient = useQueryClient();
   // 上一次的区划：它失败了、显示着失败时，换区划不拿更早成功的区划占位（previous 是最后一个有数据的查询的）
   let shown: string | null = null;
+  const failedWithoutData = (key: readonly unknown[]) => {
+    const state = queryClient.getQueryState(key);
+    return state !== undefined && state.data === undefined && state.errorUpdatedAt > 0;
+  };
   return useQuery(
     computed(() => {
       const code = toValue(xzqdm);
       const queryKey = resourceMapKeys.industryStats(code);
       const before = shown;
       shown = code;
-      const failedWithoutData = (key: readonly unknown[]) => {
-        const state = queryClient.getQueryState(key);
-        return state !== undefined && state.data === undefined && state.errorUpdatedAt > 0;
-      };
       return {
         queryKey,
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchIndustryStats(code, signal),

@@ -77,6 +77,12 @@ describe('tileRange', () => {
   });
 });
 
+// 处处 50 米的 DEM
+const constantDem = (header: EnviHeader): DemSource => ({
+  header,
+  readLines: (_first, count) => new Int16Array(count * header.samples).fill(50)
+});
+
 describe('sampleRow', () => {
   it('按像素的经纬度在 DEM 上双线性取值，DEM 以外是 NaN', () => {
     const dem = smallDem();
@@ -106,10 +112,6 @@ describe('sampleRow', () => {
   });
 
   it('只读到最后一行、只有一行或一列的 DEM 时，DEM 以内照样有值', () => {
-    const constantDem = (header: EnviHeader): DemSource => ({
-      header,
-      readLines: (_first, count) => new Int16Array(count * header.samples).fill(50)
-    });
     // 一行一列，和两行里只落在最后一行南半边的一行瓦片（第 12 级，35.1° 附近）
     const cases: [EnviHeader, number, number][] = [
       [{ samples: 1, lines: 1, west: 115, north: 36, pixelWidth: 0.5, pixelHeight: 0.5 }, 8, Number.NaN],

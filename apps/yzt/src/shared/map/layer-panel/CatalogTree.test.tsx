@@ -149,9 +149,10 @@ describe('CatalogTree', () => {
     const row = wrapper.get('[data-catalog-node="ocean"]');
 
     await row.trigger('click');
-    for (const key of ['Enter', ' ', 'ArrowRight', 'ArrowLeft']) {
-      await row.trigger('keydown', { key });
-    }
+    await row.trigger('keydown', { key: 'Enter' });
+    await row.trigger('keydown', { key: ' ' });
+    await row.trigger('keydown', { key: 'ArrowRight' });
+    await row.trigger('keydown', { key: 'ArrowLeft' });
     expect(wrapper.emitted('update:expanded')).toBeUndefined();
   });
 

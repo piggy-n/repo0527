@@ -10,6 +10,8 @@ export interface TerrainOptions {
 // 瓦片级别的上限：DEM 是 1 角秒，再细没有意义
 const MAX_ZOOM = 16;
 
+const validZoom = (zoom: number) => Number.isInteger(zoom) && zoom >= 0 && zoom <= MAX_ZOOM;
+
 /** 检查命令行参数：级别是 0～16 的整数且最粗不比最细大，floor 是数，输入要有扩展名（头文件是同名的 .hdr）；不合法时返回原因 */
 export function terrainOptions(input: string, minZoom: string, maxZoom: string, floor: string): TerrainOptions | string {
   const headerPath = input.replace(/\.[^.\\/]+$/, '.hdr');
@@ -17,8 +19,7 @@ export function terrainOptions(input: string, minZoom: string, maxZoom: string, 
     return `--input 要带扩展名（头文件是同名的 .hdr）：${input}`;
   }
   const zooms = { min: Number(minZoom), max: Number(maxZoom) };
-  const valid = (zoom: number) => Number.isInteger(zoom) && zoom >= 0 && zoom <= MAX_ZOOM;
-  if (!valid(zooms.min) || !valid(zooms.max) || zooms.min > zooms.max) {
+  if (!validZoom(zooms.min) || !validZoom(zooms.max) || zooms.min > zooms.max) {
     return `--min-zoom、--max-zoom 要是 0～${MAX_ZOOM} 的整数，最粗不比最细大：${minZoom}、${maxZoom}`;
   }
   const floorValue = Number(floor);

@@ -153,7 +153,7 @@ describe('资源写入的会话边界', () => {
       release = resolve;
     });
     const stale = queryClient
-      .fetchQuery({
+      .query({
         queryKey: key,
         queryFn: async () => {
           await gate;
