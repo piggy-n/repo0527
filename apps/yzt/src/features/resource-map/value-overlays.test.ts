@@ -372,7 +372,12 @@ describe('叠加项的图层', () => {
 });
 
 // 登记了叠加项的资源在目录里的几何：登记时加在这里，按它校验图层、检查每一项画不画得出东西
-const OVERLAY_GEO_TYPES: Readonly<Record<string, ResourceTreeLayer['geoType']>> = { csxhjctb_cya: 'Polygon' };
+const OVERLAY_GEO_TYPES: Readonly<Record<string, ResourceTreeLayer['geoType']>> = {
+  csxhjctb_cya: 'Polygon',
+  spec_cya_sqsy: 'Polygon',
+  spec_cya_wxbh: 'Polygon',
+  spec_cya_wxxw: 'Polygon'
+};
 
 const GEO_CATALOG = buildCatalog([
   {

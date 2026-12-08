@@ -114,7 +114,12 @@ const INDUSTRY_STATUS: readonly ValueOverlay[] = [
   }
 ];
 
-const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([['csxhjctb_cya', INDUSTRY_STATUS]]);
+const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([
+  ['csxhjctb_cya', INDUSTRY_STATUS],
+  ['spec_cya_sqsy', INDUSTRY_STATUS],
+  ['spec_cya_wxbh', INDUSTRY_STATUS],
+  ['spec_cya_wxxw', INDUSTRY_STATUS]
+]);
 
 const NONE: readonly ValueOverlay[] = [];
 

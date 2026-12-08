@@ -99,6 +99,40 @@ const INDUSTRY_FIELDS: readonly DetailField[] = [
 const INDUSTRY_TAIL: readonly DetailField[] = [{ field: 'dlmc' }, { field: 'dlbm' }, { field: 'sjnf' }];
 const INDUSTRY_HIDDEN: readonly string[] = ['cc', 'changetype'];
 
+// 分区县的产业面、产业点（180 的 spec_*）：字段同上，多了地块名称 name（全有值），作标题；
+// 宿豫区的面另有图纸、核实意见这类加工字段，含义待确认，按接口顺序接在后面
+const DISTRICT_PARCEL: DetailSpec = {
+  title: ['name', 'type', 'ccn'],
+  category: ['ccn'],
+  fields: [
+    { field: 'name', label: '名称', always: true },
+    ...INDUSTRY_FIELDS,
+    { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+    ...INDUSTRY_TAIL
+  ],
+  hidden: INDUSTRY_HIDDEN
+};
+const DISTRICT_POINT: DetailSpec = {
+  title: ['name', 'type', 'ccn'],
+  category: ['ccn'],
+  fields: [{ field: 'name', label: '名称', always: true }, ...INDUSTRY_FIELDS, ...INDUSTRY_TAIL],
+  hidden: INDUSTRY_HIDDEN
+};
+
+// 单体建筑（180 的 spec_jza_*）：没有名称；层数、高度、面积在前，加工用的编码和标记不列，套数、保障房这类字段含义待确认，
+// 按接口顺序接在后面。还没有挂到产业面的字段（后端清单的 cya_guid），产业面详情的挂接汇总等它
+const BUILDING: DetailSpec = {
+  title: [],
+  category: [],
+  fields: [
+    { field: 'dscs', label: '地上层数', always: true, format: { kind: 'number', unit: '层' } },
+    { field: 'height', label: '建筑高度', always: true, format: { kind: 'number', unit: '米', digits: 1 } },
+    { field: 'gbarea', label: '建筑总面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
+    { field: 'farea', label: '基底占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
+  ],
+  hidden: ['cc', 'changetype', 'objectid', 'prctag']
+};
+
 const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
     'csxhjctb_cya',
@@ -117,6 +151,58 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
     'csxhjctb_cyp',
     { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
+  ],
+  ['spec_cya_sqsy', DISTRICT_PARCEL],
+  ['spec_cya_wxbh', DISTRICT_PARCEL],
+  ['spec_cya_wxxw', DISTRICT_PARCEL],
+  ['spec_cyp_sqsy', DISTRICT_POINT],
+  ['spec_cyp_wxxw', DISTRICT_POINT],
+  ['spec_jza_sq', BUILDING],
+  ['spec_jza_wx', BUILDING],
+  // 企业点（180 的 spec_sel_*，2026-12-07 探查）：两个市的字段不同，统一字段定了以后重写（docs/modules/industry-space.md 决定 4）；
+  // 先列名称、行业和常看的几项，地址匹配、来源文件、坐标这类过程字段不列，"是"的标记字段含义待确认，按接口顺序接在后面
+  [
+    'spec_sel_wx',
+    {
+      title: ['qymc'],
+      category: ['hylb'],
+      fields: [
+        { field: 'qymc', label: '企业名称', always: true },
+        { field: 'uscc', label: '统一社会信用代码', always: true },
+        { field: 'hylb', label: '行业', always: true },
+        { field: 'qylx', label: '企业类型' },
+        { field: 'jyzt', label: '经营状态' },
+        { field: 'clrq', label: '成立日期' },
+        { field: 'zczb', label: '注册资本' },
+        { field: 'sjzb', label: '实缴资本' },
+        { field: 'cbrs', label: '参保人数' },
+        { field: 'zcdz', label: '注册地址' },
+        { field: 'ssqx', label: '所属区县' }
+      ],
+      hidden: ['ppjb', 'ppdz', 'dzly', 'srcfile', 'srcsheet', 'lng_wgs84', 'lat_wgs84', 'xh', 'sssf', 'sscs', 'ddjq']
+    }
+  ],
+  [
+    'spec_sel_sq',
+    {
+      title: ['qymc'],
+      category: ['lx'],
+      fields: [
+        { field: 'qymc', label: '企业名称', always: true },
+        { field: 'uscc', label: '统一社会信用代码', always: true },
+        { field: 'lx', label: '行业', always: true },
+        { field: 'jd', label: '产业阶段' },
+        { field: 'kj', label: '空间类型' },
+        { field: 'jyzt', label: '经营状态' },
+        { field: 'clrq', label: '成立日期' },
+        { field: 'zczb_wy', label: '注册资本', format: { kind: 'number', unit: '万元', digits: 2 } },
+        { field: 'fddbr_fzr', label: '法定代表人' },
+        { field: 'zs_jycss', label: '住所' },
+        { field: 'sd', label: '属地' },
+        { field: 'jyfw', label: '经营范围' }
+      ],
+      hidden: ['jyfwzy']
+    }
   ]
 ];
 
