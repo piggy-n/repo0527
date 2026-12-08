@@ -150,6 +150,24 @@ const dasharray = (dash: string) =>
   document.body.querySelector(`[data-dash="${dash}"] [data-swatch] polyline`)?.getAttribute('stroke-dasharray') ?? null;
 
 describe('SymbolEditor', () => {
+  it('同一个编辑器换了目标、大小的档位相同：自定义的输入框不带到新目标上', async () => {
+    const target = shallowRef<SymbolTarget>({ code: 'csxhjctb_gyssp' });
+    const Page = defineComponent(() => {
+      const symbols = useResourceSymbols({ catalog: shallowRef(CATALOG) });
+      return () => <SymbolEditor symbols={symbols} target={target.value} name="编辑" />;
+    });
+    const wrapper = mount(Page);
+    const before = checkedLevels(wrapper);
+    await customize(wrapper);
+    await customInput(wrapper).setValue('9');
+
+    target.value = { code: 'bgdc_cjdcqjx' };
+    await nextTick();
+    expect(checkedLevels(wrapper)).toStrictEqual(before);
+    expect(customButton(wrapper).attributes('aria-pressed')).toBe('false');
+    expect(customInput(wrapper).exists()).toBe(false);
+  });
+
   it('点：档位、描边宽度点下就确认；改过之后可以恢复默认，只恢复这个资源', async () => {
     const { wrapper, symbols } = mountEditor('csxhjctb_gyssp');
     symbols.setSymbol({ code: 'szy_kt' }, { fillColor: '#000' });
