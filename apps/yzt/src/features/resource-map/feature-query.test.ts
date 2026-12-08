@@ -1850,6 +1850,21 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     expect(candidateSummary(plan([SZY, DLTB], () => false)[0])).toStrictEqual([['b', 0]]);
   });
 
+  it('三维里拉伸的面跨瓦片时按同一个 guid 的全部片段看区划：最前面的片段在区划外、同一栋的另一片在区划里时照样选中', () => {
+    // 楼 a 横跨区划边界，被瓦片切成区划外的一片（排在前面）和区划里的一片
+    const { view } = scopedView([
+      shaped(SZY, 'a', rect(1.01, 0.4, 1.1, 0.6)),
+      shaped(SZY, 'a', rect(0.95, 0.4, 1.01, 0.6)),
+      shaped(SZY, 'b', rect(0.9, 0.4, 0.99, 0.6))
+    ]);
+    const front = (target: PickResource) => target === SZY;
+
+    const [task] =
+      planIdentify([SZY], { x: 98, y: 50 }, 16, view, SCOPE, () => null, () => false, () => false, front) ?? [];
+
+    expect(candidateSummary(task)).toStrictEqual([['a', 0]]);
+  });
+
   it('有地形时贴地的面、线让到楼后面：点在楼上先取楼，没有楼时照旧取排在上面的面；点不贴地，照旧按面板的先后', () => {
     // 坑塘当作拉伸的面，排在地类图斑、河道线、点的下面；点击位置 (95, 50) 有楼 b，后面是地类图斑 c
     const parcel = shaped(DLTB, 'c', rect(0.7, 0.4, 0.99, 0.6));

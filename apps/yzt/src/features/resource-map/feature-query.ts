@@ -455,17 +455,21 @@ function labelHitTask(
   return candidates.length > 0 ? { kind: 'rendered', target, candidates } : null;
 }
 
-// 拉伸的面只留的那一栋：给了模型上的命中点时取第一栋足迹包含它的（没有时一栋都不留），否则取最前面的
+// 拉伸的面只留的那一栋：给了模型上的命中点时取第一栋足迹包含它的（没有时一栋都不留），否则取最前面的；
+// 留下这栋被瓦片切开的全部片段（同一个 guid），跨区划边界的楼有一片在区划里就算
 function extrusionAt(features: readonly RenderedFeature[], standing: LngLat | null): readonly RenderedFeature[] {
-  if (!standing) {
-    return features.slice(0, 1);
+  const chosen = standing
+    ? features.find(
+        ({ geometry }) =>
+          (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') &&
+          booleanPointInPolygon([...standing], geometry)
+      )
+    : features[0];
+  if (!chosen) {
+    return [];
   }
-  const under = features.find(
-    ({ geometry }) =>
-      (geometry?.type === 'Polygon' || geometry?.type === 'MultiPolygon') &&
-      booleanPointInPolygon([...standing], geometry)
-  );
-  return under ? [under] : [];
+  const { guid } = chosen.properties;
+  return isFeatureGuid(guid) ? features.filter(({ properties }) => properties.guid === guid) : [chosen];
 }
 
 /** 后端识别用的范围：面用点击位置（只返回包含它的面），线、点用容差框四角拾取到的多边形；拾取不到时为 null */
