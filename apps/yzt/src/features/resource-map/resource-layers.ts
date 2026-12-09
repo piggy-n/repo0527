@@ -348,9 +348,9 @@ function resourceEntry(
   style: ResourceStyle,
   override: ResourceSymbolOverride | undefined,
   overlaysOf: ValueOverlaysOf,
-  extruded: boolean
+  extruded: boolean,
+  id = resourceSourceId(resource.code)
 ): ResourceEntry {
-  const id = resourceSourceId(resource.code);
   const { minzoom } = resource;
   const { promoteId } = style;
   const zoomRange = minzoom === undefined ? {} : { minzoom };
@@ -374,6 +374,45 @@ function resourceEntry(
       ? own.images
       : Object.fromEntries([own, ...overlays].flatMap(layers => Object.entries(layers.images)));
   return { id, source, layers: parts.map(part => layerOf(part, id, common, features, opacity)), images };
+}
+
+/** 资源在别的页面上的默认样子：数据源、从下到上的图层和用到的图片 */
+export interface DefaultResourceLayers {
+  readonly source: VectorSourceSpecification;
+  readonly layers: readonly LayerSpecification[];
+  readonly images: StyleImages;
+}
+
+// 同一个资源、年份、ID 的结果不变，校验只做一次
+const defaultLayersCache = new Map<string, DefaultResourceLayers | null>();
+
+/**
+ * 资源在现状底图上的默认样子，给别的页面用（数据查询的预览，ADR 0187）：发布的默认符号和登记的叠加项，
+ * 不带各人的样式覆盖和要素过滤，平面、不透明；ID 由使用方给（以它的分组名为前缀）。校验不通过时为 null，使用方另画
+ */
+export function defaultResourceLayers(
+  resource: Resource,
+  year: number,
+  id: string,
+  tileBase: string
+): DefaultResourceLayers | null {
+  const key = `${tileBase}|${id}|${resource.code}|${year}`;
+  const cached = defaultLayersCache.get(key);
+  if (cached !== undefined) {
+    return cached;
+  }
+  let result: DefaultResourceLayers | null = null;
+  try {
+    const display = { added: true, checked: true, opacity: DEFAULT_OPACITY, year, labeled: false, filter: NO_FILTER };
+    const entry = resourceEntry(resource, display, tileBase, resourceStyle(resource.code), undefined, valueOverlaysOf, false, id);
+    const errors = validateStyleMin({ version: 8, sources: { [id]: entry.source }, layers: [...entry.layers] });
+    result = errors.length === 0 ? { source: entry.source, layers: entry.layers, images: entry.images } : null;
+  } catch {
+    // 在样式推导里使用，不能抛错（ADR 0028）
+    result = null;
+  }
+  defaultLayersCache.set(key, result);
+  return result;
 }
 
 /**

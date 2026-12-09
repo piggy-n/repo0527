@@ -12,7 +12,7 @@ import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
 import { layerCodeOf, resourceFieldsOf } from '../resource-fields';
-import { type LayerShape, type MapLayer, previewGroup, queryTileBase } from '../result-layers';
+import { type LayerShape, type MapLayer, previewGroup, type PreviewLayer, type PreviewStyleOf, queryTileBase } from '../result-layers';
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
@@ -46,6 +46,8 @@ export interface DataQueryOptions {
   >;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
+  /** 预览的样子，页面给出现状底图的默认符号（ADR 0187）；不传时都画灰色 */
+  readonly previewStyle?: PreviewStyleOf;
 }
 
 /** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
@@ -91,7 +93,7 @@ function requestOf(layerCode: string, conditions: string, target: ScopeTarget): 
   return { kind: 'shp', layerCode, fileId: target.file.id, file: target.file.file, conditions };
 }
 
-export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
+export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): DataQuery {
   const catalogQuery = useResourceCatalogQuery();
   const catalog = computed(() => catalogQuery.data.value ?? null);
   const catalogStatus = computed(() => {
@@ -114,6 +116,10 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     const resource = resourceOf(code);
     const minzoom = resource?.minzoom;
     return { key, shape: shapeOf(resource), ...(minzoom === undefined ? {} : { minzoom }) };
+  };
+  const previewLayerOf = (key: string, code: string, year: number): PreviewLayer => {
+    const layer = mapLayerOf(key, code);
+    return { ...layer, resource: resourceOf(code), year };
   };
   const namesOf = (code: string, year: number) => {
     const name = resourceOf(code)?.name ?? code;
@@ -265,8 +271,9 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       layers.clearConditions();
     },
     derivePreview: () => previewGroup(
-      layers.entries.value.map(entry => mapLayerOf(entry.key, entry.code)),
-      tileBase
+      layers.entries.value.map(entry => previewLayerOf(entry.key, entry.code, entry.year)),
+      tileBase,
+      previewStyle
     )
   };
 }

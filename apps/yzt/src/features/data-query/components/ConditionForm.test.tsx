@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { required } from '@/shared/testing/required';
 import type { AttributeField } from '../api';
 import { EMPTY_CONDITIONS, type ObjectConditions, withField, withValue } from '../conditions';
@@ -20,9 +20,14 @@ const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
   return events.at(-1)?.[0];
 };
 
-const panel = () => required(document.querySelector('[data-condition-add]'), '添加条件的浮层');
+const panel = () => required(document.querySelector('[data-condition-add]'), '添加条件的展开卡片');
 
 describe('ConditionForm', () => {
+  // jsdom 没有 scrollIntoView：展开添加条件、闪一下时会调用
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn<() => void>();
+  });
+
   afterEach(() => {
     document.body.innerHTML = '';
   });

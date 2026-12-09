@@ -1,10 +1,12 @@
 // @vitest-environment node
 import type { VectorSourceSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
+import type { Resource } from '@/shared/resource-catalog/catalog';
 import type { QueryRequest } from './api';
 import {
   featureCollection,
-  type MapLayer,
+  type PreviewLayer,
+  type PreviewStyleOf,
   mvtTiles,
   PREVIEW_GROUP,
   previewGroup,
@@ -14,9 +16,10 @@ import {
 } from './result-layers';
 
 const BASE = queryTileBase('/backend', 'http://localhost:5173');
-const SCHOOL_POINTS: MapLayer = { key: 'csxhjctb_xxp_2022', shape: 'point' };
-const TOWN: MapLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon' };
-const VILLAGES: MapLayer = { key: 'bgdc_cjdcq_2024', shape: 'polygon', minzoom: 8 };
+const TOWN_RESOURCE: Resource = { code: 'bgdc_czcdyd', name: '城镇村等用地', geometry: 'fill', years: [2025], categoryId: 'c', index: 0 };
+const SCHOOL_POINTS: PreviewLayer = { key: 'csxhjctb_xxp_2022', shape: 'point', resource: undefined, year: 2022 };
+const TOWN: PreviewLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon', resource: TOWN_RESOURCE, year: 2025 };
+const VILLAGES: PreviewLayer = { key: 'bgdc_cjdcq_2024', shape: 'polygon', minzoom: 8, resource: undefined, year: 2024 };
 
 function vectorSource(group: ReturnType<typeof previewGroup>, id: string): VectorSourceSpecification {
   return group.sources[id] as VectorSourceSpecification;
@@ -64,6 +67,24 @@ describe('previewGroup', () => {
   it('列表最上面的图层画在最上面（分组里排在最后）', () => {
     const group = previewGroup([TOWN, SCHOOL_POINTS], BASE);
     expect(group.layers.at(-1)?.id).toBe(`${PREVIEW_GROUP}-bgdc_czcdyd_2025-line`);
+  });
+
+  it('页面给了默认符号的用它（ID 用预览分组的），给不出或目录里没有的画灰色', () => {
+    const asked: [string, number, string][] = [];
+    const styleOf: PreviewStyleOf = (resource, year, id) => {
+      asked.push([resource.code, year, id]);
+      return {
+        source: { type: 'vector', tiles: ['http://x/{z}/{x}/{y}.pbf'] },
+        layers: [{ id, type: 'fill', source: id, 'source-layer': 'bgdc_czcdyd_2025', paint: { 'fill-color': '#FF0000' } }],
+        images: {}
+      };
+    };
+    const group = previewGroup([SCHOOL_POINTS, TOWN], BASE, styleOf);
+    const town = `${PREVIEW_GROUP}-bgdc_czcdyd_2025`;
+    expect(asked).toStrictEqual([['bgdc_czcdyd', 2025, town]]);
+    expect(group.layers.map(({ id }) => id)).toStrictEqual([town, `${PREVIEW_GROUP}-csxhjctb_xxp_2022-point`]);
+    expect(vectorSource(group, town).tiles).toStrictEqual(['http://x/{z}/{x}/{y}.pbf']);
+    expect(previewGroup([TOWN], BASE, () => null).layers.map(({ type }) => type)).toStrictEqual(['fill', 'line']);
   });
 
   it('资源目录写了最小显示级别的，数据源从那一级起；没写的从 3 级起', () => {

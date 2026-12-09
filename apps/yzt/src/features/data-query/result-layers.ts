@@ -4,10 +4,11 @@ import type {
   SourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { Feature, FeatureCollection } from 'geojson';
-import type { StyleGroup } from '@mx/map-core';
+import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
+import type { Resource } from '@/shared/resource-catalog/catalog';
 import type { QueryRequest, ResultFeatures } from './api';
 
-/** 勾着的图层的灰色预览（全省、不带条件）；压在注记下面，同旧页面 */
+/** 查询对象的预览（全省、不带条件，现状底图的默认符号，ADR 0187）；压在注记下面，同旧页面 */
 export const PREVIEW_GROUP = 'query-preview';
 /** 查询结果：全省、行政区是带条件的 MVT，画的范围、shp 是命中的要素 */
 export const RESULT_GROUP = 'query-result';
@@ -101,22 +102,51 @@ function previewLayers(source: string, layer: MapLayer): LayerSpecification[] {
   ];
 }
 
+/** 预览的一个图层：资源和年份用来取现状底图的默认样子；目录里没有的资源为 undefined */
+export interface PreviewLayer extends MapLayer {
+  readonly resource: Resource | undefined;
+  readonly year: number;
+}
+
+/** 一个图层的预览样子：数据源和从下到上的图层，ID 用给的 id */
+export interface PreviewStyle {
+  readonly source: SourceSpecification;
+  readonly layers: readonly LayerSpecification[];
+  readonly images: StyleImages;
+}
+
+/** 预览的样子由页面给出（现状底图的默认符号，ADR 0187）；为 null 时画灰色 */
+export type PreviewStyleOf = (resource: Resource, year: number, id: string) => PreviewStyle | null;
+
 /**
- * 预览：每个勾着的图层一个数据源，点层画灰点，其余画灰色的填充和边线。layers 从上到下，
+ * 预览：每个查询对象一个数据源，有默认符号的画默认符号，没有的点层画灰点、其余画灰色的填充和边线。layers 从上到下，
  * 分组里的图层从下往上排（后面的画在上面）；没有图层时为空分组
  */
-export function previewGroup(layers: readonly MapLayer[], tileBase: string): StyleGroup {
+export function previewGroup(
+  layers: readonly PreviewLayer[],
+  tileBase: string,
+  styleOf: PreviewStyleOf = () => null
+): StyleGroup {
   if (layers.length === 0) {
     return EMPTY_GROUP;
   }
   const sources: Record<string, SourceSpecification> = {};
   const styleLayers: LayerSpecification[] = [];
+  const images: Record<string, StyleImage> = {};
   for (const layer of layers.toReversed()) {
     const source = `${PREVIEW_GROUP}-${layer.key}`;
-    sources[source] = vectorSource(tileBase, layer, PROVINCE_CODE, '');
-    styleLayers.push(...previewLayers(source, layer));
+    const styled = layer.resource ? styleOf(layer.resource, layer.year, source) : null;
+    if (styled) {
+      sources[source] = styled.source;
+      styleLayers.push(...styled.layers);
+      // 几个图层用到同一张图片时是同一个对象
+      Object.assign(images, styled.images);
+    } else {
+      sources[source] = vectorSource(tileBase, layer, PROVINCE_CODE, '');
+      styleLayers.push(...previewLayers(source, layer));
+    }
   }
-  return { sources, layers: styleLayers };
+  return Object.keys(images).length > 0 ? { sources, layers: styleLayers, images } : { sources, layers: styleLayers };
 }
 
 // 结果的样式：面和线画红色边线，点画带白边的红点（同旧页面）；空间类的要素可能是点、线、面，都画

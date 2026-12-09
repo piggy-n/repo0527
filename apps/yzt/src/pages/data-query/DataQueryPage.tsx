@@ -5,7 +5,9 @@ import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel'
 import { notifyDrawn, notifySubmit } from '@/features/data-query/components/query-messages';
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
-import { PREVIEW_GROUP, RESULT_GROUP } from '@/features/data-query/result-layers';
+import { PREVIEW_GROUP, type PreviewStyleOf, RESULT_GROUP } from '@/features/data-query/result-layers';
+import { defaultResourceLayers, resourceTileBase } from '@/features/resource-map/resource-layers';
+import { appConfig } from '@/shared/config/app-config';
 import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
 import { useBasemap } from '@/shared/map/basemap/useBasemap';
@@ -35,7 +37,10 @@ export const DataQueryPage = defineComponent({
     // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认只显示省界（同旧页面）
     const basemap = useBasemap({ preferences: usePreferenceScope() });
     const boundaries = useBoundaries();
-    const query = useDataQuery({ map });
+    // 预览用现状底图的默认符号（ADR 0187）：页面把两个 feature 接起来，数据查询不依赖现状底图
+    const resourceTiles = resourceTileBase(appConfig.apiBaseUrl, window.location.origin);
+    const previewStyle: PreviewStyleOf = (resource, year, id) => defaultResourceLayers(resource, year, id, resourceTiles);
+    const query = useDataQuery({ map, previewStyle });
     const { results } = query;
 
     map.registerTools(query.scope.draw.tools);
