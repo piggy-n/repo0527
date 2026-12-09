@@ -20,7 +20,7 @@
   align-self: flex-start;
   flex-direction: column;
   box-sizing: border-box;
-  width: 340px;
+  width: 320px;
   max-width: 100%;
   min-height: 0;
   overflow: hidden;
@@ -29,25 +29,32 @@
   box-shadow: var(--shadow-md);
 }
 
-// 页签：浅灰底，选中的白底加竖条
+// 选资源时占满所在列的高度
+.panelFull {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 320px;
+}
+
+// 页签：浅灰底，选中的白底加竖条；高 48 同面板的标题栏（MxPanel）
 .tabs {
   display: flex;
   flex: none;
-  align-items: flex-end;
-  gap: var(--space-xs);
+  align-items: center;
+  gap: var(--space-lg);
   height: 48px;
-  padding: 8px 8px 0 12px;
+  padding: 0 12px 0 var(--space-lg);
   background-color: var(--color-neutral-bg-light);
 }
 
+// 页签就是标题栏里的标题：选中的同 MxTitle（竖杠、深色、中粗），没选的灰色
 .tab {
-  position: relative;
   display: inline-flex;
   align-items: center;
-  height: 40px;
-  padding: 0 14px;
+  gap: var(--space-sm);
+  height: 100%;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
   background: none;
   color: var(--color-text-secondary);
   font: inherit;
@@ -62,16 +69,14 @@
 .tabOn {
   &,
   &:hover {
-    background-color: var(--color-bg-mask);
-    color: var(--color-text-title);
+    color: var(--color-text-strong);
     font-weight: var(--font-weight-semibold);
   }
 
   &::before {
     content: '';
     width: 4px;
-    height: 16px;
-    margin-right: 8px;
+    height: 1em;
     border-radius: 999px;
     background-color: var(--color-primary);
   }
@@ -88,7 +93,6 @@
   justify-content: center;
   width: 24px;
   height: 24px;
-  margin-bottom: 8px;
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
@@ -426,10 +430,16 @@
   background-color: var(--color-neutral-bg);
 }
 
+// 带图标后五项放不下等宽：按内容分宽度
 .segmentItem {
-  flex: 1;
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 0;
   height: 28px;
-  padding: 0 8px;
+  padding: 0 4px;
   border: 0;
   border-radius: 3px;
   background: none;
@@ -528,32 +538,43 @@
   box-shadow: 0 0 0 2px var(--color-bg-container);
 }
 
-// 资源目录：贴着面板右边浮出
+// 资源目录：选资源时换掉面板的内容
 .picker {
-  position: absolute;
-  top: 0;
-  left: calc(100% + var(--space-md));
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  box-sizing: border-box;
-  width: 320px;
-  height: 100%;
-  overflow: hidden;
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-mask);
-  box-shadow: var(--shadow-lg);
+  min-height: 0;
 }
 
+// 标题栏同 MxPanel 的浅灰底标题：高 48，竖杠加标题；右边是返回
 .pickerHead {
   display: flex;
   flex: none;
   align-items: center;
+  gap: var(--space-sm);
   height: 48px;
   padding: 0 12px 0 var(--space-lg);
   background-color: var(--color-neutral-bg-light);
-  color: var(--color-text-title);
-  font-size: var(--font-size-lg);
-  font-weight: var(--font-weight-semibold);
+}
+
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
 }
 
 .pickerSearch {

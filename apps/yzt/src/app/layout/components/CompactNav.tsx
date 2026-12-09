@@ -50,9 +50,14 @@ export const CompactNav = defineComponent({
       ...(item.kind === 'menu'
         ? item.links.map(target => link(target))
         : item.groups.flatMap(group => [
-          <li key={group.label} role="presentation" class={styles.compactGroup}>
-            {group.label}
-          </li>,
+          // 直接是链接的组不列组名
+          ...(group.direct
+            ? []
+            : [
+              <li key={group.label} role="presentation" class={styles.compactGroup}>
+                {group.label}
+              </li>
+            ]),
           ...group.links.map(target => link(target))
         ])),
       ...(index < props.items.length - 1 ? [divider(`${item.label}-after`)] : [])

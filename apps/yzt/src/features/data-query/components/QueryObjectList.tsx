@@ -77,7 +77,7 @@ export const QueryObjectList = defineComponent({
         {props.rows.map(row => {
           const { key, year } = row.entry;
           const current = key === props.current;
-          let total = '—';
+          let total = '';
           if (row.loading) {
             total = '查询中';
           } else if (row.total !== null) {

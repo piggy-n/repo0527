@@ -22,6 +22,8 @@ export interface NavLink extends NavLinkTarget {
 export interface NavGroup {
   label: string;
   links: NavLinkTarget[];
+  // 组里只有一个页面、名称和组相同：左列直接是这个页面的链接，没有下一级
+  direct?: boolean;
 }
 
 /** 点击后展开两级下拉面板的导航项 */
@@ -54,8 +56,9 @@ export const navItems: readonly NavItem[] = [
     groups: [
       {
         label: '数据查询',
-        // 四合一成一个页面（ADR 0176），用户 2026-11-30 定只放一项
-        links: [{ label: '数据查询', route: RouteName.dataQuery }]
+        // 四合一成一个页面（ADR 0176），用户 2026-12-09 定直接是链接、不再有下一级
+        links: [{ label: '数据查询', route: RouteName.dataQuery }],
+        direct: true
       },
       {
         label: '专项统计',

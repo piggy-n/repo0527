@@ -15,7 +15,7 @@ const OPTIONS: readonly { readonly id: ScopeOption; readonly label: string }[] =
 
 /** 范围选项的图标，结果区的摘要也用 */
 export const SCOPE_ICONS: Readonly<Record<ScopeOption, IconName>> = {
-  province: 'map-region-locate',
+  province: 'map-boundaries',
   region: 'map-region-locate',
   rectangle: 'draw-rectangle',
   polygon: 'geometry-polygon',
@@ -122,6 +122,7 @@ export const ScopeStep = defineComponent({
                 class={[styles.segmentItem, on && styles.segmentOn]}
                 onClick={() => choose(item.id)}
               >
+                <SvgIcon name={SCOPE_ICONS[item.id]} size={14} />
                 {item.label}
               </button>
             );

@@ -134,8 +134,15 @@ async function openQuery(page: Page, path = '/data-query') {
   await expect(page.locator('[data-data-query-page] .maplibregl-canvas')).toBeVisible();
 }
 
-// 点资源名下面的年份标签：加入这一年（没有查询对象时资源目录自动打开）
+// 打开资源目录（默认不打开）：面板换成资源目录
+async function openPicker(page: Page) {
+  await page.locator('[data-data-query-panel]').getByRole('button', { name: '+ 选择资源' }).click();
+  await expect(page.locator('[data-resource-picker]')).toBeVisible();
+}
+
+// 点资源名下面的年份标签：加入这一年
 async function addYear(page: Page, name: string, year: number) {
+  await openPicker(page);
   await page.locator('[data-resource-picker]').getByRole('button', { name: `${name} ${year}`, exact: true }).click();
 }
 
@@ -172,14 +179,13 @@ test('瓦片返回 401 时结束会话，提示后回到登录页', async ({ pag
   expect(await page.evaluate(() => localStorage.getItem('yzt.session'))).toBeNull();
 });
 
-test('四个专题原来的地址跳到数据查询；顶栏"数据查询"下只有一项', async ({ page }) => {
+test('四个专题原来的地址跳到数据查询；顶栏"查询统计"里数据查询直接是链接', async ({ page }) => {
   await openQuery(page, '/space-monitoring-query');
   await expect(page).toHaveURL(/\/data-query$/);
 
   await page.getByRole('button', { name: '查询统计' }).click();
-  const group = page.getByRole('button', { name: '数据查询', exact: true });
-  await group.hover();
   await expect(page.getByRole('link', { name: '数据查询', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: '数据查询', exact: true })).toHaveCount(0);
 });
 
 test('全省查询：加入对象先请求全省的预览瓦片；改条件不查，点查询后才查，带条件；改了条件结果过时；导出以"资源名-年份"下载', async ({ page, backend }) => {
@@ -234,6 +240,7 @@ test('全省查询：加入对象先请求全省的预览瓦片；改条件不�
 
 test('资源的全选：两个年份都是查询对象，一次查询两个都查；点另一个对象，结果跟着换', async ({ page, backend }) => {
   await openQuery(page);
+  await openPicker(page);
   const picker = page.locator('[data-resource-picker]');
   // 点资源这一行全选（名称后面的复选框只是图形，同现状底图的资源树）
   const parcel = picker.locator('[data-resource="bgdc_dltb"]');

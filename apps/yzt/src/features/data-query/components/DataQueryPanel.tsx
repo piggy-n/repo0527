@@ -1,5 +1,6 @@
 import { Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
+import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
@@ -26,7 +27,7 @@ const renderStepHead = (no: number, title: string, extra: unknown[] = []) => (
 
 /**
  * 数据查询面板（原型 local/design/data-query-v3）：条件查询是 ① 查询对象 → ② 查询范围 → ③ 属性条件 → 查询，
- * 改了什么都只标记结果过时、点查询才查；资源目录贴着面板右边浮出，没有查询对象时自动打开。智能问数是独立的演示
+ * 改了什么都只标记结果过时、点查询才查；选资源时面板换成资源目录。智能问数是独立的演示
  */
 export const DataQueryPanel = defineComponent({
   name: 'DataQueryPanel',
@@ -43,20 +44,11 @@ export const DataQueryPanel = defineComponent({
     const element = ref<HTMLElement>();
     useMapOverlay(element, 'left');
     const keyword = ref('');
-    // 没有查询对象时打开资源目录
-    const pickerOpen = ref(props.query.layers.entries.value.length === 0);
+    // 资源目录默认不打开，点"选择资源""添加资源"才打开（用户 2026-12-09）
+    const pickerOpen = ref(false);
     const close = () => {
       pickerOpen.value = false;
     };
-
-    watch(
-      () => props.query.layers.entries.value.length === 0,
-      empty => {
-        if (empty) {
-          pickerOpen.value = true;
-        }
-      }
-    );
     // 摘要里点了条件：回到条件查询
     watch(
       () => props.query.focus.value,
@@ -236,12 +228,11 @@ export const DataQueryPanel = defineComponent({
       }
       const count = query.layers.entries.value.length;
       return (
-        <aside class={styles.picker} aria-label="选择资源" data-resource-picker>
+        <section class={styles.picker} aria-label="选择资源" data-resource-picker>
           <header class={styles.pickerHead}>
-            选择资源
-            <span class={styles.fill} />
-            <button type="button" class={styles.iconButton} aria-label="关闭" onClick={close}>
-              <SvgIcon name="close" size={16} />
+            <MxTitle level="panel">选择资源</MxTitle>
+            <button type="button" class={styles.back} aria-label="返回" onClick={close}>
+              <SvgIcon name="arrow-left" size={16} />
             </button>
           </header>
           <div class={styles.pickerSearch}>
@@ -261,7 +252,7 @@ export const DataQueryPanel = defineComponent({
               完成
             </ElButton>
           </footer>
-        </aside>
+        </section>
       );
     };
 
@@ -282,6 +273,14 @@ export const DataQueryPanel = defineComponent({
         );
       }
       const mode = props.query.mode.value;
+      // 选资源时面板换成资源目录，占满所在列的高度
+      if (mode === 'query' && pickerOpen.value) {
+        return (
+          <div ref={element} class={styles.root} data-data-query-panel>
+            <div class={[styles.panel, styles.panelFull]}>{renderPicker()}</div>
+          </div>
+        );
+      }
       return (
         <div ref={element} class={styles.root} data-data-query-panel>
           <div class={styles.panel}>
@@ -313,7 +312,6 @@ export const DataQueryPanel = defineComponent({
             </div>
             {mode === 'query' ? renderQuery() : renderAi()}
           </div>
-          {mode === 'query' && pickerOpen.value && renderPicker()}
         </div>
       );
     };

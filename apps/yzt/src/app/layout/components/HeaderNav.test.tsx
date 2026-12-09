@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
+import { required } from '@/shared/testing/required';
 import { routesWithoutPages } from '../../router/test-routes';
 import { HeaderNav } from './HeaderNav';
 
@@ -83,6 +84,21 @@ describe('HeaderNav', () => {
       ['城市国土空间监测驾驶舱', '/city-dashboard', 'noopener'],
       ['城市国土空间监测综合分析驾驶舱', '/land-space-analysis', 'noopener']
     ]);
+  });
+
+  it('数据查询在左列直接是链接，没有下一级；右列默认是专项统计的页面', async () => {
+    const wrapper = await mountNav(Role.admin, '/data-query');
+
+    const query = wrapper.findAll('button').find(button => button.text() === '查询统计');
+    await query?.trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[class*="_groups_"]')).not.toBeNull());
+    const column = required(document.querySelector('[class*="_groups_"]'), '左列');
+    expect([...column.children].map(child => [child.tagName, child.textContent?.trim()])).toEqual([
+      ['A', '数据查询'],
+      ['BUTTON', '专项统计']
+    ]);
+    expect(column.querySelector('a')?.getAttribute('href')).toBe('/data-query');
+    expect(document.querySelector('[class*="_links_"]')?.textContent).toContain('城市国土空间监测基本统计');
   });
 
   it('链接项渲染为指向对应页面的链接', async () => {
