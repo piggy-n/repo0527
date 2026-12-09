@@ -192,14 +192,44 @@ async function setup() {
 const FARMLAND = "DLBM IN ('0101','0103')";
 
 describe('能不能查询', () => {
-  it('没有查询对象时提示选资源；选了行政区还没选好时提示', async () => {
+  it('没有查询对象时提示选资源；选了 shp 还没选文件、框选还没画完时提示', async () => {
     const { query } = await setup();
     expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请先选择资源' });
 
     query.layers.toggleYear('bgdc_dltb', 2022);
-    query.scope.choose('region');
-    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请选择市或区县' });
+    query.scope.choose('shp');
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请选择 shp 文件' });
+    query.scope.choose('rectangle');
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请先完成框选' });
     expect(query.results.runs.value).toStrictEqual([]);
+  });
+
+  it('范围默认是行政区的江苏省；选回江苏省、点行政区都回到全省', async () => {
+    const { scope } = (await setup()).query;
+    expect([scope.option.value, scope.summary.value.text, scope.signature.value]).toStrictEqual([
+      'region',
+      '江苏省',
+      'province'
+    ]);
+    scope.setRegion('320100');
+    expect([scope.region.value, scope.summary.value.text]).toStrictEqual(['320100', '南京市']);
+    scope.setRegion('320000');
+    expect([scope.region.value, scope.signature.value]).toStrictEqual([null, 'province']);
+    scope.choose('shp');
+    scope.choose('region');
+    expect([scope.option.value, scope.check()]).toStrictEqual([
+      'region',
+      { ok: true, target: { kind: 'attribute', xzqdm: '320000' } }
+    ]);
+  });
+
+  it('看不到范围这一步时结束正在画的框，画好的保留', async () => {
+    const { query, activeTool } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.choose('rectangle');
+    expect(activeTool.value).toBe(DRAW_TOOL_IDS.rectangle);
+    query.scope.stopDrawing();
+    expect(activeTool.value).toBe('browse');
   });
 
   it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框', async () => {
@@ -291,7 +321,7 @@ describe('结果过时', () => {
     expect(query.stale.value).toBe(true);
   });
 
-  it('重置：范围回到全省、清掉条件，保留查询对象和结果，结果过时', async () => {
+  it('重置：范围回到江苏省、清掉条件，保留查询对象和结果，结果过时', async () => {
     const { query, chooseFarmland, activeTool } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     await chooseFarmland();
@@ -303,7 +333,7 @@ describe('结果过时', () => {
     expect(query.layers.entries.value.map(entry => [entry.key, entry.conditions])).toStrictEqual([
       ['bgdc_dltb_2022', EMPTY_CONDITIONS]
     ]);
-    expect(query.scope.option.value).toBe('province');
+    expect([query.scope.option.value, query.scope.summary.value.text]).toStrictEqual(['region', '江苏省']);
     expect(query.results.runs.value).toHaveLength(1);
     expect(query.stale.value).toBe(true);
     expect(activeTool.value).toBe('browse');

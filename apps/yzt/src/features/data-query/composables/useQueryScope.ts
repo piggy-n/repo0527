@@ -11,14 +11,14 @@ export interface ShpFile {
   readonly file: File;
 }
 
-/** 查询的范围：画的框或多边形、上传的 shp、一个市或区县；后选的替换先选的，没选时是全省 */
+/** 查询的范围：画的框或多边形、上传的 shp、一个市或区县；后选的替换先选的，没选时是行政区的江苏省 */
 export type QueryScope =
   | { readonly kind: 'shape'; readonly shape: DrawnShape }
   | { readonly kind: 'shp'; readonly file: ShpFile }
   | { readonly kind: 'region'; readonly code: string };
 
-/** 查询范围的五个选项 */
-export type ScopeOption = 'province' | 'region' | ShapeKind | 'shp';
+/** 查询范围的四个选项（用户 2026-12-09 去掉全省，行政区默认江苏省） */
+export type ScopeOption = 'region' | ShapeKind | 'shp';
 
 /** 范围落到接口上：全省、行政区查属性接口，画的范围、shp 查空间接口 */
 export type ScopeTarget =
@@ -47,14 +47,17 @@ export interface QueryScopeOwner {
   readonly scope: ComputedRef<QueryScope | null>;
   /** 选中的选项：选了行政区、shp 还没选好时也算 */
   readonly option: ComputedRef<ScopeOption>;
+  /** 选中的市或区县；null 是江苏省 */
   readonly region: Readonly<ShallowRef<string | null>>;
-  /** 点选项：全省清掉范围；行政区、shp 等选好；框选、多边形开始画 */
+  /** 点选项：行政区回到江苏省；shp 等选文件；框选、多边形开始画 */
   readonly choose: (option: ScopeOption) => void;
   /** 选了 shp 文件：画的范围、行政区清掉 */
   readonly chooseFile: (file: File) => void;
-  /** 选了市或区县；null 是还没选 */
+  /** 选了江苏省、市或区县；江苏省的代码和 null 都是全省 */
   readonly setRegion: (code: string | null) => void;
-  /** 重置：结束绘制、回到全省 */
+  /** 结束正在画的范围（界面不显示了，如清空了查询对象、换到智能问数），画好的保留 */
+  readonly stopDrawing: () => void;
+  /** 重置：结束绘制、回到江苏省 */
   readonly reset: () => void;
   /** 范围的身份：同一个范围相同，换了范围不同（判断结果是否过时） */
   readonly signature: ComputedRef<string>;
@@ -64,14 +67,17 @@ export interface QueryScopeOwner {
 
 const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选', polygon: '多边形' };
 
+/** 行政区默认的江苏省 */
+export const PROVINCE_NAME = '江苏省';
+
 export function useQueryScope(
   map: Parameters<typeof useShapeDraw>[0],
   options: QueryScopeOptions = {}
 ): QueryScopeOwner {
   const file = shallowRef<ShpFile | null>(null);
   const region = shallowRef<string | null>(null);
-  // 选了行政区、shp 但还没选好
-  const pending = shallowRef<'region' | 'shp' | null>(null);
+  // 选了 shp 但还没选文件
+  const pending = shallowRef<'shp' | null>(null);
   let nextFileId = 1;
   const changed = () => options.onChange?.();
   const draw = useShapeDraw(map, {
@@ -107,7 +113,7 @@ export function useQueryScope(
     if (current) {
       return current.kind;
     }
-    return pending.value ?? 'province';
+    return pending.value ?? 'region';
   });
 
   const clearAll = () => {
@@ -134,7 +140,7 @@ export function useQueryScope(
   const summary = computed((): ScopeSummary => {
     const current = scope.value;
     if (current === null) {
-      return { option: 'province', text: '全省' };
+      return { option: 'region', text: PROVINCE_NAME };
     }
     if (current.kind === 'shape') {
       return { option: current.shape.kind, text: SHAPE_NAMES[current.shape.kind] };
@@ -160,7 +166,7 @@ export function useQueryScope(
         return;
       }
       const had = clearAll();
-      pending.value = next === 'province' ? null : next;
+      pending.value = next === 'shp' ? 'shp' : null;
       if (had) {
         changed();
       }
@@ -171,14 +177,15 @@ export function useQueryScope(
       changed();
     },
     setRegion: code => {
-      if (code === region.value) {
+      const next = code === PROVINCE_CODE ? null : code;
+      if (next === region.value && scope.value?.kind !== 'shape' && scope.value?.kind !== 'shp') {
         return;
       }
       clearAll();
-      region.value = code;
-      pending.value = code === null ? 'region' : null;
+      region.value = next;
       changed();
     },
+    stopDrawing: () => draw.stop(),
     reset: () => {
       if (clearAll()) {
         changed();
@@ -190,9 +197,6 @@ export function useQueryScope(
       const active = draw.active.value;
       if (active !== null && draw.shape.value === null) {
         return { ok: false, reason: active === 'rectangle' ? '请先完成框选' : '请先完成多边形绘制' };
-      }
-      if (pending.value === 'region') {
-        return { ok: false, reason: '请选择市或区县' };
       }
       if (pending.value === 'shp') {
         return { ok: false, reason: '请选择 shp 文件' };

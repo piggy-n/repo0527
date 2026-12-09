@@ -186,6 +186,13 @@ export const ConditionForm = defineComponent({
         );
       }
       const { fields } = state;
+      if (fields.length === 0) {
+        return (
+          <div class={styles.form}>
+            <div class={styles.empty}>没有可查询的字段</div>
+          </div>
+        );
+      }
       return (
         <div ref={element} class={styles.form} data-condition-form>
           {shownFields(fields, props.conditions).map(renderField)}

@@ -20,6 +20,14 @@ const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
 };
 
 describe('ConditionForm', () => {
+  it('资源没有启用的字段：只显示没有可查询的字段，没有添加条件和条件表达式', () => {
+    const wrapper = mount(ConditionForm, {
+      props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, scope: '江苏省' }
+    });
+    expect(wrapper.text()).toBe('没有可查询的字段');
+    expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
+  });
+
   it('重要字段默认列出、不能移出；加上的字段可以移出', async () => {
     const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MJ'));
     expect(wrapper.findAll('[data-condition-field]').map(item => item.attributes('data-condition-field'))).toStrictEqual([

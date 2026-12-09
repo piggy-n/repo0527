@@ -138,13 +138,6 @@ export const QueryResultPanel = defineComponent({
             {{
               header: () => (
                 <div class={styles.header}>
-                  {run && (
-                    <SvgIcon
-                      class={styles.icon}
-                      name={run.shape === 'point' ? 'geometry-point' : 'geometry-polygon'}
-                      size={16}
-                    />
-                  )}
                   <MxTitle level="panel">{run?.label ?? '查询结果'}</MxTitle>
                   {!loading && !props.result.isError.value && (
                     <span class={styles.count}>{props.result.total.value} 条</span>

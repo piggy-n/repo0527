@@ -82,7 +82,7 @@ export const DataQueryPage = defineComponent({
     const changeCollapsed = (value: boolean) => {
       collapsed.value = value;
       if (value) {
-        query.scope.draw.stop();
+        query.scope.stopDrawing();
       } else {
         sides.activate('left');
       }
@@ -101,8 +101,14 @@ export const DataQueryPage = defineComponent({
     };
 
     const maximized = () => resultView.value === 'maximized' && hasResult();
+    // 结果最大化时面板不显示，不再接着画范围（面板里的范围这一步卸载时也会结束绘制）
+    watch(maximized, value => {
+      if (value) {
+        query.scope.stopDrawing();
+      }
+    });
 
-    // 都在右上角：底图卡在地图控制的左边，顶部对齐
+    // 都在右上角：底图卡在地图控制的正上方
     const renderTools = () => (
       <div key="tools" class={styles.tools}>
         <div class={styles.basemap}>

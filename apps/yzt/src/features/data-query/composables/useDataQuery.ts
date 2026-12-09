@@ -17,7 +17,7 @@ import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
 import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
-import { type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
+import { PROVINCE_NAME, type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
 
 /** 面板的两个页签 */
 export type QueryMode = 'query' | 'ai';
@@ -209,7 +209,7 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
         conditions: condition ? `${condition.field} IN (${condition.values.map(quoteValue).join(',')})` : ''
       },
       summary: {
-        scope: { option: 'region', text: region ? regionPath(region) : '全省' },
+        scope: { option: 'region', text: region ? regionPath(region) : PROVINCE_NAME },
         match: 'AND',
         chips: condition ? [{ field: condition.field, label: condition.label, text: condition.values.join('、') }] : []
       }

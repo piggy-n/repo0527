@@ -197,7 +197,10 @@
   margin-left: auto;
 }
 
+// 没有内容的步骤只有标题一行，去掉下边距，标题在这一行里上下居中
 .stepDisabled {
+  padding-bottom: 0;
+
   .stepNo {
     background-color: var(--color-neutral-bg);
     color: var(--color-text-placeholder);

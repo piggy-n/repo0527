@@ -123,6 +123,14 @@ export const DataQueryPanel = defineComponent({
       const entry = currentEntry.value;
       const { query } = props;
       const many = query.layers.entries.value.length > 1;
+      const state = entry ? query.fieldsOf(entry.key) : null;
+      // 有字段才有"清除"；没填、没加条件时不能点
+      const fields = state?.status === 'ready' ? state.fields : [];
+      const dirty =
+        entry !== null &&
+        (entry.conditions.added.length > 0 ||
+          entry.conditions.match === 'OR' ||
+          activeFields(fields, entry.conditions).length > 0);
       return (
         <section class={[styles.step, !entry && styles.stepDisabled]} data-query-step="conditions">
           {renderStepHead(3, '属性条件', [
@@ -131,11 +139,12 @@ export const DataQueryPanel = defineComponent({
                 {query.resourceOf(entry.code)?.name ?? entry.code} {entry.year}
               </span>
             ),
-            entry && (
+            entry && fields.length > 0 && (
               <ElButton
                 class={styles.stepAction}
                 link
                 type="primary"
+                disabled={!dirty}
                 onClick={() => query.layers.setConditions(entry.key, EMPTY_CONDITIONS)}
               >
                 清除
@@ -145,7 +154,7 @@ export const DataQueryPanel = defineComponent({
           {entry && (
             <ConditionForm
               key={entry.key}
-              state={query.fieldsOf(entry.key)}
+              state={state ?? { status: 'loading' }}
               conditions={entry.conditions}
               scope={query.scope.summary.value.text}
               focus={query.focus.value}

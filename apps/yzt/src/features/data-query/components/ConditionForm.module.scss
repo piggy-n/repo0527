@@ -178,6 +178,18 @@
   font-size: var(--font-size-xs);
 }
 
+// 资源没有启用的字段：浅灰底的一块，同"选择资源"的大按钮一样高
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-neutral-bg-light);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
 // 条件表达式
 .expression {
   display: flex;
