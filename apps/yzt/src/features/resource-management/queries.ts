@@ -375,7 +375,7 @@ interface ImportSubmission {
   onProgress: (value: TransferProgress) => void;
 }
 
-/** 导入 Excel；请求不带图层 ID，影响哪些图层不知道，成功后刷新本模块全部列表、详情、查询配置和年份 */
+/** 导入属性规范 Excel；传入 layerId 后仅针对当前图层导入，成功后刷新当前图层的查询配置和详情 */
 export function useResourceImportMutation() {
   const queryClient = useQueryClient();
   const sessionGuard = useSessionGuard();
@@ -384,13 +384,11 @@ export function useResourceImportMutation() {
       sessionGuard.assertCurrent(token);
       return importResourceExcel(input, onProgress);
     },
-    onSuccess: async (_data, { token }) => {
+    onSuccess: async (_data, { input, token }) => {
       if (sessionGuard.isCurrent(token)) {
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.pages() }),
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.details() }),
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.configs() }),
-          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.years() })
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.config(input.layerId) }),
+          queryClient.invalidateQueries({ queryKey: resourceManagementKeys.detail(input.layerId) })
         ]);
       }
     }

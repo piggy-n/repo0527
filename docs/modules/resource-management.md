@@ -57,7 +57,7 @@
 | POST | `/resource-management/menu/delete` | query `{ id }`，无业务 body | 只删这一个节点，有下级时下级成了看不见的孤儿（名称仍占着）；成功后刷新目录及选择状态 |
 | GET | `/resource-management/select/tree` | query `{ id }`：目标资源节点的 ID，必填 | 调入资源的可选树：去掉了目标（目标有下级时连同下级），目录有 `children`；资源是图层，`{ code, name, resource, geoType, yearList }`，没有 children，2026-12-08 起新增顶层「未分类」（`id/code: "unknown"`），其下资源的 `resource` 为 `null` |
 | POST | `/resource-management/select/resource` | 表单正文 `id`（目标资源节点的 ID）、`codes`（资源的 code，英文逗号连接） | 调入资源；后端按请求参数读取（空正文报"请求参数缺失:id"）；真实提交未验证 |
-| POST | `/resource-management/layer/create-attribute-by-excel` | multipart：`file`，有年份时附加字符串 `year`；**没有 id、resourceName 或 layerCode** | 返回 data 的格式、导入影响范围待确认；成功后刷新相关查询 |
+| POST | `/resource-management/layer/create-attribute-by-excel` | form-data：`file`、有年份时字符串 `year`、必传 `layerId`（预留可选 `datasetCode` 供后续全量导入，当前暂不发送） | 返回 `data: null`；传入 `layerId` 仅针对当前图层导入，成功后刷新当前图层的查询配置与详情（2026-12-08 更新） |
 
 未被当前页面调用的 `PUT /resource-management/layer/edit-attribute`：JSON 属性数组，仅列作核对结果，不纳入第一轮实现。
 
@@ -94,7 +94,7 @@
 
 | 事项 | 需要确认的具体问题 | 是否阻塞 |
 |---|---|---|
-| Excel 作用范围 | 只带 file/year 时按什么字段匹配图层和属性？影响整个年份还是文件内匹配项？覆盖还是追加？部分成功如何表达？ | 用户允许先按旧流程实现；真实导入前仍需确认影响范围，不添加图层 ID |
+| Excel 作用范围 | 2026-12-08 已改为必传 `layerId` 仅针对当前图层导入，返回 `data: null`；覆盖/追加语义与部分失败表现待真实联调核对 | 已按新接口补充 `layerId`，真实后端导入待联调 |
 | Excel 输入与结果 | 已收到 5.xlsx 样本；其余模板契约、大小上限、year 必填性、耗时、结果与错误行仍无资料 | 按旧版接受 .xlsx/.xls，暂按成功业务码处理；不加解析库、大小上限或导入数量 |
 | 属性保存 | attrId=null 时后端是否按 id + property/year/code 更新或创建？名称清空传 null 是否保持旧语义？未展示字段非空时的类型 | 不擅自丢字段或禁用这些资源；写接口契约需联调确认；2026-12-02 查询配置的改名用它整表提交，上线前要在真实后端改一次名确认（docs/backlog.md） |
 | 目录维护 | 重命名是否同步资源名称？调整所属目录的接口 | 2026-11-29 实测：名称全局唯一，删除不级联（留孤儿）；前端不让删有下级的目录节点和有资源的资源节点。2026-11-30 后端只支持调整资源的归属目录（`select/tree`、`select/resource`），不支持移动目录，见文末"调入资源" |
@@ -667,3 +667,11 @@ pnpm test:smoke
 - 组件样例页的 `skipCounts` 改名 `sample`：不读条数，也不读资源列表
 - 验证：资源目录面板的单元测试改成经设置操作（11 个，含弹窗互斥、删除成功不回设置、顶层新增下级不查条数）；`useDirectoryResources` 5 个（防抖、提交中再改、失败回退、改名、换会话），`resource-order` 纯函数，接口的 null；7 处故意改坏都以断言失败捕获。冒烟改成从设置打开各操作，新增资源排序、拖动、改名和 390×844、1440×600 下弹窗在窗口内的用例
 - 第二轮（用户 2026-12-07）："根节点"指最末级的资源节点：节点名称前都不放图标（`TreeRow` 不传 `icon`），有资源的末级节点也能新增下级（`useDirectoryEditor.open` 只在删除时查条数；新增后它成了目录节点，原来的资源在树里看不到，要先调走）。设置里"新增下级"用 primary 按钮；资源数量是灰底胶囊（同树行尾的项数），紧跟"资源"标题，工具栏靠右；置灰原因的提示用 `MAP_TOOLTIP_PROPS`（不淡入、移出立即关闭）；弹窗不再垂直居中，固定在 `top="10vh"`，换节点时卡片不跳（没有资源的目录节点不放空的资源列表，避免误解成可以放资源）
+
+## 查询配置导入补充图层 ID（2026-12-08）
+
+`POST /resource-management/layer/create-attribute-by-excel` 按新接口契约补充必传的 `layerId`（当前资源图层 ID），传入后仅针对当前图层导入；接口另预留可选的 `datasetCode` 供以后全量导入使用，查询配置单图层导入暂不发送。返回为 `{ success: true, code: 200, data: null, msg: "请求成功" }`。
+
+- `importResourceExcel` 的 `ResourceExcelImport` 新增必传 `layerId: string` 和可选 `datasetCode?: string`，`FormData` 发送 `file`、有年份时的字符串 `year`、有值时的 `datasetCode` 以及 `layerId`
+- `useResourceImport` 上传时传入当前资源的 `layerId: current.id`
+- `useResourceImportMutation` 成功后只失效当前图层的 `config(input.layerId)` 和 `detail(input.layerId)`，不再刷新本模块全部列表、年份及其他图层的缓存

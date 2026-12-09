@@ -1,13 +1,13 @@
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { http } from '@/shared/http/client';
 import { configureHttp } from '@/shared/http/configure';
 import { ApiError } from '@/shared/http/errors';
 import {
   bindResourceFieldDictionary, changeResourceDirectory, fetchDirectoryResources, fetchResourceConfig, fetchResourceCount, fetchResourceDetail,
-  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, setResourceFieldImportant, setResourceFieldStatus,
-  setResourceStatus,
-  updateResourceFieldName
+  fetchResourceDirectory, fetchResourcePage, fetchResourceYears, fetchTransferTree, importResourceExcel, setResourceFieldImportant,
+  setResourceFieldStatus, setResourceStatus, updateResourceFieldName
 } from './api';
 import {
   resourceConfigResponse, resourceDetailResponse, resourceDirectoryResponse, resourcePageResponse, resourceYearsResponse
@@ -17,6 +17,7 @@ const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => {
   server.resetHandlers();
+  vi.restoreAllMocks();
   configureHttp({});
 });
 afterAll(() => server.close());
@@ -195,6 +196,65 @@ describe('资源查询配置接口', () => {
       { multipart: true, attrId: 'attr-1', name: '标识码' },
       { multipart: true, attrId: 'attr-1', name: '' },
       { multipart: true, attrId: 'attr-bad', name: '失败' }
+    ]);
+    expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('POST /layer/create-attribute-by-excel 用 form-data 发送 file、可选 year、必传 layerId 和预留 datasetCode', async () => {
+    // 检查交给公共层的 FormData；jsdom 与 Node 的 File 不兼容，原生 multipart 由生产冒烟覆盖
+    const post = vi.spyOn(http, 'post');
+    const onError = vi.fn<() => void>();
+    configureHttp({ onError });
+    server.use(
+      mock.post('/backend/resource-management/layer/create-attribute-by-excel', async ({ request }) => {
+        const body = await request.text();
+        if (body.includes('name="layerId"\r\n\r\nlayer-bad')) {
+          return HttpResponse.json({ success: false, code: 500, data: null, msg: '模板不符合要求' });
+        }
+        return HttpResponse.json({ success: true, code: 200, data: null, msg: '请求成功' });
+      })
+    );
+
+    const sample = new File(['测试内容'], '属性规范.xlsx');
+    await expect(importResourceExcel({ file: sample, year: 2022, layerId: 'layer-1' })).resolves.toBeUndefined();
+    await expect(importResourceExcel({ file: sample, year: null, layerId: 'layer-2' })).resolves.toBeUndefined();
+    await expect(
+      importResourceExcel({ file: sample, year: 2022, datasetCode: 'BGDC', layerId: 'layer-3' })
+    ).resolves.toBeUndefined();
+    await expect(importResourceExcel({ file: sample, year: 2022, layerId: 'layer-bad' })).rejects.toMatchObject({
+      kind: 'business',
+      message: '模板不符合要求'
+    });
+
+    const forms = post.mock.calls.map(call => {
+      const body = call[1];
+      expect(body).toBeInstanceOf(FormData);
+      return Array.from(body as FormData, ([name, value]) => ({
+        name,
+        value: typeof value === 'string' ? value : value.name
+      }));
+    });
+    expect(forms).toEqual([
+      [
+        { name: 'file', value: '属性规范.xlsx' },
+        { name: 'year', value: '2022' },
+        { name: 'layerId', value: 'layer-1' }
+      ],
+      [
+        { name: 'file', value: '属性规范.xlsx' },
+        { name: 'layerId', value: 'layer-2' }
+      ],
+      [
+        { name: 'file', value: '属性规范.xlsx' },
+        { name: 'year', value: '2022' },
+        { name: 'datasetCode', value: 'BGDC' },
+        { name: 'layerId', value: 'layer-3' }
+      ],
+      [
+        { name: 'file', value: '属性规范.xlsx' },
+        { name: 'year', value: '2022' },
+        { name: 'layerId', value: 'layer-bad' }
+      ]
     ]);
     expect(onError).not.toHaveBeenCalled();
   });

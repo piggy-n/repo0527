@@ -47,7 +47,7 @@ describe('资源写入的会话边界', () => {
           fieldStatus: () => fieldStatus.mutateAsync({ layerId: 'layer-1', attrId: 'attr-1', enabled: false, token }),
           import: () =>
             importer.mutateAsync({
-              input: { file: new File(['test'], 'test.xlsx'), year: 2026 },
+              input: { file: new File(['test'], 'test.xlsx'), year: 2026, layerId: 'layer-1' },
               token,
               onProgress: () => undefined
             })
