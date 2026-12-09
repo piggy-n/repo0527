@@ -52,7 +52,6 @@ import {
   planBox,
   planIdentify,
   type QueryArea,
-  queryCapabilityOf,
   serverCandidates
 } from '../feature-query';
 import { type LabelEmphasis, type LabelTarget, selectionLabelsGroup } from '../labels';
@@ -165,11 +164,10 @@ export type FeaturePickState =
 
 /** 详情的加载状态；数据由查询缓存持有 */
 export type FeatureDetailStatus =
-  /** 资源不能查详情：属性用候选的，没有完整几何 */
-  | { readonly kind: 'unsupported' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'ready'; readonly detail: FeatureDetail }
-  | { readonly kind: 'failed'; readonly error: unknown };
+  /** 接口查不到（报错、没有这条、几何不是一条）：属性用候选的，没有完整几何，不报错（用户 2026-12-08） */
+  | { readonly kind: 'fallback' };
 
 /** 选择的拥有者（ADR 0047、0049）：页面登记点选工具、绑定 selection 分组，详情面板和框选的浮层通过 props 拿到它 */
 export interface FeaturePick {
@@ -196,7 +194,7 @@ export interface FeaturePick {
   readonly back: () => void;
   /** 加载下一页候选；没有更多、正在加载时什么也不做 */
   readonly loadMore: () => void;
-  /** 识别失败时从失败的资源继续，详情失败时重新查询；其他时候什么也不做 */
+  /** 识别失败时从失败的资源继续；其他时候什么也不做 */
   readonly retry: () => void;
   /** 定位到选中的要素并闪烁；还没有完整几何时什么也不做 */
   readonly locate: () => void;
@@ -373,7 +371,7 @@ export function useFeaturePick(
   });
   const detailKey = computed((): FeatureKey | null => {
     const candidate = selected.value;
-    if (!candidate || !queryCapabilityOf(candidate.target.resource.code).detail) {
+    if (!candidate) {
       return null;
     }
     return { layerCode: candidate.target.layerCode, guid: candidate.guid };
@@ -381,18 +379,15 @@ export function useFeaturePick(
   const query = useFeatureDetailQuery(detailKey);
   const detail = computed((): FeatureDetailStatus | null => {
     const key = detailKey.value;
-    if (!selected.value) {
-      return null;
-    }
     if (!key) {
-      return { kind: 'unsupported' };
+      return null;
     }
     // 换了要素后查询要到下一轮调度才换过来，期间的结果属于上一个要素
     const entry = query.data.value;
     if (entry?.feature.layerCode === key.layerCode && entry.feature.guid === key.guid) {
       return { kind: 'ready', detail: entry.detail };
     }
-    return query.isError.value ? { kind: 'failed', error: query.error.value } : { kind: 'loading' };
+    return query.isError.value ? { kind: 'fallback' } : { kind: 'loading' };
   });
 
   // 选中要素的高亮数据：完整几何加点选时的属性（点按属性取形状，ADR 0159），只随详情和选中的候选换新对象，
@@ -433,10 +428,10 @@ export function useFeaturePick(
     flash();
   };
 
-  // 从候选选中、后端识别选中的要素，详情到了以后定位并闪烁；不能查详情的放弃，失败的等重试
+  // 从候选选中、后端识别选中的要素，详情到了以后定位并闪烁；查不到详情的放弃
   watch(detail, status => {
     const operation = pendingLocate;
-    if (!operation || status?.kind === 'loading' || status?.kind === 'failed') {
+    if (!operation || status?.kind === 'loading') {
       return;
     }
     pendingLocate = null;
@@ -692,10 +687,6 @@ export function useFeaturePick(
       const signal = identifications.next();
       setState(IDENTIFYING);
       void run(remaining.tasks, remaining.how, signal);
-      return;
-    }
-    if (detail.value?.kind === 'failed') {
-      void query.refetch();
     }
   };
 

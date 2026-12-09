@@ -32,12 +32,10 @@ import { type PointMarkOf, resourceStyle, tilesetOf } from './style-registry';
 
 // 点选与详情的纯函数（ADR 0047 第 1～3 节、ADR 0048）：识别的顺序、方式和候选，详情的标题和字段行
 
-/** 后端查询的两种能力，各自判断（ADR 0048 第 1 节） */
+/** 资源的后端查询能力（ADR 0048 第 1 节）；按 guid 查详情不分资源，都先查接口，查不到时用地图上的属性（用户 2026-12-08） */
 export interface QueryCapability {
   /** 后端范围识别：分页结果带 guid */
   readonly identify: boolean;
-  /** 按 guid 查属性和完整几何 */
-  readonly detail: boolean;
 }
 
 // 分页结果带 guid 的数据集，逐个实测登记（2026-10-14，年份见 docs/archive/migration.md）；没有登记的不做后端范围识别
@@ -49,12 +47,8 @@ const IDENTIFIABLE: ReadonlySet<string> = new Set([
   'csxhjctb_lvll'
 ]);
 
-// 按 guid 查详情按前缀；180 的 spec_* 七个资源 2026-12-08 实测 attr/byId、scope/geojson 都能查；
-// 其他数据集（szy_、lcsh_、gtkjgh_）的查询接口返回"系统异常"
-const DETAIL_PREFIXES: readonly string[] = ['bgdc_', 'csxhjctb_', 'spec_'];
-
 export function queryCapabilityOf(code: string): QueryCapability {
-  return { identify: IDENTIFIABLE.has(code), detail: DETAIL_PREFIXES.some(prefix => code.startsWith(prefix)) };
+  return { identify: IDENTIFIABLE.has(code) };
 }
 
 /** 渲染要素的查询容差（屏幕像素）：面只取包含点击位置的，线、点同旧项目 */
@@ -894,7 +888,7 @@ export function featureAlert(
 export interface FeatureRowsOptions {
   /** 挂接的汇总（related.ts 的 relatedRows），紧跟在登记的 after 字段后面 */
   readonly related?: readonly FeatureRow[];
-  /** 详情接口给的字段配置（顺序同属性）；没有时（不能查详情的资源用地图上的属性）不按重要字段筛，叫法不用后端的 */
+  /** 详情接口给的字段配置（顺序同属性）；没有时（查不到详情、用地图上的属性）不按重要字段筛，叫法不用后端的 */
   readonly fields?: readonly FeatureField[] | null;
   /** 显示全部：同时有重要和不重要的字段时列出全部字段，连登记为隐藏的；否则不起作用 */
   readonly all?: boolean;
