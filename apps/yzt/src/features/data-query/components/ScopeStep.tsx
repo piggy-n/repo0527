@@ -133,7 +133,6 @@ export const ScopeStep = defineComponent({
                 class={[styles.segmentItem, on && styles.segmentOn]}
                 onClick={() => choose(item.id)}
               >
-                <SvgIcon name={SCOPE_ICONS[item.id]} size={14} />
                 {item.label}
               </button>
             );

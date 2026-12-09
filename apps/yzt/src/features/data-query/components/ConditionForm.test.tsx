@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { AttributeField } from '../api';
 import { EMPTY_CONDITIONS, type ObjectConditions, withField, withValue } from '../conditions';
 import { ConditionForm } from './ConditionForm';
@@ -19,7 +20,13 @@ const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
   return events.at(-1)?.[0];
 };
 
+const panel = () => required(document.querySelector('[data-condition-add]'), '添加条件的浮层');
+
 describe('ConditionForm', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
   it('资源没有启用的字段：只显示没有可查询的字段，没有添加条件和条件表达式', () => {
     const wrapper = mount(ConditionForm, {
       props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, scope: '江苏省' }
@@ -58,6 +65,35 @@ describe('ConditionForm', () => {
     const add = wrapper.findAll('button').find(button => button.text() === '+ 再加一项');
     await add?.trigger('click');
     expect(lastUpdate(wrapper)).toMatchObject({ values: { MC: { items: { length: 3 } } } });
+  });
+
+  it('没有填值的条件时不显示条件表达式', () => {
+    const wrapper = mountForm(EMPTY_CONDITIONS);
+    expect(wrapper.find('[data-condition-field="MC"]').exists()).toBe(true);
+    expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
+  });
+
+  it('添加条件：就地展开，列出可加的字段和控件类型，能按名称搜索，点了加上', async () => {
+    const wrapper = mount(ConditionForm, {
+      props: { state: { status: 'ready', fields: FIELDS }, conditions: EMPTY_CONDITIONS, scope: '江苏省' },
+      attachTo: document.body
+    });
+    const trigger = wrapper.findAll('button').find(button => button.text() === '+ 添加条件');
+    await trigger?.trigger('click');
+    await vi.waitFor(() => expect(panel().querySelectorAll('[role="option"]')).toHaveLength(1));
+    expect(panel().querySelector('[role="option"]')?.textContent).toBe('面积面积');
+
+    const search = required(panel().querySelector('input'), '搜索框');
+    search.value = '名称';
+    search.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(panel().textContent).toContain('没有匹配的字段'));
+    search.value = '面';
+    search.dispatchEvent(new Event('input'));
+    await vi.waitFor(() => expect(panel().querySelectorAll('[role="option"]')).toHaveLength(1));
+    required(panel().querySelector<HTMLElement>('[role="option"]'), '面积').click();
+    expect(lastUpdate(wrapper)).toStrictEqual(withField(EMPTY_CONDITIONS, 'MJ'));
+    // 加上以后收起，回到"添加条件"按钮
+    await vi.waitFor(() => expect(document.querySelector('[data-condition-add]')).toBeNull());
   });
 
   it('条件表达式写出范围和条件；两个以上字段有值时才能选全部 / 任一满足', async () => {

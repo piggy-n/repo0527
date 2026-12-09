@@ -248,16 +248,16 @@
   box-sizing: border-box;
   width: 100%;
   height: 32px;
-  border: 1px dashed var(--color-border);
+  border: 1px dashed var(--color-primary-border-hover);
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--color-text-secondary);
+  color: var(--color-primary);
   font: inherit;
   cursor: pointer;
 
   &:hover {
     border-color: var(--color-primary);
-    color: var(--color-primary);
+    background-color: var(--color-primary-bg-light);
   }
 }
 
@@ -433,13 +433,12 @@
   background-color: var(--color-neutral-bg);
 }
 
-// 带图标后五项放不下等宽：按内容分宽度
+// 只有文字，各项等宽
 .segmentItem {
   display: inline-flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   min-width: 0;
   height: 28px;
   padding: 0 4px;

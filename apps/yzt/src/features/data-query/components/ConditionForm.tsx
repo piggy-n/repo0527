@@ -1,4 +1,4 @@
-import { ElButton, ElDropdown, ElDropdownItem, ElDropdownMenu } from 'element-plus';
+import { ElButton, ElInput } from 'element-plus';
 import { defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { AttributeField } from '../api';
@@ -28,6 +28,14 @@ const MATCHES: readonly { readonly id: Join; readonly label: string }[] = [
 
 // 闪一下的时长，同原型
 const FLASH_MS = 1400;
+
+// 添加条件的浮层里每个字段右边的控件类型
+const CONTROL_NAMES: Readonly<Record<AttributeField['control'], string>> = {
+  SELECT: '下拉',
+  INPUT: '文本',
+  AREA: '面积',
+  DATE: '日期'
+};
 
 /** ③ 属性条件：重要字段默认列出、不能移出，其余启用的字段经"添加条件"加上；最下面是条件表达式 */
 export const ConditionForm = defineComponent({
@@ -98,42 +106,80 @@ export const ConditionForm = defineComponent({
       );
     };
 
+    // 添加条件在按钮的位置就地展开，不用浮层：面板里滚动时浮层会翻上去盖住上面的条件
+    const addOpen = ref(false);
+    const keyword = ref('');
+    const addPanel = ref<HTMLElement>();
+    const addInput = ref<InstanceType<typeof ElInput>>();
+    const openAdd = async () => {
+      keyword.value = '';
+      addOpen.value = true;
+      await nextTick();
+      addPanel.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      addInput.value?.focus();
+    };
+    const add = (code: string) => {
+      addOpen.value = false;
+      emit('update', withField(props.conditions, code));
+      void flash(code);
+    };
+
     const renderAdd = (fields: readonly AttributeField[]) => {
       const addable = addableFields(fields, props.conditions);
       if (addable.length === 0) {
         return null;
       }
+      if (!addOpen.value) {
+        return (
+          <button type="button" class={panelStyles.dashed} onClick={() => void openAdd()}>
+            + 添加条件
+          </button>
+        );
+      }
+      const word = keyword.value.trim();
+      const matched = word === '' ? addable : addable.filter(field => field.name.includes(word));
       return (
-        <ElDropdown
-          trigger="click"
-          placement="bottom-start"
-          onCommand={(code: string) => {
-            emit('update', withField(props.conditions, code));
-            void flash(code);
-          }}
-        >
-          {{
-            default: () => (
-              <button type="button" class={panelStyles.dashed}>
-                + 添加条件
-              </button>
-            ),
-            dropdown: () => (
-              <ElDropdownMenu>
-                {addable.map(field => (
-                  <ElDropdownItem key={field.code} command={field.code}>
-                    {field.name}
-                  </ElDropdownItem>
-                ))}
-              </ElDropdownMenu>
-            )
-          }}
-        </ElDropdown>
+        <div ref={addPanel} class={styles.addPanel} data-condition-add>
+          <div class={styles.addHead}>
+            <ElInput
+              ref={addInput}
+              modelValue={keyword.value}
+              size="small"
+              clearable
+              placeholder="搜索字段"
+              aria-label="搜索字段"
+              onUpdate:modelValue={(value: string) => (keyword.value = value)}
+              onKeydown={(event: Event | KeyboardEvent) => {
+                if (event instanceof KeyboardEvent && event.key === 'Escape') {
+                  addOpen.value = false;
+                }
+              }}
+            />
+            <ElButton link type="primary" onClick={() => (addOpen.value = false)}>
+              取消
+            </ElButton>
+          </div>
+          <ul class={styles.addList} role="listbox" aria-label="可添加的字段">
+            {matched.map(field => (
+              <li key={field.code}>
+                <button type="button" role="option" class={styles.addItem} onClick={() => add(field.code)}>
+                  <span class={styles.addName}>{field.name}</span>
+                  <span class={styles.addType}>{CONTROL_NAMES[field.control]}</span>
+                </button>
+              </li>
+            ))}
+            {matched.length === 0 && <li class={styles.addEmpty}>没有匹配的字段</li>}
+          </ul>
+        </div>
       );
     };
 
+    // 有填了值的条件才显示表达式；范围在 ② 里已经看得到
     const renderExpression = (fields: readonly AttributeField[]) => {
       const active = activeFields(fields, props.conditions);
+      if (active.length === 0) {
+        return null;
+      }
       return (
         <div class={styles.expression} data-condition-expression>
           <div class={styles.expressionHead}>
@@ -158,12 +204,14 @@ export const ConditionForm = defineComponent({
               </div>
             )}
           </div>
-          {expressionLines(props.scope, fields, props.conditions).map((line, index) => (
-            <div key={index} class={[styles.line, line.indent && styles.indent, line.bracket && styles.bracket]}>
-              <span class={styles.lineJoin}>{line.join}</span>
-              <span class={styles.lineText}>{line.text}</span>
-            </div>
-          ))}
+          <div class={styles.expressionBody}>
+            {expressionLines(props.scope, fields, props.conditions).map((line, index) => (
+              <div key={index} class={[styles.line, line.indent && styles.indent, line.bracket && styles.bracket]}>
+                <span class={styles.lineJoin}>{line.join}</span>
+                <span class={styles.lineText}>{line.text}</span>
+              </div>
+            ))}
+          </div>
         </div>
       );
     };
