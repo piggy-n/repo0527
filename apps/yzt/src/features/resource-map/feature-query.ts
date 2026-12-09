@@ -49,8 +49,9 @@ const IDENTIFIABLE: ReadonlySet<string> = new Set([
   'csxhjctb_lvll'
 ]);
 
-// 按 guid 查详情按前缀；其他数据集（szy_、lcsh_、gtkjgh_）的查询接口返回"系统异常"
-const DETAIL_PREFIXES: readonly string[] = ['bgdc_', 'csxhjctb_'];
+// 按 guid 查详情按前缀；180 的 spec_* 七个资源 2026-12-08 实测 attr/byId、scope/geojson 都能查；
+// 其他数据集（szy_、lcsh_、gtkjgh_）的查询接口返回"系统异常"
+const DETAIL_PREFIXES: readonly string[] = ['bgdc_', 'csxhjctb_', 'spec_'];
 
 export function queryCapabilityOf(code: string): QueryCapability {
   return { identify: IDENTIFIABLE.has(code), detail: DETAIL_PREFIXES.some(prefix => code.startsWith(prefix)) };

@@ -61,7 +61,7 @@ const PROBED: Readonly<Record<string, readonly string[]>> = {
   spec_cyp_sqsy: [...DISTRICT_INDUSTRY_PROPERTIES, 'name_center'],
   spec_cyp_wxxw: DISTRICT_INDUSTRY_PROPERTIES,
   spec_jza_sq: [...BUILDING_PROPERTIES, 'bz'],
-  spec_jza_wx: [...BUILDING_PROPERTIES, 'csc'],
+  spec_jza_wx: [...BUILDING_PROPERTIES, 'csc', 'cya_guid'],
   spec_sel_sq: [
     'fddbr_fzr',
     'sflrwjzw',

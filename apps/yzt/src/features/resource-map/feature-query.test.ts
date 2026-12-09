@@ -142,7 +142,7 @@ describe('queryCapabilityOf', () => {
       expect(queryCapabilityOf(code)).toStrictEqual({ identify: true, detail: true });
     }
     // 没有登记的不做后端范围识别，前缀相同、名字更长的也不算
-    for (const code of ['bgdc_cjdcqjx', 'bgdc_xzq', 'bgdc_dltbx', 'csxhjctb_lctl', 'csxhjctb_gyssp']) {
+    for (const code of ['bgdc_cjdcqjx', 'bgdc_xzq', 'bgdc_dltbx', 'csxhjctb_lctl', 'csxhjctb_gyssp', 'spec_jza_wx']) {
       expect(queryCapabilityOf(code)).toStrictEqual({ identify: false, detail: true });
     }
     for (const code of ['szy_kt', 'lcsh_lcshfbtb', 'gtkjgh_czkfbj', 'xbgdc_dltb']) {
