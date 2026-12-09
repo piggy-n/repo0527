@@ -27,13 +27,13 @@ import { errorMessage, PanelNotice, PanelState } from './PanelNotice';
 // 候选列表每行的高度（像素），和样式里的一致；框选可能有几千行，只渲染看得见的（ADR 0049 第 4 节）
 const CANDIDATE_HEIGHT = 34;
 
-// 不能查详情的资源（ADR 0047）：说明不常显，放进说明行后面图标的提示，悬停或键盘聚焦时显示，读屏名称是同一句
-const UNSUPPORTED_TIP = '这个资源暂不支持查询完整信息，下面是地图上的属性';
+// 接口查不到详情、用地图上的属性时：说明不常显，放进说明行后面图标的提示，悬停或键盘聚焦时显示，读屏名称是同一句
+const FALLBACK_TIP = '没有查到完整信息，下面是地图上的属性';
 const HINT_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
 
-const renderUnsupportedHint = () => (
-  <ElTooltip {...MAP_TOOLTIP_PROPS} content={UNSUPPORTED_TIP} placement="top" trigger={HINT_TRIGGERS}>
-    <span class={styles.metaHint} tabindex={0} role="img" aria-label={UNSUPPORTED_TIP} data-detail-hint>
+const renderFallbackHint = () => (
+  <ElTooltip {...MAP_TOOLTIP_PROPS} content={FALLBACK_TIP} placement="top" trigger={HINT_TRIGGERS}>
+    <span class={styles.metaHint} tabindex={0} role="img" aria-label={FALLBACK_TIP} data-detail-hint>
       <SvgIcon name="status-info" size={14} />
     </span>
   </ElTooltip>
@@ -147,7 +147,7 @@ export const FeatureDetailPanel = defineComponent({
     const showAll = ref(false);
 
     // 挂接的汇总插在登记的字段后面；失败时值写"-"，字段下面一条出错的提示，可以重试。
-    // fields 是详情接口给的字段配置，不能查详情的资源没有
+    // fields 是详情接口给的字段配置，查不到详情时没有
     const renderRows = (code: string, properties: Readonly<FeatureRecord>, fields: readonly FeatureField[] | null) => {
       const spec = props.specOf(code);
       const status = props.related?.status.value ?? null;
@@ -245,17 +245,8 @@ export const FeatureDetailPanel = defineComponent({
       switch (status?.kind) {
         case 'ready':
           return renderRows(code, status.detail.properties, status.detail.fields);
-        case 'unsupported':
+        case 'fallback':
           return renderRows(code, candidate.properties, null);
-        case 'failed':
-          return (
-            <PanelNotice
-              tone="error"
-              text={`详情加载失败：${errorMessage(status.error)}`}
-              action="重试"
-              onAction={props.pick.retry}
-            />
-          );
         case 'loading':
         case undefined:
           break;
@@ -281,9 +272,9 @@ export const FeatureDetailPanel = defineComponent({
           </button>
         );
       }
-      const unsupported = status?.kind === 'unsupported';
-      // 不能查详情的资源没有完整几何，不能定位
-      if (!unsupported) {
+      const fallback = status?.kind === 'fallback';
+      // 查不到详情时没有完整几何，不能定位
+      if (!fallback) {
         actions.push(
           <button
             type="button"
@@ -299,7 +290,7 @@ export const FeatureDetailPanel = defineComponent({
       }
       return (
         <>
-          {renderTitle(title, `${resource.name} · ${year}`, actions, unsupported ? renderUnsupportedHint() : undefined)}
+          {renderTitle(title, `${resource.name} · ${year}`, actions, fallback ? renderFallbackHint() : undefined)}
           {alert !== null && <PanelNotice key="alert" tone="warning" text={alert} />}
           <Fragment key="body">{renderDetailBody(candidate)}</Fragment>
         </>

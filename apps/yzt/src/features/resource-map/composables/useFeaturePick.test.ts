@@ -669,7 +669,8 @@ describe('useFeaturePick：候选与详情', () => {
     expect(listIdOf(owner)).not.toBe(listId);
   });
 
-  it('不能查详情的资源：属性用候选的，不查询、不高亮、不定位', () => {
+  it('每个资源都先查接口；接口报错时属性用候选的，不高亮、不定位，重试不再查', async () => {
+    const requests = mockDetail(() => true);
     const { owner, send, fitBounds } = setup(15);
     send(click(), [rendered(SZY, 1), rendered(SZY, 2)]);
     const [first] = candidatesOf(owner);
@@ -678,25 +679,34 @@ describe('useFeaturePick：候选与详情', () => {
     }
 
     owner.choose(first);
+    expect(owner.detail.value).toStrictEqual({ kind: 'loading' });
+    await vi.waitFor(() => expect(owner.detail.value).toStrictEqual({ kind: 'fallback' }));
     owner.locate();
+    owner.retry();
 
-    expect(owner.detail.value).toStrictEqual({ kind: 'unsupported' });
+    expect(requests).toStrictEqual([guid(1)]);
     expect(highlighted(owner)).toBe(false);
     expect(fitBounds).not.toHaveBeenCalled();
   });
 
-  it('详情失败时重试重新查询；定位到要素时定位并闪烁', async () => {
-    let failing = true;
-    const requests = mockDetail(() => failing);
+  it('接口查不到这条（空数组）时同样用候选的属性', async () => {
+    server.use(
+      mock.get('/backend/api/query/attr/byId', () => HttpResponse.json([])),
+      mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([]))
+    );
+    const { owner, send } = setup(15);
+    send(click(), [rendered(SZY, 1)]);
+    await vi.waitFor(() => expect(owner.detail.value).toStrictEqual({ kind: 'fallback' }));
+    expect(highlighted(owner)).toBe(false);
+  });
+
+  it('详情到了以后定位到要素时定位并闪烁', async () => {
+    const requests = mockDetail();
     const { owner, send, fitBounds } = setup(15);
     send(click(), [rendered(DLTB, 1)]);
-    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('failed'));
-
-    failing = false;
-    owner.retry();
 
     await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
-    expect(requests).toStrictEqual([guid(1), guid(1)]);
+    expect(requests).toStrictEqual([guid(1)]);
     expect(fitBounds).not.toHaveBeenCalled();
     owner.locate();
     expect(fitBounds).toHaveBeenCalledWith([119.28, 33.82, 119.28, 33.82], { maxZoom: 17 });

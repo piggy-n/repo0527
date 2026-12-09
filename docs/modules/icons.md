@@ -193,7 +193,7 @@ packages/icons/
 | `status-error` | 自制（ADR 0059） | 图层列表里的错误状态（资源、模型加载失败）：实心圆，感叹号镂空，颜色由 `--color-danger` 给 |
 | `status-warning` | 自制（ADR 0059） | 图层列表里的警告状态、状态栏前请求状态按钮的失败（ADR 0171）：实心三角，感叹号镂空，颜色由 `--color-warning` 给 |
 | `status-zoom` | `zoom-in` | 图层列表里的说明状态（当前级别不显示） |
-| `status-info` | 自制（2026-11-23，照 `status-error` 上下翻过来） | 资源详情里不能查详情的资源，说明行后面的提示图标：实心圆，i 镂空，颜色跟随文字 |
+| `status-info` | 自制（2026-11-23，照 `status-error` 上下翻过来） | 资源详情里接口查不到、用地图上的属性时，说明行后面的提示图标：实心圆，i 镂空，颜色跟随文字 |
 | `map-legend` | `list-details` | 右上工具栏末尾的图例入口（ADR 0066） |
 | `map-print` | `printer` | 业务组的地图打印入口（ADR 0174） |
 | `check` | `check` | 选中的标记（底图缩略图右上角的勾） |

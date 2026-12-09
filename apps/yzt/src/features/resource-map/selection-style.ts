@@ -159,7 +159,7 @@ export interface SelectedHighlight {
 }
 
 /**
- * 推导 selection 分组：选中要素的完整几何（没选中、加载中、不能查详情时没有），框选结果的批量高亮画在它下面；
+ * 推导 selection 分组：选中要素的完整几何（没选中、加载中、查不到详情时没有），框选结果的批量高亮画在它下面；
  * 都没有时是空分组。三维里拉伸的面选中、框选都只画楼顶的顶盖（fill-extrusion）
  */
 export function selectionGroup(
