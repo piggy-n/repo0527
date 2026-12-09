@@ -1,0 +1,227 @@
+// ③ 属性条件：字段标签在上、控件占满宽度；输入框多项时左边一道括号，或 / 且 落在括号上；最下面是条件表达式
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px var(--space-lg) var(--space-sm);
+}
+
+.field {
+  border-radius: var(--radius-sm);
+}
+
+.flash {
+  animation: flash 1.4s ease;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    background-color: var(--color-primary-alpha-12);
+    box-shadow: 0 0 0 6px var(--color-primary-alpha-12);
+  }
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 20px;
+  margin-bottom: 4px;
+}
+
+.name {
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+}
+
+.set .name {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-placeholder);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.control {
+  width: 100%;
+}
+
+.multi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.group {
+  padding-left: 14px;
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 6px;
+    bottom: 34px;
+    left: 3px;
+    width: 8px;
+    border: 1.5px solid var(--color-primary-border-hover);
+    border-right: 0;
+    border-radius: 6px 0 0 6px;
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+}
+
+.operator {
+  width: 84px;
+}
+
+.join {
+  position: relative;
+  z-index: 1;
+  align-self: flex-start;
+  height: 18px;
+  margin: -3px 0 -3px -22px;
+  padding: 0 6px;
+  border: 1px solid var(--color-primary-border-hover);
+  border-radius: 999px;
+  background-color: var(--color-bg-container);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 16px;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary);
+    color: var(--color-text-inverse);
+  }
+}
+
+.itemRemove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-placeholder);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.itemAdd {
+  align-self: flex-start;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  > :global(.el-input-number) {
+    flex: 1;
+    width: auto;
+  }
+}
+
+.dash {
+  color: var(--color-text-secondary);
+}
+
+.status {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 条件表达式
+.expression {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg-light);
+  font-size: var(--font-size-xs);
+  line-height: 20px;
+}
+
+.expressionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin-bottom: 2px;
+  color: var(--color-text-secondary);
+}
+
+.line {
+  display: flex;
+  gap: 6px;
+}
+
+.indent {
+  padding-left: 30px;
+}
+
+.lineJoin {
+  flex: none;
+  width: 14px;
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.lineText {
+  min-width: 0;
+  color: var(--color-text-regular);
+  word-break: break-all;
+}
+
+.bracket .lineText {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}

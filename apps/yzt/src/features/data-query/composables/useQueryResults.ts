@@ -23,10 +23,11 @@ import { findRegion } from '@/shared/map/region/region-catalog';
 import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage } from '../api';
-import { useResultFeaturesQueries, useResultPageQuery } from '../queries';
+import { useResultFeaturesQueries, useResultPageQuery, useResultTotalsQueries } from '../queries';
 import type { ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
-import type { ScopeTarget } from './useQueryScope';
+import type { Join } from '../conditions';
+import type { ScopeSummary, ScopeTarget } from './useQueryScope';
 
 /** 每页条数，同旧页面 */
 export const RESULT_PAGE_SIZE = 100;
@@ -38,23 +39,46 @@ const SHAPE_FIT_SCALE = 2;
 // 没登记结果列的资源按返回的字段显示，几何不显示
 const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['geom', 'geometry', 'shape', 'the_geom']);
 
-/** 一个图层的一次查询：结果的一个页签 */
+/** 一个查询对象的一次查询 */
 export interface LayerRun {
-  /** 表名，也是页签的身份 */
+  /** 表名，也是结果的身份 */
   readonly key: string;
-  /** 页签上的名称：资源名-年份 */
+  /** 结果区显示的名称：资源名 年份 */
   readonly label: string;
+  /** 导出的文件名：资源名-年份 */
+  readonly fileName: string;
   readonly shape: LayerShape;
   readonly minzoom?: number;
   /** 登记的结果列；没登记时按返回的字段显示 */
   readonly columns: readonly ResultColumn[] | null;
   readonly request: QueryRequest;
+  /** 查询时的范围和条件，结果区的摘要按它显示（之后改了条件不变） */
+  readonly summary: RunSummary;
+}
+
+/** 摘要里的一个条件：点它回到表单里的这个字段 */
+export interface SummaryChip {
+  readonly field: string;
+  readonly label: string;
+  readonly text: string;
+}
+
+/** 一个查询的条数：还没到或失败时 total 为 null */
+export interface RunTotal {
+  readonly total: number | null;
+  readonly loading: boolean;
+}
+
+export interface RunSummary {
+  readonly scope: ScopeSummary;
+  readonly match: Join;
+  readonly chips: readonly SummaryChip[];
 }
 
 /** 空间类的查询画完了：页面据此提示（如"空间查询成功，已绘制 N 个结果"）；每次提交一个新的对象 */
 export type DrawOutcome = { readonly status: 'success'; readonly total: number } | { readonly status: 'error' };
 
-/** 数据查询的结果（ADR 0176 第 7 节）：一次查询每个图层一个页签，结果表只请求当前页签的那一页，地图上画全部图层的结果 */
+/** 数据查询的结果（ADR 0176 第 7 节）：一次查询每个查询对象一份结果，结果表只请求当前对象的那一页，地图上画全部图层的结果 */
 export interface QueryResults {
   /** 最后一次提交的查询，从上到下同图层列表；清除后为空 */
   readonly runs: Readonly<ShallowRef<readonly LayerRun[]>>;
@@ -67,10 +91,12 @@ export interface QueryResults {
   readonly refreshing: ComputedRef<boolean>;
   readonly isError: Readonly<Ref<boolean>>;
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
-  /** 提交一次查询：第一个页签、第 1 页，同一个查询再提交时重新请求；定位到查询的范围 */
+  /** 每个查询的条数 */
+  readonly totals: ComputedRef<ReadonlyMap<string, RunTotal>>;
+  /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget) => void;
   readonly clear: () => void;
-  /** 换页签：回到那个页签上次看的页 */
+  /** 换当前对象：回到那个对象上次看的页 */
   readonly setActive: (key: string) => void;
   readonly setPage: (page: number) => void;
   readonly refresh: () => Promise<void>;
@@ -122,7 +148,7 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   }
   const runs = shallowRef<readonly LayerRun[]>([]);
   const activeKey = shallowRef<string | null>(null);
-  // 各页签上次看的页
+  // 各对象上次看的页
   let pagesSeen = new Map<string, number>();
   const list = usePagedList({
     emptyFilters: (): { request: QueryRequest | null } => ({ request: null }),
@@ -136,6 +162,16 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   const active = computed(() => runs.value.find(run => run.key === activeKey.value) ?? null);
   const requests = computed(() => runs.value.map(run => run.request));
   const features = useResultFeaturesQueries(requests);
+  const totalQueries = useResultTotalsQueries(requests, RESULT_PAGE_SIZE);
+  const totals = computed(
+    () =>
+      new Map(
+        runs.value.map((run, index): [string, RunTotal] => {
+          const query = totalQueries.value[index];
+          return [run.key, { total: query?.data?.total ?? null, loading: query?.isLoading ?? false }];
+        })
+      )
+  );
   // 交给会话的 GeoJSON 换新对象，不原地修改（ADR 0022）
   const collections = computed(() =>
     features.value.map(result => (result.data ? featureCollection(result.data) : null))
@@ -221,6 +257,7 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     refreshing: list.refreshing,
     isError: list.isError,
     drawn: shallowReadonly(drawn),
+    totals,
     submit: (next, target) => {
       runs.value = next;
       pagesSeen = new Map();

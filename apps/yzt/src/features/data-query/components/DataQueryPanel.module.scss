@@ -1,0 +1,600 @@
+// 数据查询面板（原型 local/design/data-query-v3）：页签、三步（查询对象、查询范围、属性条件）、底栏；资源目录贴着面板浮出
+
+// 占满所在列的高度，资源目录按列高；面板按内容定高，下面空着的地方不挡地图
+.root {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+.panel {
+  display: flex;
+  flex: 0 1 auto;
+  align-self: flex-start;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 340px;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-md);
+}
+
+// 页签：浅灰底，选中的白底加竖条
+.tabs {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  gap: var(--space-xs);
+  height: 48px;
+  padding: 8px 8px 0 12px;
+  background-color: var(--color-neutral-bg-light);
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.tabOn {
+  &,
+  &:hover {
+    background-color: var(--color-bg-mask);
+    color: var(--color-text-title);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  &::before {
+    content: '';
+    width: 4px;
+    height: 16px;
+    margin-right: 8px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+}
+
+.tabFill {
+  flex: 1;
+}
+
+.collapse {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-bottom: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+}
+
+// 收起后是左上角的竖条（同资源图层面板）
+.strip {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 40px;
+  padding: 10px 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.stripIcon {
+  color: var(--color-primary);
+}
+
+.stripLabel {
+  letter-spacing: 2px;
+  writing-mode: vertical-rl;
+}
+
+.body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: var(--space-sm);
+  overflow: auto;
+}
+
+// 步骤
+.step {
+  flex: none;
+  padding-bottom: var(--space-xs);
+
+  & + & {
+    border-top: 1px solid var(--color-border-light);
+  }
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px 0 var(--space-lg);
+}
+
+.stepNo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepTitle {
+  flex: none;
+  color: var(--color-text-title);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+.stepSub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepAction {
+  margin-left: auto;
+}
+
+.stepDisabled {
+  .stepNo {
+    background-color: var(--color-neutral-bg);
+    color: var(--color-text-placeholder);
+  }
+
+  .stepTitle {
+    color: var(--color-text-placeholder);
+  }
+}
+
+.stepCount {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// ① 查询对象
+.pickEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(100% - var(--space-lg) * 2);
+  height: 64px;
+  margin: 0 var(--space-lg) 8px;
+  border: 1px dashed var(--color-primary-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-base);
+  cursor: pointer;
+
+  &:hover {
+    border-style: solid;
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-bg);
+  }
+}
+
+.dashed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary);
+    color: var(--color-primary);
+  }
+}
+
+.dashedOn {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.objectAdd {
+  width: calc(100% - var(--space-lg) * 2);
+  margin: var(--space-xs) var(--space-lg) var(--space-sm);
+}
+
+.objects {
+  margin: 0;
+  padding: 0 var(--space-sm);
+  list-style: none;
+}
+
+.object {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 6px 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-regular);
+  cursor: pointer;
+
+  & + & {
+    margin-top: 2px;
+  }
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: -2px;
+  }
+}
+
+.objectCurrent {
+  &,
+  &:hover {
+    background-color: var(--color-primary-bg);
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 3px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+
+  .objectIcon,
+  .objectName {
+    color: var(--color-primary);
+  }
+
+  .objectName {
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-disabled);
+  cursor: grab;
+
+  .object:hover & {
+    color: var(--color-text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+  }
+}
+
+.objectIcon {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+.objectName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objectYear {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.fill {
+  flex: 1;
+}
+
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--color-bg-container);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.total {
+  flex: none;
+  min-width: 44px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+// ② 查询范围
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 0 var(--space-lg) var(--space-sm);
+}
+
+.segment {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg);
+}
+
+.segmentItem {
+  flex: 1;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--color-text-regular);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.segmentOn {
+  &,
+  &:hover {
+    background-color: var(--color-bg-container);
+    box-shadow: var(--shadow-sm);
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.segmentSmall .segmentItem {
+  height: 24px;
+  font-size: var(--font-size-xs);
+}
+
+.region {
+  width: 100%;
+}
+
+.scopeState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
+.scopeText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeDrawing {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+.scopeClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-alpha-12);
+  }
+}
+
+// 底栏
+.footer {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 12px var(--space-lg);
+  border-top: 1px solid var(--color-border);
+
+  > :global(.el-button) {
+    flex: 1;
+    margin: 0;
+  }
+}
+
+.staleDot {
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background-color: var(--color-warning);
+  box-shadow: 0 0 0 2px var(--color-bg-container);
+}
+
+// 资源目录：贴着面板右边浮出
+.picker {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--space-md));
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 320px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-lg);
+}
+
+.pickerHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 48px;
+  padding: 0 12px 0 var(--space-lg);
+  background-color: var(--color-neutral-bg-light);
+  color: var(--color-text-title);
+  font-size: var(--font-size-lg);
+  font-weight: var(--font-weight-semibold);
+}
+
+.pickerSearch {
+  flex: none;
+  padding: 12px var(--space-lg) var(--space-sm);
+}
+
+.pickerTree {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--space-sm) var(--space-sm) 12px;
+  overflow: auto;
+}
+
+.pickerFoot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--space-lg);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.status {
+  padding: var(--space-lg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 智能问数
+.ai {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--space-lg);
+}
+
+.aiActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

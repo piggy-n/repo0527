@@ -1,7 +1,4 @@
-import { type ConditionField, HOSPITAL_FIELDS, PARCEL_FIELDS, SCHOOL_FIELDS, TOWN_FIELDS } from './layer-fields';
-
-// 数据查询按资源代码登记的条件字段和结果列（ADR 0176 第 5 节）：一个资源的各个年份共用；没登记的资源不能设条件，
-// 结果表的列按接口返回的字段显示
+// 数据查询按资源代码登记的结果列：一个资源的各个年份共用；没登记的资源按接口返回的字段显示。条件的字段来自 attribute-dict
 
 /** 结果表的一列；decimals 是面积这类数值保留的小数位 */
 export interface ResultColumn {
@@ -10,9 +7,8 @@ export interface ResultColumn {
   readonly decimals?: number;
 }
 
-/** 一个资源能设的条件字段和结果表的列 */
+/** 一个资源结果表的列 */
 export interface ResourceFields {
-  readonly fields: readonly ConditionField[];
   readonly columns: readonly ResultColumn[];
 }
 
@@ -60,13 +56,13 @@ const PARCEL_COLUMNS: readonly ResultColumn[] = [
   { prop: 'bz', label: '备注' }
 ];
 
-const SCHOOL: ResourceFields = { fields: SCHOOL_FIELDS, columns: SCHOOL_COLUMNS };
-const HOSPITAL: ResourceFields = { fields: HOSPITAL_FIELDS, columns: HOSPITAL_COLUMNS };
+const SCHOOL: ResourceFields = { columns: SCHOOL_COLUMNS };
+const HOSPITAL: ResourceFields = { columns: HOSPITAL_COLUMNS };
 
 // 资源代码同现状底图的资源目录：学校、医疗机构的面层和点层是两个资源
 const RESOURCE_FIELDS: ReadonlyMap<string, ResourceFields> = new Map([
-  ['bgdc_dltb', { fields: PARCEL_FIELDS, columns: PARCEL_COLUMNS }],
-  ['bgdc_czcdyd', { fields: TOWN_FIELDS, columns: TOWN_COLUMNS }],
+  ['bgdc_dltb', { columns: PARCEL_COLUMNS }],
+  ['bgdc_czcdyd', { columns: TOWN_COLUMNS }],
   ['csxhjctb_xxa', SCHOOL],
   ['csxhjctb_xxp', SCHOOL],
   ['csxhjctb_yljga', HOSPITAL],

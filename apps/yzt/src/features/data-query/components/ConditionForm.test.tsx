@@ -1,0 +1,66 @@
+import { mount } from '@vue/test-utils';
+import { describe, expect, it } from 'vitest';
+import type { AttributeField } from '../api';
+import { EMPTY_CONDITIONS, type ObjectConditions, withField, withValue } from '../conditions';
+import { ConditionForm } from './ConditionForm';
+
+const NAME: AttributeField = { code: 'MC', name: '名称', control: 'INPUT', important: true, options: [] };
+const AREA: AttributeField = { code: 'MJ', name: '面积', control: 'AREA', important: false, options: [] };
+const FIELDS = [NAME, AREA];
+
+function mountForm(conditions: ObjectConditions) {
+  return mount(ConditionForm, {
+    props: { state: { status: 'ready', fields: FIELDS }, conditions, scope: '全省' }
+  });
+}
+
+const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
+  const events = wrapper.emitted('update') ?? [];
+  return events.at(-1)?.[0];
+};
+
+describe('ConditionForm', () => {
+  it('重要字段默认列出、不能移出；加上的字段可以移出', async () => {
+    const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MJ'));
+    expect(wrapper.findAll('[data-condition-field]').map(item => item.attributes('data-condition-field'))).toStrictEqual([
+      'MC',
+      'MJ'
+    ]);
+    expect(wrapper.find('button[aria-label="移除条件：名称"]').exists()).toBe(false);
+
+    await wrapper.get('button[aria-label="移除条件：面积"]').trigger('click');
+    expect(lastUpdate(wrapper)).toStrictEqual(EMPTY_CONDITIONS);
+  });
+
+  it('输入框再加一项；几项之间的或 / 且点一下切换', async () => {
+    const two = withValue(EMPTY_CONDITIONS, 'MC', {
+      control: 'INPUT',
+      items: [
+        { operator: 'LIKE', text: '新桥' },
+        { operator: 'LIKE', text: '湖熟' }
+      ],
+      join: 'OR'
+    });
+    const wrapper = mountForm(two);
+    const join = wrapper.get('button[aria-label^="名称的几项之间"]');
+    expect(join.text()).toBe('或');
+    await join.trigger('click');
+    expect(lastUpdate(wrapper)).toMatchObject({ values: { MC: { join: 'AND' } } });
+
+    const add = wrapper.findAll('button').find(button => button.text() === '+ 再加一项');
+    await add?.trigger('click');
+    expect(lastUpdate(wrapper)).toMatchObject({ values: { MC: { items: { length: 3 } } } });
+  });
+
+  it('条件表达式写出范围和条件；两个以上字段有值时才能选全部 / 任一满足', async () => {
+    const one = withValue(EMPTY_CONDITIONS, 'MC', { control: 'INPUT', items: [{ operator: 'EQ', text: '甲' }], join: 'OR' });
+    const wrapper = mountForm(one);
+    expect(wrapper.get('[data-condition-expression]').text()).toContain('范围 全省且名称 等于 "甲"');
+    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false);
+
+    await wrapper.setProps({ conditions: withValue(one, 'MJ', { control: 'AREA', min: 1, max: null }) });
+    const any = wrapper.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
+    await any?.trigger('click');
+    expect(lastUpdate(wrapper)).toMatchObject({ match: 'OR' });
+  });
+});

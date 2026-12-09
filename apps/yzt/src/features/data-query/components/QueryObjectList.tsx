@@ -1,0 +1,142 @@
+import { defineComponent, nextTick, type PropType, ref } from 'vue';
+import { useSortableList } from '@/shared/composables/useSortableList';
+import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import type { QueryLayerEntry } from '../query-layers';
+import styles from './DataQueryPanel.module.scss';
+
+/** 一行显示的内容，由面板算好 */
+export interface ObjectRow {
+  readonly entry: QueryLayerEntry;
+  readonly name: string;
+  readonly geometry: ResourceGeometry;
+  /** 填了值的条件数 */
+  readonly conditions: number;
+  /** 最后一次查询的条数：还没查、查询中时为 null */
+  readonly total: number | null;
+  readonly loading: boolean;
+}
+
+const GEOMETRY_ICONS: Readonly<Record<ResourceGeometry, IconName>> = {
+  fill: 'geometry-polygon',
+  line: 'geometry-line',
+  circle: 'geometry-point'
+};
+
+// 上下方向键：上 -1、下 1，其他 0
+const arrowStep = (event: KeyboardEvent) => ({ ArrowUp: -1, ArrowDown: 1 })[event.key] ?? 0;
+
+function shortNumber(value: number): string {
+  if (value < 10000) {
+    return value.toLocaleString();
+  }
+  return `${(value / 10000).toFixed(value >= 1e6 ? 0 : 1)}万`;
+}
+
+/** ① 查询对象的列表：手柄拖动或在手柄上按上下方向键排序（上面的画在上面），点一行设为当前对象 */
+export const QueryObjectList = defineComponent({
+  name: 'QueryObjectList',
+  props: {
+    rows: { type: Array as PropType<readonly ObjectRow[]>, required: true },
+    current: { type: String as PropType<string | null>, default: null }
+  },
+  emits: {
+    select: (key: string) => typeof key === 'string',
+    move: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to),
+    remove: (key: string) => typeof key === 'string'
+  },
+  setup(props, { emit }) {
+    const list = ref<HTMLElement>();
+    const handle = '[data-drag-handle]';
+
+    useSortableList(list, {
+      handle,
+      draggable: '>[data-object-row]',
+      onMove: (from, to) => {
+        const key = props.rows[from]?.entry.key;
+        if (key !== undefined) {
+          emit('move', key, to);
+        }
+      }
+    });
+
+    const onHandleKeydown = async (event: KeyboardEvent, key: string) => {
+      const index = props.rows.findIndex(row => row.entry.key === key);
+      const to = index + arrowStep(event);
+      if (to === index || to < 0 || to >= props.rows.length) {
+        return;
+      }
+      event.preventDefault();
+      emit('move', key, to);
+      await nextTick();
+      list.value?.querySelector<HTMLElement>(`${handle}[data-key="${CSS.escape(key)}"]`)?.focus();
+    };
+
+    return () => (
+      <ul ref={list} class={styles.objects} role="listbox" aria-label="查询对象">
+        {props.rows.map(row => {
+          const { key, year } = row.entry;
+          const current = key === props.current;
+          let total = '—';
+          if (row.loading) {
+            total = '查询中';
+          } else if (row.total !== null) {
+            total = shortNumber(row.total);
+          }
+          return (
+            <li
+              key={key}
+              class={[styles.object, current && styles.objectCurrent]}
+              role="option"
+              aria-selected={current}
+              tabindex={current ? 0 : -1}
+              data-object-row={key}
+              onClick={() => emit('select', key)}
+              onKeydown={(event: KeyboardEvent) => {
+                if (event.target === event.currentTarget && event.key === 'Delete') {
+                  emit('remove', key);
+                }
+              }}
+            >
+              <button
+                type="button"
+                class={styles.handle}
+                data-drag-handle
+                data-key={key}
+                aria-label={`调整顺序：${row.name} ${year}`}
+                onClick={(event: MouseEvent) => event.stopPropagation()}
+                onKeydown={(event: KeyboardEvent) => void onHandleKeydown(event, key)}
+              >
+                <SvgIcon name="drag-handle" size={14} />
+              </button>
+              <SvgIcon class={styles.objectIcon} name={GEOMETRY_ICONS[row.geometry]} size={16} />
+              <span class={styles.objectName} title={row.name}>
+                {row.name}
+              </span>
+              <span class={styles.objectYear}>{year}</span>
+              <span class={styles.fill} />
+              {row.conditions > 0 && (
+                <span class={styles.badge} aria-label={`${row.conditions} 个条件`}>
+                  <SvgIcon name="layer-filter" size={12} />
+                  {row.conditions}
+                </span>
+              )}
+              <span class={styles.total}>{total}</span>
+              <button
+                type="button"
+                class={styles.iconButton}
+                aria-label={`移除：${row.name} ${year}`}
+                onClick={(event: MouseEvent) => {
+                  event.stopPropagation();
+                  emit('remove', key);
+                }}
+              >
+                <SvgIcon name="close" size={14} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
+});

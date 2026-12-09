@@ -1,6 +1,14 @@
 import { hashKey, useQueries, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from 'vue';
-import { fetchResultFeatures, fetchResultPage, type PageParams, type QueryRequest, type ResultPage } from './api';
+import {
+  type AttributeField,
+  fetchAttributeFields,
+  fetchResultFeatures,
+  fetchResultPage,
+  type PageParams,
+  type QueryRequest,
+  type ResultPage
+} from './api';
 
 /** 结果表的参数：查询加上页码；没有查询时不请求 */
 export interface ResultPageParams extends PageParams {
@@ -11,7 +19,8 @@ export interface ResultPageParams extends PageParams {
 export const dataQueryKeys = {
   all: ['data-query'] as const,
   page: (params: ResultPageParams) => [...dataQueryKeys.all, 'page', params] as const,
-  features: (request: QueryRequest) => [...dataQueryKeys.all, 'features', request] as const
+  features: (request: QueryRequest) => [...dataQueryKeys.all, 'features', request] as const,
+  fields: (code: string, year: number) => [...dataQueryKeys.all, 'fields', code, year] as const
 };
 
 const sameRequest = (a: QueryRequest | null, b: QueryRequest | null) => hashKey([a]) === hashKey([b]);
@@ -54,6 +63,46 @@ export function useResultFeaturesQueries(requests: MaybeRefOrGetter<readonly Que
         },
         enabled: request.kind !== 'attribute'
       }))
+    )
+  });
+}
+
+/** 一个查询对象的字段，标上对象的身份 */
+export interface ObjectFields {
+  readonly key: string;
+  readonly fields: readonly AttributeField[];
+}
+
+/**
+ * 查询对象的字段（每个对象一个查询）；字段配置改得少，进页面后不再自动刷新。对象换了顺序后结果要到下一轮才跟上，
+ * 所以结果标上对象的身份（key），按身份取
+ */
+export function useAttributeFieldsQueries(
+  objects: MaybeRefOrGetter<readonly { readonly key: string; readonly code: string; readonly year: number }[]>
+) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(objects).map(({ key, code, year }) => ({
+        queryKey: dataQueryKeys.fields(code, year),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchAttributeFields(code, year, signal),
+        select: (fields: AttributeField[]): ObjectFields => ({ key, fields }),
+        staleTime: Infinity
+      }))
+    )
+  });
+}
+
+/** 每个查询第 1 页的条数：同结果表第 1 页的缓存，看着的那个不另外请求 */
+export function useResultTotalsQueries(requests: MaybeRefOrGetter<readonly QueryRequest[]>, pageSize: number) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(requests).map(request => {
+        const params: ResultPageParams = { request, pageNum: 1, pageSize };
+        return {
+          queryKey: dataQueryKeys.page(params),
+          queryFn: ({ signal }: { signal: AbortSignal }) => fetchResultPage(request, params, signal)
+        };
+      })
     )
   });
 }

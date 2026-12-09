@@ -4,7 +4,7 @@ import { saveFile } from '@/shared/file-transfer';
 import { type ExportFormat, exportResult } from '../api';
 import type { QueryResults } from './useQueryResults';
 
-/** 导出当前页签的图层最后一次成功的查询（同旧页面）：导出的范围和地图、结果表一致，不受面板里没提交的修改影响 */
+/** 导出当前查询对象最后一次成功的查询（同旧页面）：导出的范围和地图、结果表一致，不受面板里没提交的修改影响 */
 export interface QueryExport {
   readonly exporting: Readonly<Ref<boolean>>;
   /** 不能导出的原因；可以导出时为 null */
@@ -49,7 +49,7 @@ export function useQueryExport(
       const signal = downloads.next();
       exporting.value = true;
       try {
-        const file = await exportResult(run.request, selected, run.label, signal);
+        const file = await exportResult(run.request, selected, run.fileName, signal);
         if (signal.aborted) {
           return false;
         }

@@ -1,8 +1,7 @@
 import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
 import { defineComponent, ref, watch } from 'vue';
-import { QueryFooter } from '@/features/data-query/components/QueryFooter';
-import { QueryLayerPanel } from '@/features/data-query/components/QueryLayerPanel';
+import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel';
 import { notifyDrawn, notifySubmit } from '@/features/data-query/components/query-messages';
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
@@ -21,8 +20,8 @@ import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './DataQueryPage.module.scss';
 
 /**
- * 数据查询（ADR 0176，四个专题合成一个页面）：左边资源图层面板（资源目录、图层、空间选择方式、查询），
- * 底部横跨整页的查询结果，右上地图控制和底图卡（2026-10-30）
+ * 数据查询（ADR 0176，四个专题合成一个页面）：左边查询面板（查询对象、查询范围、属性条件，资源目录贴着面板浮出；
+ * 智能问数），底部横跨整页的查询结果，右上地图控制和底图卡（2026-10-30）
  */
 export const DataQueryPage = defineComponent({
   name: 'DataQueryPage',
@@ -36,7 +35,7 @@ export const DataQueryPage = defineComponent({
     // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认只显示省界（同旧页面）
     const basemap = useBasemap({ preferences: usePreferenceScope() });
     const boundaries = useBoundaries();
-    const query = useDataQuery({ map, onScopeSubmit: notifySubmit });
+    const query = useDataQuery({ map });
     const { results } = query;
 
     map.registerTools(query.scope.draw.tools);
@@ -133,25 +132,13 @@ export const DataQueryPage = defineComponent({
           {/* 面板和结果在同一列：结果横跨整页，面板让出它的高度；结果最大化时面板不显示（2026-10-29） */}
           <div key="main" class={[styles.main, maximized() && styles.mainMaximized]}>
             <div key="left" class={styles.left} v-show={!maximized()}>
-              <QueryLayerPanel
-                catalog={query.catalog.value}
-                status={query.catalogStatus.value}
-                layers={query.layers}
+              <DataQueryPanel
+                query={query}
                 collapsed={!sides.left.value}
-                onRetry={query.retryCatalog}
+                onSubmit={() => notifySubmit(query.submit())}
+                onAsk={() => void query.ask().then(notifySubmit)}
                 onUpdate:collapsed={changeCollapsed}
-              >
-                {{
-                  footer: () => [
-                    <QueryFooter
-                      scope={query.scope}
-                      busy={query.busy.value}
-                      onSubmit={() => notifySubmit(query.submit())}
-                      onReset={query.reset}
-                    />
-                  ]
-                }}
-              </QueryLayerPanel>
+              />
             </div>
             {hasResult() && (
               <div
@@ -163,7 +150,12 @@ export const DataQueryPage = defineComponent({
                   result={results}
                   exporter={query.exporter}
                   view={resultView.value}
+                  stale={query.stale.value}
                   onUpdate:view={(view: ResultView) => (resultView.value = view)}
+                  onFocus={(field: string) => {
+                    changeCollapsed(false);
+                    query.focusField(field);
+                  }}
                 />
               </div>
             )}

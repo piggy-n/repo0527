@@ -5,13 +5,14 @@ import { ElButton, ElPagination, ElTable, ElTableColumn, vLoading } from 'elemen
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { TableLoadError } from '@/shared/table/TableLoadError';
-import { PanelTabs } from '@/shared/map/layer-panel/PanelTabs';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
-import { type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
+import { type QueryResults, RESULT_PAGE_SIZE, type RunSummary } from '../composables/useQueryResults';
 import type { ResultColumn } from '../resource-fields';
 import { ExportButton } from './ExportButton';
+import { SCOPE_ICONS } from './ScopeStep';
 import styles from './QueryResultPanel.module.scss';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
@@ -32,8 +33,8 @@ function formatter({ prop, decimals }: ResultColumn) {
 }
 
 /**
- * 查询结果（地图底部，ADR 0176 第 7 节）：标题写当前页签的条数，每个图层一个页签（资源名-年份），表格按图层的列显示，
- * 分页每页 100 条；导出当前页签的图层
+ * 查询结果（地图底部）：标题是当前对象（资源名 年份）和条数，后面是查询时的范围和条件；改了还没再查时标出来。
+ * 表格按资源登记的列显示，分页每页 100 条；导出当前对象
  */
 export const QueryResultPanel = defineComponent({
   name: 'QueryResultPanel',
@@ -41,10 +42,14 @@ export const QueryResultPanel = defineComponent({
   props: {
     result: { type: Object as PropType<QueryResults>, required: true },
     exporter: { type: Object as PropType<QueryExport>, required: true },
-    view: { type: String as PropType<ResultView>, required: true }
+    view: { type: String as PropType<ResultView>, required: true },
+    /** 条件查询改了对象、范围或条件，还没再查 */
+    stale: { type: Boolean, default: false }
   },
   emits: {
-    'update:view': (view: ResultView) => typeof view === 'string'
+    'update:view': (view: ResultView) => typeof view === 'string',
+    /** 点了摘要里的条件 */
+    focus: (field: string) => typeof field === 'string'
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
@@ -100,16 +105,25 @@ export const QueryResultPanel = defineComponent({
       />
     );
 
-    // 每个图层一个页签，顺序同图层列表
-    const renderTabs = () => (
-      <div class={styles.tabs}>
-        <PanelTabs
-          tabs={props.result.runs.value.map(run => ({ id: run.key, label: run.label }))}
-          value={props.result.active.value?.key ?? ''}
-          label="查询结果的图层"
-          kind="current"
-          onUpdate:value={(key: string) => props.result.setActive(key)}
-        />
+    // 查询时的范围和条件（之后改了表单也不变）
+    const renderSummary = (summary: RunSummary) => (
+      <div class={styles.chips} data-query-summary>
+        <span class={[styles.chip, styles.scopeChip]}>
+          <SvgIcon name={SCOPE_ICONS[summary.scope.option]} size={12} />
+          {summary.scope.text}
+        </span>
+        {summary.match === 'OR' && summary.chips.length > 1 && <span class={styles.match}>任一满足</span>}
+        {summary.chips.map(chip => (
+          <button
+            key={chip.field}
+            type="button"
+            class={styles.chip}
+            title={`${chip.label}：${chip.text}`}
+            onClick={() => emit('focus', chip.field)}
+          >
+            {chip.label}：<b>{chip.text}</b>
+          </button>
+        ))}
       </div>
     );
 
@@ -117,16 +131,26 @@ export const QueryResultPanel = defineComponent({
       const { view } = props;
       const collapsed = view === 'collapsed';
       const loading = props.result.initialLoading.value;
+      const run = props.result.active.value;
       return (
         <div ref={element} class={[styles.root, styles[view]]} data-query-result>
           <MxPanel floating flush headerTone="muted" class={styles.panel}>
             {{
               header: () => (
                 <div class={styles.header}>
-                  <MxTitle level="panel">查询结果</MxTitle>
+                  {run && (
+                    <SvgIcon
+                      class={styles.icon}
+                      name={run.shape === 'point' ? 'geometry-point' : 'geometry-polygon'}
+                      size={16}
+                    />
+                  )}
+                  <MxTitle level="panel">{run?.label ?? '查询结果'}</MxTitle>
                   {!loading && !props.result.isError.value && (
                     <span class={styles.count}>{props.result.total.value} 条</span>
                   )}
+                  {props.stale && <span class={styles.stale}>条件已改动，点查询更新</span>}
+                  {run && renderSummary(run.summary)}
                 </div>
               ),
               actions: () => [
@@ -149,7 +173,6 @@ export const QueryResultPanel = defineComponent({
                   />
                 )
               ],
-              subheader: collapsed ? undefined : renderTabs,
               default: () => (collapsed ? null : renderTable()),
               footer: collapsed ? undefined : renderPagination
             }}

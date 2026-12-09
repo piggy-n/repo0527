@@ -11,14 +11,15 @@ import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
-import { type DataQuery, type SubmitResult, useDataQuery } from './useDataQuery';
+import { EMPTY_CONDITIONS, withValue } from '../conditions';
+import { type DataQuery, useDataQuery } from './useDataQuery';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
 
-// 测试的资源目录：地类图斑 2022（登记了条件字段，默认条件是地类编码）、水域线层 2023～2025（没登记）、公用设施点层 2025（点）
+// 测试的资源目录：地类图斑 2022（字段：地类编码关联了字典、坐落单位名称），水域线层 2023～2025、公用设施点层 2025（没有字段）
 const PAGE = { total: 2, pageNum: 1, pages: 1, list: [{ bsm: '1', dlmc: '水田' }, { bsm: '2', dlmc: '旱地' }] };
 const FEATURES = [
   { guid: 'a', geom: '{"type":"Point","coordinates":[118.1,32.9]}' },
@@ -26,7 +27,41 @@ const FEATURES = [
   { guid: 'c', geom: '{"type":"Point","coordinates":[118.15,32.85]}' }
 ];
 const NANJING: ViewBounds = [118.35, 31.23, 119.24, 32.62];
-const PARCEL_DEFAULT = "DLBM IN ('0101','0102','0103')";
+
+// attribute-dict 的一行，同 2026-12-08 实测的结构
+const fieldRow = (code: string, name: string, extra: Record<string, unknown>) => ({
+  attrId: code,
+  name,
+  code,
+  fieldType: 'Char',
+  enable: 'true',
+  dict: null,
+  dictName: null,
+  control: 'INPUT',
+  dictItems: [],
+  ...extra
+});
+
+const PARCEL_FIELDS = [
+  fieldRow('DLBM', '地类编码', {
+    control: 'SELECT',
+    dict: 'd1',
+    enableImportant: 'true',
+    dictItems: [
+      {
+        mc: '耕地',
+        dm: '01',
+        xh: 1,
+        children: [
+          { mc: '水田', dm: '0101', xh: 1, children: [] },
+          { mc: '旱地', dm: '0103', xh: 2, children: [] }
+        ]
+      }
+    ]
+  }),
+  fieldRow('ZLDWMC', '坐落单位名称', {}),
+  fieldRow('BZ', '-', { enable: 'false' })
+];
 
 // 记下每次查询的接口、图层、区划和条件
 function mockBackend() {
@@ -34,9 +69,8 @@ function mockBackend() {
   const record = (request: Request) => {
     const url = new URL(request.url);
     const query = url.searchParams;
-    const region = query.get('xzqdm');
     requests.push(
-      [url.pathname.replace('/backend/api/query/', ''), query.get('layerCode'), region, query.get('conditions')]
+      [url.pathname.replace('/backend/api/query/', ''), query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]
         .filter(item => item !== null)
         .join(' ')
     );
@@ -44,6 +78,10 @@ function mockBackend() {
   server.use(
     mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
     mock.get('*/resource-min-zooms.json', () => HttpResponse.json({})),
+    mock.get('/backend/resource-management/layer/attribute-dict', ({ request }) => {
+      const property = new URL(request.url).searchParams.get('property');
+      return HttpResponse.json({ code: 200, success: true, data: property === 'bgdc_dltb' ? PARCEL_FIELDS : [] });
+    }),
     mock.get('/backend/api/query/attr/page', ({ request }) => {
       record(request);
       return HttpResponse.json(PAGE);
@@ -120,11 +158,10 @@ async function setup() {
     load: async region => ({ code: region.code, geometry: { type: 'Polygon', coordinates: [] }, bounds: NANJING }),
     districtCodeAt: async () => null
   };
-  const scoped: SubmitResult[] = [];
   let query: DataQuery | undefined;
   const Host = defineComponent({
     setup() {
-      query = useDataQuery({ map, loader, onScopeSubmit: result => scoped.push(result) });
+      query = useDataQuery({ map, loader });
       return () => null;
     }
   });
@@ -141,154 +178,149 @@ async function setup() {
     send(pointer('move', ...to));
     send(pointer('up', ...to));
   };
-  return { query: owner, requests, fitBounds, activeTool, scoped, dragBox };
+  // 地类图斑的字段到了以后选上水田、旱地所在的"耕地"
+  const chooseFarmland = async () => {
+    await vi.waitFor(() => expect(owner.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    owner.layers.setConditions(
+      'bgdc_dltb_2022',
+      withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101', '0103'] })
+    );
+  };
+  return { query: owner, requests, fitBounds, activeTool, dragBox, chooseFarmland };
 }
 
+const FARMLAND = "DLBM IN ('0101','0103')";
+
 describe('能不能查询', () => {
-  it('没有图层时提示选择；图层都没勾时提示勾选', async () => {
+  it('没有查询对象时提示选资源；选了行政区还没选好时提示', async () => {
     const { query } = await setup();
-    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请先在资源里选择图层' });
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请先选择资源' });
 
     query.layers.toggleYear('bgdc_dltb', 2022);
-    query.layers.setVisible('bgdc_dltb_2022', false);
-    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请勾选要查询的图层' });
+    query.scope.choose('region');
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请选择市或区县' });
     expect(query.results.runs.value).toStrictEqual([]);
+  });
+
+  it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    const state = query.fieldsOf('bgdc_dltb_2022');
+    expect(state.status === 'ready' && state.fields.map(field => [field.code, field.control, field.important])).toStrictEqual([
+      ['DLBM', 'SELECT', true],
+      ['ZLDWMC', 'INPUT', false]
+    ]);
   });
 });
 
-describe('全省和行政区', () => {
-  it('没选范围时每个勾着的图层按全省查，带各自的条件；页签按图层列表的顺序，结果表只查当前页签，定位到全省', async () => {
-    const { query, requests, fitBounds } = await setup();
+describe('全部点查询才查', () => {
+  it('加资源、选行政区、画范围都不查询，只在点查询时查', async () => {
+    const { query, requests, dragBox } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.setRegion('320100');
+    query.scope.choose('rectangle');
+    dragBox([100, 100], [300, 200]);
+    await flushPromises();
+    expect(requests).toStrictEqual([]);
+    expect(query.results.runs.value).toStrictEqual([]);
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(requests.toSorted()).toStrictEqual(['scope/geojson bgdc_dltb_2022 ', 'scope/geojson/page bgdc_dltb_2022 ']);
+  });
+
+  it('每个对象按全省查，带各自的条件；顺序同列表，结果区看当前对象，定位到全省', async () => {
+    const { query, requests, fitBounds, chooseFarmland } = await setup();
     query.layers.toggleYear('csxhjctb_hydl', 2025);
-    query.layers.toggleYear('csxhjctb_hydl', 2024);
-    query.layers.setVisible('csxhjctb_hydl_2024', false);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await chooseFarmland();
 
     expect(query.submit()).toStrictEqual({ kind: 'submitted' });
     await flushPromises();
     expect(query.results.runs.value.map(run => [run.label, run.request.conditions])).toStrictEqual([
-      ['水域线层-2025', ''],
-      ['地类图斑-2022', PARCEL_DEFAULT]
+      ['地类图斑 2022', FARMLAND],
+      ['水域线层 2025', '']
     ]);
-    expect(requests).toStrictEqual(['attr/page csxhjctb_hydl_2025 320000 ']);
-    expect(fitBounds).toHaveBeenCalledWith(JIANGSU_BOUNDS, { maxZoom: 14 });
-
-    query.results.setActive('bgdc_dltb_2022');
-    await flushPromises();
-    expect(requests.at(-1)).toBe(`attr/page bgdc_dltb_2022 320000 ${PARCEL_DEFAULT}`);
-    expect(query.results.page.value?.list).toHaveLength(2);
-  });
-
-  it('结果列：登记了的用登记的列，没登记的按返回的字段', async () => {
-    const { query } = await setup();
-    query.layers.toggleYear('csxhjctb_hydl', 2025);
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    query.submit();
-    await flushPromises();
-    expect(query.results.columns.value.map(column => column.prop)).toContain('tbmj');
-
-    query.results.setActive('csxhjctb_hydl_2025');
-    await flushPromises();
-    expect(query.results.columns.value).toStrictEqual([
-      { prop: 'bsm', label: 'bsm' },
-      { prop: 'dlmc', label: 'dlmc' }
-    ]);
-  });
-
-  it('选了行政区、有勾着的图层时直接查询：按区划代码查，定位到区划', async () => {
-    const { query, requests, scoped, fitBounds } = await setup();
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    query.scope.setRegion('320100');
-    await flushPromises();
-
-    expect(scoped).toStrictEqual([{ kind: 'submitted' }]);
-    expect(requests).toStrictEqual([`attr/page bgdc_dltb_2022 320100 ${PARCEL_DEFAULT}`]);
-    expect(fitBounds).toHaveBeenLastCalledWith(NANJING, { maxZoom: 14 });
-  });
-});
-
-describe('画的范围', () => {
-  it('没画完时按正在用的方式提示；还没有勾着的图层时画完只提示', async () => {
-    const { query, scoped, dragBox } = await setup();
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    query.layers.setVisible('bgdc_dltb_2022', false);
-    query.scope.draw.toggle('rectangle');
-    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请勾选要查询的图层' });
-
-    query.layers.setVisible('bgdc_dltb_2022', true);
-    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请先完成框选' });
-
-    query.layers.setVisible('bgdc_dltb_2022', false);
-    dragBox([100, 100], [300, 200]);
-    expect(scoped).toStrictEqual([{ kind: 'scoped' }]);
-    expect(query.results.runs.value).toStrictEqual([]);
-  });
-
-  it('画完、有勾着的图层时直接查询：每个图层带条件查空间接口，画在地图上，报画了几个，定位到放大一倍的外包框', async () => {
-    const { query, requests, scoped, dragBox, fitBounds } = await setup();
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    query.layers.toggleYear('csxhjctb_gyssp', 2025);
-    query.scope.draw.toggle('rectangle');
-    dragBox([100, 100], [300, 200]);
-    await flushPromises();
-
-    expect(scoped).toStrictEqual([{ kind: 'submitted' }]);
+    expect(query.results.active.value?.key).toBe('bgdc_dltb_2022');
     expect(requests.toSorted()).toStrictEqual([
-      `scope/geojson bgdc_dltb_2022 ${PARCEL_DEFAULT}`,
-      'scope/geojson csxhjctb_gyssp_2025 ',
-      'scope/geojson/page csxhjctb_gyssp_2025 '
+      `attr/page bgdc_dltb_2022 320000 ${FARMLAND}`,
+      'attr/page csxhjctb_hydl_2025 320000 '
     ]);
-    expect(query.results.drawn.value).toStrictEqual({ status: 'success', total: 6 });
-    expect(Object.keys(query.results.deriveGroup().sources)).toStrictEqual([
-      'query-result-bgdc_dltb_2022',
-      'query-result-csxhjctb_gyssp_2025'
-    ]);
-    const [west, south, east, north] = required(fitBounds.mock.calls[0]?.[0], '定位的范围');
-    expect([west, south, east, north].map(value => Number(value.toFixed(3)))).toStrictEqual([118, 32.75, 118.4, 32.95]);
+    expect(query.results.totals.value.get('csxhjctb_hydl_2025')).toStrictEqual({ total: 2, loading: false });
+    expect(fitBounds).toHaveBeenCalledWith(JIANGSU_BOUNDS, { maxZoom: 14 });
   });
 
-  it('开始画新的范围、选了行政区时，上一次的结果作废', async () => {
-    const { query, dragBox } = await setup();
+  it('结果的摘要记下查询时的范围和条件，之后改了不变', async () => {
+    const { query, chooseFarmland } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
-    query.scope.draw.toggle('rectangle');
-    dragBox([100, 100], [300, 200]);
-    await flushPromises();
-    expect(query.results.runs.value).toHaveLength(1);
+    await chooseFarmland();
+    query.scope.setRegion('320100');
+    query.submit();
 
-    query.scope.draw.toggle('rectangle');
-    const tool = query.scope.draw.tools[DRAW_TOOL_IDS.rectangle];
-    tool.handleInput?.(pointer('down', 10, 10), toolView());
-    tool.handleInput?.(pointer('move', 60, 60), toolView());
-    expect(query.results.runs.value).toStrictEqual([]);
+    const summary = query.results.active.value?.summary;
+    expect(summary).toStrictEqual({
+      scope: { option: 'region', text: '南京市' },
+      match: 'AND',
+      chips: [{ field: 'DLBM', label: '地类编码', text: '水田 等2项' }]
+    });
+    query.layers.setConditions('bgdc_dltb_2022', EMPTY_CONDITIONS);
+    expect(query.results.active.value?.summary).toBe(summary);
   });
 });
 
-describe('预览与重置', () => {
-  it('预览只画勾着的图层，点资源画点', async () => {
+describe('结果过时', () => {
+  it('改了条件或范围就过时，再查以后不过时；只调顺序不算', async () => {
+    const { query, chooseFarmland } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await chooseFarmland();
+    expect(query.stale.value).toBe(false);
+    query.submit();
+    expect(query.stale.value).toBe(false);
+
+    query.layers.moveTo('bgdc_dltb_2022', 1);
+    expect(query.stale.value).toBe(false);
+
+    query.layers.setConditions('bgdc_dltb_2022', EMPTY_CONDITIONS);
+    expect(query.stale.value).toBe(true);
+    query.submit();
+    expect(query.stale.value).toBe(false);
+
+    query.scope.setRegion('320100');
+    expect(query.stale.value).toBe(true);
+  });
+
+  it('重置：范围回到全省、清掉条件，保留查询对象和结果，结果过时', async () => {
+    const { query, chooseFarmland, activeTool } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await chooseFarmland();
+    query.scope.setRegion('320100');
+    query.submit();
+    query.scope.choose('polygon');
+
+    query.reset();
+    expect(query.layers.entries.value.map(entry => [entry.key, entry.conditions])).toStrictEqual([
+      ['bgdc_dltb_2022', EMPTY_CONDITIONS]
+    ]);
+    expect(query.scope.option.value).toBe('province');
+    expect(query.results.runs.value).toHaveLength(1);
+    expect(query.stale.value).toBe(true);
+    expect(activeTool.value).toBe('browse');
+  });
+});
+
+describe('预览', () => {
+  it('预览画全部查询对象，点资源画点', async () => {
     const { query } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     query.layers.toggleYear('csxhjctb_gyssp', 2025);
-    query.layers.toggleYear('csxhjctb_hydl', 2025);
-    query.layers.setVisible('csxhjctb_hydl_2025', false);
 
+    // 图层从下往上画：列表最上面的最后画
     expect(query.derivePreview().layers.map(layer => layer.id)).toStrictEqual([
       'query-preview-bgdc_dltb_2022-fill',
       'query-preview-bgdc_dltb_2022-line',
       'query-preview-csxhjctb_gyssp_2025-point'
     ]);
-  });
-
-  it('重置清空图层、范围和结果，结束绘制', async () => {
-    const { query, activeTool } = await setup();
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    query.scope.setRegion('320100');
-    await flushPromises();
-    query.scope.draw.toggle('polygon');
-
-    query.reset();
-    expect(query.layers.entries.value).toStrictEqual([]);
-    expect(query.scope.scope.value).toBeNull();
-    expect(query.results.runs.value).toStrictEqual([]);
-    expect(activeTool.value).toBe('browse');
   });
 });

@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { DataQueryPage } from './DataQueryPage';
 
-// 资源图层面板请求资源目录
+// 查询面板请求资源目录
 const server = setupServer(
   mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
   mock.get('*/resource-min-zooms.json', () => HttpResponse.json({}))
@@ -53,9 +53,8 @@ const pressed = (wrapper: VueWrapper) => wrapper.get(ENTRY).attributes('aria-pre
 describe('DataQueryPage 的行政区边界', () => {
   it('入口在控制栏，没有单独的工具栏；默认只显示省界，底图卡还在', async () => {
     const wrapper = mountPage();
-    // 只有面板里图层的排序和控制栏，没有行政区边界的工具栏
+    // 只有控制栏，没有行政区边界的工具栏
     expect(wrapper.findAll('[role="toolbar"]').map(toolbar => toolbar.attributes('aria-label'))).toStrictEqual([
-      '图层的操作',
       '地图视角'
     ]);
     expect(wrapper.find('button[aria-label^="底图："]').exists()).toBe(true);
@@ -74,14 +73,14 @@ describe('DataQueryPage 的行政区边界', () => {
     const wrapper = mountPage();
     const toggleLeft = (label: string) => wrapper.get(`button[aria-label="${label}"]`).trigger('click');
     // 先收起再展开查询面板：最后操作的是左边
-    await toggleLeft('收起资源图层');
-    await toggleLeft('展开资源图层');
+    await toggleLeft('收起数据查询');
+    await toggleLeft('展开数据查询');
 
     await wrapper.get(ENTRY).trigger('click');
     await vi.waitFor(() => expect(popoverShown()).toBe(true));
-    expect(wrapper.find('button[aria-label="展开资源图层"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="展开数据查询"]').exists()).toBe(true);
 
-    await toggleLeft('展开资源图层');
+    await toggleLeft('展开数据查询');
     expect(pressed(wrapper)).toBe('false');
     await vi.waitFor(() => expect(popoverShown()).toBe(false));
 

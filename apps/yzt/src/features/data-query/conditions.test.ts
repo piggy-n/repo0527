@@ -1,75 +1,127 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { type Condition, conditionsText, layerSql, newCondition } from './conditions';
-import { type ConditionField, NUMBER_OPERATORS, TEXT_OPERATORS } from './layer-fields';
+import type { AttributeField } from './api';
+import {
+  addableFields,
+  conditionsSql,
+  EMPTY_CONDITIONS,
+  expressionLines,
+  fieldSql,
+  type FieldValue,
+  type Join,
+  leafCodes,
+  type ObjectConditions,
+  quoteValue,
+  shownFields,
+  summaryText,
+  type TextOperator,
+  valueOf,
+  withField,
+  withMatch,
+  withoutField,
+  withValue
+} from './conditions';
 
-const TYPE: ConditionField = {
-  label: '类型',
-  field: 'TYPE',
-  type: 'multiple',
-  options: [],
-  initial: ['小学', '高级中学'],
-  shown: true
+const LAND: AttributeField = {
+  code: 'DLBM',
+  name: '地类编码',
+  control: 'SELECT',
+  important: true,
+  options: [
+    {
+      code: '01',
+      name: '耕地',
+      children: [
+        { code: '0101', name: '水田', children: [] },
+        { code: '0103', name: '旱地', children: [] }
+      ]
+    },
+    { code: '0201', name: '果园', children: [] }
+  ]
 };
-const NAME: ConditionField = { label: '名称', field: 'NAME', type: 'input', operators: TEXT_OPERATORS };
-const AREA: ConditionField = { label: '面积', field: 'CZCMJ', type: 'input', operators: NUMBER_OPERATORS };
-const GRADE: ConditionField = { label: '等级', field: 'GRADE', type: 'single', options: [] };
-const DATE: ConditionField = { label: '更新时间', field: 'GXSJ', type: 'datetime' };
+const UNIT: AttributeField = { code: 'ZLDWMC', name: '坐落单位名称', control: 'INPUT', important: false, options: [] };
+const AREA: AttributeField = { code: 'TBMJ', name: '图斑面积', control: 'AREA', important: false, options: [] };
+const DATE: AttributeField = { code: 'GXSJ', name: '更新时间', control: 'DATE', important: false, options: [] };
+const FIELDS = [LAND, UNIT, AREA, DATE];
 
-const condition = (field: ConditionField, patch: Partial<Condition> = {}): Condition => ({
-  ...newCondition(field, 1),
-  ...patch
+const input = (join: Join, ...items: [TextOperator, string][]): FieldValue => ({
+  control: 'INPUT',
+  items: items.map(([operator, text]) => ({ operator, text })),
+  join
 });
 
-describe('newCondition', () => {
-  it('多选取字段的初始值，输入框默认第一个运算符，连接默认 AND', () => {
-    expect(newCondition(TYPE, 3)).toStrictEqual({
-      key: 3,
-      field: TYPE,
-      value: ['小学', '高级中学'],
-      operator: null,
-      link: 'AND'
-    });
-    expect(newCondition(NAME, 4)).toMatchObject({ value: '', operator: 'LIKE' });
-    expect(newCondition(GRADE, 5)).toMatchObject({ value: '', operator: null });
-    expect(newCondition(DATE, 6)).toMatchObject({ value: '', operator: null });
-  });
-});
-
-describe('conditionsText', () => {
-  it('多选拼成 IN，单选、日期拼成等于，值里的单引号写两次', () => {
-    expect(
-      conditionsText([
-        condition(TYPE),
-        condition(GRADE, { value: "一'级" }),
-        condition(DATE, { value: '2023-09-07', link: 'OR' })
-      ])
-    ).toBe("TYPE IN ('小学','高级中学') AND GRADE = '一''级' AND GXSJ = '2023-09-07'");
-  });
-
-  it('LIKE、NOT 按包含、不包含拼（ADR 0104），数值比较保留运算符', () => {
-    expect(conditionsText([condition(NAME, { value: '小学' })])).toBe("NAME LIKE '%小学%'");
-    expect(conditionsText([condition(NAME, { value: '小学', operator: 'NOT' })])).toBe("NAME NOT LIKE '%小学%'");
-    expect(conditionsText([condition(AREA, { value: '100', operator: '>=' })])).toBe("CZCMJ >= '100'");
-  });
-
-  it('连接写在前一个条件上；没填的条件跳过，连接按剩下的条件拼', () => {
-    const conditions = [
-      condition(NAME, { value: '中学', link: 'OR' }),
-      condition(GRADE, { value: '' }),
-      condition(TYPE, { value: [] }),
-      condition(AREA, { value: '10', operator: '>' })
-    ];
-    expect(conditionsText(conditions)).toBe("NAME LIKE '%中学%' OR CZCMJ > '10'");
-    expect(conditionsText([condition(GRADE)])).toBe('');
-  });
-});
-
-describe('layerSql', () => {
-  it('只有这个图层的条件，范围不写在里面；没填的条件不写，都没填时没有 WHERE', () => {
-    expect(layerSql('bgdc_dltb_2025', [condition(TYPE), condition(NAME, { value: '' })])).toBe(
-      "SELECT * FROM bgdc_dltb_2025 WHERE TYPE IN ('小学','高级中学')"
+describe('字段的 SQL', () => {
+  it('输入框：包含、不包含、等于；几项加括号，按或 / 且连；没填的项跳过；单引号写两次', () => {
+    expect(fieldSql('NAME', input('OR', ['LIKE', ' 新桥 ']))).toBe("NAME LIKE '%新桥%'");
+    expect(fieldSql('NAME', input('AND', ['NOT', '湖熟'], ['EQ', "O'K"], ['LIKE', ' ']))).toBe(
+      "(NAME NOT LIKE '%湖熟%' AND NAME = 'O''K')"
     );
-    expect(layerSql('bgdc_dltb_2025', [condition(NAME, { value: '' })])).toBe('SELECT * FROM bgdc_dltb_2025');
+    expect(fieldSql('NAME', input('OR', ['LIKE', '']))).toBe('');
+  });
+
+  it('选择框是 IN，面积是最小、最大，日期的结束日包含当天', () => {
+    expect(fieldSql('DLBM', { control: 'SELECT', values: ['0101', '0103'] })).toBe("DLBM IN ('0101','0103')");
+    expect(fieldSql('TBMJ', { control: 'AREA', min: 10, max: null })).toBe('TBMJ >= 10');
+    expect(fieldSql('TBMJ', { control: 'AREA', min: 10, max: 20.5 })).toBe('(TBMJ >= 10 AND TBMJ <= 20.5)');
+    expect(fieldSql('GXSJ', { control: 'DATE', range: ['2024-01-01', '2024-12-31'] })).toBe(
+      "(GXSJ >= '2024-01-01' AND GXSJ < '2025-01-01')"
+    );
+    expect(quoteValue("a'b")).toBe("'a''b'");
+  });
+
+  it('字段之间全部满足用 AND，任一满足用 OR 并整体加括号；控件变了的值不算', () => {
+    let conditions: ObjectConditions = withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0201'] });
+    conditions = withValue(conditions, 'ZLDWMC', input('OR', ['LIKE', '新桥'], ['LIKE', '湖熟']));
+    expect(conditionsSql(FIELDS, conditions)).toBe(
+      "DLBM IN ('0201') AND (ZLDWMC LIKE '%新桥%' OR ZLDWMC LIKE '%湖熟%')"
+    );
+    expect(conditionsSql(FIELDS, withMatch(conditions, 'OR'))).toBe(
+      "(DLBM IN ('0201') OR (ZLDWMC LIKE '%新桥%' OR ZLDWMC LIKE '%湖熟%'))"
+    );
+
+    const changed: AttributeField = { ...UNIT, control: 'SELECT' };
+    expect(conditionsSql([LAND, changed], conditions)).toBe("DLBM IN ('0201')");
+    expect(valueOf(conditions, changed)).toStrictEqual({ control: 'SELECT', values: [] });
+  });
+});
+
+describe('表单里的字段', () => {
+  it('重要的默认列出，加上的跟在后面；移出时值一起清掉', () => {
+    expect(shownFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual([LAND]);
+    const added = withField(EMPTY_CONDITIONS, 'TBMJ');
+    expect(shownFields(FIELDS, added)).toStrictEqual([LAND, AREA]);
+    expect(addableFields(FIELDS, added)).toStrictEqual([UNIT, DATE]);
+
+    const filled = withValue(added, 'TBMJ', { control: 'AREA', min: 1, max: null });
+    expect(withoutField(filled, 'TBMJ')).toStrictEqual(EMPTY_CONDITIONS);
+  });
+
+  it('选了一组时换成组里的末级项', () => {
+    expect(leafCodes(LAND.options, ['01', '0101', '0201'])).toStrictEqual(['0101', '0103', '0201']);
+  });
+});
+
+describe('摘要和条件表达式', () => {
+  it('摘要短写，选择框显示名称', () => {
+    expect(summaryText(LAND, { control: 'SELECT', values: ['0101', '0103'] })).toBe('水田 等2项');
+    expect(summaryText(UNIT, input('AND', ['LIKE', '新桥'], ['NOT', '湖熟']))).toBe('包含"新桥" 且 不包含"湖熟"');
+    expect(summaryText(AREA, { control: 'AREA', min: null, max: 5 })).toBe('≤5');
+  });
+
+  it('范围在最前；任一满足时字段整体加括号，输入框几项也加括号', () => {
+    let conditions = withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101'] });
+    conditions = withValue(conditions, 'ZLDWMC', input('OR', ['LIKE', '新桥'], ['LIKE', '湖熟']));
+    expect(expressionLines('南京市', FIELDS, conditions)).toStrictEqual([
+      { join: '', text: '范围 南京市' },
+      { join: '且', text: '地类编码 属于 水田' },
+      { join: '且', text: '( 坐落单位名称 包含 "新桥" 或 坐落单位名称 包含 "湖熟" )' }
+    ]);
+    expect(expressionLines('全省', FIELDS, withMatch(conditions, 'OR'))).toStrictEqual([
+      { join: '', text: '范围 全省' },
+      { join: '且', text: '(', bracket: true },
+      { join: '', text: '地类编码 属于 水田', indent: true },
+      { join: '或', text: '( 坐落单位名称 包含 "新桥" 或 坐落单位名称 包含 "湖熟" )', indent: true },
+      { join: '', text: ')', bracket: true }
+    ]);
   });
 });

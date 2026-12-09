@@ -1,71 +1,97 @@
 import type { StyleGroup } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
-import { computed, type ComputedRef } from 'vue';
+import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
+import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
-import type { QueryRequest } from '../api';
-import { conditionsText } from '../conditions';
+import type { AttributeField, QueryRequest } from '../api';
+import { activeFields, conditionsSql, quoteValue, summaryText, valueOf } from '../conditions';
+import type { NaturalRule } from '../natural-language';
+import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
-import { resourceFieldsOf } from '../resource-fields';
+import { layerCodeOf, resourceFieldsOf } from '../resource-fields';
 import { type LayerShape, type MapLayer, previewGroup, queryTileBase } from '../result-layers';
+import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
 import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
 import { type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
 
-/** 点"查询"（或选好范围后直接查询）的结果，页面据此提示 */
+/** 面板的两个页签 */
+export type QueryMode = 'query' | 'ai';
+
+/** 点"查询"的结果，页面据此提示 */
 export type SubmitResult =
   | { readonly kind: 'submitted' }
   | { readonly kind: 'invalid'; readonly reason: string }
-  /** 选好了范围，还没有勾着的图层 */
-  | { readonly kind: 'scoped' };
+  | { readonly kind: 'canceled' };
+
+/** 查询对象的字段：加载中、失败或到了 */
+export type FieldsState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'failed' }
+  | { readonly status: 'ready'; readonly fields: readonly AttributeField[] };
+
+/** 摘要里点了一个条件：回到表单里的这个字段；每次一个新对象 */
+export interface FieldFocus {
+  readonly field: string;
+}
 
 export interface DataQueryOptions {
   readonly map: Pick<
     MapContext,
     'beginCameraOperation' | 'useCamera' | 'view' | 'pointer' | 'activeTool' | 'activateTool' | 'releaseTool'
   >;
-  /** 选好范围后直接查询的结果（同旧页面画完就查） */
-  readonly onScopeSubmit?: (result: SubmitResult) => void;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
 }
 
-/** 数据查询（ADR 0176）：资源目录、图层列表、范围、结果和导出，在页面的 setup 中调用 */
+/** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
 export interface DataQuery {
   readonly catalog: ComputedRef<ResourceCatalog | null>;
   readonly catalogStatus: ComputedRef<'ready' | 'loading' | 'failed'>;
   readonly retryCatalog: () => void;
+  readonly mode: Readonly<Ref<QueryMode>>;
+  readonly setMode: (mode: QueryMode) => void;
   readonly layers: QueryLayers;
   readonly scope: QueryScopeOwner;
   readonly results: QueryResults;
   readonly exporter: QueryExport;
+  readonly natural: NaturalLanguage;
+  readonly resourceOf: (code: string) => Resource | undefined;
+  readonly fieldsOf: (key: string) => FieldsState;
+  readonly retryFields: (key: string) => void;
+  /** 条件查询的结果和现在的对象、范围、条件对不上：要再点查询 */
+  readonly stale: ComputedRef<boolean>;
   /** 查询按钮转圈：刚提交的查询还没有结果 */
   readonly busy: ComputedRef<boolean>;
-  /** 每个勾着的图层一次请求，都带这个图层的条件 */
+  readonly focus: Readonly<ShallowRef<FieldFocus | null>>;
+  readonly focusField: (field: string) => void;
+  /** 每个查询对象一次请求，带各自的条件 */
   readonly submit: () => SubmitResult;
-  /** 清空图层、范围和结果 */
+  /** 智能问数：模拟解析后查询 */
+  readonly ask: () => Promise<SubmitResult>;
+  /** 范围回到全省、清掉条件；查询对象保留 */
   readonly reset: () => void;
-  /** 绑定到 query-preview 分组：勾着的图层 */
+  /** 绑定到 query-preview 分组：全部查询对象 */
   readonly derivePreview: () => StyleGroup;
 }
 
 const shapeOf = (resource: Resource | undefined): LayerShape => (resource?.geometry === 'circle' ? 'point' : 'polygon');
 
-function requestOf(entry: QueryLayerEntry, target: ScopeTarget): QueryRequest {
-  const conditions = conditionsText(entry.conditions);
+function requestOf(layerCode: string, conditions: string, target: ScopeTarget): QueryRequest {
   if (target.kind === 'attribute') {
-    return { kind: 'attribute', layerCode: entry.key, xzqdm: target.xzqdm, conditions };
+    return { kind: 'attribute', layerCode, xzqdm: target.xzqdm, conditions };
   }
   if (target.kind === 'geometry') {
-    return { kind: 'geometry', layerCode: entry.key, geometry: target.geometry, bounds: target.bounds, conditions };
+    return { kind: 'geometry', layerCode, geometry: target.geometry, bounds: target.bounds, conditions };
   }
-  return { kind: 'shp', layerCode: entry.key, fileId: target.file.id, file: target.file.file, conditions };
+  return { kind: 'shp', layerCode, fileId: target.file.id, file: target.file.file, conditions };
 }
 
-export function useDataQuery({ map, onScopeSubmit, loader }: DataQueryOptions): DataQuery {
+export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const catalogQuery = useResourceCatalogQuery();
   const catalog = computed(() => catalogQuery.data.value ?? null);
   const catalogStatus = computed(() => {
@@ -74,63 +100,173 @@ export function useDataQuery({ map, onScopeSubmit, loader }: DataQueryOptions): 
     }
     return catalogQuery.isError.value ? 'failed' : 'loading';
   });
+  const mode = ref<QueryMode>('query');
   const layers = useQueryLayers();
+  const scope = useQueryScope(map);
   const results = useQueryResults({ map, ...(loader && { loader }) });
   const exporter = useQueryExport(results);
+  const natural = useNaturalLanguage();
   const tileBase = queryTileBase(appConfig.apiBaseUrl, window.location.origin);
+  const fieldQueries = useAttributeFieldsQueries(layers.entries);
 
-  const resourceOf = (entry: QueryLayerEntry) => catalog.value?.resources.get(entry.code);
-  const mapLayerOf = (entry: QueryLayerEntry): MapLayer => {
-    const resource = resourceOf(entry);
+  const resourceOf = (code: string) => catalog.value?.resources.get(code);
+  const mapLayerOf = (key: string, code: string): MapLayer => {
+    const resource = resourceOf(code);
     const minzoom = resource?.minzoom;
-    return { key: entry.key, shape: shapeOf(resource), ...(minzoom === undefined ? {} : { minzoom }) };
+    return { key, shape: shapeOf(resource), ...(minzoom === undefined ? {} : { minzoom }) };
   };
-  const visibleEntries = computed(() => layers.entries.value.filter(entry => entry.visible));
+  const namesOf = (code: string, year: number) => {
+    const name = resourceOf(code)?.name ?? code;
+    return { label: `${name} ${year}`, fileName: `${name}-${year}` };
+  };
+
+  // 按身份取：换了顺序后结果到下一轮才跟上；失败的没有数据可标，按位置取（最多错一轮）
+  const fieldsOf = (key: string): FieldsState => {
+    const ready = fieldQueries.value.find(query => query.data?.key === key)?.data;
+    if (ready) {
+      return { status: 'ready', fields: ready.fields };
+    }
+    const index = layers.entries.value.findIndex(entry => entry.key === key);
+    return fieldQueries.value[index]?.isError ? { status: 'failed' } : { status: 'loading' };
+  };
+  const readyFields = (key: string) => {
+    const state = fieldsOf(key);
+    return state.status === 'ready' ? state.fields : [];
+  };
+
+  // 查询的身份：对象（不计先后）、各自的条件和范围；和最后一次条件查询时的不同就是过时
+  const signature = computed(() => {
+    const objects = layers.entries.value
+      .map(entry => `${entry.key}:${conditionsSql(readyFields(entry.key), entry.conditions)}`)
+      .toSorted();
+    return JSON.stringify([objects, scope.signature.value]);
+  });
+  const submitted = shallowRef<string | null>(null);
+  const stale = computed(() => submitted.value !== null && submitted.value !== signature.value);
+
+  const runOf = (entry: QueryLayerEntry, target: ScopeTarget): LayerRun => {
+    const fields = readyFields(entry.key);
+    const { conditions } = entry;
+    return {
+      ...mapLayerOf(entry.key, entry.code),
+      ...namesOf(entry.code, entry.year),
+      columns: resourceFieldsOf(entry.code)?.columns ?? null,
+      request: requestOf(entry.key, conditionsSql(fields, conditions), target),
+      summary: {
+        scope: scope.summary.value,
+        match: conditions.match,
+        chips: activeFields(fields, conditions).map(field => ({
+          field: field.code,
+          label: field.name,
+          text: summaryText(field, valueOf(conditions, field))
+        }))
+      }
+    };
+  };
+
+  // 换了当前对象，结果区跟着换（只在它查过时）
+  watch(layers.current, key => {
+    if (key !== null && mode.value === 'query') {
+      results.setActive(key);
+    }
+  });
 
   function submit(): SubmitResult {
-    if (layers.entries.value.length === 0) {
-      return { kind: 'invalid', reason: '请先在资源里选择图层' };
-    }
-    if (visibleEntries.value.length === 0) {
-      return { kind: 'invalid', reason: '请勾选要查询的图层' };
+    const entries = layers.entries.value;
+    if (entries.length === 0) {
+      return { kind: 'invalid', reason: '请先选择资源' };
     }
     const check = scope.check();
     if (!check.ok) {
       return { kind: 'invalid', reason: check.reason };
     }
-    const runs = visibleEntries.value.map(
-      (entry): LayerRun => ({
-        ...mapLayerOf(entry),
-        label: `${resourceOf(entry)?.name ?? entry.code}-${entry.year}`,
-        columns: resourceFieldsOf(entry.code)?.columns ?? null,
-        request: requestOf(entry, check.target)
-      })
+    natural.cancel();
+    // 顺序同列表（地图上的上下），结果区看当前对象
+    results.submit(
+      entries.map(entry => runOf(entry, check.target)),
+      check.target
     );
-    results.submit(runs, check.target);
+    const current = layers.current.value;
+    if (current !== null) {
+      results.setActive(current);
+    }
+    submitted.value = signature.value;
     return { kind: 'submitted' };
   }
 
-  const scope = useQueryScope(map, {
-    // 开始选新的范围时，上一次的结果作废（同旧页面）
-    onStart: () => results.clear(),
-    onReady: () => onScopeSubmit?.(visibleEntries.value.length > 0 ? submit() : { kind: 'scoped' })
-  });
+  const aiRunOf = (rule: NaturalRule): LayerRun => {
+    const key = layerCodeOf(rule.code, rule.year);
+    const condition = rule.condition;
+    const region = findRegion(rule.region);
+    return {
+      ...mapLayerOf(key, rule.code),
+      ...namesOf(rule.code, rule.year),
+      columns: resourceFieldsOf(rule.code)?.columns ?? null,
+      request: {
+        kind: 'attribute',
+        layerCode: key,
+        xzqdm: rule.region,
+        conditions: condition ? `${condition.field} IN (${condition.values.map(quoteValue).join(',')})` : ''
+      },
+      summary: {
+        scope: { option: 'region', text: region ? regionPath(region) : '全省' },
+        match: 'AND',
+        chips: condition ? [{ field: condition.field, label: condition.label, text: condition.values.join('、') }] : []
+      }
+    };
+  };
+
+  const focus = shallowRef<FieldFocus | null>(null);
 
   return {
     catalog,
     catalogStatus,
     retryCatalog: () => void catalogQuery.refetch(),
+    mode: shallowReadonly(mode),
+    setMode: next => {
+      if (next !== mode.value) {
+        mode.value = next;
+        scope.draw.stop();
+        natural.cancel();
+      }
+    },
     layers,
     scope,
     results,
     exporter,
+    natural,
+    resourceOf,
+    fieldsOf,
+    retryFields: key => {
+      const index = layers.entries.value.findIndex(entry => entry.key === key);
+      void fieldQueries.value[index]?.refetch();
+    },
+    stale,
     busy: computed(() => results.active.value !== null && results.initialLoading.value),
+    focus: shallowReadonly(focus),
+    focusField: field => {
+      focus.value = { field };
+    },
     submit,
+    ask: async () => {
+      const parsed = await natural.parse();
+      if (parsed.kind === 'canceled') {
+        return { kind: 'canceled' };
+      }
+      if (parsed.rule === null) {
+        return { kind: 'invalid', reason: '没有识别出查询条件，请换个说法' };
+      }
+      results.submit([aiRunOf(parsed.rule)], { kind: 'attribute', xzqdm: parsed.rule.region });
+      submitted.value = null;
+      return { kind: 'submitted' };
+    },
     reset: () => {
       scope.reset();
-      layers.clear();
-      results.clear();
+      layers.clearConditions();
     },
-    derivePreview: () => previewGroup(visibleEntries.value.map(mapLayerOf), tileBase)
+    derivePreview: () => previewGroup(
+      layers.entries.value.map(entry => mapLayerOf(entry.key, entry.code)),
+      tileBase
+    )
   };
 }

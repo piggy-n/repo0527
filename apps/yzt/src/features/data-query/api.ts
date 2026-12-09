@@ -50,6 +50,98 @@ export type QueryRequest =
       readonly conditions: string;
     };
 
+/** 条件的控件：选择框、输入框、面积型、日期型 */
+export type FieldControl = 'SELECT' | 'INPUT' | 'AREA' | 'DATE';
+
+/** 字典项：code 拼进条件，name 显示；有下级时是一组 */
+export interface FieldOption {
+  readonly code: string;
+  readonly name: string;
+  readonly children: readonly FieldOption[];
+}
+
+/** 资源某一年能设条件的字段（启用的），重要的在前 */
+export interface AttributeField {
+  readonly code: string;
+  readonly name: string;
+  readonly control: FieldControl;
+  readonly important: boolean;
+  /** 关联的字典的项；没有关联时为空 */
+  readonly options: readonly FieldOption[];
+}
+
+// 2026-12-08 实测 attribute-dict：字典项同字典管理的 /zd-item（mc 名称、dm 代码、xh 序号），按 children 成树
+interface RawOption {
+  readonly mc: string;
+  readonly dm?: string | null | undefined;
+  readonly xh?: number | null | undefined;
+  readonly children?: readonly RawOption[] | null | undefined;
+}
+
+const rawOptionSchema: z.ZodType<RawOption> = z.lazy(() =>
+  z.object({
+    mc: z.string(),
+    dm: z.string().nullish(),
+    xh: z.number().nullish(),
+    children: z.array(rawOptionSchema).nullish()
+  })
+);
+
+// 代码为空的拼名称
+function optionsOf(items: readonly RawOption[]): FieldOption[] {
+  return items
+    .toSorted((a, b) => (a.xh ?? 0) - (b.xh ?? 0))
+    .map(item => ({ code: item.dm?.trim() || item.mc, name: item.mc, children: optionsOf(item.children ?? []) }));
+}
+
+// 同 /layer/config 的一行（resource-management 的 resourceFieldConfigSchema），多一个 dictItems；
+// 2026-12-08 实测：enableImportant 可能没有，没起名的字段 name 是 "-"
+const attributeFieldSchema = z.object({
+  name: z.string().nullable(),
+  code: z.string(),
+  enable: z.enum(['true', 'false']),
+  enableImportant: z.enum(['true', 'false']).nullish(),
+  control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
+  dict: z.string().nullable(),
+  dictItems: z.array(rawOptionSchema).nullish()
+});
+
+const fieldName = (name: string | null, code: string) => {
+  const trimmed = name?.trim();
+  return trimmed && trimmed !== '-' ? trimmed : code;
+};
+
+const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): AttributeField[] => {
+  const fields = rows
+    .filter(row => row.enable === 'true')
+    .map((row): AttributeField => {
+      const linked = Boolean(row.dict?.trim());
+      // 关联了字典的是选择框；选择框取消了关联时退回输入框
+      let control: FieldControl = row.control === 'SELECT' ? 'INPUT' : row.control;
+      if (linked) {
+        control = 'SELECT';
+      }
+      return {
+        code: row.code,
+        name: fieldName(row.name, row.code),
+        control,
+        important: row.enableImportant === 'true',
+        options: linked ? optionsOf(row.dictItems ?? []) : []
+      };
+    });
+  return [...fields.filter(field => field.important), ...fields.filter(field => !field.important)];
+});
+
+/** 资源某一年能设条件的字段 */
+export function fetchAttributeFields(code: string, year: number, signal?: AbortSignal) {
+  return http.get('/resource-management/layer/attribute-dict', {
+    query: { property: code, year },
+    schema: attributeFieldsSchema,
+    signal,
+    silent: true
+  });
+}
+
 export interface PageParams {
   readonly pageNum: number;
   readonly pageSize: number;

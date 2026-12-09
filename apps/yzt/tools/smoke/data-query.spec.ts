@@ -62,14 +62,35 @@ const FEATURES = [
   { guid: 'b', geom: '{"type":"Point","coordinates":[118.77,32.05]}' }
 ];
 
-const SCHOOL_CONDITIONS = "TYPE IN ('普通高等学校本科院校','小学','高级中学','托儿所')";
-const PARCEL_CONDITIONS = "DLBM IN ('0101','0102','0103')";
+// 属性条件的字段（结构同 2026-12-08 实测的 attribute-dict）：学校有一个重要字段，地类图斑没启用字段
+const SCHOOL_FIELDS = [
+  {
+    attrId: 'a1',
+    name: '学校名称',
+    code: 'NAME',
+    fieldType: 'Char',
+    enable: 'true',
+    enableImportant: 'true',
+    control: 'INPUT',
+    dict: null,
+    dictName: null,
+    dictItems: []
+  }
+];
+
+const SCHOOL_CONDITIONS = "NAME LIKE '%琅琊%'";
 
 // 产物测试只使用本地接口样本，不导入源码；没有列出的接口交给公共夹具
 const test = base.extend<{ backend: Backend }>({
   backend: [async ({ context }, use) => {
     const backend: Backend = { tiles: [], tileTokens: [], tileStatus: 200, pages: [], geometries: [], exports: [] };
     await context.route('**/backend/resource-map/base/tree', route => route.fulfill({ json: { code: 200, data: TREE } }));
+    await context.route('**/backend/resource-management/layer/attribute-dict?*', route => {
+      const property = new URL(route.request().url()).searchParams.get('property');
+      return route.fulfill({
+        json: { code: 200, success: true, data: property === 'csxhjctb_xxp' ? SCHOOL_FIELDS : [] }
+      });
+    });
     await context.route('**/backend/api/**', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -113,10 +134,20 @@ async function openQuery(page: Page, path = '/data-query') {
   await expect(page.locator('[data-data-query-page] .maplibregl-canvas')).toBeVisible();
 }
 
-// 点资源名下面的年份标签：加入这一年
+// 点资源名下面的年份标签：加入这一年（没有查询对象时资源目录自动打开）
 async function addYear(page: Page, name: string, year: number) {
-  await page.getByRole('button', { name: `${name} ${year}`, exact: true }).click();
+  await page.locator('[data-resource-picker]').getByRole('button', { name: `${name} ${year}`, exact: true }).click();
 }
+
+// 关上资源目录，回到面板
+async function closePicker(page: Page) {
+  await page.locator('[data-resource-picker]').getByRole('button', { name: '完成' }).click();
+  await expect(page.locator('[data-resource-picker]')).toHaveCount(0);
+}
+
+// 面板底栏的查询：过时的时候按钮里多一个圆点
+const submitButton = (page: Page) =>
+  page.locator('[data-data-query-panel] footer').getByRole('button', { name: '查询' });
 
 test('MapLibre 在 Worker 里发出的瓦片请求带登录 token', async ({ page, backend }) => {
   await openQuery(page);
@@ -146,35 +177,40 @@ test('四个专题原来的地址跳到数据查询；顶栏"数据查询"下只
   await expect(page).toHaveURL(/\/data-query$/);
 
   await page.getByRole('button', { name: '查询统计' }).click();
-  const group = page.getByRole('button', { name: '数据查询' });
+  const group = page.getByRole('button', { name: '数据查询', exact: true });
   await group.hover();
   await expect(page.getByRole('link', { name: '数据查询', exact: true })).toBeVisible();
 });
 
-test('全省查询：加入图层先请求全省的预览瓦片；查询后按图层的页签、条数和带条件的结果瓦片；导出以"资源名-年份"下载', async ({ page, backend }) => {
+test('全省查询：加入对象先请求全省的预览瓦片；改条件不查，点查询后才查，带条件；改了条件结果过时；导出以"资源名-年份"下载', async ({ page, backend }) => {
   await openQuery(page);
-  const panel = page.locator('[data-layer-panel]');
+  const panel = page.locator('[data-data-query-panel]');
   await addYear(page, '学校点层', 2022);
-  await expect(panel.locator('[data-current-row="csxhjctb_xxp_2022"]')).toContainText('学校点层');
+  await closePicker(page);
+  await expect(panel.locator('[data-object-row="csxhjctb_xxp_2022"]')).toContainText('学校点层');
   await expect.poll(() => backend.tiles.some(params =>
     params.get('layerCode') === 'csxhjctb_xxp_2022' && params.get('xzqdm') === '320000' && params.get('conditions') === ''
   )).toBe(true);
 
-  await panel.getByRole('button', { name: '学校点层2022的筛选条件' }).click();
-  const conditions = page.getByRole('dialog', { name: '学校点层2022的筛选条件' });
-  await expect(conditions.locator('[data-condition="TYPE"]')).toBeVisible();
-  await conditions.getByRole('button', { name: '关闭筛选条件' }).click();
+  // 重要字段默认列出；填了值不自动查询
+  await panel.getByRole('textbox', { name: '学校名称' }).fill('琅琊');
+  await expect(panel.locator('[data-condition-expression]')).toContainText('学校名称 包含 "琅琊"');
+  expect(backend.pages).toEqual([]);
 
-  await panel.getByRole('button', { name: '查询', exact: true }).click();
+  await submitButton(page).click();
   const result = page.locator('[data-query-result]');
-  await expect(result).toContainText('查询结果');
-  await expect(result.getByRole('tab', { name: '学校点层-2022' })).toHaveAttribute('aria-selected', 'true');
+  await expect(result).toContainText('学校点层 2022');
   await expect(result).toContainText('2 条');
+  await expect(result.locator('[data-query-summary]')).toContainText('学校名称：包含"琅琊"');
   await expect(result.locator('.el-table__body tr')).toHaveCount(2);
   await expect(result.locator('.el-table__body')).toContainText('南京市琅琊路小学');
   expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('conditions'), params.get('pageSize')]))
     .toEqual([['/api/query/attr/page', SCHOOL_CONDITIONS, '100']]);
   await expect.poll(() => backend.tiles.some(params => params.get('conditions') === SCHOOL_CONDITIONS)).toBe(true);
+
+  await panel.getByRole('textbox', { name: '学校名称' }).fill('拉萨');
+  await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toBeVisible();
+  expect(backend.pages).toHaveLength(1);
 
   await result.getByRole('button', { name: '导出' }).click();
   const popover = page.locator('[data-export-popover]');
@@ -182,6 +218,7 @@ test('全省查询：加入图层先请求全省的预览瓦片；查询后按�
   const downloading = page.waitForEvent('download');
   await popover.getByRole('button', { name: '确定', exact: true }).click();
   expect((await downloading).suggestedFilename()).toBe('学校点层-2022.xlsx');
+  // 导出的是上一次查询的条件，不是改过还没查的
   expect(backend.exports).toEqual([{
     endpoint: '/api/export/region',
     body: {
@@ -195,33 +232,43 @@ test('全省查询：加入图层先请求全省的预览瓦片；查询后按�
   }]);
 });
 
-test('资源的全选：两个年份都加入，查询后两个页签，切页签查那个图层', async ({ page, backend }) => {
+test('资源的全选：两个年份都是查询对象，一次查询两个都查；点另一个对象，结果跟着换', async ({ page, backend }) => {
   await openQuery(page);
-  const panel = page.locator('[data-layer-panel]');
+  const picker = page.locator('[data-resource-picker]');
   // 点资源这一行全选（名称后面的复选框只是图形，同现状底图的资源树）
-  const parcel = panel.locator('[data-resource="bgdc_dltb"]');
+  const parcel = picker.locator('[data-resource="bgdc_dltb"]');
   await parcel.getByTitle('地类图斑', { exact: true }).click();
   await expect(parcel).toHaveAttribute('data-selection', 'all');
-  await expect(panel.locator('[data-current-row]')).toHaveCount(2);
+  await closePicker(page);
+  const panel = page.locator('[data-data-query-panel]');
+  await expect(panel.locator('[data-object-row]')).toHaveCount(2);
 
-  await panel.getByRole('button', { name: '查询', exact: true }).click();
+  await submitButton(page).click();
   const result = page.locator('[data-query-result]');
-  await expect(result.getByRole('tab')).toHaveText(['地类图斑-2023', '地类图斑-2022']);
   await expect(result).toContainText('2 条');
-  await result.getByRole('tab', { name: '地类图斑-2022' }).click();
-  await expect.poll(() => backend.pages.map(({ params }) => params.get('layerCode'))).toEqual([
-    'bgdc_dltb_2023',
-    'bgdc_dltb_2022'
+  // 两个对象的条数同时请求，先后不定
+  const layerCodes = () => backend.pages.map(({ params }) => params.get('layerCode') ?? '');
+  await expect.poll(() => layerCodes().toSorted((a, b) => a.localeCompare(b))).toEqual([
+    'bgdc_dltb_2022',
+    'bgdc_dltb_2023'
   ]);
-  expect(backend.pages.every(({ params }) => params.get('conditions') === PARCEL_CONDITIONS)).toBe(true);
+  expect(backend.pages.every(({ params }) => params.get('conditions') === '')).toBe(true);
+
+  await panel.locator('[data-object-row="bgdc_dltb_2022"]').click();
+  await expect(result).toContainText('地类图斑 2022');
+  await panel.locator('[data-object-row="bgdc_dltb_2023"]').click();
+  await expect(result).toContainText('地类图斑 2023');
 });
 
-test('框选：有勾着的图层时画完直接查询，带条件，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {
+test('框选：画完不查，点查询才查，带条件，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {
   await openQuery(page);
-  const panel = page.locator('[data-layer-panel]');
+  const panel = page.locator('[data-data-query-panel]');
   await addYear(page, '学校点层', 2022);
-  await panel.getByRole('button', { name: '框选' }).click();
-  await expect(panel.getByRole('button', { name: '框选' })).toHaveAttribute('aria-pressed', 'true');
+  await closePicker(page);
+  await panel.getByRole('textbox', { name: '学校名称' }).fill('琅琊');
+  const rectangle = panel.getByRole('radio', { name: '框选' });
+  await rectangle.click();
+  await expect(rectangle).toHaveAttribute('aria-checked', 'true');
 
   // 提示出现说明视图已就绪、工具在用
   const canvas = page.locator('[data-data-query-page] .maplibregl-canvas');
@@ -229,7 +276,7 @@ test('框选：有勾着的图层时画完直接查询，带条件，报命中�
   if (!box) {
     throw new Error('地图画布没有尺寸');
   }
-  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  const [x, y] = [box.x + box.width * 0.6, box.y + box.height / 3];
   await page.mouse.move(x, y);
   await expect(page.locator('[data-pointer-hint]')).toContainText('按下鼠标左键并拖动');
   await page.mouse.down();
@@ -237,9 +284,11 @@ test('框选：有勾着的图层时画完直接查询，带条件，报命中�
   await page.mouse.move(x + 200, y + 140, { steps: 5 });
   await page.mouse.up();
 
+  await expect(panel.locator('[data-query-scope]')).toContainText('框选');
+  expect(backend.geometries).toEqual([]);
+  await submitButton(page).click();
+
   await expect(page.locator('.el-message').filter({ hasText: '空间查询成功，已绘制 2 个结果' })).toBeVisible();
-  await expect(panel).toContainText('已绘制矩形范围');
-  await expect(panel.getByRole('button', { name: '框选' })).toHaveAttribute('aria-pressed', 'false');
   await expect(page.locator('[data-query-result]')).toContainText('2 条');
   expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('layerCode'), params.get('conditions')]))
     .toEqual([['/api/query/scope/geojson/page', 'csxhjctb_xxp_2022', SCHOOL_CONDITIONS]]);

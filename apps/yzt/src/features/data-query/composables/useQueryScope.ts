@@ -1,7 +1,8 @@
 import { bbox } from '@turf/bbox';
 import type { ViewBounds } from '@mx/map-core';
 import { computed, type ComputedRef, type ShallowRef, shallowReadonly, shallowRef } from 'vue';
-import { type DrawnShape, queryGeometry, type ShapeDraw, useShapeDraw } from '@mx/map-tools';
+import { type DrawnShape, queryGeometry, type ShapeDraw, type ShapeKind, useShapeDraw } from '@mx/map-tools';
+import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
 import { PROVINCE_CODE } from '../result-layers';
 
 /** 上传的 shp：id 每选一次加 1，查询缓存按它区分不同的文件 */
@@ -10,11 +11,14 @@ export interface ShpFile {
   readonly file: File;
 }
 
-/** 查询的范围（ADR 0176 第 6 节）：画的框或多边形、上传的 shp、一个市或区县；后选的替换先选的，没选时是全省 */
+/** 查询的范围：画的框或多边形、上传的 shp、一个市或区县；后选的替换先选的，没选时是全省 */
 export type QueryScope =
   | { readonly kind: 'shape'; readonly shape: DrawnShape }
   | { readonly kind: 'shp'; readonly file: ShpFile }
   | { readonly kind: 'region'; readonly code: string };
+
+/** 查询范围的五个选项 */
+export type ScopeOption = 'province' | 'region' | ShapeKind | 'shp';
 
 /** 范围落到接口上：全省、行政区查属性接口，画的范围、shp 查空间接口 */
 export type ScopeTarget =
@@ -26,28 +30,39 @@ export type ScopeCheck =
   | { readonly ok: true; readonly target: ScopeTarget }
   | { readonly ok: false; readonly reason: string };
 
+/** 范围的说明：结果区的摘要、条件表达式用 */
+export interface ScopeSummary {
+  readonly option: ScopeOption;
+  readonly text: string;
+}
+
 export interface QueryScopeOptions {
-  /** 开始选新的范围（开始画、选了文件或行政区）：上一次的结果作废 */
-  readonly onStart?: () => void;
-  /** 范围选好了（画完、选了文件或行政区）：页面据此直接查询（同旧页面画完就查） */
-  readonly onReady?: () => void;
+  /** 范围变了（开始画、画完、选了文件或行政区、清除）：只标记结果过时，不查询 */
+  readonly onChange?: () => void;
 }
 
 export interface QueryScopeOwner {
   /** 画范围的工具，页面登记它的工具 */
   readonly draw: ShapeDraw;
   readonly scope: ComputedRef<QueryScope | null>;
+  /** 选中的选项：选了行政区、shp 还没选好时也算 */
+  readonly option: ComputedRef<ScopeOption>;
   readonly region: Readonly<ShallowRef<string | null>>;
+  /** 点选项：全省清掉范围；行政区、shp 等选好；框选、多边形开始画 */
+  readonly choose: (option: ScopeOption) => void;
   /** 选了 shp 文件：画的范围、行政区清掉 */
   readonly chooseFile: (file: File) => void;
-  /** 选了市或区县：画的范围、文件清掉；null 是不按行政区 */
+  /** 选了市或区县；null 是还没选 */
   readonly setRegion: (code: string | null) => void;
-  /** 清掉范围，回到全省；正在画的方式保留 */
-  readonly clear: () => void;
-  /** 重置：结束绘制、清掉范围 */
+  /** 重置：结束绘制、回到全省 */
   readonly reset: () => void;
+  /** 范围的身份：同一个范围相同，换了范围不同（判断结果是否过时） */
+  readonly signature: ComputedRef<string>;
+  readonly summary: ComputedRef<ScopeSummary>;
   readonly check: () => ScopeCheck;
 }
+
+const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选', polygon: '多边形' };
 
 export function useQueryScope(
   map: Parameters<typeof useShapeDraw>[0],
@@ -55,14 +70,18 @@ export function useQueryScope(
 ): QueryScopeOwner {
   const file = shallowRef<ShpFile | null>(null);
   const region = shallowRef<string | null>(null);
+  // 选了行政区、shp 但还没选好
+  const pending = shallowRef<'region' | 'shp' | null>(null);
   let nextFileId = 1;
+  const changed = () => options.onChange?.();
   const draw = useShapeDraw(map, {
     onStart: () => {
       file.value = null;
       region.value = null;
-      options.onStart?.();
+      pending.value = null;
+      changed();
     },
-    onComplete: () => options.onReady?.()
+    onComplete: changed
   });
 
   const scope = computed((): QueryScope | null => {
@@ -76,55 +95,107 @@ export function useQueryScope(
     return region.value === null ? null : { kind: 'region', code: region.value };
   });
 
-  // 正在画、还没画完时按正在用的方式提示（同旧页面）
-  const unfinished = () => {
+  const option = computed((): ScopeOption => {
     const active = draw.active.value;
-    if (active === null || draw.shape.value !== null) {
-      return null;
+    if (active !== null) {
+      return active;
     }
-    return active === 'rectangle' ? '请先完成框选' : '请先完成多边形绘制';
+    const current = scope.value;
+    if (current?.kind === 'shape') {
+      return current.shape.kind;
+    }
+    if (current) {
+      return current.kind;
+    }
+    return pending.value ?? 'province';
+  });
+
+  const clearAll = () => {
+    draw.stop();
+    const had = scope.value !== null || pending.value !== null;
+    draw.clear();
+    file.value = null;
+    region.value = null;
+    pending.value = null;
+    return had;
   };
+
+  const signature = computed(() => {
+    const current = scope.value;
+    if (current === null) {
+      return 'province';
+    }
+    if (current.kind === 'shape') {
+      return `shape:${JSON.stringify(current.shape.polygon.coordinates)}`;
+    }
+    return current.kind === 'shp' ? `shp:${current.file.id}` : `region:${current.code}`;
+  });
+
+  const summary = computed((): ScopeSummary => {
+    const current = scope.value;
+    if (current === null) {
+      return { option: 'province', text: '全省' };
+    }
+    if (current.kind === 'shape') {
+      return { option: current.shape.kind, text: SHAPE_NAMES[current.shape.kind] };
+    }
+    if (current.kind === 'shp') {
+      return { option: 'shp', text: current.file.file.name };
+    }
+    const found = findRegion(current.code);
+    return { option: 'region', text: found ? regionPath(found) : current.code };
+  });
 
   return {
     draw,
     scope,
+    option,
     region: shallowReadonly(region),
+    choose: next => {
+      if (next === 'rectangle' || next === 'polygon') {
+        draw.toggle(next);
+        return;
+      }
+      if (next === option.value) {
+        return;
+      }
+      const had = clearAll();
+      pending.value = next === 'province' ? null : next;
+      if (had) {
+        changed();
+      }
+    },
     chooseFile: selected => {
-      draw.stop();
-      draw.clear();
-      region.value = null;
+      clearAll();
       file.value = { id: nextFileId++, file: selected };
-      options.onStart?.();
-      options.onReady?.();
+      changed();
     },
     setRegion: code => {
       if (code === region.value) {
         return;
       }
-      draw.stop();
-      draw.clear();
-      file.value = null;
+      clearAll();
       region.value = code;
-      options.onStart?.();
-      if (code !== null) {
-        options.onReady?.();
-      }
-    },
-    clear: () => {
-      draw.clear();
-      file.value = null;
-      region.value = null;
+      pending.value = code === null ? 'region' : null;
+      changed();
     },
     reset: () => {
-      draw.stop();
-      draw.clear();
-      file.value = null;
-      region.value = null;
+      if (clearAll()) {
+        changed();
+      }
     },
+    signature,
+    summary,
     check: () => {
-      const reason = unfinished();
-      if (reason !== null) {
-        return { ok: false, reason };
+      const active = draw.active.value;
+      if (active !== null && draw.shape.value === null) {
+        return { ok: false, reason: active === 'rectangle' ? '请先完成框选' : '请先完成多边形绘制' };
+      }
+      if (pending.value === 'region') {
+        return { ok: false, reason: '请选择市或区县' };
+      }
+      if (pending.value === 'shp') {
+        return { ok: false, reason: '请选择 shp 文件' };
       }
       const current = scope.value;
       if (current === null) {
