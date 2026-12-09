@@ -16,7 +16,7 @@ import type { RegionScope } from '@/shared/map/region/region-scope';
 import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import type { FeatureField } from './api';
-import { detailCodes, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
+import type { DetailSpec } from './detail-fields';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
@@ -122,44 +122,20 @@ const pickedCodes = (state: ResourceLayersState, zoom: number) =>
 const identifiedExtrusions = (codes: readonly string[], styleOf: (code: string) => ResourceStyle) =>
   codes.filter(code => styleOf(code).extrusion !== undefined && queryCapabilityOf(code).identify);
 
-// 挂接汇总的资源要能按条件查属性：查不了的写成"资源 → 挂接的资源"
-const unqueryableLinks = (codes: readonly string[], specOf: DetailSpecOf) =>
-  codes.flatMap(code => {
-    const linked = specOf(code)?.related?.code;
-    return linked !== undefined && !queryCapabilityOf(linked).detail ? [`${code} → ${linked}`] : [];
-  });
-
-// 只有一个字段、挂着给定资源的登记
-const linkedTo = (code: string): DetailSpec => ({
-  title: [],
-  category: [],
-  fields: [{ field: 'land' }],
-  related: { code, key: 'parent_guid', after: 'land', rows: [{ kind: 'count', label: '数量', unit: '个' }] }
-});
-
 describe('queryCapabilityOf', () => {
-  it('后端范围识别逐个数据集登记，查详情按前缀，两者各自判断', () => {
+  it('后端范围识别逐个数据集登记', () => {
     for (const code of ['bgdc_dltb', 'bgdc_dltb_czc', 'bgdc_czcdyd', 'csxhjctb_hydl', 'csxhjctb_lvll']) {
-      expect(queryCapabilityOf(code)).toStrictEqual({ identify: true, detail: true });
+      expect(queryCapabilityOf(code)).toStrictEqual({ identify: true });
     }
     // 没有登记的不做后端范围识别，前缀相同、名字更长的也不算
-    for (const code of ['bgdc_cjdcqjx', 'bgdc_xzq', 'bgdc_dltbx', 'csxhjctb_lctl', 'csxhjctb_gyssp']) {
-      expect(queryCapabilityOf(code)).toStrictEqual({ identify: false, detail: true });
-    }
-    for (const code of ['szy_kt', 'lcsh_lcshfbtb', 'gtkjgh_czkfbj', 'xbgdc_dltb']) {
-      expect(queryCapabilityOf(code)).toStrictEqual({ identify: false, detail: false });
+    for (const code of ['bgdc_cjdcqjx', 'bgdc_dltbx', 'csxhjctb_lctl', 'spec_jza_wx', 'szy_kt', 'xbgdc_dltb']) {
+      expect(queryCapabilityOf(code)).toStrictEqual({ identify: false });
     }
   });
 
   it('登记了三维拉伸的资源都不做后端范围识别（登记表里的全部资源）；自检：能后端识别的地类图斑登记了拉伸时查得出', () => {
     expect(identifiedExtrusions(registeredStyleCodes(), resourceStyle)).toStrictEqual([]);
     expect(identifiedExtrusions(['bgdc_dltb', 'szy_kt'], () => EXTRUDED_STYLE)).toStrictEqual(['bgdc_dltb']);
-  });
-
-  it('登记了挂接汇总的资源，挂接的资源能按条件查属性（attr/page，同查详情的前缀）；自检：挂在坑塘上时查得出', () => {
-    expect(unqueryableLinks(detailCodes(), detailSpecOf)).toStrictEqual([]);
-    const specs: Readonly<Record<string, DetailSpec>> = { test_a: linkedTo('szy_kt'), test_b: linkedTo('bgdc_dltb') };
-    expect(unqueryableLinks(Object.keys(specs), code => specs[code] ?? null)).toStrictEqual(['test_a → szy_kt']);
   });
 });
 
@@ -325,11 +301,6 @@ describe('searchLabels', () => {
       name: '地类名称',
       code: 'remark'
     });
-  });
-
-  it('登记了搜索的资源都能按 guid 查详情（结果要在详情里打开）', () => {
-    const searchable = detailCodes().filter(code => detailSpecOf(code)?.search !== undefined);
-    expect(searchable.filter(code => !queryCapabilityOf(code).detail)).toStrictEqual([]);
   });
 });
 

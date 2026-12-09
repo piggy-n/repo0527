@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 文件上传 | `POST /file/upload`；一个 FormData 重复追加 `files`，共用 `year`、`categoryId`、`tag`，非空时追加 `remark` | FormData、整批字节进度、鉴权、超时、错误 | 文件分类、元数据校验、防重复、上传结果 schema、列表失效 |
 | 文件下载与预览取流 | `GET /file/download?objectKey=…`；实际不调用已声明的 `/file/preview` | 二进制响应、进度、文件名、MIME、取消、失败响应识别、浏览器保存 | objectKey、预览白名单、预览交互与生命周期 |
-| 资源管理 Excel 导入 | `POST /resource-management/layer/create-attribute-by-excel`；单个 `file`，可选 `year`，没有 layerId 字段；选择器接受 `.xlsx,.xls` | 复用 FormData 上传与进度 | Excel 类型校验、返回 schema、导入成功后刷新属性表 |
+| 资源管理 Excel 导入 | `POST /resource-management/layer/create-attribute-by-excel`；单个 `file`，可选 `year`，必传 `layerId`（预留 `datasetCode` 暂不发送）；选择器接受 `.xlsx,.xls` | 复用 FormData 上传与进度 | Excel 类型校验、返回 schema、导入成功后刷新当前图层的查询配置与详情 |
 
 `http.post` 沿用原来的 FormData body 与 zod 返回校验，新增公共进度接口。`http.getBlob` 提供独立的二进制解析路径，两者共用同一个 Axios 实例、请求配置、鉴权、超时及错误通知，不另建客户端。
 
@@ -111,6 +111,7 @@ body.append('file', file);
 if (year) {
   body.append('year', year);
 }
+body.append('layerId', layerId);
 return http.post('/resource-management/layer/create-attribute-by-excel', body, {
   schema: importResultSchema,
   onUploadProgress

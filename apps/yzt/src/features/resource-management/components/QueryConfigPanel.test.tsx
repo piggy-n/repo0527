@@ -401,15 +401,17 @@ describe('查询配置面板', () => {
     expect(tableRow(1).querySelector<HTMLButtonElement>('button[aria-label$="的名称"]')?.disabled).toBe(true);
   });
 
-  it('导入紧跟属性结构描述表标题：上传中返回、改名、两个开关、关联都不能点，成功后显示结果并重读配置', async () => {
+  it('导入紧跟属性结构描述表标题：上传中返回、改名、两个开关、关联都不能点，携带 layerId 成功后显示结果并重读配置', async () => {
     let release!: () => void;
     const gate = new Promise<void>(resolve => {
       release = resolve;
     });
+    const bodies: string[] = [];
     server.use(
-      mock.post('/backend/resource-management/layer/create-attribute-by-excel', async () => {
+      mock.post('/backend/resource-management/layer/create-attribute-by-excel', async ({ request }) => {
+        bodies.push(await request.text());
         await gate;
-        return HttpResponse.json({ code: 200, data: null });
+        return HttpResponse.json({ success: true, code: 200, data: null, msg: '请求成功' });
       })
     );
     const { owner, configs } = await mountPanel();
@@ -435,6 +437,10 @@ describe('查询配置面板', () => {
     release();
     await vi.waitFor(() => expect(document.querySelector('[data-query-config] [role="status"]')?.textContent).toBe('导入成功'));
     await vi.waitFor(() => expect(rows()[1]?.[0]).toBe('导入后的名称'));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toContain('name="layerId"\r\n\r\nlayer-1');
+    expect(bodies[0]).toContain('name="year"\r\n\r\n2022');
+    expect(bodies[0]).not.toContain('name="datasetCode"');
     expect(controlsDisabled()).toEqual([false, false, false, false, false, false]);
     expect(reads).toBe(1);
   });

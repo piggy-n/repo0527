@@ -167,7 +167,7 @@ ADR 0173 的规则：
 - 叫法：同一个属性在详情、标注、过滤、专题里叫法一致，`label-fields.test.ts` 检查（只看写了 `label` 的字段）
 - 警示条（`feature-query.ts` 的 `featureAlert`）：字段要在 `fields` 里，叫法用登记的；只认整个取值相等的字符串（同不写分隔符的叠加项），所以不登记在多值字段（写了 `separator`，过滤、叠加按"包含"）和数值分档（过滤的分档字段、按数值分档配色的属性）上；原值照写、不改写；详情到了以前按候选的属性（14 级以上是瓦片的），到了按完整的属性；只是显示，不影响过滤和点选。和叠加项分开登记：同一组取值又要在地图上标出来、在过滤里成组时，取值写成一个常量，几处共用
 - 搜索（`useFeatureSearch`，用户 2026-12-01 定的范围和规则）：
-  - 只给业务上会按名称找的资源登记；资源要能按 guid 查详情（`feature-query.ts` 的 `DETAIL_PREFIXES`，`feature-query.test.ts` 检查），结果在详情里打开
+  - 只给业务上会按名称找的资源登记；资源要能用 `attr/page` 按条件查，结果在详情里打开（详情不分资源都先查接口，ADR 0185）
   - 两个字段都是小写的属性名，在 `fields` 里、写了叫法（搜索框的提示用），两者不同
   - 搜索框的提示是两个叫法用顿号连起来，前面不写"搜索"（读屏名称写全）；294 宽的面板里放得下 14 个字（14 号字），连起来不要超过
   - 走 `attr/page`，`xzqdm` 是 `320000`：全省搜，不按区划
@@ -189,13 +189,13 @@ ADR 0173 的规则：
 | `after` | 这几行插在本资源哪个字段后面，要在 `fields` 里 | 必填 |
 | `rows` | 汇总的行，按登记的先后：条数 `{ kind: 'count', label, unit }`；合计 `{ kind: 'sum', label, field, format }`，格式同详情的字段；比例 `{ kind: 'ratio', label, field, of, digits? }`，挂接记录 `field` 的合计除以本要素的 `of`，写成百分比 | 必填，至少一行 |
 
-- 查询（`api.ts` 的 `queryRelatedRecords`）：`attr/page`，`xzqdm` 是 `320000`（全省），条件是挂接字段等于要素的 guid，一页取 1000 条（`RELATED_PAGE_SIZE`）；总数比取到的多时报错、不汇总，不算半份。挂接的资源要能按条件查属性（`feature-query.ts` 的 `DETAIL_PREFIXES`）。真实后端一页能不能取 1000 条、挂接字段有没有索引没实测
+- 查询（`api.ts` 的 `queryRelatedRecords`）：`attr/page`，`xzqdm` 是 `320000`（全省），条件是挂接字段等于要素的 guid，一页取 1000 条（`RELATED_PAGE_SIZE`）；总数比取到的多时报错、不汇总，不算半份。挂接的资源要能用 `attr/page` 按条件查（查不了时这几行显示失败）。真实后端一页能不能取 1000 条、挂接字段有没有索引没实测
 - 年份（`related.ts` 的 `relatedYear`）：挂接资源里不晚于本要素年份的最近一年；挂接的资源不在资源目录里、没有这样的年份时，这几行不出现
 - 缓存（`queries.ts` 的 `useRelatedRecordsQuery`）：按挂接资源的图层编码、挂接字段和 guid，两个资源按不同字段挂同一个资源时不串；结果标上 key，拥有者（`composables/useRelatedSummary.ts`）比对详情里正在看的要素，换了要素那一轮不把上一个的数当成这个的
 - 取值（`related.ts` 的 `relatedValue`）：条数照写，没有记录时"0 栋"；合计只加有值的（数字和数字字符串、不小于 0，`field-format.ts` 的 `amountValue`），有的记录没有值时只合计有值的，都没有值时"-"；没有记录时合计是 0，交给格式（面积开了 `zeroIsEmpty` 时 0 显示"-"，不开时"0 平方米"）；比例在本要素的 `of` 没有值或是 0 时"-"，没有记录时 0%，大于 1 照写；字段名不分大小写
 - 显示（`FeatureDetailPanel`）：几行紧跟在 `after` 字段后面（那个字段没有值时照样在这个位置）；加载中值的位置空着，超过 300 毫秒转圈（`useDelayedFlag`），不写"-"；失败时值写灰色的"-"，字段下面一条出错的提示"挂接资源的名称加载失败：原因"，可以重试；详情还在加载时同别的字段一起等
 - 接线：现状底图把 `useRelatedSummary(点选, 目录)` 交给 `FeatureDetailWindow` 的 `related`；`/dev/map-ui` 的样例传固定的状态，不查接口
-- 登记检查（`detail-fields.test.ts` 的 `relatedProblems`，和别的详情检查一起）：挂接字段是小写的属性名，挂接的资源在 `PROBED` 里时还要是它探查到的属性（这一条在 `unprobedRelatedKeys`，用测试的登记自检）；`after` 在本资源的 `fields` 里；至少一行；挂接的资源登记了详情字段，合计、比例的字段在它的 `fields` 里；比例的分母在本资源的 `fields` 里；每行有叫法，不和别的行、本资源字段的叫法重复；条数的单位、合计的格式、比例的小数位同数值和百分比格式的写法。另外挂接的资源要能按条件查属性（`feature-query.test.ts` 的"挂接的资源能按条件查属性"）
+- 登记检查（`detail-fields.test.ts` 的 `relatedProblems`，和别的详情检查一起）：挂接字段是小写的属性名，挂接的资源在 `PROBED` 里时还要是它探查到的属性（这一条在 `unprobedRelatedKeys`，用测试的登记自检）；`after` 在本资源的 `fields` 里；至少一行；挂接的资源登记了详情字段，合计、比例的字段在它的 `fields` 里；比例的分母在本资源的 `fields` 里；每行有叫法，不和别的行、本资源字段的叫法重复；条数的单位、合计的格式、比例的小数位同数值和百分比格式的写法。挂接的资源能不能用 `attr/page` 查，登记前在后端实测
 
 ### 专题怎么登记
 
@@ -417,8 +417,8 @@ it('覆盖检查', () => {
 - 专题、叠加项的 `id` 是存下的覆盖的键：登记后不改名、不复用；去掉的专题、叠加项，存下的覆盖保留、不生效，不用升偏好的版本
 - 登记了叠加项的资源：几何写进 `value-overlays.test.ts` 的 `OVERLAY_GEO_TYPES`
 - 登记了三维拉伸的：资源是面，`style-registry.test.ts` 的"登记的拉伸都合要求"通过，没有登记叠加项，不在 `IDENTIFIABLE` 里
-- 登记了过滤字段、详情字段（含搜索）、专题、叠加项的，对应的登记检查（`filter-fields.test.ts`、`detail-fields.test.ts`、`style-registry.test.ts`、`value-overlays.test.ts`）和叫法检查（`label-fields.test.ts`）通过；登记了搜索的，`feature-query.test.ts` 的"能按 guid 查详情"通过
-- 登记了挂接汇总的：`detail-fields.test.ts` 的挂接汇总检查、`feature-query.test.ts` 的"挂接的资源能按条件查属性"通过；挂接的资源也登记了详情字段
+- 登记了过滤字段、详情字段（含搜索）、专题、叠加项的，对应的登记检查（`filter-fields.test.ts`、`detail-fields.test.ts`、`style-registry.test.ts`、`value-overlays.test.ts`）和叫法检查（`label-fields.test.ts`）通过
+- 登记了挂接汇总的：`detail-fields.test.ts` 的挂接汇总检查通过；挂接的资源也登记了详情字段，在后端实测能用 `attr/page` 按挂接字段查
 - 第 1 级检查通过（`pnpm typecheck`、`pnpm lint`、`pnpm test:changed`），故意删掉一条新规则时测试因断言失败
 - backlog 记下：后端的问题（报错、列着却是空的年份、名称的笔误），没做的枚举和最小显示级别，没在页面上看过的
 - 输出目录在 `local/` 下，不入库；同一台后端以后再探查继续用这个目录

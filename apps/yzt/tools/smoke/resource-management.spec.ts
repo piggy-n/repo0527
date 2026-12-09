@@ -252,7 +252,7 @@ const test = base.extend<{ resourceBackend: Backend }>({
         await backend.holdImport;
         fail = backend.failWrite;
         backend.imported = !fail;
-        data = { unknown: '测试响应，不解释数量或部分成功' };
+        data = null;
       } else if (endpoint === '/resource-management/layer/edit/field' && request.method() === 'POST') {
         const contentType = request.headers()['content-type'];
         const incoming = new Request(request.url(), {
@@ -1381,6 +1381,10 @@ test('详情加载、错误重试和空属性结构；查询配置加载中不�
 
 test('Excel 在查询配置里直接选择上传：校验、原生 multipart、鉴权、互斥和成功刷新', async ({ page, resourceBackend }, testInfo) => {
   await enter(page);
+  // 先读一次详情进缓存，验证导入针对当前图层会刷新当前详情而不重拉列表
+  await page.getByRole('button', { name: '查看', exact: true }).first().click();
+  await expect(page.locator('[data-resource-detail] .el-table__row')).toHaveCount(33);
+  await page.getByRole('button', { name: '返回', exact: true }).click();
   await page.getByRole('button', { name: '查询配置', exact: true }).first().click();
   const panel = page.locator('[data-query-config]');
   const upload = panel.getByRole('button', { name: '导入', exact: true });
@@ -1404,7 +1408,9 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   try {
     await expect.poll(() => resourceBackend.imports.length).toBe(1);
     expect(resourceBackend.imports[0]).toMatchObject({ query: '', fields: [
-      { key: 'file', name: '属性规范.XLSX', value: bytes }, { key: 'year', name: null, value: '2025' }
+      { key: 'file', name: '属性规范.XLSX', value: bytes },
+      { key: 'year', name: null, value: '2025' },
+      { key: 'layerId', name: null, value: 'row-0' }
     ] });
     expect(resourceBackend.imports[0].contentType).toMatch(/^multipart\/form-data; boundary=/);
     expect(resourceBackend.imports[0].token).toBeTruthy();
@@ -1438,7 +1444,12 @@ test('Excel 在查询配置里直接选择上传：校验、原生 multipart、�
   } finally { releaseFieldName(); }
   await expect(upload).toBeEnabled();
   await panel.getByRole('button', { name: '返回', exact: true }).click();
-  await expect.poll(() => resourceBackend.pages.length).toBe(2);
+  // 仅针对当前图层导入：列表缓存保持不重拉，重新打开该图层详情会拉取最新属性
+  await expect(page.locator('.el-table__row')).toHaveCount(20);
+  expect(resourceBackend.pages).toHaveLength(1);
+  await page.getByRole('button', { name: '查看', exact: true }).first().click();
+  await expect(page.locator('[data-resource-detail]').getByText('导入后的字段', { exact: true })).toBeVisible();
+  expect(resourceBackend.reads.filter(path => path === '/resource-management/layer/struct')).toHaveLength(2);
 });
 
 test('Excel 原生发送到 100% 后仍等待服务端，处理状态覆盖六尺寸', async ({ page }, testInfo) => {
@@ -1500,7 +1511,10 @@ test('Excel 失败后可重选同一文件，缺年份不补造参数，成功�
   const file = { name: '规范.xls', mimeType: 'application/vnd.ms-excel', buffer: Buffer.from('固定样本') };
   await input.setInputFiles(file);
   await expect(page.getByRole('alert')).toContainText('模拟接口失败');
-  expect(resourceBackend.imports[0].fields.map(field => field.key)).toEqual(['file']);
+  expect(resourceBackend.imports[0].fields).toEqual([
+    { key: 'file', name: '规范.xls', value: [...Buffer.from('固定样本')] },
+    { key: 'layerId', name: null, value: 'row-0' }
+  ]);
   resourceBackend.failWrite = false;
   resourceBackend.failDetail = true;
   await input.setInputFiles(file);

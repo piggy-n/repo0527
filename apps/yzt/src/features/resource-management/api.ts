@@ -341,17 +341,25 @@ export function createDataApplication(application: DataApplication) {
 export interface ResourceExcelImport {
   file: File;
   year: number | null;
+  /** 以后全量导入会用，目前仅针对当前图层导入时暂不发送 */
+  datasetCode?: string;
+  /** 当前资源图层 ID，必传，传入后仅针对当前图层导入 */
+  layerId: string;
 }
 
-/** 导入属性规范 Excel；和旧页面一样只发 file 与详情的年份，不带图层 ID */
+/** 导入属性规范 Excel；后端按 form-data 读取 file、year、layerId（及预留的 datasetCode），返回 data 为 null */
 export function importResourceExcel(input: ResourceExcelImport, onUploadProgress?: (value: TransferProgress) => void) {
   const body = new FormData();
   body.append('file', input.file);
   if (input.year !== null) {
     body.append('year', String(input.year));
   }
+  if (input.datasetCode) {
+    body.append('datasetCode', input.datasetCode);
+  }
+  body.append('layerId', input.layerId);
   return http.post('/resource-management/layer/create-attribute-by-excel', body, {
-    // 返回结构还没有实测，用户允许先只判断业务码；data 丢弃，不推断导入数量（docs/modules/resource-management.md）
+    // 后端返回 { success: true, code: 200, data: null, msg }，成功只消费公共信封
     schema: z.unknown().transform(() => undefined),
     onUploadProgress,
     silent: true

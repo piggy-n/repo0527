@@ -44,7 +44,7 @@ function backend() {
   const detail = resourceDetailResponse().data;
   const configs = resourceConfigResponse().data;
   const state = { fail: false, network: false, failRead: false, hold: false, reads: 0 };
-  const writes: { release: () => void; aborted: boolean }[] = [];
+  const writes: { release: () => void; aborted: boolean; body: string }[] = [];
   server.use(
     mock.get('/backend/resource-management/layer/config', () => {
       state.reads++;
@@ -52,11 +52,12 @@ function backend() {
     }),
     mock.get('/backend/resource-management/layer/struct', () => HttpResponse.json({ code: 200, data: detail })),
     mock.post('/backend/resource-management/layer/create-attribute-by-excel', async ({ request }) => {
+      const body = await request.text();
       let release!: () => void;
       const gate = new Promise<void>(resolve => {
         release = resolve;
       });
-      const write = { release, aborted: false };
+      const write = { release, aborted: false, body };
       writes.push(write);
       releases.add(release);
       request.signal.addEventListener('abort', () => {
@@ -70,11 +71,11 @@ function backend() {
         return HttpResponse.error();
       }
       if (state.fail) {
-        return HttpResponse.json({ code: 500, msg: '模板不符合要求' });
+        return HttpResponse.json({ success: false, code: 500, data: null, msg: '模板不符合要求' });
       }
       const first = required(configs[0], '第一个字段');
       first.name = '导入后的名称';
-      return HttpResponse.json({ code: 200, data: { unknown: '不解释此结果' } });
+      return HttpResponse.json({ success: true, code: 200, data: null, msg: '请求成功' });
     })
   );
   return { state, writes };
@@ -107,10 +108,11 @@ async function expectBlocked(result: Promise<boolean>) {
 }
 
 describe('Excel 导入业务', () => {
-  it('非法文件不发请求；成功重读当前配置并失效全部相关缓存，不解释未知结果', async () => {
+  it('非法文件不发请求；成功携带 layerId 和 year、不发 datasetCode，重读当前配置并仅失效当前图层缓存', async () => {
     const api = backend();
     const { importer, owner, client } = await host();
     const keys = [
+      resourceManagementKeys.detail(row.id),
       [...resourceManagementKeys.pages(), 'cached'],
       resourceManagementKeys.detail('other'),
       resourceManagementKeys.config('other'),
@@ -122,10 +124,13 @@ describe('Excel 导入业务', () => {
     expect(importer.message.value).toContain('为空');
     expect(api.writes).toHaveLength(0);
     expect(await importer.upload(file())).toBe(true);
+    expect(api.writes[0]?.body).toContain(`name="layerId"\r\n\r\n${row.id}`);
+    expect(api.writes[0]?.body).toContain('name="year"\r\n\r\n2024');
+    expect(api.writes[0]?.body).not.toContain('name="datasetCode"');
     expect(importer.stage.value).toBe('success');
     expect(importer.message.value).toBe('导入成功');
     expect(owner.fields.value?.[0]?.name).toBe('导入后的名称');
-    expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, true, true, false]);
+    expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, false, false, false, false, false]);
   });
 
   it('立即防重复，导入中不能改配置、改名、返回或换资源；改名保存中不能导入', async () => {
@@ -219,10 +224,12 @@ describe('Excel 导入业务', () => {
     const pending = importer.upload(file());
     await vi.waitFor(() => expect(api.writes).toHaveLength(1));
     session.start({ token: createTestJwtExpiringAt(Date.now() + 7_200_000), user: { loginName: 'new', role: Role.user } });
-    client.setQueryData(resourceManagementKeys.detail('other'), []);
+    client.setQueryData(resourceManagementKeys.detail(row.id), []);
+    client.setQueryData(resourceManagementKeys.config(row.id), []);
     api.writes[0].release();
     expect(await pending).toBe(false);
-    expect(client.getQueryState(resourceManagementKeys.detail('other'))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(resourceManagementKeys.detail(row.id))?.isInvalidated).toBe(false);
+    expect(client.getQueryState(resourceManagementKeys.config(row.id))?.isInvalidated).toBe(false);
     expect(importer.stage.value).toBe('idle');
     owner.open(row);
     await expectBlocked(importer.upload(file()));

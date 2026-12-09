@@ -347,31 +347,25 @@ describe('FeatureDetailPanel', () => {
     expect(pick.back).toHaveBeenCalledOnce();
   });
 
-  it('详情失败时显示原因并可以重试；不能查详情的资源列出地图上的属性，没有"定位"', async () => {
-    const error = new Error('系统异常');
-    const failed = fakePick({ kind: 'detail', candidate: FIRST, back: null }, { kind: 'failed', error });
-    const wrapper = mountPanel(failed.pick);
-
-    expect(notice(wrapper, 'error').text()).toContain('详情加载失败：系统异常');
-    await button(wrapper, '重试').trigger('click');
-    expect(failed.pick.retry).toHaveBeenCalledOnce();
-
+  it('查不到详情时列出地图上的属性，不报错、没有"重试"和"定位"', () => {
     const pond = candidate(SZY, 3, { guid: '3'.repeat(32), name: '某坑塘', mj: 120 });
-    const unsupported = fakePick({ kind: 'detail', candidate: pond, back: null }, { kind: 'unsupported' });
-    const other = mountPanel(unsupported.pick);
-    expect(titleOf(other)).toBe('某坑塘');
-    expect(rows(other)).toStrictEqual([
+    const fallback = fakePick({ kind: 'detail', candidate: pond, back: null }, { kind: 'fallback' });
+    const wrapper = mountPanel(fallback.pick);
+    expect(titleOf(wrapper)).toBe('某坑塘');
+    expect(rows(wrapper)).toStrictEqual([
       ['name', '某坑塘'],
       ['mj', '120']
     ]);
-    expect(other.find('[aria-label="定位到要素"]').exists()).toBe(false);
+    expect(wrapper.find('[data-notice]').exists()).toBe(false);
+    expect(wrapper.findAll('button').some(item => item.text() === '重试')).toBe(false);
+    expect(wrapper.find('[aria-label="定位到要素"]').exists()).toBe(false);
   });
 
-  it('不能查详情的资源：说明不常显，放在说明行后面图标的提示里，键盘能聚焦，读屏名称是同一句', async () => {
-    const tip = '这个资源暂不支持查询完整信息，下面是地图上的属性';
+  it('查不到详情时：说明不常显，放在说明行后面图标的提示里，键盘能聚焦，读屏名称是同一句', async () => {
+    const tip = '没有查到完整信息，下面是地图上的属性';
     const pond = candidate(SZY, 3, { guid: '3'.repeat(32), name: '某坑塘', mj: 120 });
-    const unsupported = fakePick({ kind: 'detail', candidate: pond, back: null }, { kind: 'unsupported' });
-    const wrapper = mountPanel(unsupported.pick);
+    const fallback = fakePick({ kind: 'detail', candidate: pond, back: null }, { kind: 'fallback' });
+    const wrapper = mountPanel(fallback.pick);
 
     expect(wrapper.find('[data-notice]').exists()).toBe(false);
     expect(document.body.textContent).not.toContain(tip);
@@ -384,7 +378,7 @@ describe('FeatureDetailPanel', () => {
     await hint.trigger('focus');
     await vi.waitFor(() => expect(document.body.textContent).toContain(tip));
 
-    // 能查详情的资源没有这个图标
+    // 查到了详情时没有这个图标
     const ready: FeatureDetailStatus = { kind: 'ready', detail: { properties: FIRST.properties, fields: [], geometry: POINT } };
     const { pick } = fakePick({ kind: 'detail', candidate: FIRST, back: null }, ready);
     expect(mountPanel(pick).find('[data-detail-hint]').exists()).toBe(false);
@@ -590,9 +584,8 @@ describe('FeatureDetailPanel', () => {
     expect(notice(wrapper, 'warning').text()).toBe('运行状态：停用');
 
     const stopped = candidate(PARCEL, 9, { guid: '9'.repeat(32), name: '西区泵站', state: '停用' });
-    const error = new Error('系统异常');
-    const failed = fakePick({ kind: 'detail', candidate: stopped, back: null }, { kind: 'failed', error });
-    expect(blocks(mountPanel(failed.pick, siteSpecOf))).toStrictEqual(['heading', 'warning', 'error']);
+    const fallback = fakePick({ kind: 'detail', candidate: stopped, back: null }, { kind: 'fallback' });
+    expect(blocks(mountPanel(fallback.pick, siteSpecOf))).toStrictEqual(['heading', 'warning', 'dl']);
   });
 
   it('传入的登记代替登记表：同一个要素，不传时按登记表，传了按传入的', () => {

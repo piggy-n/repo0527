@@ -113,6 +113,21 @@ const DISTRICT_PARCEL: DetailSpec = {
   ],
   hidden: INDUSTRY_HIDDEN
 };
+// 无锡的产业面挂接无锡的单体建筑（楼上的 cya_guid 是所在产业面的 guid，2026-12-08 后端加上），接在占地面积后面；
+// 建筑密度是楼的基底占地面积合计除以地块的占地面积；没有楼时建筑总面积写"-"。宿迁的楼还没有 cya_guid
+const WUXI_PARCEL: DetailSpec = {
+  ...DISTRICT_PARCEL,
+  related: {
+    code: 'spec_jza_wx',
+    key: 'cya_guid',
+    after: 'farea',
+    rows: [
+      { kind: 'count', label: '建筑数量', unit: '栋' },
+      { kind: 'sum', label: '建筑总面积', field: 'gbarea', format: { kind: 'area', zeroIsEmpty: true } },
+      { kind: 'ratio', label: '建筑密度', field: 'farea', of: 'farea', digits: 1 }
+    ]
+  }
+};
 const DISTRICT_POINT: DetailSpec = {
   title: ['name', 'type', 'ccn'],
   category: ['ccn'],
@@ -121,7 +136,7 @@ const DISTRICT_POINT: DetailSpec = {
 };
 
 // 单体建筑（180 的 spec_jza_*）：没有名称；层数、高度、面积在前，加工用的编码和标记不列，套数、保障房这类字段含义待确认，
-// 按接口顺序接在后面。还没有挂到产业面的字段（后端清单的 cya_guid），产业面详情的挂接汇总等它
+// 按接口顺序接在后面
 const BUILDING: DetailSpec = {
   title: [],
   category: [],
@@ -133,6 +148,8 @@ const BUILDING: DetailSpec = {
   ],
   hidden: ['cc', 'changetype', 'objectid', 'prctag']
 };
+// 无锡的楼多了所在产业面的 guid（cya_guid），产业面详情按它汇总，楼的详情里不列
+const WUXI_BUILDING: DetailSpec = { ...BUILDING, hidden: [...(BUILDING.hidden ?? []), 'cya_guid'] };
 
 const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
@@ -154,12 +171,12 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
     { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
   ],
   ['spec_cya_sqsy', DISTRICT_PARCEL],
-  ['spec_cya_wxbh', DISTRICT_PARCEL],
-  ['spec_cya_wxxw', DISTRICT_PARCEL],
+  ['spec_cya_wxbh', WUXI_PARCEL],
+  ['spec_cya_wxxw', WUXI_PARCEL],
   ['spec_cyp_sqsy', DISTRICT_POINT],
   ['spec_cyp_wxxw', DISTRICT_POINT],
   ['spec_jza_sq', BUILDING],
-  ['spec_jza_wx', BUILDING],
+  ['spec_jza_wx', WUXI_BUILDING],
   // 企业点（180 的 spec_sel_*，2026-12-07 探查）：两个市的字段不同，统一字段定了以后重写（docs/modules/industry-space.md 决定 4）；
   // 先列名称、行业和常看的几项，地址匹配、来源文件、坐标这类过程字段不列，"是"的标记字段含义待确认，按接口顺序接在后面
   [

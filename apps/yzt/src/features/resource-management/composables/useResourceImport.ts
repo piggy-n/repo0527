@@ -81,7 +81,7 @@ export function useResourceImport(
     percent.value = null;
     try {
       await mutation.mutateAsync({
-        input: { file, year: current.year },
+        input: { file, year: current.year, layerId: current.id },
         token,
         onProgress: value => {
           if (!isCurrent()) {
