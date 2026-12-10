@@ -1,7 +1,7 @@
-// 页签一行，右边是左右箭头和展开；展开时页签换行、箭头不要
+// 页签一行，右边是左右箭头和展开；展开时页签换行、箭头不要，收起箭头始终与第一行胶囊垂直居中并靠右对齐
 .root {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-xs);
   min-width: 0;
 }
@@ -17,8 +17,6 @@
 }
 
 .expanded {
-  align-items: flex-start;
-
   .tabs {
     flex-wrap: wrap;
     overflow-x: visible;
@@ -28,15 +26,19 @@
 .controls {
   display: flex;
   flex: none;
+  align-self: flex-start;
   align-items: center;
+  height: 24px;
+  margin-left: auto;
 
-  :global(.el-button) {
+  :global(.el-button.is-link) {
     width: 24px;
     height: 24px;
     margin: 0;
     padding: 0;
     border-radius: var(--radius-sm);
     color: var(--color-text-regular);
+    font-size: var(--font-size-base);
 
     &:hover:not(:global(.is-disabled)) {
       background-color: var(--color-neutral-bg);

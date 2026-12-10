@@ -24,7 +24,9 @@ const CATALOG = buildCatalog([
     name: '基础库',
     children: [
       { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022, 2023, 2024, 2025] },
-      { code: 'bgdc_czcdyd', name: '城镇村等用地', geoType: 'Polygon', yearList: [2022, 2023, 2024, 2025] }
+      { code: 'bgdc_czcdyd', name: '城镇村等用地', geoType: 'Polygon', yearList: [2022, 2023, 2024, 2025] },
+      { code: 'bgdc_cjdcq', name: '村级调查区', geoType: 'Polygon', yearList: [2022] },
+      { code: 'bgdc_xzq', name: '行政区', geoType: 'Polygon', yearList: [2025] }
     ]
   }
 ]);
@@ -214,6 +216,11 @@ const centerX = (el: Element) => {
   return rect.left + rect.width / 2;
 };
 
+const centerY = (el: Element) => {
+  const rect = el.getBoundingClientRect();
+  return rect.top + rect.height / 2;
+};
+
 describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
   it('属性条件卡片：运算符收窄且完整显示"不包含"，右侧 × 垂直对齐，左侧"或"与输入框保留间距不碰撞', async () => {
     using ctx = await setup(860);
@@ -287,11 +294,12 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     });
 
     // 展开条件表达式后高度增长，再收起后重新恢复紧凑无空白
+    const panel = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '面板');
+    const collapsedPanelHeight = panel.getBoundingClientRect().height;
     const toggle = required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮');
     toggle.click();
     await nextTick();
-    const expandedHeight = scroll.getBoundingClientRect().height;
-    expect(expandedHeight).toBeGreaterThan(110);
+    expect(panel.getBoundingClientRect().height).toBeGreaterThan(collapsedPanelHeight + 40);
 
     toggle.click();
     await nextTick();
@@ -299,6 +307,7 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
       const gap = footer.getBoundingClientRect().top - expression.getBoundingClientRect().bottom;
       expect(gap).toBeLessThanOrEqual(16);
       expect(scroll.getBoundingClientRect().height).toBeLessThan(110);
+      expect(Math.abs(panel.getBoundingClientRect().height - collapsedPanelHeight)).toBeLessThanOrEqual(1);
     });
   });
 
@@ -326,7 +335,7 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     });
   });
 
-  it('中等高度下条件较多时：优先在属性条件内部滚动，不触发外层面板主体滚动', async () => {
+  it('中等高度下条件较多时：优先在属性条件内部滚动，条件关系与条件表达式固定在滚动区外不随卡片滚走', async () => {
     using ctx = await setup(680);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
     let conditions = EMPTY_CONDITIONS;
@@ -342,17 +351,23 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
 
     const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
     const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
+    const matchSection = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系');
+    const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
+    expect(scroll.contains(matchSection)).toBe(false);
+    expect(scroll.contains(expression)).toBe(false);
     await vi.waitFor(() => {
       expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
       expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
     });
   });
 
-  it('添加 ≥ 2 条条件时：全部 / 任一满足位于卡片上方，条件表达式收起态仅保留标题一行、展开态才显示表达式与 SQL 切换', async () => {
+  it('资源切换条展开换行时箭头与标题栏箭头竖直对齐并与第一行胶囊垂直居中；条件关系位于条件表达式正上方且按钮组换行在标题下方', async () => {
     using ctx = await setup(860);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    ctx.query.layers.toggleYear('bgdc_xzq', 2025);
+    ctx.query.layers.toggleYear('bgdc_cjdcq', 2022);
     ctx.query.layers.setConditions(
-      'bgdc_dltb_2022',
+      'bgdc_cjdcq_2022',
       withField(
         withValue(withField(EMPTY_CONDITIONS, 'TBMJ'), 'TBMJ', {
           control: 'INPUT',
@@ -364,11 +379,41 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     );
     await nextTick();
 
-    const matchBar = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系切换栏');
-    const firstCard = required(ctx.host.querySelector<HTMLElement>('[data-condition-field="TBMJ"]'), '首条条件卡片');
+    // 等待 ObjectTabs 测量溢出并点击展开换行
+    const expandTabs = await vi.waitFor(() =>
+      required(ctx.host.querySelector<HTMLButtonElement>('[data-query-step="conditions"] button[aria-label="展开全部"]'), '展开全部按钮')
+    );
+    expandTabs.click();
+    await nextTick();
+
+    const stepFoldBtn = required(
+      ctx.host.querySelector<HTMLElement>('[data-query-step="conditions"] button[aria-label="收起属性条件"]'),
+      '属性条件收起按钮'
+    );
+    const tabsCollapseBtn = required(
+      ctx.host.querySelector<HTMLElement>('[data-query-step="conditions"] button[aria-label="收起"]'),
+      '页签收起按钮'
+    );
+    const tabList = required(
+      ctx.host.querySelector<HTMLElement>('[data-query-step="conditions"] [role="tablist"]'),
+      '对象页签列表'
+    );
+    const firstTab = required(tabList.querySelector<HTMLElement>('[role="tab"]'), '首个胶囊');
+    // 多行换行已发生，且右侧箭头与标题栏箭头竖直对齐、与第一行胶囊垂直居中
+    expect(tabList.getBoundingClientRect().height).toBeGreaterThan(40);
+    expect(Math.abs(centerX(stepFoldBtn) - centerX(tabsCollapseBtn))).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(stepFoldBtn.getBoundingClientRect().right - tabsCollapseBtn.getBoundingClientRect().right)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(centerY(firstTab) - centerY(tabsCollapseBtn))).toBeLessThanOrEqual(0.5);
+
+    // 条件关系位于条件表达式正上方，使用蓝色竖杠标题，切换按钮组换行在标题下方
+    const matchSection = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系区块');
+    const matchTitle = required(matchSection.querySelector<HTMLElement>('h3'), '条件关系标题');
+    const matchGroup = required(matchSection.querySelector<HTMLElement>('[role="radiogroup"]'), '条件关系按钮组');
     const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
-    expect(matchBar.getBoundingClientRect().bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top);
-    // 收起态下条件表达式仅标题一行，下方不残留控件
+    expect(matchTitle.textContent).toBe('条件关系');
+    expect(matchGroup.getBoundingClientRect().top).toBeGreaterThanOrEqual(matchTitle.getBoundingClientRect().bottom);
+    expect(matchSection.getBoundingClientRect().bottom).toBeLessThanOrEqual(expression.getBoundingClientRect().top);
+    // 条件表达式收起态仅标题一行，下方不残留控件
     expect(expression.querySelector('[role="radiogroup"]')).toBeNull();
     expect(expression.getBoundingClientRect().height).toBeLessThanOrEqual(30);
 

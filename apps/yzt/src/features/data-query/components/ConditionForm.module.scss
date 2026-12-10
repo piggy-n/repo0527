@@ -1,4 +1,17 @@
-// ③ 属性条件：字段标签在上、控件占满宽度；输入框多项时左边一道括号，或 / 且 落在括号上；最下面是条件表达式
+// ③ 属性条件：条件卡片区独立滚动；条件关系（≥2 条条件时）与条件表达式固定在其下方，不随卡片滚动被遮挡
+
+.root {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
 
 .form {
   display: flex;
@@ -7,18 +20,24 @@
   padding: 2px var(--space-lg) var(--space-xs);
 }
 
-// 多个属性条件之间的逻辑关系：已添加 >= 2 条条件时显示在条件卡片列表上方
-.matchBar {
+// 独立于条件卡片滚动区外的固定区：上方是条件关系（≥2 条时），正下方是条件表达式
+.foot {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px var(--space-lg) var(--space-xs);
 }
 
-.matchLabel {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: 24px;
+.matchSection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+
+  > :first-child {
+    align-self: stretch;
+  }
 }
 
 // 每个条件一张卡片，填了值的描边换成主色
@@ -393,7 +412,6 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 4px;
 
   > :first-child {
     align-self: stretch;

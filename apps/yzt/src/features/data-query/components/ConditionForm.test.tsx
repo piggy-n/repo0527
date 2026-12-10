@@ -120,7 +120,7 @@ describe('ConditionForm', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-condition-add]')).toBeNull());
   });
 
-  it('条件表达式为纯预览区：收起时仅留标题与展开，展开后切换表达式与 SQL；全部 / 任一满足在已添加 ≥ 2 条条件时显示于卡片列表上方', async () => {
+  it('条件表达式为纯预览区：收起时仅留标题与展开，展开后切换表达式与 SQL；条件关系在已添加 ≥ 2 条条件时独立于滚动区外、位于条件表达式正上方', async () => {
     const one = withValue(withField(EMPTY_CONDITIONS, 'MC'), 'MC', {
       control: 'INPUT',
       items: [{ operator: 'EQ', text: '甲' }],
@@ -145,13 +145,17 @@ describe('ConditionForm', () => {
     expect(expression().find('[data-condition-sql]').exists()).toBe(false);
     expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
 
-    // 添加第 2 条条件（即使尚未填值）即在条件卡片上方显示全部 / 任一满足，且表达式收起时下方不残留任何控件
+    // 添加第 2 条条件（即使尚未填值）即在滚动区外、条件表达式正上方显示蓝色竖杠标题“条件关系”及全部 / 任一满足
     await wrapper.setProps({ conditions: withField(one, 'MJ') });
-    const matchBar = wrapper.get('[data-condition-match]');
-    const firstCard = wrapper.get('[data-condition-field]');
-    expect(matchBar.element.compareDocumentPosition(firstCard.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const scroll = wrapper.get('[data-conditions-scroll]');
+    const matchSection = wrapper.get('[data-condition-match]');
+    expect(scroll.element.contains(matchSection.element)).toBe(false);
+    expect(matchSection.get('h3').text()).toBe('条件关系');
+    expect(
+      matchSection.element.compareDocumentPosition(expression().element) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
     expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
-    const any = matchBar.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
+    const any = matchSection.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
     await any?.trigger('click');
     expect(lastUpdate(wrapper)).toMatchObject({ match: 'OR' });
   });

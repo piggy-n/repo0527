@@ -1,6 +1,7 @@
+import { useResizeObserver } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput } from 'element-plus';
-import { defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { AttributeField } from '../api';
 import {
@@ -38,6 +39,8 @@ const EXPRESSION_VIEWS: readonly { readonly id: 'text' | 'sql'; readonly label: 
 
 // 闪一下的时长，同原型
 const FLASH_MS = 1400;
+// 对象多或矮屏时条件卡片滚动区的保底可见高度；内容不足该高度时按实际内容高度，避免出现多余空白
+const SCROLL_MIN_HEIGHT = 140;
 // 已消费过的焦点定位对象：切对象或关目录重新挂载后只闪一次，以后再切回来不误闪
 const consumedFocus = new WeakSet<FieldFocus>();
 
@@ -107,6 +110,25 @@ export const ConditionForm = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const scrollContent = ref<HTMLElement>();
+    const scrollContentHeight = ref(0);
+    useResizeObserver(scrollContent, entries => {
+      const entry = entries[0];
+      if (entry) {
+        const borderHeight = entry.borderBoxSize?.[0]?.blockSize;
+        scrollContentHeight.value = Math.ceil(borderHeight ?? entry.contentRect.height);
+      }
+    });
+    watch(scrollContent, el => {
+      if (!el) {
+        scrollContentHeight.value = 0;
+      }
+    });
+    const scrollMinHeight = computed(() =>
+      scrollContentHeight.value > 0
+        ? `${Math.min(scrollContentHeight.value, SCROLL_MIN_HEIGHT)}px`
+        : undefined
+    );
     // 条件表达式默认收起；展开后看中文或 SQL（用户 2026-12-09）
     const expressionOpen = ref(false);
     const expressionView = ref<'text' | 'sql'>('text');
@@ -306,26 +328,38 @@ export const ConditionForm = defineComponent({
       const { fields } = state;
       if (fields.length === 0) {
         return (
-          <div class={styles.form}>
-            <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
-            {renderExpression(fields)}
+          <div class={styles.root}>
+            <div class={styles.form}>
+              <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
+            </div>
+            <div class={styles.foot}>{renderExpression(fields)}</div>
           </div>
         );
       }
       const shown = shownFields(fields, props.conditions);
       return (
-        <div ref={element} class={styles.form} data-condition-form>
-          {shown.length > 1 && (
-            <div class={styles.matchBar} data-condition-match>
-              <span class={styles.matchLabel}>条件关系</span>
-              {renderSegment('条件关系', MATCHES, props.conditions.match, match =>
-                emit('update', withMatch(props.conditions, match))
-              )}
+        <div ref={element} class={styles.root} data-condition-form>
+          <div
+            class={styles.scroll}
+            style={scrollMinHeight.value ? { minHeight: scrollMinHeight.value } : undefined}
+            data-conditions-scroll
+          >
+            <div ref={scrollContent} class={styles.form}>
+              {shown.map(renderField)}
+              {renderAdd(fields)}
             </div>
-          )}
-          {shown.map(renderField)}
-          {renderAdd(fields)}
-          {renderExpression(fields)}
+          </div>
+          <div class={styles.foot} data-condition-footer>
+            {shown.length > 1 && (
+              <div class={styles.matchSection} data-condition-match>
+                <MxTitle>条件关系</MxTitle>
+                {renderSegment('条件关系', MATCHES, props.conditions.match, match =>
+                  emit('update', withMatch(props.conditions, match))
+                )}
+              </div>
+            )}
+            {renderExpression(fields)}
+          </div>
         </div>
       );
     };

@@ -235,23 +235,22 @@
   padding-bottom: 0;
 }
 
-// 属性条件：空间足够时只在 .conditionsScroll 内部滚动（标题、对象页签不动）；
-// 最小高度由组件按 min(内容高度, 140px) 设置：内容少时紧凑不留白，对象多或矮屏时溢出到 .body 整体滚动，避免被压成 0px
+// 属性条件：空间足够时只在内部条件卡片区滚动（标题、对象页签、条件关系与条件表达式固定不滚）；
+// 最小高度由 ConditionForm 按 min(内容高度, 140px) 设置：内容少时紧凑不留白，对象多或矮屏时溢出到 .body 整体滚动，避免被压成 0px
 .stepConditions {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
 
-  > :not(.conditionsScroll) {
+  > :not(.conditionsForm) {
     flex: none;
   }
 }
 
-.conditionsScroll {
+.conditionsForm {
   flex: 0 1 auto;
   min-height: 0;
-  overflow-y: auto;
 }
 
 // 没有内容的步骤只有标题一行，去掉下边距，标题在这一行里上下居中
@@ -460,9 +459,9 @@
   }
 }
 
-// ③ 换对象的页签：在标题和条件之间
+// ③ 换对象的页签：在标题和条件之间，右边距 12 与标题栏图标按钮右缘对齐
 .objectTabs {
-  margin: 0 var(--space-lg) var(--space-xs);
+  margin: 0 12px var(--space-xs) var(--space-lg);
 }
 
 // 当前对象没勾：标题后面一个灰色小标签
