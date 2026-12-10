@@ -234,14 +234,16 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
   await expect.poll(() => backend.tiles.some(params => params.get('conditions') === SCHOOL_CONDITIONS)).toBe(true);
 
   await panel.getByRole('textbox', { name: '学校名称' }).fill('拉萨');
-  await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toBeVisible();
+  // 过时标在结果栏（图标，悬停看说明），查询按钮上没有圆点
+  await expect(result.locator('[data-query-stale]')).toBeVisible();
+  await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toHaveCount(0);
   expect(backend.pages).toHaveLength(1);
 
   await result.getByRole('button', { name: '导出' }).click();
-  const popover = page.locator('[data-export-popover]');
-  await expect(popover.locator('.el-checkbox.is-checked')).toHaveText(['Excel']);
+  const dialog = page.locator('.el-dialog').filter({ has: page.locator('[data-export-dialog]') });
+  await expect(dialog.locator('.el-checkbox.is-checked')).toHaveText(['Excel']);
   const downloading = page.waitForEvent('download');
-  await popover.getByRole('button', { name: '确定', exact: true }).click();
+  await dialog.getByRole('button', { name: '导出', exact: true }).click();
   expect((await downloading).suggestedFilename()).toBe('学校点层-2022.xlsx');
   // 导出的是上一次查询的条件，不是改过还没查的
   expect(backend.exports).toEqual([{
@@ -256,13 +258,15 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
     }
   }]);
 
-  // 关掉结果：结果区和过时的圆点都没了
-  await result.getByRole('button', { name: '关闭查询结果' }).click();
+  // 底部的清空结果同结果栏的关闭：结果区和过时的标记都没了，按钮变灰
+  const clearResults = page.locator('[data-data-query-panel] footer').getByRole('button', { name: '清空结果' });
+  await clearResults.click();
   await expect(result).toHaveCount(0);
-  await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toHaveCount(0);
+  await expect(page.locator('[data-query-stale]')).toHaveCount(0);
+  await expect(clearResults).toBeDisabled();
 });
 
-test('资源的全选：两个年份都是查询对象，一次查询两个都查；结果表只请求当前对象的，点另一个对象再请求；没勾的标"未勾选"、不查', async ({ page, backend }) => {
+test('资源的全选：两个年份都是查询对象，一次查询两个都查；结果表只请求当前对象的，点另一个对象或结果的页签再请求，① ③ 跟着换；没勾的标"未勾选"、不查', async ({ page, backend }) => {
   await openQuery(page);
   await openPicker(page);
   const picker = page.locator('[data-resource-picker]');
@@ -287,8 +291,14 @@ test('资源的全选：两个年份都是查询对象，一次查询两个都�
   await expect(result).toContainText(`地类图斑 ${second.slice(-4)}`);
   await expect.poll(layerCodes).toEqual([first, second]);
   expect(backend.pages.every(({ params }) => params.get('conditions') === '')).toBe(true);
-  await panel.locator(`[data-object-row="${first}"]`).click();
-  await expect(result).toContainText(`地类图斑 ${first?.slice(-4)}`);
+  // 结果栏的页签：两个对象各一个，点了换结果，① 的当前行和 ③ 的页签跟着换
+  const resultTabs = result.getByRole('tablist', { name: '查询结果的对象' });
+  await expect(resultTabs.getByRole('tab')).toHaveCount(2);
+  await resultTabs.locator(`[data-object-tab="${first}"]`).click();
+  await expect(resultTabs.locator(`[data-object-tab="${first}"]`)).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.locator(`[data-object-row="${first}"]`)).toHaveAttribute('aria-selected', 'true');
+  const conditionTabs = panel.getByRole('tablist', { name: '属性条件的对象' });
+  await expect(conditionTabs.locator(`[data-object-tab="${first}"]`)).toHaveAttribute('aria-selected', 'true');
 
   // 取消勾选当前对象：③ 标上"未勾选"，再查只查勾着的那个
   const conditions = panel.locator('[data-query-step="conditions"]');

@@ -376,10 +376,9 @@
   color: var(--color-text-secondary);
 }
 
-.stepSelect {
-  flex: 0 1 150px;
-  width: 150px;
-  min-width: 0;
+// ③ 换对象的页签：在标题和条件之间
+.objectTabs {
+  margin: 0 var(--space-lg) var(--space-xs);
 }
 
 // 当前对象没勾：标题后面一个灰色小标签
@@ -393,10 +392,6 @@
   line-height: 20px;
 }
 
-// ③ 换对象的下拉里没勾的对象置灰
-.optionOff:not(:global(.is-selected)) {
-  color: var(--color-text-placeholder);
-}
 
 .objectName {
   min-width: 0;
@@ -562,15 +557,6 @@
     flex: 1;
     margin: 0;
   }
-}
-
-.staleDot {
-  width: 6px;
-  height: 6px;
-  margin-left: 6px;
-  border-radius: 50%;
-  background-color: var(--color-warning);
-  box-shadow: 0 0 0 2px var(--color-bg-container);
 }
 
 // 资源目录：选资源时换掉面板的内容

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { EMPTY_CONDITIONS, withMatch } from '../conditions';
+import { RESULT_COLORS } from '../result-layers';
 import { useQueryLayers } from './useQueryLayers';
 
 // 目录里的年份是升序
@@ -23,6 +24,28 @@ describe('useQueryLayers', () => {
 
     layers.clear();
     expect(layers.current.value).toBeNull();
+  });
+
+  it('每个对象加入时分一种没用过的颜色，调顺序不变，移出后空出来给下一个', () => {
+    const layers = useQueryLayers();
+    const colorsOf = () => layers.entries.value.map(entry => [entry.key, entry.color]);
+    const [red, blue, orange] = RESULT_COLORS;
+    layers.toggleYear('bgdc_dltb', 2025);
+    layers.toggleYear('csxhjctb_xxa', 2026);
+    layers.moveTo('bgdc_dltb_2025', 0);
+    expect(colorsOf()).toStrictEqual([
+      ['bgdc_dltb_2025', red],
+      ['csxhjctb_xxa_2026', blue]
+    ]);
+
+    layers.remove('bgdc_dltb_2025');
+    layers.toggleYear('csxhjctb_xxp', 2022);
+    layers.toggleYear('csxhjctb_hydl', 2025);
+    expect(colorsOf()).toStrictEqual([
+      ['csxhjctb_hydl_2025', orange],
+      ['csxhjctb_xxp_2022', red],
+      ['csxhjctb_xxa_2026', blue]
+    ]);
   });
 
   it('资源这一行：没全选时把缺的年份放到最上面（新的在前），全选时全部移出', () => {
@@ -59,8 +82,5 @@ describe('useQueryLayers', () => {
       EMPTY_CONDITIONS,
       or
     ]);
-
-    layers.clearConditions();
-    expect(layers.entries.value.every(entry => entry.conditions === EMPTY_CONDITIONS)).toBe(true);
   });
 });

@@ -10,12 +10,15 @@ import {
   mvtTiles,
   PREVIEW_GROUP,
   previewGroup,
+  nextResultColor,
   queryTileBase,
+  RESULT_COLORS,
   RESULT_GROUP,
   resultGroup
 } from './result-layers';
 
 const BASE = queryTileBase('/backend', 'http://localhost:5173');
+const RED = RESULT_COLORS[0];
 const TOWN_RESOURCE: Resource = { code: 'bgdc_czcdyd', name: '城镇村等用地', geometry: 'fill', years: [2025], categoryId: 'c', index: 0 };
 const SCHOOL_POINTS: PreviewLayer = { key: 'csxhjctb_xxp_2022', shape: 'point', resource: undefined, year: 2022 };
 const TOWN: PreviewLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon', resource: TOWN_RESOURCE, year: 2025 };
@@ -94,6 +97,15 @@ describe('previewGroup', () => {
   });
 });
 
+describe('nextResultColor', () => {
+  it('取没用过的里排第一的；都用过时按个数轮回', () => {
+    expect(nextResultColor([])).toBe(RESULT_COLORS[0]);
+    expect(nextResultColor([RESULT_COLORS[0], RESULT_COLORS[2]])).toBe(RESULT_COLORS[1]);
+    expect(nextResultColor([...RESULT_COLORS])).toBe(RESULT_COLORS[0]);
+    expect(nextResultColor([...RESULT_COLORS, RESULT_COLORS[0]])).toBe(RESULT_COLORS[1]);
+  });
+});
+
 describe('resultGroup', () => {
   const attribute: QueryRequest = {
     kind: 'attribute',
@@ -111,7 +123,7 @@ describe('resultGroup', () => {
   const points = featureCollection([{ guid: 'a', geom: { type: 'Point', coordinates: [118, 32] } }]);
 
   it('属性类按查询的区划和条件出 MVT；面层画边线', () => {
-    const group = resultGroup([{ ...TOWN, request: attribute }], [null], BASE);
+    const group = resultGroup([{ ...TOWN, request: attribute, color: RED }], [null], BASE);
     expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-bgdc_czcdyd_2025-line`]);
     const query = tilesQuery(vectorSource(group, `${RESULT_GROUP}-bgdc_czcdyd_2025`));
     expect([query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]).toStrictEqual([
@@ -122,11 +134,11 @@ describe('resultGroup', () => {
   });
 
   it('空间类等命中的要素到了才出图层，点、线、面都画；没有命中时没有图层', () => {
-    expect(resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [null], BASE).layers).toStrictEqual([]);
-    const empty = resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [featureCollection([])], BASE);
+    expect(resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [null], BASE).layers).toStrictEqual([]);
+    const empty = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [featureCollection([])], BASE);
     expect(empty).toStrictEqual({ sources: {}, layers: [] });
 
-    const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry }], [points], BASE);
+    const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [points], BASE);
     expect(group.sources[`${RESULT_GROUP}-csxhjctb_xxp_2022`]).toStrictEqual({ type: 'geojson', data: points });
     expect(group.layers.map(({ id }) => id)).toStrictEqual([
       `${RESULT_GROUP}-csxhjctb_xxp_2022-line`,
@@ -138,8 +150,8 @@ describe('resultGroup', () => {
   it('几个图层各一个数据源，列表最上面的画在最上面', () => {
     const group = resultGroup(
       [
-        { ...SCHOOL_POINTS, request: geometry },
-        { ...TOWN, request: attribute }
+        { ...SCHOOL_POINTS, request: geometry, color: RED },
+        { ...TOWN, request: attribute, color: RED }
       ],
       [points, null],
       BASE
@@ -149,6 +161,23 @@ describe('resultGroup', () => {
       `${RESULT_GROUP}-csxhjctb_xxp_2022`
     ]);
     expect(group.layers.at(-1)?.id).toBe(`${RESULT_GROUP}-csxhjctb_xxp_2022-point`);
+  });
+
+  it('各用自己的颜色；当前对象画在最上面，线粗一些', () => {
+    const blue = RESULT_COLORS[1];
+    const layers = [
+      { ...SCHOOL_POINTS, request: geometry, color: RED },
+      { ...TOWN, request: attribute, color: blue }
+    ];
+    const group = resultGroup(layers, [points, null], BASE, 'bgdc_czcdyd_2025');
+    expect(group.layers.map(layer => [layer.id, layer.paint])).toStrictEqual([
+      [`${RESULT_GROUP}-csxhjctb_xxp_2022-line`, { 'line-color': RED, 'line-width': 2, 'line-opacity': 0.85 }],
+      [
+        `${RESULT_GROUP}-csxhjctb_xxp_2022-point`,
+        { 'circle-radius': 5, 'circle-color': RED, 'circle-stroke-width': 2, 'circle-stroke-color': '#FFFFFF' }
+      ],
+      [`${RESULT_GROUP}-bgdc_czcdyd_2025-line`, { 'line-color': blue, 'line-width': 3, 'line-opacity': 0.85 }]
+    ]);
   });
 
   it('没有查询时是空分组', () => {

@@ -172,6 +172,7 @@ export const DataQueryPage = defineComponent({
                   changeCollapsed(false);
                   query.focusField(key, field);
                 }}
+                onSelect={query.showResult}
                 onClose={query.closeResults}
               />
             </div>

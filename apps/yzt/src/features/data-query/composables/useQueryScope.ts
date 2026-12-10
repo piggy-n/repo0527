@@ -52,8 +52,6 @@ export interface QueryScopeOwner {
   readonly setRegion: (code: string | null) => void;
   /** 结束正在画的范围（界面不显示了，如清空了查询对象、换到智能问数），画好的保留 */
   readonly stopDrawing: () => void;
-  /** 重置：结束绘制、回到江苏省 */
-  readonly reset: () => void;
   /** 范围的身份：同一个范围相同，换了范围不同（判断结果是否过时） */
   readonly signature: ComputedRef<string>;
   readonly summary: ComputedRef<ScopeSummary>;
@@ -168,7 +166,6 @@ export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QuerySco
       region.value = next;
     },
     stopDrawing: () => draw.stop(),
-    reset: clearAll,
     signature,
     summary,
     check: () => {

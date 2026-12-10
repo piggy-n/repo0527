@@ -3,7 +3,13 @@ import { drawGroup, polygonOf } from '@mx/map-tools';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import type { QueryRequest, ResultFeatures } from '@/features/data-query/api';
-import { featureCollection, type MapLayer, RESULT_GROUP, resultGroup } from '@/features/data-query/result-layers';
+import {
+  featureCollection,
+  type MapLayer,
+  RESULT_COLORS,
+  RESULT_GROUP,
+  resultGroup
+} from '@/features/data-query/result-layers';
 
 // 数据查询的空间结果和画的范围放在真实 MapLibre 上：分组推导出来的图层能画出要素、没有报错。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -115,7 +121,7 @@ describe('数据查询的结果与画的范围', () => {
     const rendered = nextRender(map, '结果渲染完成');
     session.style.setGroups({
       [RESULT_GROUP]: resultGroup(
-        [{ ...SCHOOL_POINTS, request: geometryRequest(SCHOOL_POINTS.key) }],
+        [{ ...SCHOOL_POINTS, request: geometryRequest(SCHOOL_POINTS.key), color: RESULT_COLORS[0] }],
         [featureCollection(POINTS)],
         ''
       ),
@@ -139,7 +145,11 @@ describe('数据查询的结果与画的范围', () => {
     const rendered = nextRender(map, '结果渲染完成');
     session.style.setGroup(
       RESULT_GROUP,
-      resultGroup([{ ...PARCELS, request: geometryRequest(PARCELS.key) }], [featureCollection(AREAS)], '')
+      resultGroup(
+        [{ ...PARCELS, request: geometryRequest(PARCELS.key), color: RESULT_COLORS[0] }],
+        [featureCollection(AREAS)],
+        ''
+      )
     );
     await rendered;
 

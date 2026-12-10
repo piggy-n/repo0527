@@ -58,6 +58,8 @@ export interface LayerRun {
   /** 登记的结果列；没登记时按返回的字段显示 */
   readonly columns: readonly ResultColumn[] | null;
   readonly request: QueryRequest;
+  /** 地图上和页签上的颜色，同查询对象的 */
+  readonly color: string;
   /** 查询时的范围和条件，结果区的摘要按它显示（之后改了条件不变） */
   readonly summary: RunSummary;
 }
@@ -72,7 +74,10 @@ export interface RunSummary {
 /** 空间类的查询画完了：页面据此提示（如"空间查询成功，已绘制 N 个结果"）；每次提交一个新的对象 */
 export type DrawOutcome = { readonly status: 'success'; readonly total: number } | { readonly status: 'error' };
 
-/** 数据查询的结果（ADR 0176 第 7 节）：一次查询每个查询对象一份结果，结果表只请求当前对象的那一页，地图上画全部图层的结果 */
+/**
+ * 数据查询的结果（ADR 0176 第 7 节）：一次查询每个查询对象一份结果，结果表只请求当前对象的那一页，
+ * 地图上画全部图层的结果，各用对象的颜色，当前对象在最上面
+ */
 export interface QueryResults {
   /** 最后一次提交的查询，从上到下同图层列表；清除后为空 */
   readonly runs: Readonly<ShallowRef<readonly LayerRun[]>>;
@@ -301,6 +306,6 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
       list.pageNum.value = page;
     },
     refresh: list.refresh,
-    deriveGroup: () => resultGroup(runs.value, collections.value, tileBase)
+    deriveGroup: () => resultGroup(runs.value, collections.value, tileBase, activeKey.value)
   };
 }

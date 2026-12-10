@@ -1,5 +1,6 @@
 import { EMPTY_CONDITIONS, type ObjectConditions } from './conditions';
 import { layerCodeOf } from './resource-fields';
+import { nextResultColor, RESULT_COLORS } from './result-layers';
 
 // 查询对象的列表：一项是资源的一个年份，最上面的画在最上面；都是纯函数，拥有者是 useQueryLayers
 
@@ -12,13 +13,17 @@ export interface QueryLayerEntry {
   /** 勾着的才画预览、参与查询；加入时勾上 */
   readonly checked: boolean;
   readonly conditions: ObjectConditions;
+  /** 结果在地图上、页签上的颜色：加入时分配，调顺序不变 */
+  readonly color: string;
 }
 
 /** 一个资源的年份加入了多少：没有、一部分、全部 */
 export type YearSelection = 'none' | 'some' | 'all';
 
+/** 新的查询对象；颜色由 withAdded 加入列表时分配 */
 export function newEntry(code: string, year: number): QueryLayerEntry {
-  return { key: layerCodeOf(code, year), code, year, checked: true, conditions: EMPTY_CONDITIONS };
+  const key = layerCodeOf(code, year);
+  return { key, code, year, checked: true, conditions: EMPTY_CONDITIONS, color: RESULT_COLORS[0] };
 }
 
 export function hasLayer(entries: readonly QueryLayerEntry[], code: string, year: number): boolean {
@@ -39,13 +44,19 @@ export function selectionOf(
   return added === years.length ? 'all' : 'some';
 }
 
-/** 加入一批：已经在列表里的跳过，其余整批放在最上面，批内按给出的先后 */
+/** 加入一批：已经在列表里的跳过，其余整批放在最上面，批内按给出的先后；按批内先后各分一种没用过的颜色 */
 export function withAdded(
   entries: readonly QueryLayerEntry[],
   added: readonly QueryLayerEntry[]
 ): readonly QueryLayerEntry[] {
   const existing = new Set(entries.map(entry => entry.key));
-  const fresh = added.filter(entry => !existing.has(entry.key));
+  const used = entries.map(entry => entry.color);
+  const fresh: QueryLayerEntry[] = [];
+  for (const entry of added.filter(item => !existing.has(item.key))) {
+    const color = nextResultColor(used);
+    used.push(color);
+    fresh.push({ ...entry, color });
+  }
   return fresh.length === 0 ? entries : [...fresh, ...entries];
 }
 

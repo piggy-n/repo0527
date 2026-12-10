@@ -29,6 +29,8 @@ export interface MapLayer {
 /** 查询了的图层 */
 export interface QueriedLayer extends MapLayer {
   readonly request: QueryRequest;
+  /** 结果的颜色，见 RESULT_COLORS */
+  readonly color: string;
 }
 
 const POINTS: ExpressionSpecification = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
@@ -37,7 +39,27 @@ const POLYGONS: ExpressionSpecification = ['match', ['geometry-type'], ['Polygon
 // 地图样式里的颜色是数据，不走 CSS 令牌；预览沿用旧页面的灰色，结果用现状底图点选的高亮色
 const PREVIEW_COLOR = '#808080';
 const PREVIEW_STROKE = '#C8C8C8';
-const RESULT_COLOR = '#F5222D';
+
+/**
+ * 结果的颜色：每个查询对象加入时按先后分一种，调顺序不变，移出后空出来给下一个；
+ * 第一种是现状底图点选的高亮色，其余色相拉开，和预览的默认符号也分得开（用户 2026-12-09）
+ */
+export const RESULT_COLORS = [
+  '#F5222D',
+  '#1677FF',
+  '#FA8C16',
+  '#13A8A8',
+  '#722ED1',
+  '#52C41A',
+  '#EB2F96',
+  '#8B5A2B'
+] as const;
+
+/** 下一个对象的颜色：没用过的里排第一的；都用过时按个数轮回 */
+export function nextResultColor(used: readonly string[]): string {
+  const unused = RESULT_COLORS.find(color => !used.includes(color));
+  return unused ?? RESULT_COLORS[used.length % RESULT_COLORS.length] ?? RESULT_COLORS[0];
+}
 
 const EMPTY_GROUP: StyleGroup = Object.freeze({ sources: Object.freeze({}), layers: Object.freeze([]) });
 
@@ -149,8 +171,14 @@ export function previewGroup(
   return Object.keys(images).length > 0 ? { sources, layers: styleLayers, images } : { sources, layers: styleLayers };
 }
 
-// 结果的样式：面和线画红色边线，点画带白边的红点（同旧页面）；空间类的要素可能是点、线、面，都画
-function resultLayers(source: string, sourceLayer: string | null, shape: LayerShape | 'mixed'): LayerSpecification[] {
+// 结果的样式：面和线画边线，点画带白边的点，颜色是对象的；当前对象的线粗一些、点大一些；空间类的要素可能是点、线、面，都画
+function resultLayers(
+  source: string,
+  sourceLayer: string | null,
+  shape: LayerShape | 'mixed',
+  color: string,
+  current: boolean
+): LayerSpecification[] {
   const common = { source, ...(sourceLayer !== null && { 'source-layer': sourceLayer }) };
   const line: LayerSpecification = {
     id: `${source}-line`,
@@ -158,7 +186,7 @@ function resultLayers(source: string, sourceLayer: string | null, shape: LayerSh
     ...common,
     filter: ['!', POINTS],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': RESULT_COLOR, 'line-width': 2, 'line-opacity': 0.8 }
+    paint: { 'line-color': color, 'line-width': current ? 3 : 2, 'line-opacity': 0.85 }
   };
   const point: LayerSpecification = {
     id: `${source}-point`,
@@ -166,8 +194,8 @@ function resultLayers(source: string, sourceLayer: string | null, shape: LayerSh
     ...common,
     filter: POINTS,
     paint: {
-      'circle-radius': 5,
-      'circle-color': RESULT_COLOR,
+      'circle-radius': current ? 6 : 5,
+      'circle-color': color,
       'circle-stroke-width': 2,
       'circle-stroke-color': '#FFFFFF'
     }
@@ -188,25 +216,32 @@ export function featureCollection(features: ResultFeatures): FeatureCollection {
 
 /**
  * 结果分组：每个图层一个数据源，属性类按查询的条件出 MVT，空间类等命中的要素（features，顺序同 layers）到了才出图层。
- * layers 从上到下，分组里的图层从下往上排；没有结果时为空分组
+ * layers 从上到下，分组里的图层从下往上排，当前对象（current）放到最上面；没有结果时为空分组
  */
 export function resultGroup(
   layers: readonly QueriedLayer[],
   features: readonly (FeatureCollection | null)[],
-  tileBase: string
+  tileBase: string,
+  current: string | null = null
 ): StyleGroup {
   const sources: Record<string, SourceSpecification> = {};
   const styleLayers: LayerSpecification[] = [];
-  for (const [index, layer] of [...layers.entries()].toReversed()) {
+  const bottomUp = [...layers.entries()].toReversed();
+  const ordered = [
+    ...bottomUp.filter(([, layer]) => layer.key !== current),
+    ...bottomUp.filter(([, layer]) => layer.key === current)
+  ];
+  for (const [index, layer] of ordered) {
+    const isCurrent = layer.key === current;
     const source = `${RESULT_GROUP}-${layer.key}`;
     const { request } = layer;
     const found = features[index] ?? null;
     if (request.kind === 'attribute') {
       sources[source] = vectorSource(tileBase, layer, request.xzqdm, request.conditions);
-      styleLayers.push(...resultLayers(source, layer.key, layer.shape));
+      styleLayers.push(...resultLayers(source, layer.key, layer.shape, layer.color, isCurrent));
     } else if (found !== null && found.features.length > 0) {
       sources[source] = { type: 'geojson', data: found };
-      styleLayers.push(...resultLayers(source, null, 'mixed'));
+      styleLayers.push(...resultLayers(source, null, 'mixed', layer.color, isCurrent));
     }
   }
   return styleLayers.length === 0 ? EMPTY_GROUP : { sources, layers: styleLayers };

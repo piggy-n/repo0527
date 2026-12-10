@@ -12,7 +12,15 @@ import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
 import { layerCodeOf, resourceFieldsOf } from '../resource-fields';
-import { type LayerShape, type MapLayer, previewGroup, type PreviewLayer, type PreviewStyleOf, queryTileBase } from '../result-layers';
+import {
+  type LayerShape,
+  type MapLayer,
+  previewGroup,
+  type PreviewLayer,
+  type PreviewStyleOf,
+  queryTileBase,
+  RESULT_COLORS
+} from '../result-layers';
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
@@ -76,9 +84,9 @@ export interface DataQuery {
   readonly submit: () => SubmitResult;
   /** 智能问数：模拟解析后查询 */
   readonly ask: () => Promise<SubmitResult>;
-  /** 范围回到全省、清掉条件；查询对象保留 */
-  readonly reset: () => void;
-  /** 关掉结果：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
+  /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
+  readonly showResult: (key: string) => void;
+  /** 关掉结果（结果栏的关闭、底部的清空结果）：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
   readonly closeResults: () => void;
   /** 绑定到 query-preview 分组：全部查询对象 */
   readonly derivePreview: () => StyleGroup;
@@ -162,6 +170,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     return {
       ...mapLayerOf(entry.key, entry.code),
       source: 'query',
+      color: entry.color,
       ...namesOf(entry.code, entry.year),
       columns: resourceFieldsOf(entry.code)?.columns ?? null,
       request: requestOf(entry.key, conditionsSql(fields, conditions), target),
@@ -232,6 +241,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     return {
       ...mapLayerOf(key, rule.code),
       source: 'ai',
+      color: RESULT_COLORS[0],
       ...namesOf(rule.code, year),
       columns: resourceFieldsOf(rule.code)?.columns ?? null,
       request: {
@@ -313,9 +323,11 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       submitted.value = null;
       return { kind: 'submitted' };
     },
-    reset: () => {
-      scope.reset();
-      layers.clearConditions();
+    showResult: key => {
+      if (mode.value === 'query' && layers.entries.value.some(entry => entry.key === key)) {
+        layers.setCurrent(key);
+      }
+      results.setActive(key);
     },
     closeResults: () => {
       results.clear();

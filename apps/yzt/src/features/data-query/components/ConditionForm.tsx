@@ -75,6 +75,10 @@ const renderSegment = <T extends string>(
   </div>
 );
 
+// 条件拼成的 SQL：没有条件时查全部，不写 WHERE
+const selectSql = (table: string, where: string) =>
+  where === '' ? `SELECT * FROM ${table}` : `SELECT * FROM ${table}\nWHERE ${where}`;
+
 // 重要字段的标记：名称前一颗星、名称加粗（用户 2026-12-09）
 const renderStar = () => (
   <span class={styles.star} role="img" aria-label="重要字段" title="重要字段">
@@ -110,13 +114,18 @@ export const ConditionForm = defineComponent({
     let timer: ReturnType<typeof setTimeout> | undefined;
     onBeforeUnmount(() => clearTimeout(timer));
 
+    const reveal = async (code: string) => {
+      await nextTick();
+      const target = element.value?.querySelector<HTMLElement>(`[data-condition-field="${CSS.escape(code)}"]`);
+      target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    };
+
+    // 从结果摘要点回来的字段闪一下；新加的字段只滚到看得见，不闪（用户 2026-12-09）
     const flash = async (code: string) => {
       flashing.value = code;
       clearTimeout(timer);
       timer = setTimeout(() => (flashing.value = null), FLASH_MS);
-      await nextTick();
-      const target = element.value?.querySelector<HTMLElement>(`[data-condition-field="${CSS.escape(code)}"]`);
-      target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      await reveal(code);
     };
 
     watch(
@@ -174,7 +183,7 @@ export const ConditionForm = defineComponent({
     const add = (code: string) => {
       addOpen.value = false;
       emit('update', withField(props.conditions, code));
-      void flash(code);
+      void reveal(code);
     };
 
     const renderAdd = (fields: readonly AttributeField[]) => {
@@ -241,18 +250,15 @@ export const ConditionForm = defineComponent({
           />
         ) : (
           <pre class={styles.sql} data-condition-sql>
-            {`SELECT * FROM ${props.table}\nWHERE ${conditionsSql(fields, props.conditions)}`}
+            {selectSql(props.table, conditionsSql(fields, props.conditions))}
           </pre>
         )}
       </div>
     );
 
-    // 有填了值的条件才显示表达式，默认收起；几个条件时字段之间的全部 / 任一满足一直看得到
+    // 表达式一直有，默认收起：没有条件时是查询全部数据（SQL 没有 WHERE）；几个条件时字段之间的全部 / 任一满足一直看得到
     const renderExpression = (fields: readonly AttributeField[]) => {
       const clauses = conditionClauses(fields, props.conditions);
-      if (clauses.length === 0) {
-        return null;
-      }
       const open = expressionOpen.value;
       return (
         <div class={styles.expression} data-condition-expression>
@@ -296,7 +302,8 @@ export const ConditionForm = defineComponent({
       if (fields.length === 0) {
         return (
           <div class={styles.form}>
-            <div class={styles.empty}>没有可查询的字段</div>
+            <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
+            {renderExpression(fields)}
           </div>
         );
       }

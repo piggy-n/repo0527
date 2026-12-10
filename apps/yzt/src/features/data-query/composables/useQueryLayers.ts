@@ -1,6 +1,6 @@
 import { type ShallowRef, shallowReadonly, shallowRef } from 'vue';
 import type { Resource } from '@/shared/resource-catalog/catalog';
-import { EMPTY_CONDITIONS, type ObjectConditions } from '../conditions';
+import type { ObjectConditions } from '../conditions';
 import {
   hasLayer,
   newEntry,
@@ -36,8 +36,6 @@ export interface QueryLayers {
   readonly moveTo: (key: string, to: number) => void;
   readonly remove: (key: string) => void;
   readonly setConditions: (key: string, conditions: ObjectConditions) => void;
-  /** 清掉全部对象的条件（重置） */
-  readonly clearConditions: () => void;
   /** 清空列表 */
   readonly clear: () => void;
 }
@@ -93,13 +91,6 @@ export function useQueryLayers(): QueryLayers {
     moveTo: (key, to) => commit(withMoved(entries.value, key, to)),
     remove: key => commit(withRemoved(entries.value, new Set([key]))),
     setConditions: (key, conditions) => commit(withConditions(entries.value, key, conditions)),
-    clearConditions: () => {
-      let next = entries.value;
-      for (const entry of entries.value) {
-        next = withConditions(next, entry.key, EMPTY_CONDITIONS);
-      }
-      commit(next);
-    },
     clear: () => commit([])
   };
 }

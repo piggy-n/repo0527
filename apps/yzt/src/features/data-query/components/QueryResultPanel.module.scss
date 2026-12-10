@@ -30,10 +30,11 @@
   min-height: 0;
 }
 
-// 标题后面紧跟条数；MxTitle 默认占满剩下的宽度，这里按内容
+// 标题（或几个对象的页签）、条数、查询条件按文字基线对齐（用户 2026-12-09）；MxTitle 默认占满剩下的宽度，这里按内容
 .header {
   display: flex;
-  align-items: center;
+  flex: 1;
+  align-items: baseline;
   gap: var(--space-sm);
   min-width: 0;
 
@@ -42,15 +43,18 @@
   }
 }
 
+// 几个对象的页签：最多占一半，放不下时横向滚动
+.tabs {
+  flex: 0 1 auto;
+  max-width: 50%;
+  align-self: center;
+}
+
+// 条数：灰色小字
 .count {
   flex: none;
-  height: 20px;
-  padding: 0 var(--space-sm);
-  border-radius: 999px;
-  background-color: var(--color-neutral-bg);
-  color: var(--color-text-regular);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  line-height: 20px;
 }
 
 .table {
@@ -58,24 +62,61 @@
   min-height: 0;
 }
 
+// 条件改了还没再查：一个警示图标，悬停看说明（用户 2026-12-09）
 .stale {
+  display: inline-flex;
   flex: none;
-  padding: 0 var(--space-sm);
-  border-radius: 999px;
-  background-color: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--font-size-xs);
-  line-height: 20px;
+  align-self: center;
+  color: var(--color-warning);
+  cursor: help;
 }
 
-// 查询时的范围和条件写成的一句：标题、条数后面占满剩下的宽度，放不下的省略、悬停看全句
+.summaryLabel {
+  flex: none;
+  margin-left: var(--space-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 查询时的范围和条件写成的一句：标题、条数后面占满剩下的宽度，放不下的省略、悬停看全句；
+// 白底浅边框，和浅灰的标题栏分开（用户 2026-12-09）
 .summary {
   display: flex;
   flex: 1;
   min-width: 0;
-  margin-left: var(--space-sm);
+  padding: 2px var(--space-sm);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-container);
 
   > * {
     min-width: 0;
+  }
+}
+
+// 右上角的图标按钮：同为 28 见方、图标 16、间距 4，颜色比默认的链接按钮深，悬停有底色（用户 2026-12-09）
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+
+  :global(.el-button) {
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-regular);
+    font-size: var(--font-size-lg);
+
+    &:hover:not(.is-disabled),
+    &:focus-visible {
+      background-color: var(--color-neutral-bg);
+      color: var(--color-primary);
+    }
+
+    &.is-disabled {
+      color: var(--color-text-placeholder);
+    }
   }
 }

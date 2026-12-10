@@ -14,6 +14,7 @@ function makeRun(source: RunSource): LayerRun {
     key: 'bgdc_dltb_2022',
     source,
     label: '地类图斑 2022',
+    color: '#F5222D',
     fileName: '地类图斑-2022',
     shape: 'polygon',
     columns: [{ prop: 'dlmc', label: '地类名称' }],

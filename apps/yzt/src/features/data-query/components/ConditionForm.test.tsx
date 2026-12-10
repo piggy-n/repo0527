@@ -24,6 +24,9 @@ const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
 
 const panel = () => required(document.querySelector('[data-condition-add]'), '添加条件的展开卡片');
 
+const expandExpression = (wrapper: ReturnType<typeof mountForm>) =>
+  wrapper.get('[data-condition-expression] button[aria-expanded]').trigger('click');
+
 describe('ConditionForm', () => {
   // jsdom 没有 scrollIntoView：展开添加条件、闪一下时会调用
   beforeEach(() => {
@@ -34,12 +37,16 @@ describe('ConditionForm', () => {
     document.body.innerHTML = '';
   });
 
-  it('资源没有启用的字段：只显示没有可查询的字段，没有添加条件和条件表达式', () => {
+  it('资源没有启用的字段：提示查询全部数据，没有添加条件；表达式照常，是全量查询、SQL 没有 WHERE', async () => {
     const wrapper = mount(ConditionForm, {
       props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, ...SUBJECT }
     });
-    expect(wrapper.text()).toBe('没有可查询的字段');
-    expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('未配置筛选字段，查询全部数据');
+    expect(wrapper.findAll('button').some(button => button.text() === '+ 添加条件')).toBe(false);
+    await expandExpression(wrapper);
+    expect(wrapper.get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据');
+    await wrapper.findAll('[role="radio"]').find(radio => radio.text() === 'SQL')?.trigger('click');
+    expect(wrapper.get('[data-condition-sql]').text()).toBe('SELECT * FROM bgdc_dltb_2022');
   });
 
   it('默认一个条件也没有；按加上的先后列出；重要字段带星，和其他字段一样能移出', async () => {
@@ -78,10 +85,11 @@ describe('ConditionForm', () => {
     expect(lastUpdate(wrapper)).toMatchObject({ values: { MC: { items: { length: 3 } } } });
   });
 
-  it('没有填值的条件时不显示条件表达式', () => {
+  it('没有填值的条件时表达式是全量查询', async () => {
     const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MC'));
     expect(wrapper.find('[data-condition-field="MC"]').exists()).toBe(true);
-    expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
+    await expandExpression(wrapper);
+    expect(wrapper.get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据');
   });
 
   it('添加条件：就地展开，重要字段在前、带星，列出控件类型，能按名称搜索，点了加上', async () => {

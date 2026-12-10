@@ -1,7 +1,7 @@
-import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal, WarningFilled } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
-import { ElButton, ElPagination, ElTable, ElTableColumn, vLoading } from 'element-plus';
+import { ElButton, ElIcon, ElPagination, ElTable, ElTableColumn, ElTooltip, vLoading } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { TableLoadError } from '@/shared/table/TableLoadError';
@@ -13,6 +13,7 @@ import type { ResultColumn } from '../resource-fields';
 import { sentenceHead } from '../conditions';
 import { ConditionSentence } from './ConditionSentence';
 import { ExportButton } from './ExportButton';
+import { ObjectTabs } from './ObjectTabs';
 import styles from './QueryResultPanel.module.scss';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
@@ -33,8 +34,9 @@ function formatter({ prop, decimals }: ResultColumn) {
 }
 
 /**
- * 查询结果（地图底部、查询面板右边）：标题是当前对象（资源名 年份）和条数，后面是查询时的范围和条件写成的一句话；
- * 改了还没再查时标出来。表格按资源登记的列显示，分页每页 100 条；导出当前对象，右上角能关掉
+ * 查询结果（地图底部、查询面板右边）：标题是当前对象（资源名 年份），查了几个对象时是各对象的页签（带结果颜色）；
+ * 后面是条数和查询时的范围和条件写成的一句话，改了还没再查时标出来。表格按资源登记的列显示，分页每页 100 条；
+ * 导出当前对象，右上角能关掉
  */
 export const QueryResultPanel = defineComponent({
   name: 'QueryResultPanel',
@@ -50,6 +52,8 @@ export const QueryResultPanel = defineComponent({
   },
   emits: {
     'update:view': (view: ResultView) => typeof view === 'string',
+    /** 换了页签 */
+    select: (key: string) => typeof key === 'string',
     /** 点了摘要里的条件 */
     focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
     close: () => true
@@ -129,41 +133,68 @@ export const QueryResultPanel = defineComponent({
       const collapsed = view === 'collapsed';
       const loading = props.result.initialLoading.value;
       const run = props.result.active.value;
+      const runs = props.result.runs.value;
       return (
         <div ref={element} class={[styles.root, styles[view]]} data-query-result>
           <MxPanel floating flush headerTone="muted" class={styles.panel}>
             {{
               header: () => (
                 <div class={styles.header}>
-                  <MxTitle level="panel">{run?.label ?? '查询结果'}</MxTitle>
+                  {runs.length > 1 ? (
+                    <ObjectTabs
+                      class={styles.tabs}
+                      label="查询结果的对象"
+                      tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
+                      current={run?.key ?? null}
+                      onSelect={(key: string) => emit('select', key)}
+                    />
+                  ) : (
+                    <MxTitle level="panel">{run?.label ?? '查询结果'}</MxTitle>
+                  )}
                   {!loading && !props.result.isError.value && (
                     <span class={styles.count}>{props.result.total.value} 条</span>
                   )}
-                  {props.stale && <span class={styles.stale}>条件已改动，点查询更新</span>}
+                  {props.stale && (
+                    <ElTooltip content="条件已改动，点查询更新" placement="top">
+                      <span class={styles.stale} role="img" aria-label="条件已改动" tabindex={0} data-query-stale>
+                        <ElIcon size={16}>
+                          <WarningFilled />
+                        </ElIcon>
+                      </span>
+                    </ElTooltip>
+                  )}
+                  {run && (
+                    <span key="summary-label" class={styles.summaryLabel}>
+                      查询条件：
+                    </span>
+                  )}
                   {run && renderSummary(run)}
                 </div>
               ),
-              actions: () => [
-                <ExportButton key="export" exporter={props.exporter} />,
-                <ElButton
-                  key="collapse"
-                  link
-                  icon={collapsed ? ArrowUp : ArrowDown}
-                  aria-label={collapsed ? '展开查询结果' : '收起查询结果'}
-                  aria-expanded={!collapsed}
-                  onClick={() => emit('update:view', collapsed ? 'expanded' : 'collapsed')}
-                />,
-                !collapsed && (
+              // 四个图标按钮同尺寸、同间距（用户 2026-12-09）
+              actions: () => (
+                <div class={styles.tools}>
+                  <ExportButton key="export" exporter={props.exporter} />
                   <ElButton
-                    key="maximize"
+                    key="collapse"
                     link
-                    icon={view === 'maximized' ? ScaleToOriginal : FullScreen}
-                    aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
-                    onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
+                    icon={collapsed ? ArrowUp : ArrowDown}
+                    aria-label={collapsed ? '展开查询结果' : '收起查询结果'}
+                    aria-expanded={!collapsed}
+                    onClick={() => emit('update:view', collapsed ? 'expanded' : 'collapsed')}
                   />
-                ),
-                <ElButton key="close" link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
-              ],
+                  {!collapsed && (
+                    <ElButton
+                      key="maximize"
+                      link
+                      icon={view === 'maximized' ? ScaleToOriginal : FullScreen}
+                      aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
+                      onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
+                    />
+                  )}
+                  <ElButton key="close" link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
+                </div>
+              ),
               default: () => (collapsed ? null : renderTable()),
               footer: collapsed ? undefined : renderPagination
             }}

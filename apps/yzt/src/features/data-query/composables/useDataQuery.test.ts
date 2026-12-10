@@ -387,7 +387,7 @@ describe('全部点查询才查', () => {
     expect(query.results.active.value?.summary).toBe(summary);
   });
 
-  it('关掉结果：结果清掉，也不再标过时', async () => {
+  it('关掉结果（结果栏的关闭、底部的清空结果）：结果清掉，也不再标过时；对象和范围保留', async () => {
     const { query } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     query.submit();
@@ -397,6 +397,8 @@ describe('全部点查询才查', () => {
     query.closeResults();
     expect(query.results.runs.value).toStrictEqual([]);
     expect(query.stale.value).toBe(false);
+    expect(query.layers.entries.value.map(entry => entry.key)).toStrictEqual(['bgdc_dltb_2022']);
+    expect(query.scope.summary.value.text).not.toBe('江苏省');
   });
 });
 
@@ -422,23 +424,6 @@ describe('结果过时', () => {
     expect(query.stale.value).toBe(true);
   });
 
-  it('重置：范围回到江苏省、清掉条件，保留查询对象和结果，结果过时', async () => {
-    const { query, chooseFarmland, activeTool } = await setup();
-    query.layers.toggleYear('bgdc_dltb', 2022);
-    await chooseFarmland();
-    query.scope.setRegion('320100');
-    query.submit();
-    query.scope.choose('polygon');
-
-    query.reset();
-    expect(query.layers.entries.value.map(entry => [entry.key, entry.conditions])).toStrictEqual([
-      ['bgdc_dltb_2022', EMPTY_CONDITIONS]
-    ]);
-    expect([query.scope.option.value, query.scope.summary.value.text]).toStrictEqual(['region', '江苏省']);
-    expect(query.results.runs.value).toHaveLength(1);
-    expect(query.stale.value).toBe(true);
-    expect(activeTool.value).toBe('browse');
-  });
 });
 
 describe('预览', () => {

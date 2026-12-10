@@ -1,13 +1,14 @@
 import { Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
-import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus';
+import { ElButton, ElInput } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, type VNode, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { Resource } from '@/shared/resource-catalog/catalog';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
 import { ConditionForm } from './ConditionForm';
+import { ObjectTabs } from './ObjectTabs';
 import { type ObjectRow, QueryObjectList } from './QueryObjectList';
 import { ResourceYearTree } from './ResourceYearTree';
 import { ScopeStep } from './ScopeStep';
@@ -141,25 +142,6 @@ export const DataQueryPanel = defineComponent({
       return (
         <section class={[styles.step, !entry && styles.stepDisabled]} data-query-step="conditions">
           {renderStepHead(3, '属性条件', [
-            // 几个对象时在这里也能换当前对象，① 里的蓝底跟着换
-            entry && many && (
-              <ElSelect
-                class={styles.stepSelect}
-                modelValue={entry.key}
-                size="small"
-                aria-label="属性条件的对象"
-                onUpdate:modelValue={(key: string) => query.layers.setCurrent(key)}
-              >
-                {query.layers.entries.value.map(item => (
-                  <ElOption
-                    key={item.key}
-                    class={!item.checked && styles.optionOff}
-                    value={item.key}
-                    label={`${query.resourceOf(item.code)?.name ?? item.code} ${item.year}`}
-                  />
-                ))}
-              </ElSelect>
-            ),
             // 没勾的对象不画预览、查询时跳过，条件留着（用户 2026-12-09）
             entry && !entry.checked && (
               <span class={styles.offTag} data-object-off>
@@ -178,6 +160,21 @@ export const DataQueryPanel = defineComponent({
               </ElButton>
             )
           ])}
+          {/* 几个对象时在这里换当前对象，① 里的蓝底、结果栏的页签跟着换（用户 2026-12-09） */}
+          {entry && many && (
+            <ObjectTabs
+              class={styles.objectTabs}
+              label="属性条件的对象"
+              tabs={query.layers.entries.value.map(item => ({
+                key: item.key,
+                label: `${query.resourceOf(item.code)?.name ?? item.code} ${item.year}`,
+                color: item.color,
+                off: !item.checked
+              }))}
+              current={entry.key}
+              onSelect={(key: string) => query.layers.setCurrent(key)}
+            />
+          )}
           {entry && (
             <ConditionForm
               key={entry.key}
@@ -210,9 +207,11 @@ export const DataQueryPanel = defineComponent({
           <footer key="footer" class={styles.footer}>
             <ElButton type="primary" loading={props.query.busy.value} onClick={() => emit('submit')}>
               查询
-              {props.query.stale.value && <span class={styles.staleDot} aria-label="条件已改动" />}
             </ElButton>
-            <ElButton onClick={props.query.reset}>重置</ElButton>
+            {/* 同结果栏的关闭：清掉结果区和地图上的结果（用户 2026-12-09） */}
+            <ElButton disabled={props.query.results.runs.value.length === 0} onClick={props.query.closeResults}>
+              清空结果
+            </ElButton>
           </footer>
         )
       ];
