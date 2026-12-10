@@ -7,7 +7,7 @@ import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
 import type { AttributeField, QueryRequest } from '../api';
-import { conditionClauses, conditionsSql, quoteValue } from '../conditions';
+import { conditionClauses, conditionsSql, hasFilledCondition, invalidConditionReason, quoteValue } from '../conditions';
 import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
@@ -34,8 +34,9 @@ export type FieldsState =
   | { readonly status: 'failed' }
   | { readonly status: 'ready'; readonly fields: readonly AttributeField[] };
 
-/** 摘要里点了一个条件：回到表单里的这个字段；每次一个新对象 */
+/** 摘要里点了一个条件：回到对应对象表单里的这个字段；每次一个新对象 */
 export interface FieldFocus {
+  readonly key: string;
   readonly field: string;
 }
 
@@ -70,7 +71,7 @@ export interface DataQuery {
   /** 查询按钮转圈：刚提交的查询还没有结果 */
   readonly busy: ComputedRef<boolean>;
   readonly focus: Readonly<ShallowRef<FieldFocus | null>>;
-  readonly focusField: (field: string) => void;
+  readonly focusField: (key: string, field: string) => void;
   /** 每个查询对象一次请求，带各自的条件 */
   readonly submit: () => SubmitResult;
   /** 智能问数：模拟解析后查询 */
@@ -160,6 +161,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     const { conditions } = entry;
     return {
       ...mapLayerOf(entry.key, entry.code),
+      source: 'query',
       ...namesOf(entry.code, entry.year),
       columns: resourceFieldsOf(entry.code)?.columns ?? null,
       request: requestOf(entry.key, conditionsSql(fields, conditions), target),
@@ -190,27 +192,47 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     if (!check.ok) {
       return { kind: 'invalid', reason: check.reason };
     }
+    for (const entry of entries) {
+      const state = fieldsOf(entry.key);
+      if (state.status !== 'ready') {
+        if (hasFilledCondition(entry.conditions)) {
+          return {
+            kind: 'invalid',
+            reason: state.status === 'failed' ? '属性字段加载失败，请重试后再查询' : '属性字段加载中，请稍后再试'
+          };
+        }
+        continue;
+      }
+      const invalid = invalidConditionReason(state.fields, entry.conditions);
+      if (invalid !== null) {
+        return { kind: 'invalid', reason: invalid };
+      }
+    }
     natural.cancel();
-    // 顺序同列表（地图上的上下），结果区看当前对象
+    // 顺序同列表（地图上的上下），结果区直接看当前对象
     results.submit(
       entries.map(entry => runOf(entry, check.target)),
-      check.target
+      check.target,
+      layers.current.value
     );
-    const current = layers.current.value;
-    if (current !== null) {
-      results.setActive(current);
-    }
     submitted.value = signature.value;
     return { kind: 'submitted' };
   }
 
   const aiRunOf = (rule: NaturalRule): LayerRun => {
-    const key = layerCodeOf(rule.code, rule.year);
+    // 目录中已加载该资源且不含规则写死的年份时，对齐到目录中实际存在的最新年份
+    const resource = resourceOf(rule.code);
+    const year =
+      resource && resource.years.length > 0 && !resource.years.includes(rule.year)
+        ? (resource.years.at(-1) ?? rule.year)
+        : rule.year;
+    const key = layerCodeOf(rule.code, year);
     const condition = rule.condition;
     const region = findRegion(rule.region);
     return {
       ...mapLayerOf(key, rule.code),
-      ...namesOf(rule.code, rule.year),
+      source: 'ai',
+      ...namesOf(rule.code, year),
       columns: resourceFieldsOf(rule.code)?.columns ?? null,
       request: {
         kind: 'attribute',
@@ -238,19 +260,20 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
   };
 
   const focus = shallowRef<FieldFocus | null>(null);
+  const setMode = (next: QueryMode) => {
+    if (next !== mode.value) {
+      mode.value = next;
+      scope.draw.stop();
+      natural.cancel();
+    }
+  };
 
   return {
     catalog,
     catalogStatus,
     retryCatalog: () => void catalogQuery.refetch(),
     mode: shallowReadonly(mode),
-    setMode: next => {
-      if (next !== mode.value) {
-        mode.value = next;
-        scope.draw.stop();
-        natural.cancel();
-      }
-    },
+    setMode,
     layers,
     scope,
     results,
@@ -263,10 +286,19 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       void fieldQueries.value[index]?.refetch();
     },
     stale,
-    busy: computed(() => results.active.value !== null && results.initialLoading.value),
+    busy: computed(
+      () =>
+        results.active.value !== null &&
+        (results.initialLoading.value || results.refreshing.value || results.spatialLoading.value)
+    ),
     focus: shallowReadonly(focus),
-    focusField: field => {
-      focus.value = { field };
+    focusField: (key, field) => {
+      if (!layers.entries.value.some(entry => entry.key === key)) {
+        return;
+      }
+      layers.setCurrent(key);
+      setMode('query');
+      focus.value = { key, field };
     },
     submit,
     ask: async () => {

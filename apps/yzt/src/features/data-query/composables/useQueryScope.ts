@@ -36,11 +36,6 @@ export interface ScopeSummary {
   readonly text: string;
 }
 
-export interface QueryScopeOptions {
-  /** 范围变了（开始画、画完、选了文件或行政区、清除）：只标记结果过时，不查询 */
-  readonly onChange?: () => void;
-}
-
 export interface QueryScopeOwner {
   /** 画范围的工具，页面登记它的工具 */
   readonly draw: ShapeDraw;
@@ -70,24 +65,18 @@ const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选区
 /** 行政区默认的江苏省 */
 export const PROVINCE_NAME = '江苏省';
 
-export function useQueryScope(
-  map: Parameters<typeof useShapeDraw>[0],
-  options: QueryScopeOptions = {}
-): QueryScopeOwner {
+export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QueryScopeOwner {
   const file = shallowRef<ShpFile | null>(null);
   const region = shallowRef<string | null>(null);
   // 选了 shp 但还没选文件
   const pending = shallowRef<'shp' | null>(null);
   let nextFileId = 1;
-  const changed = () => options.onChange?.();
   const draw = useShapeDraw(map, {
     onStart: () => {
       file.value = null;
       region.value = null;
       pending.value = null;
-      changed();
-    },
-    onComplete: changed
+    }
   });
 
   const scope = computed((): QueryScope | null => {
@@ -118,12 +107,10 @@ export function useQueryScope(
 
   const clearAll = () => {
     draw.stop();
-    const had = scope.value !== null || pending.value !== null;
     draw.clear();
     file.value = null;
     region.value = null;
     pending.value = null;
-    return had;
   };
 
   const signature = computed(() => {
@@ -165,16 +152,12 @@ export function useQueryScope(
       if (next === option.value) {
         return;
       }
-      const had = clearAll();
+      clearAll();
       pending.value = next === 'shp' ? 'shp' : null;
-      if (had) {
-        changed();
-      }
     },
     chooseFile: selected => {
       clearAll();
       file.value = { id: nextFileId++, file: selected };
-      changed();
     },
     setRegion: code => {
       const next = code === PROVINCE_CODE ? null : code;
@@ -183,14 +166,9 @@ export function useQueryScope(
       }
       clearAll();
       region.value = next;
-      changed();
     },
     stopDrawing: () => draw.stop(),
-    reset: () => {
-      if (clearAll()) {
-        changed();
-      }
-    },
+    reset: clearAll,
     signature,
     summary,
     check: () => {

@@ -1,3 +1,4 @@
+import { hashKey } from '@tanstack/vue-query';
 import { bbox } from '@turf/bbox';
 import type { StyleGroup, ViewBounds } from '@mx/map-core';
 import type { CameraOperation, MapContext } from '@mx/map-vue';
@@ -10,6 +11,7 @@ import {
   nextTick,
   onScopeDispose,
   readonly,
+  ref,
   type Ref,
   type ShallowRef,
   shallowReadonly,
@@ -23,7 +25,7 @@ import { findRegion } from '@/shared/map/region/region-catalog';
 import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage } from '../api';
-import { useResultFeaturesQueries, useResultPageQuery } from '../queries';
+import { useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
 import type { ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
@@ -39,10 +41,14 @@ const SHAPE_FIT_SCALE = 2;
 // 没登记结果列的资源按返回的字段显示，几何不显示
 const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['geom', 'geometry', 'shape', 'the_geom']);
 
+/** 一次查询结果的来源：条件查询或智能问数 */
+export type RunSource = 'query' | 'ai';
+
 /** 一个查询对象的一次查询 */
 export interface LayerRun {
   /** 表名，也是结果的身份 */
   readonly key: string;
+  readonly source: RunSource;
   /** 结果区显示的名称：资源名 年份 */
   readonly label: string;
   /** 导出的文件名：资源名-年份 */
@@ -77,10 +83,12 @@ export interface QueryResults {
   readonly pageNum: Readonly<Ref<number>>;
   readonly initialLoading: ComputedRef<boolean>;
   readonly refreshing: ComputedRef<boolean>;
+  /** 空间类的查询正在请求或等待命中要素结算 */
+  readonly spatialLoading: ComputedRef<boolean>;
   readonly isError: Readonly<Ref<boolean>>;
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
-  /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围 */
-  readonly submit: (runs: readonly LayerRun[], target: ScopeTarget) => void;
+  /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围；initialKey 指定初始显示的对象 */
+  readonly submit: (runs: readonly LayerRun[], target: ScopeTarget, initialKey?: string | null) => void;
   readonly clear: () => void;
   /** 换当前对象：回到那个对象上次看的页 */
   readonly setActive: (key: string) => void;
@@ -148,6 +156,7 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   const active = computed(() => runs.value.find(run => run.key === activeKey.value) ?? null);
   const requests = computed(() => runs.value.map(run => run.request));
   const features = useResultFeaturesQueries(requests);
+  const refetchFeatures = useResultFeaturesRefetch();
   // 交给会话的 GeoJSON 换新对象，不原地修改（ADR 0022）
   const collections = computed(() =>
     features.value.map(result => (result.data ? featureCollection(result.data) : null))
@@ -176,32 +185,48 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     }
   };
 
-  // 空间类等全部图层的要素都到了，报一次画了多少（同旧页面的提示）
+  // 空间类等全部图层的要素都到了，报一次画了多少（同旧页面的提示）；shp 定位也在此一并结算，无命中或失败同样清空
   const drawn = shallowRef<DrawOutcome | null>(null);
-  let awaitingDraw = false;
-  watch(features, results => {
-    const spatial = results.filter((_, index) => runs.value[index]?.request.kind !== 'attribute');
-    if (!awaitingDraw || spatial.length === 0 || spatial.some(result => result.isFetching)) {
-      return;
-    }
-    awaitingDraw = false;
-    if (spatial.every(result => result.isError)) {
-      drawn.value = { status: 'error' };
-      return;
-    }
-    drawn.value = { status: 'success', total: spatial.reduce((sum, result) => sum + (result.data?.length ?? 0), 0) };
-  });
-
+  const awaitingDraw = ref(false);
+  const spatialLoading = computed(
+    () =>
+      awaitingDraw.value ||
+      features.value.some(
+        (result, index) => runs.value[index]?.request.kind !== 'attribute' && (result.isFetching || result.isPending)
+      )
+  );
   // 定位：全省、行政区定位到区划，画的范围定位到放大一倍的外包框，shp 等命中的要素到了再定位
   const focuses = new LatestController();
   onScopeDispose(() => focuses[Symbol.dispose]());
   let pendingShp: ((bounds: ViewBounds) => void) | null = null;
-  watch(collections, current => {
-    const found = current.filter((collection): collection is FeatureCollection => (collection?.features.length ?? 0) > 0);
-    if (pendingShp && found.length > 0 && !features.value.some(result => result.isFetching)) {
+  watch(features, results => {
+    if (results.length !== runs.value.length) {
+      return;
+    }
+    const spatial = results.filter((_, index) => runs.value[index]?.request.kind !== 'attribute');
+    if (spatial.length === 0 || spatial.some(result => result.isFetching || result.isPending)) {
+      return;
+    }
+    if (awaitingDraw.value) {
+      awaitingDraw.value = false;
+      if (spatial.every(result => result.isError)) {
+        drawn.value = { status: 'error' };
+      } else {
+        drawn.value = {
+          status: 'success',
+          total: spatial.reduce((sum, result) => sum + (result.data?.length ?? 0), 0)
+        };
+      }
+    }
+    if (pendingShp) {
       const run = pendingShp;
       pendingShp = null;
-      run(boundsOf(found));
+      const found = collections.value.filter(
+        (collection): collection is FeatureCollection => (collection?.features.length ?? 0) > 0
+      );
+      if (found.length > 0) {
+        run(boundsOf(found));
+      }
     }
   });
 
@@ -231,17 +256,29 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     pageNum: readonly(list.pageNum),
     initialLoading: list.initialLoading,
     refreshing: list.refreshing,
+    spatialLoading,
     isError: list.isError,
     drawn: shallowReadonly(drawn),
-    submit: (next, target) => {
+    submit: (next, target, initialKey) => {
+      const previousSpatialKeys = new Set(
+        runs.value.filter(run => run.request.kind !== 'attribute').map(run => hashKey([run.request]))
+      );
       runs.value = next;
       pagesSeen = new Map();
-      awaitingDraw = target.kind !== 'attribute';
-      show(next[0] ?? null);
+      awaitingDraw.value = target.kind !== 'attribute' && next.length > 0;
+      const initial = (initialKey ? next.find(run => run.key === initialKey) : undefined) ?? next[0] ?? null;
+      show(initial);
       focus(target);
+      if (target.kind !== 'attribute') {
+        for (const run of next) {
+          if (previousSpatialKeys.has(hashKey([run.request]))) {
+            refetchFeatures(run.request);
+          }
+        }
+      }
     },
     clear: () => {
-      awaitingDraw = false;
+      awaitingDraw.value = false;
       pendingShp = null;
       focuses.abort();
       if (runs.value.length > 0) {

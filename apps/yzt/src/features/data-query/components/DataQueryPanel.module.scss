@@ -475,7 +475,7 @@
   height: 28px;
   padding: 0 4px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--color-text-regular);
   font: inherit;

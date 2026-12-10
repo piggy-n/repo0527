@@ -9,6 +9,8 @@ import {
   fieldSql,
   fieldTokens,
   type FieldValue,
+  hasFilledCondition,
+  invalidConditionReason,
   type Join,
   leafCodes,
   type ObjectConditions,
@@ -72,7 +74,20 @@ describe('字段的 SQL', () => {
     expect(fieldSql('GXSJ', { control: 'DATE', range: ['2024-01-01', '2024-12-31'] })).toBe(
       "(GXSJ >= '2024-01-01' AND GXSJ < '2025-01-01')"
     );
+    // 非法日期字符串不抛异常，避免在 computed 中触发错误
+    expect(fieldSql('GXSJ', { control: 'DATE', range: ['2024-01-01', 'invalid'] })).toBe(
+      "(GXSJ >= '2024-01-01' AND GXSJ < 'invalid')"
+    );
     expect(quoteValue("a'b")).toBe("'a''b'");
+  });
+
+  it('面积区间校验最小值不能大于最大值；hasFilledCondition 不依赖字段列表', () => {
+    const inverted = withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'AREA', min: 500, max: 100 });
+    expect(invalidConditionReason(FIELDS, inverted)).toBe('图斑面积的最小值不能大于最大值');
+    expect(invalidConditionReason(FIELDS, withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'AREA', min: 100, max: 500 }))).toBeNull();
+    expect(invalidConditionReason(FIELDS, withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'AREA', min: 100, max: null }))).toBeNull();
+    expect(hasFilledCondition(EMPTY_CONDITIONS)).toBe(false);
+    expect(hasFilledCondition(inverted)).toBe(true);
   });
 
   it('字段之间全部满足用 AND，任一满足用 OR 并整体加括号；控件变了的值不算', () => {

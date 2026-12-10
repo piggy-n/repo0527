@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { defineComponent, ref, shallowRef } from 'vue';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
-import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
+import { resourceTreeData, resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
 import { EMPTY_CONDITIONS, withValue } from '../conditions';
 import { type DataQuery, useDataQuery } from './useDataQuery';
@@ -60,6 +60,7 @@ const PARCEL_FIELDS = [
     ]
   }),
   fieldRow('ZLDWMC', '坐落单位名称', {}),
+  fieldRow('TBMJ', '图斑面积', { control: 'AREA' }),
   fieldRow('BZ', '-', { enable: 'false' })
 ];
 
@@ -121,7 +122,7 @@ const pointer = (type: MapPointerEvent['type'], x: number, y: number): MapPointe
   modifiers: { shift: false, ctrl: false, alt: false, meta: false }
 });
 
-async function setup() {
+async function setup(queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const requests = mockBackend();
   const fitBounds = vi.fn<CameraControl['fitBounds']>();
   const control: CameraControl = {
@@ -165,8 +166,7 @@ async function setup() {
       return () => null;
     }
   });
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+  const wrapper = mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
   const owner = required(query, '数据查询的拥有者');
   // 等资源目录到了
   await vi.waitFor(() => expect(owner.catalogStatus.value).toBe('ready'));
@@ -186,7 +186,7 @@ async function setup() {
       withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101', '0103'] })
     );
   };
-  return { query: owner, requests, fitBounds, activeTool, dragBox, chooseFarmland };
+  return { query: owner, requests, fitBounds, activeTool, dragBox, chooseFarmland, queryClient, wrapper };
 }
 
 const FARMLAND = "DLBM IN ('0101','0103')";
@@ -239,8 +239,74 @@ describe('能不能查询', () => {
     const state = query.fieldsOf('bgdc_dltb_2022');
     expect(state.status === 'ready' && state.fields.map(field => [field.code, field.control, field.important])).toStrictEqual([
       ['DLBM', 'SELECT', true],
-      ['ZLDWMC', 'INPUT', false]
+      ['ZLDWMC', 'INPUT', false],
+      ['TBMJ', 'AREA', false]
     ]);
+  });
+
+  it('共用缓存重新进入页面时刷新字段配置，不会永久停在旧配置', async () => {
+    const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = await setup(sharedClient);
+    first.query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => expect(first.query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    first.wrapper.unmount();
+
+    const updated = [...PARCEL_FIELDS, fieldRow('QSDWMC', '权属单位名称', {})];
+    const second = await setup(sharedClient);
+    server.use(
+      mock.get('/backend/resource-management/layer/attribute-dict', () =>
+        HttpResponse.json({ code: 200, success: true, data: updated })
+      )
+    );
+    second.query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => {
+      const state = second.query.fieldsOf('bgdc_dltb_2022');
+      expect(state.status === 'ready' && state.fields.some(field => field.code === 'QSDWMC')).toBe(true);
+    });
+  });
+
+  it('已有属性条件但字段仍在加载或加载失败时阻止提交，避免静默丢失条件；面积最小值大于最大值时提示', async () => {
+    const { query } = await setup();
+    let releaseFields: (() => void) | undefined;
+    server.use(
+      mock.get(
+        '/backend/resource-management/layer/attribute-dict',
+        () =>
+          new Promise(resolve => {
+            releaseFields = () => resolve(HttpResponse.json({ code: 200, success: true, data: PARCEL_FIELDS }));
+          })
+      )
+    );
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.layers.setConditions(
+      'bgdc_dltb_2022',
+      withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101'] })
+    );
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '属性字段加载中，请稍后再试' });
+
+    await vi.waitFor(() => expect(releaseFields).toBeDefined());
+    required(releaseFields, '字段请求释放回调')();
+    await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    query.layers.setConditions(
+      'bgdc_dltb_2022',
+      withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'AREA', min: 500, max: 100 })
+    );
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '图斑面积的最小值不能大于最大值' });
+
+    // 字段失败但已设条件时同样拦截
+    server.use(
+      mock.get('/backend/resource-management/layer/attribute-dict', () =>
+        HttpResponse.json({ code: 500, success: false, msg: '失败', data: null })
+      )
+    );
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    await vi.waitFor(() => expect(query.fieldsOf('csxhjctb_hydl_2025').status).toBe('failed'));
+    query.layers.setChecked('bgdc_dltb_2022', false);
+    query.layers.setConditions(
+      'csxhjctb_hydl_2025',
+      withValue(EMPTY_CONDITIONS, 'MC', { control: 'INPUT', items: [{ operator: 'EQ', text: '长江' }], join: 'OR' })
+    );
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '属性字段加载失败，请重试后再查询' });
   });
 
   it('没勾的对象不画预览、不参与查询；都没勾时提示', async () => {
@@ -387,5 +453,117 @@ describe('预览', () => {
       'query-preview-bgdc_dltb_2022-line',
       'query-preview-csxhjctb_gyssp_2025-point'
     ]);
+  });
+});
+
+describe('重复提交、定位与摘要跳转', () => {
+  it('同一条件再点查询时 busy 生效、重新请求空间要素并再次发出绘制结果', async () => {
+    const { query, requests, dragBox } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.choose('rectangle');
+    dragBox([100, 100], [300, 200]);
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.drawn.value).toStrictEqual({ status: 'success', total: 3 }));
+    const firstDrawn = query.results.drawn.value;
+    expect(requests.filter(item => item.startsWith('scope/geojson '))).toHaveLength(1);
+
+    let releaseSecond: (() => void) | undefined;
+    server.use(
+      mock.get(
+        '/backend/api/query/scope/geojson',
+        () =>
+          new Promise(resolve => {
+            releaseSecond = () => resolve(HttpResponse.json(FEATURES));
+          })
+      )
+    );
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    // 同条件二次提交时立即进入 busy，防止重复提交
+    expect(query.busy.value).toBe(true);
+    await vi.waitFor(() => expect(releaseSecond).toBeDefined());
+    required(releaseSecond, '第二次空间要素请求释放回调')();
+    await vi.waitFor(() => expect(query.results.drawn.value).not.toBe(firstDrawn));
+    expect(query.results.drawn.value).toStrictEqual({ status: 'success', total: 3 });
+    expect(query.busy.value).toBe(false);
+  });
+
+  it('SHP 查询命中 0 条或失败时清空待定位回调，后续缓存刷新不意外触发地图定位', async () => {
+    const { query, fitBounds, queryClient } = await setup();
+    let shpFeatures: unknown[] = [];
+    server.use(
+      mock.post('/backend/api/query/scope/shp/page', () => HttpResponse.json({ total: 0, pageNum: 1, pages: 0, list: [] })),
+      mock.post('/backend/api/query/scope/shp', () => HttpResponse.json(shpFeatures))
+    );
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.chooseFile(new File(['zip'], 'empty.zip'));
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.drawn.value).toStrictEqual({ status: 'success', total: 0 }));
+    expect(fitBounds).not.toHaveBeenCalled();
+
+    // 即使之后缓存被刷新并返回非空要素，也不应再触发上一次残留的定位
+    shpFeatures = FEATURES;
+    await queryClient.refetchQueries();
+    await flushPromises();
+    expect(fitBounds).not.toHaveBeenCalled();
+  });
+
+  it('摘要点击跳回表单时同步切换当前对象；已移出的对象不触发跳转', async () => {
+    const { query, chooseFarmland } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await chooseFarmland();
+    query.submit();
+    expect(query.results.active.value?.source).toBe('query');
+
+    // 新增未查询对象 C，当前对象变成 C，但结果仍显示 bgdc_dltb_2022
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    expect(query.layers.current.value).toBe('csxhjctb_hydl_2025');
+    expect(query.results.active.value?.key).toBe('bgdc_dltb_2022');
+
+    query.focusField('bgdc_dltb_2022', 'DLBM');
+    expect(query.layers.current.value).toBe('bgdc_dltb_2022');
+    expect(query.focus.value).toStrictEqual({ key: 'bgdc_dltb_2022', field: 'DLBM' });
+
+    // 移出后不再触发跳转
+    const previousFocus = query.focus.value;
+    query.layers.remove('bgdc_dltb_2022');
+    query.focusField('bgdc_dltb_2022', 'DLBM');
+    expect(query.focus.value).toBe(previousFocus);
+    expect(query.layers.current.value).toBe('csxhjctb_hydl_2025');
+  });
+
+  it('智能问数按目录对齐实际年份并标记来源为 ai', async () => {
+    vi.useFakeTimers();
+    try {
+      const tree = resourceTreeData();
+      const land = tree[0]?.children[0];
+      if (land && 'children' in land) {
+        land.children.push({
+          code: 'bgdc_czcdyd',
+          name: '城镇村等用地',
+          geoType: 'Polygon',
+          resource: '土地资源',
+          yearList: [2022]
+        });
+      }
+      server.use(mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse(tree))));
+      const { query, requests } = await setup();
+      // 用自定义带 bgdc_czcdyd(2022) 的目录覆盖 setup 默认的 mock，再重拉目录
+      server.use(mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse(tree))));
+      query.retryCatalog();
+      await vi.waitFor(() => expect(query.resourceOf('bgdc_czcdyd')?.years).toStrictEqual([2022]));
+
+      query.natural.setText('查询江苏省城镇村等用地类型为202、202A的数据');
+      const asking = query.ask();
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(await asking).toStrictEqual({ kind: 'submitted' });
+      await flushPromises();
+      expect(query.results.active.value?.source).toBe('ai');
+      expect(query.results.active.value?.key).toBe('bgdc_czcdyd_2022');
+      expect(query.results.active.value?.label).toBe('城镇村等用地 2022');
+      expect(requests.at(-1)).toBe("attr/page bgdc_czcdyd_2022 320000 CZCLX IN ('202','202A')");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

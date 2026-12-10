@@ -52,10 +52,15 @@ export const DataQueryPanel = defineComponent({
     const close = () => {
       pickerOpen.value = false;
     };
-    // 摘要里点了条件：回到条件查询
+    // 摘要里点了条件：关掉资源目录、回到条件查询
     watch(
       () => props.query.focus.value,
-      () => props.query.setMode('query')
+      focus => {
+        if (focus) {
+          pickerOpen.value = false;
+          props.query.setMode('query');
+        }
+      }
     );
 
     const rows = computed((): ObjectRow[] => {

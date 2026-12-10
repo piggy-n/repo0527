@@ -162,10 +162,15 @@ export const DataQueryPage = defineComponent({
                 exporter={query.exporter}
                 view={resultView.value}
                 stale={query.stale.value}
+                focusable={
+                  results.active.value !== null &&
+                  results.active.value.source === 'query' &&
+                  query.layers.entries.value.some(entry => entry.key === results.active.value?.key)
+                }
                 onUpdate:view={(view: ResultView) => (resultView.value = view)}
-                onFocus={(field: string) => {
+                onFocus={(key: string, field: string) => {
                   changeCollapsed(false);
-                  query.focusField(field);
+                  query.focusField(key, field);
                 }}
                 onClose={query.closeResults}
               />

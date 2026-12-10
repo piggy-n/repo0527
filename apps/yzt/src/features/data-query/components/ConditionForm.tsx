@@ -38,6 +38,8 @@ const EXPRESSION_VIEWS: readonly { readonly id: 'text' | 'sql'; readonly label: 
 
 // 闪一下的时长，同原型
 const FLASH_MS = 1400;
+// 已消费过的焦点定位对象：切对象或关目录重新挂载后只闪一次，以后再切回来不误闪
+const consumedFocus = new WeakSet<FieldFocus>();
 
 // 添加条件的浮层里每个字段右边的控件类型
 const CONTROL_NAMES: Readonly<Record<AttributeField['control'], string>> = {
@@ -120,10 +122,12 @@ export const ConditionForm = defineComponent({
     watch(
       () => props.focus,
       focus => {
-        if (focus) {
+        if (focus && focus.key === props.table && !consumedFocus.has(focus)) {
+          consumedFocus.add(focus);
           void flash(focus.field);
         }
-      }
+      },
+      { immediate: true }
     );
 
     const renderField = (field: AttributeField) => {

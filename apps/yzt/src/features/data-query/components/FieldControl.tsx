@@ -5,7 +5,6 @@ import type { AttributeField, FieldOption } from '../api';
 import {
   type FieldValue,
   JOIN_LABELS,
-  leafCodes,
   OPERATOR_LABELS,
   TEXT_OPERATORS,
   type TextItem,
@@ -13,7 +12,55 @@ import {
 } from '../conditions';
 import styles from './ConditionForm.module.scss';
 
-const TREE_PROPS = { value: 'code', label: 'name', children: 'children' } as const;
+const TREE_PROPS = { value: 'key', label: 'name', children: 'children' } as const;
+
+// 字典树节点：给重复的 code 分配唯一内部 key，避免父子或空代码重名时 ElTreeSelect 键冲突
+interface TreeOption {
+  readonly key: string;
+  readonly code: string;
+  readonly name: string;
+  readonly children: readonly TreeOption[];
+}
+
+interface TreeModel {
+  readonly nodes: readonly TreeOption[];
+  readonly byKey: ReadonlyMap<string, TreeOption>;
+  readonly leafKeysByCode: ReadonlyMap<string, readonly string[]>;
+  readonly allLeaves: readonly string[];
+}
+
+function collectLeafCodes(option: TreeOption): string[] {
+  return option.children.length === 0 ? [option.code] : option.children.flatMap(collectLeafCodes);
+}
+
+function buildTreeModel(options: readonly FieldOption[]): TreeModel {
+  const seenKeys = new Set<string>();
+  const byKey = new Map<string, TreeOption>();
+  const leafKeysByCode = new Map<string, string[]>();
+  const leafCodes: string[] = [];
+  let duplicateId = 1;
+
+  const visit = (items: readonly FieldOption[]): TreeOption[] =>
+    items.map(item => {
+      let key = item.code;
+      while (seenKeys.has(key)) {
+        key = `${item.code}\0${duplicateId++}`;
+      }
+      seenKeys.add(key);
+      const children = visit(item.children);
+      const node: TreeOption = { key, code: item.code, name: item.name, children };
+      byKey.set(key, node);
+      if (children.length === 0) {
+        const list = leafKeysByCode.get(item.code) ?? [];
+        list.push(key);
+        leafKeysByCode.set(item.code, list);
+        leafCodes.push(item.code);
+      }
+      return node;
+    });
+
+  return { nodes: visit(options), byKey, leafKeysByCode, allLeaves: [...new Set(leafCodes)] };
+}
 
 // 收起的 +N 悬停列出其余选项：限宽限高、里面滚动，不横跨整屏
 const TAG_TOOLTIP = { popperClass: styles.tagTooltip } as const;
@@ -43,19 +90,28 @@ export const FieldControl = defineComponent({
   setup(props, { emit }) {
     const tree = ref<TreeFilter>();
     const keyword = ref('');
-    // 全部末级项：全选时选它们，同选一组时按组里的末级项查
-    const allLeaves = computed(() =>
-      leafCodes(props.field.options, props.field.options.map((option: FieldOption) => option.code))
-    );
+    const treeModel = computed(() => buildTreeModel(props.field.options));
     const search = (value: string) => {
       keyword.value = value;
       tree.value?.filter?.(value.trim());
     };
     const emitCodes = (codes: readonly string[]) => emit('update', { control: 'SELECT', values: codes });
+    const selectedKeys = (values: readonly string[]) =>
+      values.flatMap(code => treeModel.value.leafKeysByCode.get(code) ?? [code]);
+    const codesFromKeys = (keys: readonly string[]) => {
+      const { byKey } = treeModel.value;
+      const result = keys.flatMap(key => {
+        const node = byKey.get(key);
+        return node ? collectLeafCodes(node) : [key];
+      });
+      return [...new Set(result)];
+    };
 
     const renderSelectHeader = (values: readonly string[]) => {
-      const total = allLeaves.value.length;
-      const chosen = values.length;
+      const { allLeaves } = treeModel.value;
+      const total = allLeaves.length;
+      const chosenSet = new Set(values);
+      const chosen = allLeaves.filter(code => chosenSet.has(code)).length;
       return (
         <div class={styles.dictHead}>
           <ElInput
@@ -67,10 +123,10 @@ export const FieldControl = defineComponent({
             onUpdate:modelValue={search}
           />
           <ElCheckbox
-            modelValue={total > 0 && chosen >= total}
+            modelValue={total > 0 && chosen === total}
             indeterminate={chosen > 0 && chosen < total}
             aria-label={`全选${props.field.name}`}
-            onUpdate:modelValue={(checked: string | number | boolean) => emitCodes(checked === true ? allLeaves.value : [])}
+            onUpdate:modelValue={(checked: string | number | boolean) => emitCodes(checked === true ? allLeaves : [])}
           >
             全选
           </ElCheckbox>
@@ -157,10 +213,10 @@ export const FieldControl = defineComponent({
               ref={tree}
               class={styles.control}
               popperClass={styles.dictPopper}
-              modelValue={[...value.values]}
-              data={field.options as unknown as Record<string, unknown>[]}
+              modelValue={selectedKeys(value.values)}
+              data={treeModel.value.nodes as unknown as Record<string, unknown>[]}
               props={TREE_PROPS}
-              nodeKey="code"
+              nodeKey="key"
               multiple
               showCheckbox
               filterNodeMethod={matchesName}
@@ -173,8 +229,8 @@ export const FieldControl = defineComponent({
               aria-label={field.name}
               // ElTreeSelect 的类型没有声明这个事件
               {...{
-                'onUpdate:modelValue': (codes: unknown) =>
-                  emitCodes(Array.isArray(codes) ? leafCodes(field.options, codes.map(String)) : []),
+                'onUpdate:modelValue': (keys: unknown) =>
+                  emitCodes(Array.isArray(keys) ? codesFromKeys(keys.map(String)) : []),
                 // 关上时清掉搜索，下次打开是整棵树
                 onVisibleChange: (visible: boolean) => {
                   if (!visible && keyword.value !== '') {
@@ -193,6 +249,7 @@ export const FieldControl = defineComponent({
             <div class={styles.range}>
               <ElInputNumber
                 modelValue={value.min ?? undefined}
+                min={0}
                 controls={false}
                 placeholder="最小"
                 aria-label={`${field.name}最小`}
@@ -203,6 +260,7 @@ export const FieldControl = defineComponent({
               <span class={styles.dash}>~</span>
               <ElInputNumber
                 modelValue={value.max ?? undefined}
+                min={0}
                 controls={false}
                 placeholder="最大"
                 aria-label={`${field.name}最大`}

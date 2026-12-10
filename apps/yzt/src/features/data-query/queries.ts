@@ -67,6 +67,16 @@ export function useResultFeaturesQueries(requests: MaybeRefOrGetter<readonly Que
   });
 }
 
+/** 重新请求指定空间查询的命中要素（同条件再提交时 observer 复用，不会自动重新请求） */
+export function useResultFeaturesRefetch() {
+  const queryClient = useQueryClient();
+  return (request: QueryRequest) => {
+    if (request.kind !== 'attribute') {
+      void queryClient.refetchQueries({ queryKey: dataQueryKeys.features(request), exact: true });
+    }
+  };
+}
+
 /** 一个查询对象的字段，标上对象的身份 */
 export interface ObjectFields {
   readonly key: string;
@@ -74,8 +84,8 @@ export interface ObjectFields {
 }
 
 /**
- * 查询对象的字段（每个对象一个查询）；字段配置改得少，进页面后不再自动刷新。对象换了顺序后结果要到下一轮才跟上，
- * 所以结果标上对象的身份（key），按身份取
+ * 查询对象的字段（每个对象一个查询）；按默认策略在重新挂载时后台刷新最新配置（页面停留期间同对象复用缓存）。
+ * 对象换了顺序后结果要到下一轮才跟上，所以结果标上对象的身份（key），按身份取
  */
 export function useAttributeFieldsQueries(
   objects: MaybeRefOrGetter<readonly { readonly key: string; readonly code: string; readonly year: number }[]>
@@ -85,8 +95,7 @@ export function useAttributeFieldsQueries(
       toValue(objects).map(({ key, code, year }) => ({
         queryKey: dataQueryKeys.fields(code, year),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchAttributeFields(code, year, signal),
-        select: (fields: AttributeField[]): ObjectFields => ({ key, fields }),
-        staleTime: Infinity
+        select: (fields: AttributeField[]): ObjectFields => ({ key, fields })
       }))
     )
   });

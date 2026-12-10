@@ -135,4 +135,26 @@ describe('ConditionForm', () => {
     await any?.trigger('click');
     expect(lastUpdate(wrapper)).toMatchObject({ match: 'OR' });
   });
+
+  it('切换对象重新挂载时只消费匹配当前对象的 focus 并闪一次，不匹配或其他对象不闪', async () => {
+    const conditions = withField(EMPTY_CONDITIONS, 'MC');
+    const otherFocus = { key: 'other_2022', field: 'MC' };
+    const mismatch = mount(ConditionForm, {
+      props: { state: { status: 'ready', fields: FIELDS }, conditions, ...SUBJECT, focus: otherFocus }
+    });
+    expect(mismatch.get('[data-condition-field="MC"]').classes().some(name => name.includes('flash'))).toBe(false);
+
+    const ownFocus = { key: SUBJECT.table, field: 'MC' };
+    const matched = mount(ConditionForm, {
+      props: { state: { status: 'ready', fields: FIELDS }, conditions, ...SUBJECT, focus: ownFocus }
+    });
+    expect(matched.get('[data-condition-field="MC"]').classes().some(name => name.includes('flash'))).toBe(true);
+    matched.unmount();
+
+    // 同一个已消费的 focus 对象再次挂载不再误闪
+    const remounted = mount(ConditionForm, {
+      props: { state: { status: 'ready', fields: FIELDS }, conditions, ...SUBJECT, focus: ownFocus }
+    });
+    expect(remounted.get('[data-condition-field="MC"]').classes().some(name => name.includes('flash'))).toBe(false);
+  });
 });

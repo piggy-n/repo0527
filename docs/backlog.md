@@ -13,11 +13,11 @@
 - 监测指标：`calculate` 开始计算没有成功样本；成果瓦片后端返回"目录不存在"，地图上看不到指标图层；综合分析指标能否计算未知
 - 监测指标导出成果数据包：`POST /api/analysis/export`（需求写 GET，后端只认 POST）实测返回“上传的文件中没有 .gdb 文件”，还没有成功样本；字典分类导入 `POST /type/item/import` 没对真实后端提交过，模板和返回待确认，见 [monitoring-indicators](modules/monitoring-indicators.md)、[dictionary](modules/dictionary.md)
 - 基本统计：`create-table` 没有成功样本；四种新报表后端没有状态字段，`tableTypeList` 只有两种，补上后核对字段名、选项和水路网的 `levelList`（[迁移记录](archive/migration.md)"其余四种报表"），再收紧 schema 里的可选字段
-- 数据查询：三种导出未登录时报"系统异常"，已登录的文件流没有实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；条件字段、结果列按资源代码登记、各年份共用（ADR 0176），早期年份的字段是否一致待核对；查询页去掉 `sourceLayer` 后待真实后端验收
+- 数据查询：`POST /api/export/region` 携带登录 Token 已实测返回 `.xlsx` 文件流，geojson、shp 导出及多格式打包待实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；条件字段、结果列按资源代码登记、各年份共用（ADR 0176），早期年份的字段是否一致待核对；查询页去掉 `sourceLayer` 后待真实后端验收
 - 数据查询四合一（ADR 0176）：空间接口（`scope/geojson`、`scope/geojson/page`）和 shp 接口带 `conditions` 时是否按条件过滤；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表；2026-12-08 用真实的资源目录走过全省查询（学校面层、地类图斑 2022），带条件的查询、导出、画的范围没在真实后端上走过
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
-- 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；测试环境的字段都停用，到查询配置里启用后在真实后端上走一遍 ③；条件里的括号和 OR（INPUT 几项、任一满足、DATE）后端是否支持没确认；2026-12-09 晚复查 attribute-dict 已返回 `enableImportant`；地类图斑 2022 的更新时间（GXSJ）字段类型是 Date、`control` 却是 INPUT，界面按 `control` 显示成文本，要后端把日期字段的控件改成 DATE（用户 2026-12-09：前端不按字段类型推断）；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构
+- 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；实测 `/api/query/attr/page` 与 `/api/query/mvt` 均已支持括号和 OR；2026-12-09 复查 attribute-dict 已返回 `enableImportant`，地类图斑 2022 的更新时间（GXSJ）已改为 `DATE`，但数值列 `TBMJ`（图斑面积）仍为 `fieldType: 'Char', control: 'INPUT'`（前端按 `control` 走 `LIKE` 在 PostgreSQL 报 500 系统异常），需后端将 `TBMJ` 的 `control` 改为 `AREA`（用户 2026-12-09：前端不按字段类型推断）；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"
@@ -93,7 +93,7 @@
 - ALOS 地形（ADR 0183）只在本机的软件渲染下看过：瓦片部署到 180、15.111、内网以后在显卡机器上看地形高度和影像对不对得上（徐州云龙山、宿迁平原）、帧率，贴地的模型和地形对不对得上（数据是 DSM，城区、林地高出地面几米到十几米；地面点处取 12 级的高度，别的级别插值不同，可能差几米）；署名（© JAXA）写在 TileJSON 里，现状底图不显示 MapLibre 的署名，要不要在别处标注待定
 - AI 对话：MVT 结果、点击结果要素的弹窗、历史按内容搜索、对话随页面缓存、结果区的联动，见 [ai-chat](modules/ai-chat.md)"待办"
 - 数据查询（ADR 0176 第 8 节，用户 2026-11-30 定这次不做）：智能问数（现在是关键字匹配的演示，有真实的识别接口再接，ADR 0186）、高级查询（代码已删）；查询对象的透明度、图例、过滤、标注（依赖现状底图的符号系统）
-- 数据查询："查询统计 → 数据查询"两级下拉里分组和唯一的页面同名，看着重复，要不要让分组直接是链接；三步的面板（ADR 0186）没在矮屏（720 高）展开结果时看过
+- 数据查询：三步的面板（ADR 0186）没在矮屏（720 高）展开结果时看过
 - 分类：地类图斑、地类图斑（城镇村）是否也只列实际类别，要先枚举（ADR 0124）
 - 指标 AI 计算：车行（5 分钟 3 公里）、缓冲区（2、5 公里）的距离是否开放调整；上传精确的市界、省界时沿边界的区县显示部分覆盖，放宽判定还是换更精细的县界
 - 地图：三维测量是否加 `spatial`

@@ -2,9 +2,8 @@
 // 图标、名称、行尾 30 宽的复选框，没有加入了的底色（用户 2026-11-30）
 
 .tree {
-  --el-tree-node-content-height: 32px;
-
   :global(.el-tree-node__content) {
+    height: 32px;
     padding-right: 4px;
   }
 

@@ -75,6 +75,22 @@ export function hasValue(value: FieldValue): boolean {
   return value.range !== null;
 }
 
+/** 对象上是否填写了任意属性条件（不依赖字段列表，字段未就绪时用于防止静默丢条件） */
+export function hasFilledCondition(conditions: ObjectConditions): boolean {
+  return Object.values(conditions.values).some(hasValue);
+}
+
+/** 检查属性条件是否合法；目前校验面积区间的最小值不能大于最大值 */
+export function invalidConditionReason(fields: readonly AttributeField[], conditions: ObjectConditions): string | null {
+  for (const field of activeFields(fields, conditions)) {
+    const value = valueOf(conditions, field);
+    if (value.control === 'AREA' && value.min !== null && value.max !== null && value.min > value.max) {
+      return `${field.name}的最小值不能大于最大值`;
+    }
+  }
+  return null;
+}
+
 // 按加上的先后，不按字段列表重排（用户 2026-12-09）；没加上却有值的排在后面，按字段列表
 function inAddedOrder(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
   const order = new Map(conditions.added.map((code, index) => [code, index]));
@@ -127,10 +143,11 @@ export function quoteValue(value: string): string {
   return `'${value.replace(/'/g, "''")}'`;
 }
 
-// 结束日期包含当天：小于第二天
+// 结束日期包含当天：小于第二天；非法日期字符串原样返回，不在 computed 里抛异常
 function nextDay(date: string): string {
   const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
-  return new Date(Date.UTC(year, month - 1, day + 1)).toISOString().slice(0, 10);
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return Number.isNaN(next.getTime()) ? date : next.toISOString().slice(0, 10);
 }
 
 const group = (parts: readonly string[], join: Join) =>

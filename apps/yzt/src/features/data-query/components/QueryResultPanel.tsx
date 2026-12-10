@@ -8,7 +8,7 @@ import { TableLoadError } from '@/shared/table/TableLoadError';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
-import { type QueryResults, RESULT_PAGE_SIZE, type RunSummary } from '../composables/useQueryResults';
+import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
 import type { ResultColumn } from '../resource-fields';
 import { sentenceHead } from '../conditions';
 import { ConditionSentence } from './ConditionSentence';
@@ -44,12 +44,14 @@ export const QueryResultPanel = defineComponent({
     exporter: { type: Object as PropType<QueryExport>, required: true },
     view: { type: String as PropType<ResultView>, required: true },
     /** 条件查询改了对象、范围或条件，还没再查 */
-    stale: { type: Boolean, default: false }
+    stale: { type: Boolean, default: false },
+    /** 摘要里的字段名是否能点回条件表单（智能问数和已移出列表的对象不可点） */
+    focusable: { type: Boolean, default: true }
   },
   emits: {
     'update:view': (view: ResultView) => typeof view === 'string',
     /** 点了摘要里的条件 */
-    focus: (field: string) => typeof field === 'string',
+    focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
     close: () => true
   },
   setup(props, { emit }) {
@@ -107,17 +109,20 @@ export const QueryResultPanel = defineComponent({
     );
 
     // 查询时的范围和条件写成一句（之后改了表单也不变）；对象在标题里，这里从范围写起
-    const renderSummary = ({ scope, clauses, match }: RunSummary) => (
-      <div class={styles.summary} data-query-summary>
-        <ConditionSentence
-          head={sentenceHead(scope.text, clauses, match)}
-          clauses={clauses}
-          inline
-          focusable
-          onFocus={(field: string) => emit('focus', field)}
-        />
-      </div>
-    );
+    const renderSummary = (run: LayerRun) => {
+      const { scope, clauses, match } = run.summary;
+      return (
+        <div class={styles.summary} data-query-summary>
+          <ConditionSentence
+            head={sentenceHead(scope.text, clauses, match)}
+            clauses={clauses}
+            inline
+            focusable={props.focusable && run.source === 'query'}
+            onFocus={(field: string) => emit('focus', run.key, field)}
+          />
+        </div>
+      );
+    };
 
     return () => {
       const { view } = props;
@@ -135,7 +140,7 @@ export const QueryResultPanel = defineComponent({
                     <span class={styles.count}>{props.result.total.value} 条</span>
                   )}
                   {props.stale && <span class={styles.stale}>条件已改动，点查询更新</span>}
-                  {run && renderSummary(run.summary)}
+                  {run && renderSummary(run)}
                 </div>
               ),
               actions: () => [

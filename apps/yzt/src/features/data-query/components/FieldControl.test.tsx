@@ -51,4 +51,50 @@ describe('FieldControl 的字典选择', () => {
     await flushPromises();
     expect(wrapper.emitted('update')?.at(-1)).toStrictEqual([{ control: 'SELECT', values: [] }]);
   });
+
+  it('历史条件含已废弃代码时，全选框按有效末级项交集判断为半选而非全选', async () => {
+    const wrapper = mount(FieldControl, {
+      props: { field: LAND, value: { control: 'SELECT', values: ['0101', '0103', 'DEPRECATED'] } },
+      attachTo: document.body
+    });
+    await wrapper.get('.el-select__wrapper').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[aria-label="全选地类编码"]')).not.toBeNull());
+    expect(all().checked).toBe(false);
+    expect(all().indeterminate).toBe(true);
+  });
+
+  it('父子同码或同名空代码节点不产生键冲突，全选与回显正常', async () => {
+    const duplicated: AttributeField = {
+      code: 'LX',
+      name: '类型',
+      control: 'SELECT',
+      important: false,
+      options: [
+        {
+          code: '其他',
+          name: '其他',
+          children: [
+            { code: '其他', name: '其他', children: [] },
+            { code: 'A1', name: '甲类', children: [] }
+          ]
+        },
+        {
+          code: '其他',
+          name: '其他',
+          children: [{ code: 'B1', name: '乙类', children: [] }]
+        }
+      ]
+    };
+    const wrapper = mount(FieldControl, {
+      props: { field: duplicated, value: { control: 'SELECT', values: [] } },
+      attachTo: document.body
+    });
+    await wrapper.get('.el-select__wrapper').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[aria-label="全选类型"]')).not.toBeNull());
+    const marked = required(document.querySelector<HTMLElement>('[aria-label="全选类型"]'), '全选');
+    const checkbox = marked instanceof HTMLInputElement ? marked : required(marked.querySelector('input'), '全选框');
+    checkbox.click();
+    await flushPromises();
+    expect(wrapper.emitted('update')?.at(-1)).toStrictEqual([{ control: 'SELECT', values: ['其他', 'A1', 'B1'] }]);
+  });
 });
