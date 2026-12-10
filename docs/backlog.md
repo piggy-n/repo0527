@@ -17,7 +17,7 @@
 - 数据查询四合一（ADR 0176）：空间接口（`scope/geojson`、`scope/geojson/page`）和 shp 接口带 `conditions` 时是否按条件过滤；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表；2026-12-08 用真实的资源目录走过全省查询（学校面层、地类图斑 2022），带条件的查询、导出、画的范围没在真实后端上走过
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
-- 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；测试环境的字段都停用，到查询配置里启用后在真实后端上走一遍 ③；条件里的括号和 OR（INPUT 几项、任一满足、DATE）后端是否支持没确认；2026-12-09 实测 attribute-dict 不返回 `enableImportant`（`layer/config` 有），查询配置里设的重要字段在数据查询里不生效，要后端补上；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构
+- 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；测试环境的字段都停用，到查询配置里启用后在真实后端上走一遍 ③；条件里的括号和 OR（INPUT 几项、任一满足、DATE）后端是否支持没确认；2026-12-09 晚复查 attribute-dict 已返回 `enableImportant`；地类图斑 2022 的更新时间（GXSJ）字段类型是 Date、`control` 却是 INPUT，界面按 `control` 显示成文本，要后端把日期字段的控件改成 DATE（用户 2026-12-09：前端不按字段类型推断）；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构
 - 资源目录：`menu/delete` 不级联、下级成孤儿（前端不让删有下级的目录节点），`menu/edit` 名称不变也报"菜单名称重复"（前端不让原样保存），见 [resource-management](modules/resource-management.md)"多级目录"
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"

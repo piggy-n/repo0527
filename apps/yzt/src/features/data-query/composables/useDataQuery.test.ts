@@ -60,8 +60,6 @@ const PARCEL_FIELDS = [
     ]
   }),
   fieldRow('ZLDWMC', '坐落单位名称', {}),
-  // 用户 2026-12-09：日期字段的控件类型返回的是输入框
-  fieldRow('GXSJ', '更新时间', { fieldType: 'Date' }),
   fieldRow('BZ', '-', { enable: 'false' })
 ];
 
@@ -234,15 +232,14 @@ describe('能不能查询', () => {
     expect(activeTool.value).toBe('browse');
   });
 
-  it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框，字段类型是日期的是日期控件', async () => {
+  it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框', async () => {
     const { query } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
     const state = query.fieldsOf('bgdc_dltb_2022');
     expect(state.status === 'ready' && state.fields.map(field => [field.code, field.control, field.important])).toStrictEqual([
       ['DLBM', 'SELECT', true],
-      ['ZLDWMC', 'INPUT', false],
-      ['GXSJ', 'DATE', false]
+      ['ZLDWMC', 'INPUT', false]
     ]);
   });
 

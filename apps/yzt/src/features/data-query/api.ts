@@ -101,8 +101,6 @@ const attributeFieldSchema = z.object({
   code: z.string(),
   enable: z.enum(['true', 'false']),
   enableImportant: z.enum(['true', 'false']).nullish(),
-  // 字段在库里的类型（同查询配置的"字段类型"列，如 Date、Double、String）
-  fieldType: z.string().nullish(),
   control: z.enum(['SELECT', 'INPUT', 'AREA', 'DATE']),
   dict: z.string().nullable(),
   dictItems: z.array(rawOptionSchema).nullish()
@@ -120,10 +118,6 @@ const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): At
       const linked = Boolean(row.dict?.trim());
       // 关联了字典的是选择框；选择框取消了关联时退回输入框
       let control: FieldControl = row.control === 'SELECT' ? 'INPUT' : row.control;
-      // 字段类型是日期的用日期控件：用户 2026-12-09 发现"更新时间"（Date）被当成了文本
-      if (row.fieldType === 'Date') {
-        control = 'DATE';
-      }
       if (linked) {
         control = 'SELECT';
       }
