@@ -9,9 +9,7 @@ const row = (code: string, year: number, checked: boolean): ObjectRow => ({
   name: code === 'bgdc_dltb' ? '地类图斑' : '水域线层',
   geometry: 'fill',
   swatch: code === 'bgdc_dltb' ? h('i', { 'data-swatch': code }) : null,
-  conditions: 0,
-  total: null,
-  loading: false
+  conditions: 0
 });
 
 describe('QueryObjectList', () => {

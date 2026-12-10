@@ -262,7 +262,7 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
   await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toHaveCount(0);
 });
 
-test('资源的全选：两个年份都是查询对象，一次查询两个都查；点另一个对象，结果跟着换', async ({ page, backend }) => {
+test('资源的全选：两个年份都是查询对象，一次查询两个都查；结果表只请求当前对象的，点另一个对象再请求；没勾的标"未勾选"、不查', async ({ page, backend }) => {
   await openQuery(page);
   await openPicker(page);
   const picker = page.locator('[data-resource-picker]');
@@ -277,18 +277,27 @@ test('资源的全选：两个年份都是查询对象，一次查询两个都�
   await submitButton(page).click();
   const result = page.locator('[data-query-result]');
   await expect(result).toContainText('2 条');
-  // 两个对象的条数同时请求，先后不定
+  // 只请求当前对象的结果表，换到另一个对象时才请求它的
   const layerCodes = () => backend.pages.map(({ params }) => params.get('layerCode') ?? '');
-  await expect.poll(() => layerCodes().toSorted((a, b) => a.localeCompare(b))).toEqual([
-    'bgdc_dltb_2022',
-    'bgdc_dltb_2023'
-  ]);
-  expect(backend.pages.every(({ params }) => params.get('conditions') === '')).toBe(true);
+  const first = await panel.locator('[data-object-row][aria-selected="true"]').getAttribute('data-object-row');
+  const second = first === 'bgdc_dltb_2022' ? 'bgdc_dltb_2023' : 'bgdc_dltb_2022';
+  await expect.poll(layerCodes).toEqual([first]);
 
-  await panel.locator('[data-object-row="bgdc_dltb_2022"]').click();
-  await expect(result).toContainText('地类图斑 2022');
-  await panel.locator('[data-object-row="bgdc_dltb_2023"]').click();
-  await expect(result).toContainText('地类图斑 2023');
+  await panel.locator(`[data-object-row="${second}"]`).click();
+  await expect(result).toContainText(`地类图斑 ${second.slice(-4)}`);
+  await expect.poll(layerCodes).toEqual([first, second]);
+  expect(backend.pages.every(({ params }) => params.get('conditions') === '')).toBe(true);
+  await panel.locator(`[data-object-row="${first}"]`).click();
+  await expect(result).toContainText(`地类图斑 ${first?.slice(-4)}`);
+
+  // 取消勾选当前对象：③ 标上"未勾选"，再查只查勾着的那个
+  const conditions = panel.locator('[data-query-step="conditions"]');
+  await expect(conditions.locator('[data-object-off]')).toHaveCount(0);
+  await panel.locator(`[data-object-row="${first}"] .el-checkbox`).click();
+  await expect(conditions.locator('[data-object-off]')).toHaveText('未勾选');
+  const before = backend.pages.length;
+  await submitButton(page).click();
+  await expect.poll(() => layerCodes().slice(before)).toEqual([second]);
 });
 
 test('框选：画完不查，点查询才查，带条件，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {

@@ -91,18 +91,3 @@ export function useAttributeFieldsQueries(
     )
   });
 }
-
-/** 每个查询第 1 页的条数：同结果表第 1 页的缓存，看着的那个不另外请求 */
-export function useResultTotalsQueries(requests: MaybeRefOrGetter<readonly QueryRequest[]>, pageSize: number) {
-  return useQueries({
-    queries: computed(() =>
-      toValue(requests).map(request => {
-        const params: ResultPageParams = { request, pageNum: 1, pageSize };
-        return {
-          queryKey: dataQueryKeys.page(params),
-          queryFn: ({ signal }: { signal: AbortSignal }) => fetchResultPage(request, params, signal)
-        };
-      })
-    )
-  });
-}

@@ -214,6 +214,16 @@
   }
 }
 
+// 选择框收起的 +N 悬停时列出的其余选项：最宽 360、最高 200，超出在里面滚动
+:global(.el-popper).tagTooltip {
+  max-width: 360px;
+
+  :global(.el-select__selection) {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+}
+
 :global(.el-popper).dictPopper {
   :global(.el-select-dropdown__item) {
     height: 28px;

@@ -63,15 +63,12 @@ export const DataQueryPanel = defineComponent({
       return query.layers.entries.value.map(entry => {
         const resource = query.resourceOf(entry.code);
         const state = query.fieldsOf(entry.key);
-        const total = query.results.totals.value.get(entry.key);
         return {
           entry,
           name: resource?.name ?? entry.code,
           geometry: resource?.geometry ?? 'fill',
           swatch: resource && props.renderSwatch ? props.renderSwatch(resource, entry.year) : null,
-          conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0,
-          total: total?.total ?? null,
-          loading: total?.loading ?? false
+          conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0
         };
       });
     });
@@ -151,11 +148,18 @@ export const DataQueryPanel = defineComponent({
                 {query.layers.entries.value.map(item => (
                   <ElOption
                     key={item.key}
+                    class={!item.checked && styles.optionOff}
                     value={item.key}
                     label={`${query.resourceOf(item.code)?.name ?? item.code} ${item.year}`}
                   />
                 ))}
               </ElSelect>
+            ),
+            // 没勾的对象不画预览、查询时跳过，条件留着（用户 2026-12-09）
+            entry && !entry.checked && (
+              <span class={styles.offTag} data-object-off>
+                未勾选
+              </span>
             ),
             entry && fields.length > 0 && (
               <ElButton

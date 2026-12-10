@@ -290,11 +290,8 @@ describe('全部点查询才查', () => {
       ['水域线层 2025', '']
     ]);
     expect(query.results.active.value?.key).toBe('bgdc_dltb_2022');
-    expect(requests.toSorted()).toStrictEqual([
-      `attr/page bgdc_dltb_2022 320000 ${FARMLAND}`,
-      'attr/page csxhjctb_hydl_2025 320000 '
-    ]);
-    expect(query.results.totals.value.get('csxhjctb_hydl_2025')).toStrictEqual({ total: 2, loading: false });
+    // 只请求当前对象的结果表，别的对象换过去才请求
+    expect(requests).toStrictEqual([`attr/page bgdc_dltb_2022 320000 ${FARMLAND}`]);
     expect(fitBounds).toHaveBeenCalledWith(JIANGSU_BOUNDS, { maxZoom: 14 });
   });
 

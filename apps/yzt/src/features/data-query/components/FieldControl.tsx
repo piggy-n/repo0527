@@ -15,6 +15,9 @@ import styles from './ConditionForm.module.scss';
 
 const TREE_PROPS = { value: 'code', label: 'name', children: 'children' } as const;
 
+// 收起的 +N 悬停列出其余选项：限宽限高、里面滚动，不横跨整屏
+const TAG_TOOLTIP = { popperClass: styles.tagTooltip } as const;
+
 // 字典树按名称搜索：命中的节点显示，ElTree 会连带显示它的上级
 const matchesName = (keyword: string, data: Record<string, unknown>) =>
   keyword === '' || String(data.name).includes(keyword);
@@ -164,6 +167,7 @@ export const FieldControl = defineComponent({
               clearable
               collapseTags
               collapseTagsTooltip
+              tagTooltip={TAG_TOOLTIP}
               maxCollapseTags={2}
               placeholder="请选择"
               aria-label={field.name}

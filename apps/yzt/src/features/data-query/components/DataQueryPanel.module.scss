@@ -263,8 +263,11 @@
 }
 
 .objects {
+  // 最多五行（36 高、间距 2），多了在列表里滚动，不把范围和条件挤出视野（用户 2026-12-09）
+  max-height: 188px;
   margin: 0;
   padding: 0 var(--space-sm);
+  overflow-y: auto;
   list-style: none;
 }
 
@@ -374,8 +377,25 @@
 }
 
 .stepSelect {
+  flex: 0 1 150px;
   width: 150px;
   min-width: 0;
+}
+
+// 当前对象没勾：标题后面一个灰色小标签
+.offTag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 20px;
+}
+
+// ③ 换对象的下拉里没勾的对象置灰
+.optionOff:not(:global(.is-selected)) {
+  color: var(--color-text-placeholder);
 }
 
 .objectName {
@@ -408,15 +428,6 @@
   color: var(--color-primary);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
-}
-
-.total {
-  flex: none;
-  min-width: 44px;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 
 .iconButton {

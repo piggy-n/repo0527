@@ -23,7 +23,7 @@ import { findRegion } from '@/shared/map/region/region-catalog';
 import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage } from '../api';
-import { useResultFeaturesQueries, useResultPageQuery, useResultTotalsQueries } from '../queries';
+import { useResultFeaturesQueries, useResultPageQuery } from '../queries';
 import type { ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
@@ -56,12 +56,6 @@ export interface LayerRun {
   readonly summary: RunSummary;
 }
 
-/** 一个查询的条数：还没到或失败时 total 为 null */
-export interface RunTotal {
-  readonly total: number | null;
-  readonly loading: boolean;
-}
-
 export interface RunSummary {
   readonly scope: ScopeSummary;
   readonly match: Join;
@@ -85,8 +79,6 @@ export interface QueryResults {
   readonly refreshing: ComputedRef<boolean>;
   readonly isError: Readonly<Ref<boolean>>;
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
-  /** 每个查询的条数 */
-  readonly totals: ComputedRef<ReadonlyMap<string, RunTotal>>;
   /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget) => void;
   readonly clear: () => void;
@@ -156,16 +148,6 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   const active = computed(() => runs.value.find(run => run.key === activeKey.value) ?? null);
   const requests = computed(() => runs.value.map(run => run.request));
   const features = useResultFeaturesQueries(requests);
-  const totalQueries = useResultTotalsQueries(requests, RESULT_PAGE_SIZE);
-  const totals = computed(
-    () =>
-      new Map(
-        runs.value.map((run, index): [string, RunTotal] => {
-          const query = totalQueries.value[index];
-          return [run.key, { total: query?.data?.total ?? null, loading: query?.isLoading ?? false }];
-        })
-      )
-  );
   // 交给会话的 GeoJSON 换新对象，不原地修改（ADR 0022）
   const collections = computed(() =>
     features.value.map(result => (result.data ? featureCollection(result.data) : null))
@@ -251,7 +233,6 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     refreshing: list.refreshing,
     isError: list.isError,
     drawn: shallowReadonly(drawn),
-    totals,
     submit: (next, target) => {
       runs.value = next;
       pagesSeen = new Map();

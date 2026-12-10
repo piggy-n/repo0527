@@ -15,9 +15,6 @@ export interface ObjectRow {
   readonly swatch: VNode | null;
   /** 填了值的条件数 */
   readonly conditions: number;
-  /** 最后一次查询的条数：还没查、查询中时为 null */
-  readonly total: number | null;
-  readonly loading: boolean;
 }
 
 const GEOMETRY_ICONS: Readonly<Record<ResourceGeometry, IconName>> = {
@@ -28,13 +25,6 @@ const GEOMETRY_ICONS: Readonly<Record<ResourceGeometry, IconName>> = {
 
 // 上下方向键：上 -1、下 1，其他 0
 const arrowStep = (event: KeyboardEvent) => ({ ArrowUp: -1, ArrowDown: 1 })[event.key] ?? 0;
-
-function shortNumber(value: number): string {
-  if (value < 10000) {
-    return value.toLocaleString();
-  }
-  return `${(value / 10000).toFixed(value >= 1e6 ? 0 : 1)}万`;
-}
 
 /**
  * ① 查询对象的列表：勾选框 + 图例 + 名称（同现状底图的图层行），勾着的画预览、参与查询；点一行设为当前对象（蓝底），
@@ -84,12 +74,6 @@ export const QueryObjectList = defineComponent({
         {props.rows.map(row => {
           const { key, year } = row.entry;
           const current = key === props.current;
-          let total = '';
-          if (row.loading) {
-            total = '查询中';
-          } else if (row.total !== null) {
-            total = shortNumber(row.total);
-          }
           return (
             <li
               key={key}
@@ -137,7 +121,6 @@ export const QueryObjectList = defineComponent({
                   {row.conditions}
                 </span>
               )}
-              <span class={styles.total}>{total}</span>
               <button
                 type="button"
                 class={styles.iconButton}
