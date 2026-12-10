@@ -13,8 +13,8 @@
 - 监测指标：`calculate` 开始计算没有成功样本；成果瓦片后端返回"目录不存在"，地图上看不到指标图层；综合分析指标能否计算未知
 - 监测指标导出成果数据包：`POST /api/analysis/export`（需求写 GET，后端只认 POST）实测返回“上传的文件中没有 .gdb 文件”，还没有成功样本；字典分类导入 `POST /type/item/import` 没对真实后端提交过，模板和返回待确认，见 [monitoring-indicators](modules/monitoring-indicators.md)、[dictionary](modules/dictionary.md)
 - 基本统计：`create-table` 没有成功样本；四种新报表后端没有状态字段，`tableTypeList` 只有两种，补上后核对字段名、选项和水路网的 `levelList`（[迁移记录](archive/migration.md)"其余四种报表"），再收紧 schema 里的可选字段
-- 数据查询：`POST /api/export/region` 携带登录 Token 已实测返回 `.xlsx` 文件流，geojson、shp 导出及多格式打包待实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；条件字段、结果列按资源代码登记、各年份共用（ADR 0176），早期年份的字段是否一致待核对；查询页去掉 `sourceLayer` 后待真实后端验收
-- 数据查询四合一（ADR 0176）：空间接口（`scope/geojson`、`scope/geojson/page`）和 shp 接口带 `conditions` 时是否按条件过滤；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表；2026-12-08 用真实的资源目录走过全省查询（学校面层、地类图斑 2022），带条件的查询、导出、画的范围没在真实后端上走过
+- 数据查询：`POST /api/export/region`、`POST /api/export/geojson` 携带登录 Token 已实测返回 `.xlsx` 文件流，shp 导出及多格式打包待实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；条件字段、结果列按资源代码登记、各年份共用（ADR 0176），早期年份的字段是否一致待核对；查询页去掉 `sourceLayer` 后待真实后端验收
+- 数据查询四合一（ADR 0176）：`scope/geojson`、`scope/geojson/page` 已实测支持 `conditions` 过滤，shp 接口带 `conditions` 时是否按条件过滤待实测；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
 - 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；实测 `/api/query/attr/page` 与 `/api/query/mvt` 均已支持括号和 OR；2026-12-09 复查 attribute-dict 已返回 `enableImportant`，地类图斑 2022 的更新时间（GXSJ）已改为 `DATE`，但数值列 `TBMJ`（图斑面积）仍为 `fieldType: 'Char', control: 'INPUT'`（前端按 `control` 走 `LIKE` 在 PostgreSQL 报 500 系统异常），需后端将 `TBMJ` 的 `control` 改为 `AREA`（用户 2026-12-09：前端不按字段类型推断）；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构

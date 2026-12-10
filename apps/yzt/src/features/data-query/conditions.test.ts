@@ -59,10 +59,13 @@ const text = (field: AttributeField, value: FieldValue) =>
   sentenceText([], [{ join: '', tokens: fieldTokens(field, value) }]);
 
 describe('字段的 SQL', () => {
-  it('输入框：包含、不包含、等于；几项加括号，按或 / 且连；没填的项跳过；单引号写两次', () => {
+  it('输入框：包含、不包含、等于；几项加括号，按或 / 且连；没填的项跳过；单引号写两次，LIKE 转义通配符', () => {
     expect(fieldSql('NAME', input('OR', ['LIKE', ' 新桥 ']))).toBe("NAME LIKE '%新桥%'");
     expect(fieldSql('NAME', input('AND', ['NOT', '湖熟'], ['EQ', "O'K"], ['LIKE', ' ']))).toBe(
       "(NAME NOT LIKE '%湖熟%' AND NAME = 'O''K')"
+    );
+    expect(fieldSql('NAME', input('AND', ['LIKE', '50%_\\a'], ['EQ', '50%_\\a']))).toBe(
+      "(NAME LIKE '%50\\%\\_\\\\a%' AND NAME = '50%_\\a')"
     );
     expect(fieldSql('NAME', input('OR', ['LIKE', '']))).toBe('');
   });

@@ -153,12 +153,15 @@ function nextDay(date: string): string {
 const group = (parts: readonly string[], join: Join) =>
   parts.length > 1 ? `(${parts.join(` ${join} `)})` : (parts[0] ?? '');
 
+// PostgreSQL LIKE 默认用反斜杠转义（2026-12-09 实测确认）：先转义 \ 本身，再转义 % 和 _
+const escapeLike = (value: string) => value.replace(/[\\_%]/g, '\\$&');
+
 function textSql(code: string, { operator, text }: TextItem): string {
   const value = text.trim();
   if (operator === 'EQ') {
     return `${code} = ${quoteValue(value)}`;
   }
-  return `${code} ${operator === 'NOT' ? 'NOT LIKE' : 'LIKE'} ${quoteValue(`%${value}%`)}`;
+  return `${code} ${operator === 'NOT' ? 'NOT LIKE' : 'LIKE'} ${quoteValue(`%${escapeLike(value)}%`)}`;
 }
 
 /** 一个字段的表达式；几部分的加括号。没填时为空字符串 */
