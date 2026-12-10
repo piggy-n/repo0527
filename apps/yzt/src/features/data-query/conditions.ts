@@ -75,15 +75,27 @@ export function hasValue(value: FieldValue): boolean {
   return value.range !== null;
 }
 
-/** 填了值的字段，顺序同字段列表 */
-export function activeFields(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
-  return fields.filter(field => hasValue(valueOf(conditions, field)));
+// 按加上的先后，不按字段列表重排（用户 2026-12-09）；没加上却有值的排在后面，按字段列表
+function inAddedOrder(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
+  const order = new Map(conditions.added.map((code, index) => [code, index]));
+  const rank = (field: AttributeField) => order.get(field.code) ?? conditions.added.length;
+  return fields.toSorted((a, b) => rank(a) - rank(b));
 }
 
-/** 表单里列出的字段：加上的字段，以及填了值的（加上的被移出配置时仍显示到清除）；默认一个也没有，重要字段也要加（用户 2026-12-09） */
+/** 填了值的字段，按加上的先后 */
+export function activeFields(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
+  return inAddedOrder(fields, conditions).filter(field => hasValue(valueOf(conditions, field)));
+}
+
+/**
+ * 表单里列出的字段，按加上的先后：加上的字段，以及填了值的（加上的被移出配置时仍显示到清除）；
+ * 默认一个也没有，重要字段也要加（用户 2026-12-09）
+ */
 export function shownFields(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
   const added = new Set(conditions.added);
-  return fields.filter(field => added.has(field.code) || hasValue(valueOf(conditions, field)));
+  return inAddedOrder(fields, conditions).filter(
+    field => added.has(field.code) || hasValue(valueOf(conditions, field))
+  );
 }
 
 /** 还能加的字段 */
@@ -187,9 +199,12 @@ export function leafCodes(options: readonly FieldOption[], codes: readonly strin
   return [...new Set(result)];
 }
 
-/** 中文语句里的一段：关键词（运算符、连接词、句式）浅灰，字段名加粗，取值正常；字段名带代码，点了回到表单 */
+/**
+ * 中文语句里的一段：逻辑词和运算符（查询、且、或、包含……）蓝色，辅助词（范围内、数据）浅灰，字段名加粗、取值深色；
+ * 字段名带代码，点了回到表单
+ */
 export interface Token {
-  readonly kind: 'keyword' | 'field' | 'value';
+  readonly kind: 'operator' | 'keyword' | 'field' | 'value';
   readonly text: string;
   readonly field?: string;
 }
@@ -200,6 +215,7 @@ export interface Clause {
   readonly tokens: readonly Token[];
 }
 
+const operator = (text: string): Token => ({ kind: 'operator', text });
 const keyword = (text: string): Token => ({ kind: 'keyword', text });
 const valueToken = (text: string): Token => ({ kind: 'value', text });
 
@@ -211,9 +227,9 @@ function selectText(field: AttributeField, codes: readonly string[]): string {
 
 function rangeTokens(min: string | null, max: string | null): Token[] {
   if (min !== null && max !== null) {
-    return [keyword('介于'), valueToken(`${min} ~ ${max}`)];
+    return [operator('介于'), valueToken(`${min} ~ ${max}`)];
   }
-  return min === null ? [keyword('不大于'), valueToken(max ?? '')] : [keyword('不小于'), valueToken(min)];
+  return min === null ? [operator('不大于'), valueToken(max ?? '')] : [operator('不小于'), valueToken(min)];
 }
 
 const numberText = (value: number | null) => (value === null ? null : String(value));
@@ -233,14 +249,14 @@ export function fieldTokens(field: AttributeField, value: FieldValue): Token[] {
     case 'INPUT': {
       const filled = filledItems(value.items);
       const items = filled.flatMap((item, index) => [
-        ...(index === 0 ? [] : [keyword(JOIN_LABELS[value.join])]),
-        keyword(OPERATOR_LABELS[item.operator]),
+        ...(index === 0 ? [] : [operator(JOIN_LABELS[value.join])]),
+        operator(OPERATOR_LABELS[item.operator]),
         valueToken(`"${item.text.trim()}"`)
       ]);
       return filled.length > 1 ? [name, ...withSuffix(withPrefix('（', items), '）')] : [name, ...items];
     }
     case 'SELECT':
-      return [name, keyword('属于'), valueToken(selectText(field, value.values))];
+      return [name, operator('属于'), valueToken(selectText(field, value.values))];
     case 'AREA':
       return [name, ...rangeTokens(numberText(value.min), numberText(value.max))];
     case 'DATE':
@@ -275,7 +291,7 @@ export function sentenceHead(
 ): Token[] {
   const head = subject
     ? [
-        keyword('查询'),
+        operator('查询'),
         valueToken(scope),
         keyword('范围内'),
         valueToken(`${subject.year}年 ${subject.name}`),
@@ -286,7 +302,7 @@ export function sentenceHead(
     return head;
   }
   // 逗号跟在前一段后面，换行时不落到行首
-  return [...withSuffix(head, '，'), keyword(match === 'OR' && clauses.length > 1 ? '满足任一：' : '且满足：')];
+  return [...withSuffix(head, '，'), operator(match === 'OR' && clauses.length > 1 ? '满足任一：' : '且满足：')];
 }
 
 // 中文标点前后不留空格

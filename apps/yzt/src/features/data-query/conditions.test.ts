@@ -92,15 +92,18 @@ describe('字段的 SQL', () => {
 });
 
 describe('表单里的字段', () => {
-  it('默认一个也不列（重要的也要加），加上的按字段顺序列出；移出时值一起清掉', () => {
+  it('默认一个也不列（重要的也要加），加上的按加上的先后列出，条件也按这个顺序；移出时值一起清掉', () => {
     expect(shownFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual([]);
     expect(addableFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual(FIELDS);
     const added = withField(withField(EMPTY_CONDITIONS, 'TBMJ'), 'DLBM');
-    expect(shownFields(FIELDS, added)).toStrictEqual([LAND, AREA]);
+    expect(shownFields(FIELDS, added)).toStrictEqual([AREA, LAND]);
     expect(addableFields(FIELDS, added)).toStrictEqual([UNIT, DATE]);
     expect(withoutField(added, 'DLBM')).toStrictEqual(withField(EMPTY_CONDITIONS, 'TBMJ'));
 
     const filled = withValue(added, 'TBMJ', { control: 'AREA', min: 1, max: null });
+    expect(conditionsSql(FIELDS, withValue(filled, 'DLBM', { control: 'SELECT', values: ['0101'] }))).toBe(
+      "TBMJ >= 1 AND DLBM IN ('0101')"
+    );
     expect(withoutField(filled, 'TBMJ')).toStrictEqual(withField(EMPTY_CONDITIONS, 'DLBM'));
   });
 
@@ -110,10 +113,10 @@ describe('表单里的字段', () => {
 });
 
 describe('查询条件的中文', () => {
-  it('关键词、字段名、取值分开；选择框写名称，多于三项写等 N 项；面积和日期写介于、不小于、不大于', () => {
+  it('运算符、字段名、取值分开；选择框写名称，多于三项写等 N 项；面积和日期写介于、不小于、不大于', () => {
     expect(fieldTokens(LAND, { control: 'SELECT', values: ['0101'] })).toStrictEqual([
       { kind: 'field', text: '地类编码', field: 'DLBM' },
-      { kind: 'keyword', text: '属于' },
+      { kind: 'operator', text: '属于' },
       { kind: 'value', text: '水田' }
     ]);
     expect(text(LAND, { control: 'SELECT', values: ['0101', '0103', '0201', 'X'] })).toBe('地类编码 属于 水田、旱地、果园 等4项');

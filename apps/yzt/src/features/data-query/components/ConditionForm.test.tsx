@@ -42,14 +42,14 @@ describe('ConditionForm', () => {
     expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
   });
 
-  it('默认一个条件也没有；重要字段带星，和其他字段一样能移出', async () => {
+  it('默认一个条件也没有；按加上的先后列出；重要字段带星，和其他字段一样能移出', async () => {
     expect(mountForm(EMPTY_CONDITIONS).find('[data-condition-field]').exists()).toBe(false);
 
     const both = withField(withField(EMPTY_CONDITIONS, 'MJ'), 'MC');
     const wrapper = mountForm(both);
     expect(wrapper.findAll('[data-condition-field]').map(item => item.attributes('data-condition-field'))).toStrictEqual([
-      'MC',
-      'MJ'
+      'MJ',
+      'MC'
     ]);
     expect(wrapper.get('[data-condition-field="MC"]').find('[aria-label="重要字段"]').exists()).toBe(true);
     expect(wrapper.get('[data-condition-field="MJ"]').find('[aria-label="重要字段"]').exists()).toBe(false);

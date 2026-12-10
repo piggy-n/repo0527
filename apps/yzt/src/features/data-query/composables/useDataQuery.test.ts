@@ -314,7 +314,7 @@ describe('全部点查询才查', () => {
           join: '',
           tokens: [
             { kind: 'field', text: '地类编码', field: 'DLBM' },
-            { kind: 'keyword', text: '属于' },
+            { kind: 'operator', text: '属于' },
             { kind: 'value', text: '水田、旱地' }
           ]
         }

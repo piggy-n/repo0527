@@ -227,7 +227,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
                 join: '',
                 tokens: [
                   { kind: 'field', text: condition.label, field: condition.field },
-                  { kind: 'keyword', text: '属于' },
+                  { kind: 'operator', text: '属于' },
                   { kind: 'value', text: condition.values.join('、') }
                 ]
               }

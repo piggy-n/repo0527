@@ -1,4 +1,4 @@
-// 查询条件的中文：段与段之间空 4，关键词浅灰，字段名加粗，取值正常（用户 2026-12-09：不用跳跃的亮蓝）
+// 查询条件的中文：段与段之间空 4。三级颜色（用户 2026-12-09）：逻辑词和运算符蓝色，辅助词浅灰，字段名和取值深色、字段名加粗
 .root {
   color: var(--color-text-primary);
   font-size: var(--font-size-xs);
@@ -43,17 +43,21 @@
   word-break: break-all;
 }
 
+.operator {
+  color: var(--color-primary);
+}
+
 .keyword {
   color: var(--color-text-secondary);
 }
 
 .field {
-  color: var(--color-text-primary);
+  color: var(--color-text-title);
   font-weight: var(--font-weight-semibold);
 }
 
 .value {
-  color: var(--color-text-primary);
+  color: var(--color-text-title);
 }
 
 // 能点的字段名：样子同字段名，悬停加下划线

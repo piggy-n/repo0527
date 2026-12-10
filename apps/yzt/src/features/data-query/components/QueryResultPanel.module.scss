@@ -4,6 +4,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  // 没有 GPU 时 Chrome 把不透明的表格当成遮挡，按上下翻转的位置剔掉了地图画布的一块（查询后的横条）；不完全不透明就不参与剔除
+  opacity: 0.999;
 }
 
 .expanded {
