@@ -4,6 +4,7 @@ import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput, ElTooltip } from 'element-plus';
 import { type Component, computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
 import { ConditionForm } from './ConditionForm';
@@ -26,9 +27,9 @@ const STEPS: Readonly<Record<StepId, { readonly no: number; readonly title: stri
   conditions: { no: 3, title: '属性条件' }
 };
 
-// 步骤标题栏右边的图标按钮，悬停看说明（用户 2026-12-09）
+// 步骤标题栏右边的图标按钮，悬停看说明，移出立即关闭（同地图页的提示，用户 2026-12-09）
 const renderStepIcon = (key: string, icon: Component, label: string, onClick: () => void, disabled = false) => (
-  <ElTooltip key={key} content={label} placement="top">
+  <ElTooltip key={key} {...MAP_TOOLTIP_PROPS} content={label} placement="top">
     <ElButton class={styles.stepIcon} link icon={icon} aria-label={label} disabled={disabled} onClick={onClick} />
   </ElTooltip>
 );
@@ -104,7 +105,7 @@ export const DataQueryPanel = defineComponent({
           <span class={styles.stepTools}>
             {actions}
             {foldable && (
-              <ElTooltip key="fold" content={open ? `收起${title}` : `展开${title}`} placement="top">
+              <ElTooltip key="fold" {...MAP_TOOLTIP_PROPS} content={open ? `收起${title}` : `展开${title}`} placement="top">
                 <ElButton
                   class={styles.stepIcon}
                   link

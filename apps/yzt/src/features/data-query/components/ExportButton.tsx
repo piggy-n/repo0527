@@ -2,6 +2,7 @@ import { Download } from '@element-plus/icons-vue';
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElMessage, ElTooltip } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { ExportFormat } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
 import styles from './ExportButton.module.scss';
@@ -96,7 +97,7 @@ export const ExportButton = defineComponent({
       // 禁用的按钮不触发提示，外面包一层接收悬停
       return (
         <span class={styles.trigger}>
-          <ElTooltip content={blocked ?? '导出'} placement="top">
+          <ElTooltip {...MAP_TOOLTIP_PROPS} content={blocked ?? '导出'} placement="top">
             <span class={styles.trigger}>{button}</span>
           </ElTooltip>
           {renderDialog()}

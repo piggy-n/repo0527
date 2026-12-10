@@ -14,6 +14,7 @@ import {
 } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TableLoadError } from '@/shared/table/TableLoadError';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
@@ -160,7 +161,7 @@ export const QueryResultPanel = defineComponent({
                       </span>
                     )}
                     {props.stale && (
-                      <ElTooltip key="stale" content="条件已改动，点查询更新" placement="top">
+                      <ElTooltip key="stale" {...MAP_TOOLTIP_PROPS} content="条件已改动，点查询更新" placement="top">
                         <span class={styles.stale} role="img" aria-label="条件已改动" tabindex={0} data-query-stale>
                           <ElIcon>
                             <Warning />

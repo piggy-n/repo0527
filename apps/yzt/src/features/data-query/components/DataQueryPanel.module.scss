@@ -140,7 +140,6 @@
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
-  padding-bottom: var(--space-sm);
   overflow: auto;
 }
 
@@ -198,13 +197,21 @@
   margin: 0;
   padding: 0;
   border-radius: var(--radius-sm);
-  color: var(--color-text-secondary);
+  color: var(--color-text-regular);
   font-size: var(--font-size-base);
 
-  &:hover:not(.is-disabled),
-  &:focus-visible {
+  &:hover:not(:global(.is-disabled)),
+  &:focus-visible:not(:global(.is-disabled)) {
     background-color: var(--color-neutral-bg);
     color: var(--color-primary);
+  }
+
+  // 禁用：浅灰、没有悬停底色
+  &:global(.is-disabled),
+  &:global(.is-disabled):hover {
+    background: none;
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
   }
 }
 
@@ -605,7 +612,7 @@
   display: flex;
   flex: none;
   gap: 12px;
-  padding: 12px var(--space-lg);
+  padding: 10px var(--space-lg);
   border-top: 1px solid var(--color-border);
 
   > :global(.el-button) {
