@@ -1,7 +1,17 @@
 import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal, WarningFilled } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
-import { ElButton, ElIcon, ElPagination, ElTable, ElTableColumn, ElTooltip, vLoading } from 'element-plus';
+import {
+  ElButton,
+  ElIcon,
+  ElPagination,
+  ElRadioButton,
+  ElRadioGroup,
+  ElTable,
+  ElTableColumn,
+  ElTooltip,
+  vLoading
+} from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { TableLoadError } from '@/shared/table/TableLoadError';
@@ -138,21 +148,14 @@ export const QueryResultPanel = defineComponent({
         <div ref={element} class={[styles.root, styles[view]]} data-query-result>
           <MxPanel floating flush headerTone="muted" class={styles.panel}>
             {{
+              // 标题栏：查询结果、当前对象的条数、统计图表 | 属性表格（统计图表还没做，置灰；用户 2026-12-09）
               header: () => (
                 <div class={styles.header}>
-                  {runs.length > 1 ? (
-                    <ObjectTabs
-                      class={styles.tabs}
-                      label="查询结果的对象"
-                      tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
-                      current={run?.key ?? null}
-                      onSelect={(key: string) => emit('select', key)}
-                    />
-                  ) : (
-                    <MxTitle level="panel">{run?.label ?? '查询结果'}</MxTitle>
-                  )}
+                  <MxTitle level="panel">查询结果</MxTitle>
                   {!loading && !props.result.isError.value && (
-                    <span class={styles.count}>{props.result.total.value} 条</span>
+                    <span class={styles.count} data-query-count>
+                      {props.result.total.value} 条
+                    </span>
                   )}
                   {props.stale && (
                     <ElTooltip content="条件已改动，点查询更新" placement="top">
@@ -163,12 +166,26 @@ export const QueryResultPanel = defineComponent({
                       </span>
                     </ElTooltip>
                   )}
-                  {run && (
-                    <span key="summary-label" class={styles.summaryLabel}>
-                      查询条件：
-                    </span>
-                  )}
-                  {run && renderSummary(run)}
+                  <ElRadioGroup class={styles.views} size="small" modelValue="table" aria-label="结果的展示方式">
+                    <ElRadioButton value="chart" disabled>
+                      统计图表
+                    </ElRadioButton>
+                    <ElRadioButton value="table">属性表格</ElRadioButton>
+                  </ElRadioGroup>
+                </div>
+              ),
+              // 标题栏下面：各对象的页签（带结果颜色），后面是过时标记和查询条件
+              subheader: collapsed || !run ? undefined : () => (
+                <div class={styles.bar}>
+                  <ObjectTabs
+                    class={styles.tabs}
+                    label="查询结果的对象"
+                    tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
+                    current={run.key}
+                    onSelect={(key: string) => emit('select', key)}
+                  />
+                  <span class={styles.summaryLabel}>查询条件：</span>
+                  {renderSummary(run)}
                 </div>
               ),
               // 四个图标按钮同尺寸、同间距（用户 2026-12-09）

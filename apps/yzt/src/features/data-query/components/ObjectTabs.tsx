@@ -1,3 +1,6 @@
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@element-plus/icons-vue';
+import { useResizeObserver } from '@vueuse/core';
+import { ElButton } from 'element-plus';
 import { defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import styles from './ObjectTabs.module.scss';
 
@@ -10,9 +13,12 @@ export interface ObjectTab {
   readonly off?: boolean;
 }
 
+// 点左右箭头一次滚动可见宽度的这么多
+const PAGE_RATIO = 0.8;
+
 /**
- * 查询对象的胶囊页签：颜色点 + 资源名 年份，放不下时横向滚动，当前的滚到看得见；
- * ③ 属性条件和结果栏共用（用户 2026-12-09）
+ * 查询对象的胶囊页签：颜色点 + 资源名 年份，③ 属性条件和结果栏共用（用户 2026-12-09）。
+ * 一行放不下时能横向滚动（滚轮、左右箭头），也能展开换行看全部；当前的滚到看得见
  */
 export const ObjectTabs = defineComponent({
   name: 'ObjectTabs',
@@ -26,40 +32,112 @@ export const ObjectTabs = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const expanded = ref(false);
+    // 一行放不下；展开时按收起时量的算
+    const overflow = ref(false);
+    const atStart = ref(true);
+    const atEnd = ref(true);
 
+    const measure = () => {
+      const list = element.value;
+      if (!list || expanded.value) {
+        return;
+      }
+      overflow.value = list.scrollWidth > list.clientWidth + 1;
+      atStart.value = list.scrollLeft <= 0;
+      atEnd.value = list.scrollLeft + list.clientWidth >= list.scrollWidth - 1;
+    };
+    useResizeObserver(element, measure);
+
+    const reveal = async (key: string | null) => {
+      await nextTick();
+      measure();
+      if (key === null || expanded.value) {
+        return;
+      }
+      const tab = element.value?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
+      tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    };
+    watch(() => props.current, reveal, { immediate: true });
     watch(
-      () => props.current,
-      async key => {
-        await nextTick();
-        if (key === null) {
-          return;
-        }
-        const tab = element.value?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
-        tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      },
-      { immediate: true }
+      () => props.tabs.length,
+      () => void reveal(props.current)
+    );
+
+    // 竖着滚的滚轮换成横着滚
+    const onWheel = (event: WheelEvent) => {
+      const list = element.value;
+      if (!list || expanded.value || !overflow.value || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) {
+        return;
+      }
+      event.preventDefault();
+      list.scrollLeft += event.deltaY;
+    };
+    const page = (direction: 1 | -1) => {
+      const list = element.value;
+      list?.scrollBy({ left: direction * list.clientWidth * PAGE_RATIO, behavior: 'smooth' });
+    };
+    const toggle = () => {
+      expanded.value = !expanded.value;
+      if (!expanded.value) {
+        void reveal(props.current);
+      }
+    };
+
+    const renderControls = () => (
+      <div class={styles.controls}>
+        {!expanded.value && [
+          <ElButton
+            key="previous"
+            link
+            icon={ArrowLeft}
+            aria-label="向左滚动"
+            disabled={atStart.value}
+            onClick={() => page(-1)}
+          />,
+          <ElButton key="next" link icon={ArrowRight} aria-label="向右滚动" disabled={atEnd.value} onClick={() => page(1)} />
+        ]}
+        <ElButton
+          key="expand"
+          link
+          icon={expanded.value ? ArrowUp : ArrowDown}
+          aria-label={expanded.value ? '收起' : '展开全部'}
+          aria-expanded={expanded.value}
+          onClick={toggle}
+        />
+      </div>
     );
 
     return () => (
-      <div ref={element} class={styles.tabs} role="tablist" aria-label={props.label}>
-        {props.tabs.map(tab => {
-          const on = tab.key === props.current;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={on}
-              title={tab.label}
-              class={[styles.tab, on && styles.on, tab.off && styles.off]}
-              data-object-tab={tab.key}
-              onClick={() => emit('select', tab.key)}
-            >
-              <span class={styles.dot} style={{ backgroundColor: tab.color }} />
-              <span class={styles.text}>{tab.label}</span>
-            </button>
-          );
-        })}
+      <div class={[styles.root, expanded.value && styles.expanded]}>
+        <div
+          ref={element}
+          class={styles.tabs}
+          role="tablist"
+          aria-label={props.label}
+          onWheel={onWheel}
+          onScroll={measure}
+        >
+          {props.tabs.map(tab => {
+            const on = tab.key === props.current;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                title={tab.label}
+                class={[styles.tab, on && styles.on, tab.off && styles.off]}
+                data-object-tab={tab.key}
+                onClick={() => emit('select', tab.key)}
+              >
+                <span class={styles.dot} style={{ backgroundColor: tab.color }} />
+                <span class={styles.text}>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        {(overflow.value || expanded.value) && renderControls()}
       </div>
     );
   }

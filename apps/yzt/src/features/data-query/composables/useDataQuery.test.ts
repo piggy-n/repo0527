@@ -6,7 +6,7 @@ import { DRAW_TOOL_IDS } from '@mx/map-tools';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { defineComponent, ref, shallowRef } from 'vue';
+import { defineComponent, nextTick, ref, shallowRef } from 'vue';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { resourceTreeData, resourceTreeResponse } from '@/shared/resource-catalog/test-data';
@@ -399,6 +399,44 @@ describe('全部点查询才查', () => {
     expect(query.stale.value).toBe(false);
     expect(query.layers.entries.value.map(entry => entry.key)).toStrictEqual(['bgdc_dltb_2022']);
     expect(query.scope.summary.value.text).not.toBe('江苏省');
+  });
+});
+
+describe('移出查过的对象', () => {
+  it('它的结果随之去掉、报一次，剩下的结果不算过时；没查过的移出不报', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.submit();
+    const [parcel] = query.results.runs.value.map(run => run.label);
+    expect(query.results.active.value?.key).toBe('bgdc_dltb_2022');
+
+    query.layers.remove('bgdc_dltb_2022');
+    await nextTick();
+    expect(query.results.runs.value.map(run => run.key)).toStrictEqual(['csxhjctb_hydl_2025']);
+    expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
+    expect(query.removedResults.value).toStrictEqual({ labels: [parcel] });
+    expect(query.stale.value).toBe(false);
+
+    const reported = query.removedResults.value;
+    query.layers.toggleYear('bgdc_dltb', 2023);
+    query.layers.remove('bgdc_dltb_2023');
+    await nextTick();
+    expect(query.removedResults.value).toBe(reported);
+  });
+
+  it('一次移出几个查过的对象合并成一次；都移出时结果清空、不再过时', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.submit();
+    const labels = query.results.runs.value.map(run => run.label);
+
+    query.layers.clear();
+    await nextTick();
+    expect(query.results.runs.value).toStrictEqual([]);
+    expect(query.removedResults.value).toStrictEqual({ labels });
+    expect(query.stale.value).toBe(false);
   });
 });
 

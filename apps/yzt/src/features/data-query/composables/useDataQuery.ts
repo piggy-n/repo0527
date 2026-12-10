@@ -60,6 +60,24 @@ export interface DataQueryOptions {
 }
 
 /** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
+/** 随对象移出而去掉的结果：各对象的名称（资源名 年份） */
+export interface RemovedResults {
+  readonly labels: readonly string[];
+}
+
+// 查询的身份：勾着的对象各自的条件 SQL 和范围的签名
+interface QuerySignature {
+  readonly objects: ReadonlyMap<string, string>;
+  readonly scope: string;
+}
+
+function sameSignature(a: QuerySignature, b: QuerySignature): boolean {
+  if (a.scope !== b.scope || a.objects.size !== b.objects.size) {
+    return false;
+  }
+  return [...a.objects].every(([key, sql]) => b.objects.get(key) === sql);
+}
+
 export interface DataQuery {
   readonly catalog: ComputedRef<ResourceCatalog | null>;
   readonly catalogStatus: ComputedRef<'ready' | 'loading' | 'failed'>;
@@ -84,6 +102,8 @@ export interface DataQuery {
   readonly submit: () => SubmitResult;
   /** 智能问数：模拟解析后查询 */
   readonly ask: () => Promise<SubmitResult>;
+  /** 移出了查过的对象、它们的结果随之去掉：页面据此提示；一次移出几个是一个对象 */
+  readonly removedResults: Readonly<ShallowRef<RemovedResults | null>>;
   /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
   readonly showResult: (key: string) => void;
   /** 关掉结果（结果栏的关闭、底部的清空结果）：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
@@ -154,15 +174,39 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
   // 勾着的对象：画预览、参与查询
   const checkedEntries = computed(() => layers.entries.value.filter(entry => entry.checked));
 
-  // 查询的身份：勾着的对象（不计先后）、各自的条件和范围；和最后一次条件查询时的不同就是过时
-  const signature = computed(() => {
-    const objects = checkedEntries.value
-      .map(entry => `${entry.key}:${conditionsSql(readyFields(entry.key), entry.conditions)}`)
-      .toSorted();
-    return JSON.stringify([objects, scope.signature.value]);
-  });
-  const submitted = shallowRef<string | null>(null);
-  const stale = computed(() => submitted.value !== null && submitted.value !== signature.value);
+  // 查询的身份：勾着的对象（不计先后）各自的条件 SQL，加上范围；和最后一次条件查询时的不同就是过时
+  const signature = computed(
+    (): QuerySignature => ({
+      objects: new Map(
+        checkedEntries.value.map(entry => [entry.key, conditionsSql(readyFields(entry.key), entry.conditions)])
+      ),
+      scope: scope.signature.value
+    })
+  );
+  const submitted = shallowRef<QuerySignature | null>(null);
+  const stale = computed(() => submitted.value !== null && !sameSignature(submitted.value, signature.value));
+
+  // 移出了查过的对象：它的结果从结果区和地图上去掉，过时也不再算它；一次移出几个合并成一次（用户 2026-12-09）。
+  // 条件查询的结果都来自列表里的对象，列表里没有了就是移出了；不比新旧两次的列表，同一轮里加了又移的也算对
+  const removedResults = shallowRef<RemovedResults | null>(null);
+  watch(
+    () => layers.entries.value.map(entry => entry.key),
+    keys => {
+      const kept = new Set(keys);
+      const dropped = results.runs.value.filter(run => run.source === 'query' && !kept.has(run.key));
+      if (dropped.length === 0) {
+        return;
+      }
+      const droppedKeys = new Set(dropped.map(run => run.key));
+      results.drop(droppedKeys);
+      const last = submitted.value;
+      if (last) {
+        const objects = new Map([...last.objects].filter(([key]) => !droppedKeys.has(key)));
+        submitted.value = objects.size === 0 ? null : { ...last, objects };
+      }
+      removedResults.value = { labels: dropped.map(run => run.label) };
+    }
+  );
 
   const runOf = (entry: QueryLayerEntry, target: ScopeTarget): LayerRun => {
     const fields = readyFields(entry.key);
@@ -323,6 +367,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       submitted.value = null;
       return { kind: 'submitted' };
     },
+    removedResults: shallowReadonly(removedResults),
     showResult: key => {
       if (mode.value === 'query' && layers.entries.value.some(entry => entry.key === key)) {
         layers.setCurrent(key);

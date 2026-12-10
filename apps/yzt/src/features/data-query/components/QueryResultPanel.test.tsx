@@ -53,6 +53,7 @@ function mountPanel(source: RunSource, focusable = true) {
     drawn: shallowRef(null),
     submit: () => undefined,
     clear: () => undefined,
+    drop: () => undefined,
     setActive: () => undefined,
     setPage: () => undefined,
     refresh: async () => undefined,

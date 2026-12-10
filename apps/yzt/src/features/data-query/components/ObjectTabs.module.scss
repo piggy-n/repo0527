@@ -1,10 +1,52 @@
-// 一行胶囊，放不下时横向滚动，滚动条不占高度
+// 页签一行，右边是左右箭头和展开；展开时页签换行、箭头不要
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+// 一行放不下时横向滚动（滚轮、箭头），滚动条不占高度
 .tabs {
   display: flex;
+  flex: 0 1 auto;
   gap: var(--space-xs);
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.expanded {
+  align-items: flex-start;
+
+  .tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+}
+
+.controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+
+  :global(.el-button) {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    border-radius: var(--radius-sm);
+    color: var(--color-text-regular);
+
+    &:hover:not(.is-disabled) {
+      background-color: var(--color-neutral-bg);
+      color: var(--color-primary);
+    }
+
+    &.is-disabled {
+      color: var(--color-text-placeholder);
+    }
+  }
 }
 
 .tab {

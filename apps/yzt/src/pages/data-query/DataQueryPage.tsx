@@ -2,7 +2,11 @@ import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
 import { defineComponent, ref, watch } from 'vue';
 import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel';
-import { notifyDrawn, notifySubmit } from '@/features/data-query/components/query-messages';
+import {
+  notifyDrawn,
+  notifyRemovedResults,
+  notifySubmit
+} from '@/features/data-query/components/query-messages';
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
 import { PREVIEW_GROUP, type PreviewStyleOf, RESULT_GROUP } from '@/features/data-query/result-layers';
@@ -88,6 +92,15 @@ export const DataQueryPage = defineComponent({
       outcome => {
         if (outcome) {
           notifyDrawn(outcome);
+        }
+      }
+    );
+
+    watch(
+      () => query.removedResults.value,
+      removed => {
+        if (removed) {
+          notifyRemovedResults(removed);
         }
       }
     );

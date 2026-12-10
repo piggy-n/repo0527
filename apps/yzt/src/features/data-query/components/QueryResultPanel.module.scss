@@ -30,7 +30,7 @@
   min-height: 0;
 }
 
-// 标题（或几个对象的页签）、条数、查询条件按文字基线对齐（用户 2026-12-09）；MxTitle 默认占满剩下的宽度，这里按内容
+// 标题栏：查询结果和条数按文字基线对齐；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
 .header {
   display: flex;
   flex: 1;
@@ -43,18 +43,33 @@
   }
 }
 
-// 几个对象的页签：最多占一半，放不下时横向滚动
-.tabs {
-  flex: 0 1 auto;
-  max-width: 50%;
-  align-self: center;
-}
-
 // 条数：灰色小字
 .count {
   flex: none;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+}
+
+// 统计图表 | 属性表格：标题栏右边、图标按钮前面
+.views {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
+// 标题栏下面一行：页签、查询条件都是 24 高、12 号字、垂直居中，文字落在同一条线上（用户 2026-12-09）
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+  padding: var(--space-sm) 0;
+}
+
+// 页签最多占六成，放不下时横向滚动或展开
+.tabs {
+  flex: 0 1 auto;
+  max-width: 60%;
 }
 
 .table {
@@ -76,15 +91,19 @@
   margin-left: var(--space-sm);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+  line-height: 24px;
 }
 
-// 查询时的范围和条件写成的一句：标题、条数后面占满剩下的宽度，放不下的省略、悬停看全句；
-// 白底浅边框，和浅灰的标题栏分开（用户 2026-12-09）
+// 查询时的范围和条件写成的一句：按内容宽，最宽 480，放不下的省略、悬停看全句；白底浅边框（用户 2026-12-09）
 .summary {
   display: flex;
-  flex: 1;
+  flex: 0 1 auto;
+  align-items: center;
+  box-sizing: border-box;
   min-width: 0;
-  padding: 2px var(--space-sm);
+  max-width: 480px;
+  height: 24px;
+  padding: 0 var(--space-sm);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background-color: var(--color-bg-container);

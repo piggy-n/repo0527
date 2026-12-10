@@ -95,6 +95,8 @@ export interface QueryResults {
   /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围；initialKey 指定初始显示的对象 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget, initialKey?: string | null) => void;
   readonly clear: () => void;
+  /** 去掉这些对象的结果：当前对象去掉时换到剩下的第一个，都去掉时同 clear */
+  readonly drop: (keys: ReadonlySet<string>) => void;
   /** 换当前对象：回到那个对象上次看的页 */
   readonly setActive: (key: string) => void;
   readonly setPage: (page: number) => void;
@@ -252,6 +254,17 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     pendingShp = bounds => void fitAfterRender(operation, signal, () => bounds);
   };
 
+  const clear = () => {
+    awaitingDraw.value = false;
+    pendingShp = null;
+    focuses.abort();
+    if (runs.value.length > 0) {
+      runs.value = [];
+      pagesSeen = new Map();
+      show(null);
+    }
+  };
+
   return {
     runs: shallowReadonly(runs),
     active,
@@ -282,14 +295,22 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
         }
       }
     },
-    clear: () => {
-      awaitingDraw.value = false;
-      pendingShp = null;
-      focuses.abort();
-      if (runs.value.length > 0) {
-        runs.value = [];
-        pagesSeen = new Map();
-        show(null);
+    clear,
+    drop: keys => {
+      const next = runs.value.filter(run => !keys.has(run.key));
+      if (next.length === runs.value.length) {
+        return;
+      }
+      if (next.length === 0) {
+        clear();
+        return;
+      }
+      runs.value = next;
+      for (const key of keys) {
+        pagesSeen.delete(key);
+      }
+      if (activeKey.value !== null && keys.has(activeKey.value)) {
+        show(next[0] ?? null);
       }
     },
     setActive: key => {

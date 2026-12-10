@@ -1,5 +1,5 @@
 import { ElMessage } from 'element-plus';
-import type { SubmitResult } from '../composables/useDataQuery';
+import type { RemovedResults, SubmitResult } from '../composables/useDataQuery';
 import type { DrawOutcome } from '../composables/useQueryResults';
 
 // 提示的文案沿用旧页面；同样的提示合并显示
@@ -10,6 +10,12 @@ export function notifySubmit(result: SubmitResult): void {
   if (result.kind === 'invalid') {
     ElMessage.warning(options(result.reason));
   }
+}
+
+/** 移出了查过的对象：一次一条，几个对象时合并（用户 2026-12-09） */
+export function notifyRemovedResults({ labels }: RemovedResults): void {
+  const names = labels.length > 2 ? `${labels.slice(0, 2).join('、')} 等 ${labels.length} 个资源` : labels.join('、');
+  ElMessage.info(options(`已移除 ${names} 的查询结果`));
 }
 
 /** 空间类的查询画完了：报画了几个；失败的由结果面板显示 */

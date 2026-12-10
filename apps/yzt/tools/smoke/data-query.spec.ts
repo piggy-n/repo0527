@@ -308,6 +308,14 @@ test('资源的全选：两个年份都是查询对象，一次查询两个都�
   const before = backend.pages.length;
   await submitButton(page).click();
   await expect.poll(() => layerCodes().slice(before)).toEqual([second]);
+
+  // 移出查过的对象：结果区随之清掉，提示一条；移出没查过的不提示
+  await panel.getByRole('button', { name: `移除：地类图斑 ${first?.slice(-4)}` }).click();
+  await expect(result).toHaveCount(1);
+  await expect(page.locator('.el-message')).toHaveCount(0);
+  await panel.getByRole('button', { name: `移除：地类图斑 ${second.slice(-4)}` }).click();
+  await expect(result).toHaveCount(0);
+  await expect(page.locator('.el-message')).toHaveText(`已移除 地类图斑 ${second.slice(-4)} 的查询结果`);
 });
 
 test('框选：画完不查，点查询才查，带条件，报命中数，发给后端的是闭合的矩形', async ({ page, backend }) => {
