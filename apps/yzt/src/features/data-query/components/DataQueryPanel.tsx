@@ -86,7 +86,6 @@ export const DataQueryPanel = defineComponent({
       return (
         <section class={styles.step} data-query-step="objects">
           {renderStepHead(1, '查询对象', [
-            count > 0 && <span class={styles.stepCount}>{count}</span>,
             count > 0 && (
               <ElButton class={styles.stepAction} link type="primary" onClick={layers.clear}>
                 清空

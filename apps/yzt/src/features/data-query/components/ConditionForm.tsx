@@ -273,15 +273,16 @@ export const ConditionForm = defineComponent({
           </MxTitle>
           {(showMatch || open) && (
             <div class={styles.expressionTools}>
-              {showMatch &&
-                renderSegment('字段之间', MATCHES, props.conditions.match, match =>
-                  emit('update', withMatch(props.conditions, match))
-                )}
-              {open && (
-                <div class={styles.expressionSwitch}>
-                  {renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => {
-                    expressionView.value = view;
-                  })}
+              {/* 左边表达式 / SQL，右边全部 / 任一满足（用户 2026-12-09） */}
+              {open &&
+                renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => {
+                  expressionView.value = view;
+                })}
+              {showMatch && (
+                <div class={styles.expressionMatch}>
+                  {renderSegment('字段之间', MATCHES, props.conditions.match, match =>
+                    emit('update', withMatch(props.conditions, match))
+                  )}
                 </div>
               )}
             </div>

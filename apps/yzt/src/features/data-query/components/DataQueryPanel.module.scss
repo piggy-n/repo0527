@@ -202,11 +202,6 @@
   }
 }
 
-.stepCount {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
 // ① 查询对象
 .pickEmpty {
   display: flex;
@@ -263,11 +258,9 @@
 }
 
 .objects {
-  // 最多五行（36 高、间距 2），多了在列表里滚动，不把范围和条件挤出视野（用户 2026-12-09）
-  max-height: 188px;
+  // 最多 8 个对象（ADR 0188），全部列出、不在列表里滚动，面板整体滚（用户 2026-12-09）
   margin: 0;
   padding: 0 var(--space-sm);
-  overflow-y: auto;
   list-style: none;
 }
 

@@ -64,9 +64,10 @@
 }
 
 // 标题栏下面一行：页签、查询条件都是 24 高、12 号字、垂直居中，文字落在同一条线上（用户 2026-12-09）
+// 顶部对齐：页签展开换行时，查询条件和第一行页签齐平（这一行的块都是 24 高）
 .bar {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-sm);
   min-width: 0;
   padding: var(--space-sm) 0;
