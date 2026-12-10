@@ -1,5 +1,5 @@
-// 画布型页面：地图撑满内容区。浮层两列：右上角是地图控制和底图卡（2026-10-30 从右下角移来），
-// 查询面板和查询结果占满整个浮层，结果贴底、横跨整页
+// 画布型页面：地图撑满内容区。浮层三列：左边查询面板，中间地图，右边地图控制；右上角是地图控制和底图卡，
+// 结果在面板右边、控制下面贴底（用户 2026-12-09：不横跨整页、不压住面板，同原型）
 .root {
   position: relative;
   height: 100%;
@@ -10,65 +10,49 @@
   inset: var(--space-lg);
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  grid-template-columns: minmax(0, 1fr) 40px;
+  grid-template-columns: auto minmax(0, 1fr) 40px;
   gap: var(--space-md);
   pointer-events: none;
 }
 
-// 查询面板和查询结果在同一列、从上到下：面板在上、按内容定高，结果贴底、从左边一直到右边（参考旧页面，2026-10-29）；
-// 有结果时面板让出结果的高度，表单在面板内部滚动。右上角的控制叠在这一列的右上方，展开的结果在它们下面
-.main {
-  grid-row: 1 / 3;
-  grid-column: 1 / 3;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-  min-width: 0;
-  min-height: 0;
-}
-
-// 结果最大化时从控制下面开始，不盖住地图控制和底图卡
-.mainMaximized {
-  grid-row: 2;
-}
-
-// 右边留出右上角那一列的宽度（底图卡 80 加间距 12）：页面窄到放不下 320 的面板时，面板不伸到它们下面。
-// 占满结果以外的高度：资源图层面板按所在列的高度分资源、图层两段（同现状底图），面板本身按内容最高到这一列
+// 面板占左边一列的全高，按内容最高到这一列，表单在面板内部滚动
 .left {
+  grid-row: 1 / 3;
+  grid-column: 1;
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   align-items: flex-start;
   min-height: 0;
-  margin-right: 92px;
 
   > * {
     pointer-events: auto;
   }
 }
 
+// 结果在控制下面一行、贴底，从面板右边到浮层右边
 .results {
+  grid-row: 2;
+  grid-column: 2 / 4;
+  align-self: end;
   display: flex;
-  flex: none;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin-top: auto;
 
   > * {
     pointer-events: auto;
   }
 }
 
-// 最大化时占满整列，查询面板不显示
+// 最大化时占满这一行，不盖住地图控制和底图卡
 .maximized {
-  flex: 1;
+  align-self: stretch;
 }
 
-// 底图卡在地图控制的正上方、右边对齐（用户 2026-12-09，取代 2026-10-30 的左右一行）；比控制一列宽，跨两列靠右放，伸进左边一列
+// 底图卡在地图控制的正上方、右边对齐（用户 2026-12-09，取代 2026-10-30 的左右一行）；比控制一列宽，跨两列靠右放，伸进地图那一列
 .tools {
   grid-row: 1;
-  grid-column: 1 / 3;
+  grid-column: 2 / 4;
   justify-self: end;
   display: flex;
   flex-direction: column;

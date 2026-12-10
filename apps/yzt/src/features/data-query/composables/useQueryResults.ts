@@ -26,7 +26,7 @@ import type { QueryRequest, ResultPage } from '../api';
 import { useResultFeaturesQueries, useResultPageQuery, useResultTotalsQueries } from '../queries';
 import type { ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
-import type { Join } from '../conditions';
+import type { Clause, Join } from '../conditions';
 import type { ScopeSummary, ScopeTarget } from './useQueryScope';
 
 /** 每页条数，同旧页面 */
@@ -56,13 +56,6 @@ export interface LayerRun {
   readonly summary: RunSummary;
 }
 
-/** 摘要里的一个条件：点它回到表单里的这个字段 */
-export interface SummaryChip {
-  readonly field: string;
-  readonly label: string;
-  readonly text: string;
-}
-
 /** 一个查询的条数：还没到或失败时 total 为 null */
 export interface RunTotal {
   readonly total: number | null;
@@ -72,7 +65,8 @@ export interface RunTotal {
 export interface RunSummary {
   readonly scope: ScopeSummary;
   readonly match: Join;
-  readonly chips: readonly SummaryChip[];
+  /** 填了值的条件写成的中文，字段名点了回到表单 */
+  readonly clauses: readonly Clause[];
 }
 
 /** 空间类的查询画完了：页面据此提示（如"空间查询成功，已绘制 N 个结果"）；每次提交一个新的对象 */

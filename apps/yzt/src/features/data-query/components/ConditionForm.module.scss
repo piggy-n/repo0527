@@ -128,7 +128,8 @@
 }
 
 .operator {
-  width: 84px;
+  // 放得下"不包含"三个字和箭头（用户 2026-12-09：84 时被省略成"不..."）
+  width: 96px;
 }
 
 .join {
@@ -315,56 +316,41 @@
   text-align: center;
 }
 
-// 条件表达式：标题在灰底卡片外面，右边是"全部满足 / 任一满足"
+// 条件表达式：区块标题，右边展开 / 收起；几个条件时下面一行是全部 / 任一满足；展开的内容在灰底卡片里
 .expression {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: flex-start;
+  gap: 8px;
   margin-top: 4px;
-  font-size: var(--font-size-xs);
-  line-height: 20px;
-}
 
-.expressionHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
-  color: var(--color-text-secondary);
+  > :first-child {
+    align-self: stretch;
+  }
 }
 
 .expressionBody {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-self: stretch;
+  gap: 8px;
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background-color: var(--color-neutral-bg-light);
 }
 
-.line {
+// 表达式 / SQL 在卡片右上
+.expressionSwitch {
   display: flex;
-  gap: 6px;
+  justify-content: flex-end;
 }
 
-.indent {
-  padding-left: 30px;
-}
-
-.lineJoin {
-  flex: none;
-  width: 14px;
-  color: var(--color-primary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.lineText {
-  min-width: 0;
-  color: var(--color-text-regular);
+.sql {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-family: Consolas, monospace;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  white-space: pre-wrap;
   word-break: break-all;
-}
-
-.bracket .lineText {
-  color: var(--color-primary);
-  font-weight: var(--font-weight-semibold);
 }

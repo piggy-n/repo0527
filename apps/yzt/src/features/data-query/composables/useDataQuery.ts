@@ -7,7 +7,7 @@ import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
 import type { AttributeField, QueryRequest } from '../api';
-import { activeFields, conditionsSql, quoteValue, summaryText, valueOf } from '../conditions';
+import { conditionClauses, conditionsSql, quoteValue } from '../conditions';
 import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
@@ -77,6 +77,8 @@ export interface DataQuery {
   readonly ask: () => Promise<SubmitResult>;
   /** 范围回到全省、清掉条件；查询对象保留 */
   readonly reset: () => void;
+  /** 关掉结果：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
+  readonly closeResults: () => void;
   /** 绑定到 query-preview 分组：全部查询对象 */
   readonly derivePreview: () => StyleGroup;
 }
@@ -164,11 +166,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       summary: {
         scope: scope.summary.value,
         match: conditions.match,
-        chips: activeFields(fields, conditions).map(field => ({
-          field: field.code,
-          label: field.name,
-          text: summaryText(field, valueOf(conditions, field))
-        }))
+        clauses: conditionClauses(fields, conditions)
       }
     };
   };
@@ -223,7 +221,18 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       summary: {
         scope: { option: 'region', text: region ? regionPath(region) : PROVINCE_NAME },
         match: 'AND',
-        chips: condition ? [{ field: condition.field, label: condition.label, text: condition.values.join('、') }] : []
+        clauses: condition
+          ? [
+              {
+                join: '',
+                tokens: [
+                  { kind: 'field', text: condition.label, field: condition.field },
+                  { kind: 'keyword', text: '属于' },
+                  { kind: 'value', text: condition.values.join('、') }
+                ]
+              }
+            ]
+          : []
       }
     };
   };
@@ -275,6 +284,10 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     reset: () => {
       scope.reset();
       layers.clearConditions();
+    },
+    closeResults: () => {
+      results.clear();
+      submitted.value = null;
     },
     derivePreview: () => previewGroup(
       checkedEntries.value.map(entry => previewLayerOf(entry.key, entry.code, entry.year)),

@@ -1,0 +1,72 @@
+// 查询条件的中文：段与段之间空 4，关键词浅灰，字段名加粗，取值正常（用户 2026-12-09：不用跳跃的亮蓝）
+.root {
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
+
+.head,
+.clause {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+}
+
+// 一行：放不下的省略
+.inline {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  .head,
+  .clause {
+    display: inline;
+    flex-wrap: nowrap;
+
+    > * + * {
+      margin-left: 4px;
+    }
+  }
+
+  .clause {
+    margin-left: 4px;
+  }
+}
+
+// 开头一行，每个条件一行
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  word-break: break-all;
+}
+
+.keyword {
+  color: var(--color-text-secondary);
+}
+
+.field {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.value {
+  color: var(--color-text-primary);
+}
+
+// 能点的字段名：样子同字段名，悬停加下划线
+.fieldLink {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+    text-decoration: underline;
+  }
+}

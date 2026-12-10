@@ -30,7 +30,7 @@ const renderSwatch = (resource: Resource, year: number) => (
 
 /**
  * 数据查询（ADR 0176，四个专题合成一个页面）：左边查询面板（查询对象、查询范围、属性条件，资源目录贴着面板浮出；
- * 智能问数），底部横跨整页的查询结果，右上地图控制和底图卡（2026-10-30）
+ * 智能问数），面板右边贴底的查询结果，右上地图控制和底图卡（2026-10-30）
  */
 export const DataQueryPage = defineComponent({
   name: 'DataQueryPage',
@@ -113,14 +113,6 @@ export const DataQueryPage = defineComponent({
       }
     };
 
-    const maximized = () => resultView.value === 'maximized' && hasResult();
-    // 结果最大化时面板不显示，不再接着画范围（面板里的范围这一步卸载时也会结束绘制）
-    watch(maximized, value => {
-      if (value) {
-        query.scope.stopDrawing();
-      }
-    });
-
     // 都在右上角：底图卡在地图控制的正上方
     const renderTools = () => (
       <div key="tools" class={styles.tools}>
@@ -148,38 +140,37 @@ export const DataQueryPage = defineComponent({
         <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
         <BoxSelectOverlay pick={query.scope.draw} />
         <div class={styles.overlay}>
-          {/* 面板和结果在同一列：结果横跨整页，面板让出它的高度；结果最大化时面板不显示（2026-10-29） */}
-          <div key="main" class={[styles.main, maximized() && styles.mainMaximized]}>
-            <div key="left" class={styles.left} v-show={!maximized()}>
-              <DataQueryPanel
-                query={query}
-                collapsed={!sides.left.value}
-                renderSwatch={renderSwatch}
-                onSubmit={() => notifySubmit(query.submit())}
-                onAsk={() => void query.ask().then(notifySubmit)}
-                onUpdate:collapsed={changeCollapsed}
+          {/* 面板在左边一列，结果在它右边、贴底，不压住面板（用户 2026-12-09，取代 2026-10-29 的横跨整页） */}
+          <div key="left" class={styles.left}>
+            <DataQueryPanel
+              query={query}
+              collapsed={!sides.left.value}
+              renderSwatch={renderSwatch}
+              onSubmit={() => notifySubmit(query.submit())}
+              onAsk={() => void query.ask().then(notifySubmit)}
+              onUpdate:collapsed={changeCollapsed}
+            />
+          </div>
+          {hasResult() && (
+            <div
+              key="results"
+              class={[styles.results, resultView.value === 'maximized' && styles.maximized]}
+              v-show={sides.right.value}
+            >
+              <QueryResultPanel
+                result={results}
+                exporter={query.exporter}
+                view={resultView.value}
+                stale={query.stale.value}
+                onUpdate:view={(view: ResultView) => (resultView.value = view)}
+                onFocus={(field: string) => {
+                  changeCollapsed(false);
+                  query.focusField(field);
+                }}
+                onClose={query.closeResults}
               />
             </div>
-            {hasResult() && (
-              <div
-                key="results"
-                class={[styles.results, resultView.value === 'maximized' && styles.maximized]}
-                v-show={sides.right.value}
-              >
-                <QueryResultPanel
-                  result={results}
-                  exporter={query.exporter}
-                  view={resultView.value}
-                  stale={query.stale.value}
-                  onUpdate:view={(view: ResultView) => (resultView.value = view)}
-                  onFocus={(field: string) => {
-                    changeCollapsed(false);
-                    query.focusField(field);
-                  }}
-                />
-              </div>
-            )}
-          </div>
+          )}
           {renderTools()}
         </div>
         <MapStatusNotice />

@@ -1,18 +1,18 @@
-import { ArrowDown, ArrowUp, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import { ElButton, ElPagination, ElTable, ElTableColumn, vLoading } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { TableLoadError } from '@/shared/table/TableLoadError';
-import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type QueryResults, RESULT_PAGE_SIZE, type RunSummary } from '../composables/useQueryResults';
 import type { ResultColumn } from '../resource-fields';
+import { sentenceHead } from '../conditions';
+import { ConditionSentence } from './ConditionSentence';
 import { ExportButton } from './ExportButton';
-import { SCOPE_ICONS } from './ScopeStep';
 import styles from './QueryResultPanel.module.scss';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
@@ -33,8 +33,8 @@ function formatter({ prop, decimals }: ResultColumn) {
 }
 
 /**
- * 查询结果（地图底部）：标题是当前对象（资源名 年份）和条数，后面是查询时的范围和条件；改了还没再查时标出来。
- * 表格按资源登记的列显示，分页每页 100 条；导出当前对象
+ * 查询结果（地图底部、查询面板右边）：标题是当前对象（资源名 年份）和条数，后面是查询时的范围和条件写成的一句话；
+ * 改了还没再查时标出来。表格按资源登记的列显示，分页每页 100 条；导出当前对象，右上角能关掉
  */
 export const QueryResultPanel = defineComponent({
   name: 'QueryResultPanel',
@@ -49,7 +49,8 @@ export const QueryResultPanel = defineComponent({
   emits: {
     'update:view': (view: ResultView) => typeof view === 'string',
     /** 点了摘要里的条件 */
-    focus: (field: string) => typeof field === 'string'
+    focus: (field: string) => typeof field === 'string',
+    close: () => true
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
@@ -105,25 +106,16 @@ export const QueryResultPanel = defineComponent({
       />
     );
 
-    // 查询时的范围和条件（之后改了表单也不变）
-    const renderSummary = (summary: RunSummary) => (
-      <div class={styles.chips} data-query-summary>
-        <span class={[styles.chip, styles.scopeChip]}>
-          <SvgIcon name={SCOPE_ICONS[summary.scope.option]} size={12} />
-          {summary.scope.text}
-        </span>
-        {summary.match === 'OR' && summary.chips.length > 1 && <span class={styles.match}>任一满足</span>}
-        {summary.chips.map(chip => (
-          <button
-            key={chip.field}
-            type="button"
-            class={styles.chip}
-            title={`${chip.label}：${chip.text}`}
-            onClick={() => emit('focus', chip.field)}
-          >
-            {chip.label}：<b>{chip.text}</b>
-          </button>
-        ))}
+    // 查询时的范围和条件写成一句（之后改了表单也不变）；对象在标题里，这里从范围写起
+    const renderSummary = ({ scope, clauses, match }: RunSummary) => (
+      <div class={styles.summary} data-query-summary>
+        <ConditionSentence
+          head={sentenceHead(scope.text, clauses, match)}
+          clauses={clauses}
+          inline
+          focusable
+          onFocus={(field: string) => emit('focus', field)}
+        />
       </div>
     );
 
@@ -164,7 +156,8 @@ export const QueryResultPanel = defineComponent({
                     aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
                     onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
                   />
-                )
+                ),
+                <ElButton key="close" link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
               ],
               default: () => (collapsed ? null : renderTable()),
               footer: collapsed ? undefined : renderPagination

@@ -3,17 +3,19 @@ import { describe, expect, it } from 'vitest';
 import type { AttributeField } from './api';
 import {
   addableFields,
+  conditionClauses,
   conditionsSql,
   EMPTY_CONDITIONS,
-  expressionLines,
   fieldSql,
+  fieldTokens,
   type FieldValue,
   type Join,
   leafCodes,
   type ObjectConditions,
   quoteValue,
+  sentenceHead,
+  sentenceText,
   shownFields,
-  summaryText,
   type TextOperator,
   valueOf,
   withField,
@@ -49,6 +51,10 @@ const input = (join: Join, ...items: [TextOperator, string][]): FieldValue => ({
   items: items.map(([operator, text]) => ({ operator, text })),
   join
 });
+
+// 一个字段的条件写成的文字
+const text = (field: AttributeField, value: FieldValue) =>
+  sentenceText([], [{ join: '', tokens: fieldTokens(field, value) }]);
 
 describe('字段的 SQL', () => {
   it('输入框：包含、不包含、等于；几项加括号，按或 / 且连；没填的项跳过；单引号写两次', () => {
@@ -103,27 +109,34 @@ describe('表单里的字段', () => {
   });
 });
 
-describe('摘要和条件表达式', () => {
-  it('摘要短写，选择框显示名称', () => {
-    expect(summaryText(LAND, { control: 'SELECT', values: ['0101', '0103'] })).toBe('水田 等2项');
-    expect(summaryText(UNIT, input('AND', ['LIKE', '新桥'], ['NOT', '湖熟']))).toBe('包含"新桥" 且 不包含"湖熟"');
-    expect(summaryText(AREA, { control: 'AREA', min: null, max: 5 })).toBe('≤5');
+describe('查询条件的中文', () => {
+  it('关键词、字段名、取值分开；选择框写名称，多于三项写等 N 项；面积和日期写介于、不小于、不大于', () => {
+    expect(fieldTokens(LAND, { control: 'SELECT', values: ['0101'] })).toStrictEqual([
+      { kind: 'field', text: '地类编码', field: 'DLBM' },
+      { kind: 'keyword', text: '属于' },
+      { kind: 'value', text: '水田' }
+    ]);
+    expect(text(LAND, { control: 'SELECT', values: ['0101', '0103', '0201', 'X'] })).toBe('地类编码 属于 水田、旱地、果园 等4项');
+    expect(text(AREA, { control: 'AREA', min: null, max: 5 })).toBe('图斑面积 不大于 5');
+    expect(text(AREA, { control: 'AREA', min: 1, max: null })).toBe('图斑面积 不小于 1');
+    expect(text(DATE, { control: 'DATE', range: ['2024-01-01', '2024-12-31'] })).toBe(
+      '更新时间 介于 2024-01-01 ~ 2024-12-31'
+    );
+    expect(text(UNIT, input('AND', ['LIKE', '新桥'], ['NOT', '湖熟']))).toBe('坐落单位名称（包含 "新桥" 且 不包含 "湖熟"）');
   });
 
-  it('范围在最前；任一满足时字段整体加括号，输入框几项也加括号', () => {
+  it('整句：查询 范围 对象 数据，且满足 / 满足任一，条件之间写且 / 或；没有对象时从范围写起，没有条件时不接满足', () => {
     let conditions = withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101'] });
-    conditions = withValue(conditions, 'ZLDWMC', input('OR', ['LIKE', '新桥'], ['LIKE', '湖熟']));
-    expect(expressionLines('南京市', FIELDS, conditions)).toStrictEqual([
-      { join: '', text: '范围 南京市' },
-      { join: '且', text: '地类编码 属于 水田' },
-      { join: '且', text: '( 坐落单位名称 包含 "新桥" 或 坐落单位名称 包含 "湖熟" )' }
-    ]);
-    expect(expressionLines('全省', FIELDS, withMatch(conditions, 'OR'))).toStrictEqual([
-      { join: '', text: '范围 全省' },
-      { join: '且', text: '(', bracket: true },
-      { join: '', text: '地类编码 属于 水田', indent: true },
-      { join: '或', text: '( 坐落单位名称 包含 "新桥" 或 坐落单位名称 包含 "湖熟" )', indent: true },
-      { join: '', text: ')', bracket: true }
-    ]);
+    conditions = withValue(conditions, 'ZLDWMC', input('OR', ['LIKE', '新桥']));
+    const clauses = conditionClauses(FIELDS, conditions);
+    const subject = { name: '地类图斑', year: 2022 };
+    expect(sentenceText(sentenceHead('江苏省', clauses, 'AND', subject), clauses)).toBe(
+      '查询 江苏省 范围内 2022年 地类图斑 数据，且满足：地类编码 属于 水田 且 坐落单位名称 包含 "新桥"'
+    );
+    const any = conditionClauses(FIELDS, withMatch(conditions, 'OR'));
+    expect(sentenceText(sentenceHead('南京市', any, 'OR'), any)).toBe(
+      '南京市 范围内，满足任一：地类编码 属于 水田 或 坐落单位名称 包含 "新桥"'
+    );
+    expect(sentenceText(sentenceHead('江苏省', [], 'AND', subject), [])).toBe('查询 江苏省 范围内 2022年 地类图斑 数据');
   });
 });

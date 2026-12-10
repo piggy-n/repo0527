@@ -65,7 +65,7 @@ export interface QueryScopeOwner {
   readonly check: () => ScopeCheck;
 }
 
-const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选', polygon: '多边形' };
+const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选区域', polygon: '多边形区域' };
 
 /** 行政区默认的江苏省 */
 export const PROVINCE_NAME = '江苏省';

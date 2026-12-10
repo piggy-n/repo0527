@@ -309,10 +309,31 @@ describe('全部点查询才查', () => {
     expect(summary).toStrictEqual({
       scope: { option: 'region', text: '南京市' },
       match: 'AND',
-      chips: [{ field: 'DLBM', label: '地类编码', text: '水田 等2项' }]
+      clauses: [
+        {
+          join: '',
+          tokens: [
+            { kind: 'field', text: '地类编码', field: 'DLBM' },
+            { kind: 'keyword', text: '属于' },
+            { kind: 'value', text: '水田、旱地' }
+          ]
+        }
+      ]
     });
     query.layers.setConditions('bgdc_dltb_2022', EMPTY_CONDITIONS);
     expect(query.results.active.value?.summary).toBe(summary);
+  });
+
+  it('关掉结果：结果清掉，也不再标过时', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.submit();
+    query.scope.setRegion('320100');
+    expect(query.stale.value).toBe(true);
+
+    query.closeResults();
+    expect(query.results.runs.value).toStrictEqual([]);
+    expect(query.stale.value).toBe(false);
   });
 });
 

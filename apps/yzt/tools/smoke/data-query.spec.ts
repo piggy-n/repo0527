@@ -214,14 +214,19 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
   // 条件默认空，经添加条件加上（重要字段带星）；填了值不自动查询
   await addCondition(page, '学校名称');
   await panel.getByRole('textbox', { name: '学校名称' }).fill('琅琊');
-  await expect(panel.locator('[data-condition-expression]')).toContainText('学校名称 包含 "琅琊"');
+  // 条件表达式默认收起，展开是整句中文，能切到 SQL
+  const expression = panel.locator('[data-condition-expression]');
+  await expression.getByRole('button', { name: '展开' }).click();
+  await expect(expression.locator('[data-condition-sentence]')).toHaveText('查询江苏省范围内2022年 学校点层数据，且满足：学校名称包含"琅琊"');
+  await expression.getByRole('radio', { name: 'SQL' }).click();
+  await expect(expression.locator('[data-condition-sql]')).toHaveText(`SELECT * FROM csxhjctb_xxp_2022\nWHERE ${SCHOOL_CONDITIONS}`);
   expect(backend.pages).toEqual([]);
 
   await submitButton(page).click();
   const result = page.locator('[data-query-result]');
   await expect(result).toContainText('学校点层 2022');
   await expect(result).toContainText('2 条');
-  await expect(result.locator('[data-query-summary]')).toContainText('学校名称：包含"琅琊"');
+  await expect(result.locator('[data-condition-sentence]')).toHaveAttribute('title', '江苏省 范围内，且满足：学校名称 包含 "琅琊"');
   await expect(result.locator('.el-table__body tr')).toHaveCount(2);
   await expect(result.locator('.el-table__body')).toContainText('南京市琅琊路小学');
   expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('conditions'), params.get('pageSize')]))
@@ -250,6 +255,11 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
       fileName: '学校点层-2022'
     }
   }]);
+
+  // 关掉结果：结果区和过时的圆点都没了
+  await result.getByRole('button', { name: '关闭查询结果' }).click();
+  await expect(result).toHaveCount(0);
+  await expect(submitButton(page).locator('[aria-label="条件已改动"]')).toHaveCount(0);
 });
 
 test('资源的全选：两个年份都是查询对象，一次查询两个都查；点另一个对象，结果跟着换', async ({ page, backend }) => {

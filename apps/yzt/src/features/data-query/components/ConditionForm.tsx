@@ -1,14 +1,17 @@
+import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput } from 'element-plus';
 import { defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { AttributeField } from '../api';
 import {
-  activeFields,
   addableFields,
-  expressionLines,
+  conditionClauses,
+  conditionsSql,
   hasValue,
   type Join,
   type ObjectConditions,
+  type SentenceSubject,
+  sentenceHead,
   shownFields,
   valueOf,
   withField,
@@ -17,6 +20,7 @@ import {
   withValue
 } from '../conditions';
 import type { FieldFocus, FieldsState } from '../composables/useDataQuery';
+import { ConditionSentence } from './ConditionSentence';
 import { FieldControl } from './FieldControl';
 import styles from './ConditionForm.module.scss';
 import panelStyles from './DataQueryPanel.module.scss';
@@ -24,6 +28,12 @@ import panelStyles from './DataQueryPanel.module.scss';
 const MATCHES: readonly { readonly id: Join; readonly label: string }[] = [
   { id: 'AND', label: '全部满足' },
   { id: 'OR', label: '任一满足' }
+];
+
+// 条件表达式展开后的两种写法
+const EXPRESSION_VIEWS: readonly { readonly id: 'text' | 'sql'; readonly label: string }[] = [
+  { id: 'text', label: '表达式' },
+  { id: 'sql', label: 'SQL' }
 ];
 
 // 闪一下的时长，同原型
@@ -36,6 +46,32 @@ const CONTROL_NAMES: Readonly<Record<AttributeField['control'], string>> = {
   AREA: '面积',
   DATE: '日期'
 };
+
+// 小号的分段按钮：字段之间全部 / 任一满足，表达式和 SQL
+const renderSegment = <T extends string>(
+  label: string,
+  items: readonly { readonly id: T; readonly label: string }[],
+  current: T,
+  select: (id: T) => void
+) => (
+  <div class={[panelStyles.segment, panelStyles.segmentSmall]} role="radiogroup" aria-label={label}>
+    {items.map(item => {
+      const on = current === item.id;
+      return (
+        <button
+          key={item.id}
+          type="button"
+          role="radio"
+          aria-checked={on}
+          class={[panelStyles.segmentItem, on && panelStyles.segmentOn]}
+          onClick={() => select(item.id)}
+        >
+          {item.label}
+        </button>
+      );
+    })}
+  </div>
+);
 
 // 重要字段的标记：名称前一颗星、名称加粗（用户 2026-12-09）
 const renderStar = () => (
@@ -52,6 +88,10 @@ export const ConditionForm = defineComponent({
     conditions: { type: Object as PropType<ObjectConditions>, required: true },
     /** 表达式里的范围 */
     scope: { type: String, required: true },
+    /** 表达式里的对象 */
+    subject: { type: Object as PropType<SentenceSubject>, required: true },
+    /** SQL 里的表名 */
+    table: { type: String, required: true },
     /** 结果区摘要里点了的字段 */
     focus: { type: Object as PropType<FieldFocus | null>, default: null }
   },
@@ -61,6 +101,9 @@ export const ConditionForm = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    // 条件表达式默认收起；展开后看中文或 SQL（用户 2026-12-09）
+    const expressionOpen = ref(false);
+    const expressionView = ref<'text' | 'sql'>('text');
     const flashing = ref<string | null>(null);
     let timer: ReturnType<typeof setTimeout> | undefined;
     onBeforeUnmount(() => clearTimeout(timer));
@@ -181,44 +224,49 @@ export const ConditionForm = defineComponent({
       );
     };
 
-    // 有填了值的条件才显示表达式；范围在 ② 里已经看得到
+    // 展开后的内容：查询的整句中文，或发给后端的条件拼成的 SQL（范围另外传，不在 SQL 里）
+    const renderExpressionBody = (fields: readonly AttributeField[], clauses: ReturnType<typeof conditionClauses>) => (
+      <div class={styles.expressionBody}>
+        <div class={styles.expressionSwitch}>
+          {renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => (expressionView.value = view))}
+        </div>
+        {expressionView.value === 'text' ? (
+          <ConditionSentence
+            head={sentenceHead(props.scope, clauses, props.conditions.match, props.subject)}
+            clauses={clauses}
+          />
+        ) : (
+          <pre class={styles.sql} data-condition-sql>
+            {`SELECT * FROM ${props.table}\nWHERE ${conditionsSql(fields, props.conditions)}`}
+          </pre>
+        )}
+      </div>
+    );
+
+    // 有填了值的条件才显示表达式，默认收起；几个条件时字段之间的全部 / 任一满足一直看得到
     const renderExpression = (fields: readonly AttributeField[]) => {
-      const active = activeFields(fields, props.conditions);
-      if (active.length === 0) {
+      const clauses = conditionClauses(fields, props.conditions);
+      if (clauses.length === 0) {
         return null;
       }
+      const open = expressionOpen.value;
       return (
         <div class={styles.expression} data-condition-expression>
-          <div class={styles.expressionHead}>
-            <span>条件表达式</span>
-            {active.length > 1 && (
-              <div class={[panelStyles.segment, panelStyles.segmentSmall]} role="radiogroup" aria-label="字段之间">
-                {MATCHES.map(match => {
-                  const on = props.conditions.match === match.id;
-                  return (
-                    <button
-                      key={match.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      class={[panelStyles.segmentItem, on && panelStyles.segmentOn]}
-                      onClick={() => emit('update', withMatch(props.conditions, match.id))}
-                    >
-                      {match.label}
-                    </button>
-                  );
-                })}
-              </div>
+          <MxTitle>
+            {{
+              default: () => '条件表达式',
+              extra: () => (
+                <ElButton link type="primary" aria-expanded={open} onClick={() => (expressionOpen.value = !open)}>
+                  {open ? '收起' : '展开'}
+                </ElButton>
+              )
+            }}
+          </MxTitle>
+          {clauses.length > 1 &&
+            renderSegment('字段之间', MATCHES, props.conditions.match, match =>
+              emit('update', withMatch(props.conditions, match))
             )}
-          </div>
-          <div class={styles.expressionBody}>
-            {expressionLines(props.scope, fields, props.conditions).map((line, index) => (
-              <div key={index} class={[styles.line, line.indent && styles.indent, line.bracket && styles.bracket]}>
-                <span class={styles.lineJoin}>{line.join}</span>
-                <span class={styles.lineText}>{line.text}</span>
-              </div>
-            ))}
-          </div>
+          {open && renderExpressionBody(fields, clauses)}
         </div>
       );
     };

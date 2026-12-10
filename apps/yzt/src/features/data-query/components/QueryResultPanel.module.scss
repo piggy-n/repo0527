@@ -66,60 +66,14 @@
   line-height: 20px;
 }
 
-// 查询时的范围和条件：范围浅蓝底，条件白底描边、点了回到表单
-.chips {
+// 查询时的范围和条件写成的一句：标题、条数后面占满剩下的宽度，放不下的省略、悬停看全句
+.summary {
   display: flex;
-  gap: 6px;
+  flex: 1;
   min-width: 0;
   margin-left: var(--space-sm);
-  overflow: hidden;
-}
 
-.chip {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--color-primary-border);
-  border-radius: 999px;
-  background-color: var(--color-bg-container);
-  color: var(--color-text-regular);
-  font: inherit;
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-  cursor: pointer;
-
-  b {
-    color: var(--color-primary);
-    font-weight: var(--font-weight-semibold);
+  > * {
+    min-width: 0;
   }
-
-  &:hover {
-    border-color: var(--color-primary);
-  }
-}
-
-.scopeChip {
-  gap: 4px;
-  border-color: transparent;
-  background-color: var(--color-primary-bg);
-  color: var(--color-primary);
-  cursor: default;
-
-  &:hover {
-    border-color: transparent;
-  }
-}
-
-.match {
-  flex: none;
-  align-self: center;
-  padding: 0 6px;
-  border-radius: var(--radius-sm);
-  background-color: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--font-size-xs);
-  line-height: 20px;
 }

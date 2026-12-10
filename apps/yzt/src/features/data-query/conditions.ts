@@ -187,77 +187,120 @@ export function leafCodes(options: readonly FieldOption[], codes: readonly strin
   return [...new Set(result)];
 }
 
-function areaText(min: number | null, max: number | null): string {
+/** 中文语句里的一段：关键词（运算符、连接词、句式）浅灰，字段名加粗，取值正常；字段名带代码，点了回到表单 */
+export interface Token {
+  readonly kind: 'keyword' | 'field' | 'value';
+  readonly text: string;
+  readonly field?: string;
+}
+
+/** 一个条件：前面的连接词（第一个为空）和它的几段 */
+export interface Clause {
+  readonly join: string;
+  readonly tokens: readonly Token[];
+}
+
+const keyword = (text: string): Token => ({ kind: 'keyword', text });
+const valueToken = (text: string): Token => ({ kind: 'value', text });
+
+// 选择框最多列出三项，其余写"等 N 项"
+function selectText(field: AttributeField, codes: readonly string[]): string {
+  const names = codes.map(code => optionName(field, code));
+  return names.length > 3 ? `${names.slice(0, 3).join('、')} 等${names.length}项` : names.join('、');
+}
+
+function rangeTokens(min: string | null, max: string | null): Token[] {
   if (min !== null && max !== null) {
-    return `${min}~${max}`;
+    return [keyword('介于'), valueToken(`${min} ~ ${max}`)];
   }
-  return min === null ? `≤${max ?? ''}` : `≥${min}`;
+  return min === null ? [keyword('不大于'), valueToken(max ?? '')] : [keyword('不小于'), valueToken(min)];
 }
 
-/** 结果区摘要里的值，短写 */
-export function summaryText(field: AttributeField, value: FieldValue): string {
-  switch (value.control) {
-    case 'INPUT':
-      return filledItems(value.items)
-        .map(item => `${OPERATOR_LABELS[item.operator]}"${item.text.trim()}"`)
-        .join(` ${JOIN_LABELS[value.join]} `);
-    case 'SELECT': {
-      const first = optionName(field, value.values[0] ?? '');
-      return value.values.length > 1 ? `${first} 等${value.values.length}项` : first;
-    }
-    case 'AREA':
-      return areaText(value.min, value.max);
-    case 'DATE':
-      break;
-  }
-  return value.range === null ? '' : `${value.range[0]}~${value.range[1]}`;
-}
+const numberText = (value: number | null) => (value === null ? null : String(value));
 
-/** 条件表达式里的一段；输入框几项时加括号 */
-export function phraseText(field: AttributeField, value: FieldValue): string {
+// 括号、逗号这类标点并进相邻的一段，不和前后隔开
+const withPrefix = (prefix: string, [first, ...rest]: readonly Token[]): Token[] =>
+  first ? [{ ...first, text: prefix + first.text }, ...rest] : [];
+const withSuffix = (tokens: readonly Token[], suffix: string): Token[] => {
+  const last = tokens.at(-1);
+  return last ? [...tokens.slice(0, -1), { ...last, text: last.text + suffix }] : [];
+};
+
+/** 一个字段的条件写成几段；输入框几项时字段名只写一次，几项加括号 */
+export function fieldTokens(field: AttributeField, value: FieldValue): Token[] {
+  const name: Token = { kind: 'field', text: field.name, field: field.code };
   switch (value.control) {
     case 'INPUT': {
-      const parts = filledItems(value.items).map(
-        item => `${field.name} ${OPERATOR_LABELS[item.operator]} "${item.text.trim()}"`
-      );
-      return parts.length > 1 ? `( ${parts.join(` ${JOIN_LABELS[value.join]} `)} )` : (parts[0] ?? '');
+      const filled = filledItems(value.items);
+      const items = filled.flatMap((item, index) => [
+        ...(index === 0 ? [] : [keyword(JOIN_LABELS[value.join])]),
+        keyword(OPERATOR_LABELS[item.operator]),
+        valueToken(`"${item.text.trim()}"`)
+      ]);
+      return filled.length > 1 ? [name, ...withSuffix(withPrefix('（', items), '）')] : [name, ...items];
     }
-    case 'SELECT': {
-      const names = value.values.map(code => optionName(field, code));
-      const shown = names.length > 3 ? `${names.slice(0, 3).join('、')} 等${names.length}项` : names.join('、');
-      return `${field.name} 属于 ${shown}`;
-    }
+    case 'SELECT':
+      return [name, keyword('属于'), valueToken(selectText(field, value.values))];
     case 'AREA':
-      return `${field.name} ${areaText(value.min, value.max)}`;
+      return [name, ...rangeTokens(numberText(value.min), numberText(value.max))];
     case 'DATE':
       break;
   }
-  return value.range === null ? '' : `${field.name} 在 ${value.range[0]} ~ ${value.range[1]}`;
+  return value.range === null ? [name] : [name, ...rangeTokens(value.range[0], value.range[1])];
 }
 
-/** 条件表达式的一行：前面的连接词、文字，括号里的缩进 */
-export interface ExpressionLine {
-  readonly join: string;
-  readonly text: string;
-  readonly indent?: boolean;
-  readonly bracket?: boolean;
+/** 填了值的字段写成的条件，字段之间按 match 用"且 / 或"连接 */
+export function conditionClauses(fields: readonly AttributeField[], conditions: ObjectConditions): Clause[] {
+  return activeFields(fields, conditions).map((field, index) => ({
+    join: index === 0 ? '' : JOIN_LABELS[conditions.match],
+    tokens: fieldTokens(field, valueOf(conditions, field))
+  }));
 }
 
-/** 条件表达式：范围在最前，字段之间任一满足时整体加括号 */
-export function expressionLines(
+/** 语句的对象：资源名和年份 */
+export interface SentenceSubject {
+  readonly name: string;
+  readonly year: number;
+}
+
+/**
+ * 语句的开头：查询 江苏省 范围内 2022年 地类图斑 数据，且满足：；不给对象时只写范围（结果区的标题已有对象）。
+ * 没有条件时不接"满足"，几个条件任一满足时写"满足任一"
+ */
+export function sentenceHead(
   scope: string,
-  fields: readonly AttributeField[],
-  conditions: ObjectConditions
-): ExpressionLine[] {
-  const parts = activeFields(fields, conditions).map(field => phraseText(field, valueOf(conditions, field)));
-  const lines: ExpressionLine[] = [{ join: '', text: `范围 ${scope}` }];
-  if (conditions.match === 'OR' && parts.length > 1) {
-    return [
-      ...lines,
-      { join: JOIN_LABELS.AND, text: '(', bracket: true },
-      ...parts.map((text, index) => ({ join: index === 0 ? '' : JOIN_LABELS.OR, text, indent: true })),
-      { join: '', text: ')', bracket: true }
-    ];
+  clauses: readonly Clause[],
+  match: Join,
+  subject?: SentenceSubject
+): Token[] {
+  const head = subject
+    ? [
+        keyword('查询'),
+        valueToken(scope),
+        keyword('范围内'),
+        valueToken(`${subject.year}年 ${subject.name}`),
+        keyword('数据')
+      ]
+    : [valueToken(scope), keyword('范围内')];
+  if (clauses.length === 0) {
+    return head;
   }
-  return [...lines, ...parts.map(text => ({ join: JOIN_LABELS.AND, text }))];
+  // 逗号跟在前一段后面，换行时不落到行首
+  return [...withSuffix(head, '，'), keyword(match === 'OR' && clauses.length > 1 ? '满足任一：' : '且满足：')];
+}
+
+// 中文标点前后不留空格
+const tokensText = (tokens: readonly Token[]) =>
+  tokens
+    .map(token => token.text)
+    .join(' ')
+    .replaceAll(/ ?([（），：]) ?/g, '$1');
+
+/** 整句的纯文字（悬停提示、测试） */
+export function sentenceText(head: readonly Token[], clauses: readonly Clause[]): string {
+  const parts = clauses.map(clause => (clause.join ? `${clause.join} ` : '') + tokensText(clause.tokens));
+  return [tokensText(head), ...parts]
+    .filter(part => part !== '')
+    .join(' ')
+    .replace('： ', '：');
 }

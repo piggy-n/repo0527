@@ -175,6 +175,8 @@ export const DataQueryPanel = defineComponent({
               state={state ?? { status: 'loading' }}
               conditions={entry.conditions}
               scope={query.scope.summary.value.text}
+              subject={{ name: query.resourceOf(entry.code)?.name ?? entry.code, year: entry.year }}
+              table={entry.key}
               focus={query.focus.value}
               onUpdate={conditions => query.layers.setConditions(entry.key, conditions)}
               onRetry={() => query.retryFields(entry.key)}

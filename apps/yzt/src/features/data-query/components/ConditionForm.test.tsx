@@ -8,10 +8,12 @@ import { ConditionForm } from './ConditionForm';
 const NAME: AttributeField = { code: 'MC', name: '名称', control: 'INPUT', important: true, options: [] };
 const AREA: AttributeField = { code: 'MJ', name: '面积', control: 'AREA', important: false, options: [] };
 const FIELDS = [NAME, AREA];
+// 表达式里的范围、对象和 SQL 的表名
+const SUBJECT = { scope: '江苏省', subject: { name: '地类图斑', year: 2022 }, table: 'bgdc_dltb_2022' };
 
 function mountForm(conditions: ObjectConditions) {
   return mount(ConditionForm, {
-    props: { state: { status: 'ready', fields: FIELDS }, conditions, scope: '全省' }
+    props: { state: { status: 'ready', fields: FIELDS }, conditions, ...SUBJECT }
   });
 }
 
@@ -34,7 +36,7 @@ describe('ConditionForm', () => {
 
   it('资源没有启用的字段：只显示没有可查询的字段，没有添加条件和条件表达式', () => {
     const wrapper = mount(ConditionForm, {
-      props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, scope: '江苏省' }
+      props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, ...SUBJECT }
     });
     expect(wrapper.text()).toBe('没有可查询的字段');
     expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
@@ -84,7 +86,7 @@ describe('ConditionForm', () => {
 
   it('添加条件：就地展开，重要字段在前、带星，列出控件类型，能按名称搜索，点了加上', async () => {
     const wrapper = mount(ConditionForm, {
-      props: { state: { status: 'ready', fields: FIELDS }, conditions: EMPTY_CONDITIONS, scope: '江苏省' },
+      props: { state: { status: 'ready', fields: FIELDS }, conditions: EMPTY_CONDITIONS, ...SUBJECT },
       attachTo: document.body
     });
     const trigger = wrapper.findAll('button').find(button => button.text() === '+ 添加条件');
@@ -109,11 +111,24 @@ describe('ConditionForm', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-condition-add]')).toBeNull());
   });
 
-  it('条件表达式写出范围和条件；两个以上字段有值时才能选全部 / 任一满足', async () => {
+  it('条件表达式默认收起，展开是整句中文，能切到 SQL；两个以上字段有值时才能选全部 / 任一满足', async () => {
     const one = withValue(EMPTY_CONDITIONS, 'MC', { control: 'INPUT', items: [{ operator: 'EQ', text: '甲' }], join: 'OR' });
     const wrapper = mountForm(one);
-    expect(wrapper.get('[data-condition-expression]').text()).toContain('范围 全省且名称 等于 "甲"');
+    const expression = () => wrapper.get('[data-condition-expression]');
+    expect(expression().find('h3').text()).toBe('条件表达式');
+    expect(expression().find('[data-condition-sentence]').exists()).toBe(false);
     expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false);
+
+    const toggle = expression().get('button[aria-expanded]');
+    expect(toggle.text()).toBe('展开');
+    await toggle.trigger('click');
+    // 段与段之间的空隙是样式的间距，文字里没有空格
+    expect(expression().get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据，且满足：名称等于"甲"');
+    const sql = wrapper.findAll('[role="radio"]').find(radio => radio.text() === 'SQL');
+    await sql?.trigger('click');
+    expect(expression().get('[data-condition-sql]').text()).toBe("SELECT * FROM bgdc_dltb_2022\nWHERE MC = '甲'");
+    await expression().get('button[aria-expanded]').trigger('click');
+    expect(expression().find('[data-condition-sql]').exists()).toBe(false);
 
     await wrapper.setProps({ conditions: withValue(one, 'MJ', { control: 'AREA', min: 1, max: null }) });
     const any = wrapper.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
