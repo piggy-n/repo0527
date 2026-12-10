@@ -152,19 +152,21 @@ export const QueryResultPanel = defineComponent({
               header: () => (
                 <div class={styles.header}>
                   <MxTitle level="panel">查询结果</MxTitle>
-                  {/* 过时的图标在条数前面，线框、和条数一样大，跟着文字基线（用户 2026-12-09） */}
+                  {/* 条数在前、过时图标在后：图标出现、消失时标题和条数都不动（用户 2026-12-09） */}
                   <span class={styles.meta}>
+                    {!loading && !props.result.isError.value && (
+                      <span key="count" data-query-count>
+                        {props.result.total.value} 条
+                      </span>
+                    )}
                     {props.stale && (
-                      <ElTooltip content="条件已改动，点查询更新" placement="top">
+                      <ElTooltip key="stale" content="条件已改动，点查询更新" placement="top">
                         <span class={styles.stale} role="img" aria-label="条件已改动" tabindex={0} data-query-stale>
                           <ElIcon>
                             <Warning />
                           </ElIcon>
                         </span>
                       </ElTooltip>
-                    )}
-                    {!loading && !props.result.isError.value && (
-                      <span data-query-count>{props.result.total.value} 条</span>
                     )}
                   </span>
                   <ElRadioGroup class={styles.views} size="small" modelValue="table" aria-label="结果的展示方式">

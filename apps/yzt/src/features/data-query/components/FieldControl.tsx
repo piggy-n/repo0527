@@ -143,22 +143,24 @@ export const FieldControl = defineComponent({
           setItems(items.with(index, { ...item, ...patch }));
         }
       };
+      // 且 / 或画在这一项下面的空隙里：几项的正中间，单数时偏上一格，不压住哪一项的连线
+      const joinAfter = Math.floor(items.length / 2) - 1;
       return (
         <div class={[styles.multi, items.length > 1 && styles.group]}>
-          {/* 同一字段的几项只有一个且 / 或，整组一起（不混用，免得要加括号分先后）；只画一个，放在括号中间（用户 2026-12-09） */}
-          {items.length > 1 && (
-            <button
-              key="join"
-              type="button"
-              class={styles.join}
-              aria-label={`${label}的几项之间：${JOIN_LABELS[join]}，点击切换`}
-              onClick={() => emit('update', { control: 'INPUT', items, join: join === 'OR' ? 'AND' : 'OR' })}
-            >
-              {JOIN_LABELS[join]}
-            </button>
-          )}
           {items.map((item, index) => [
             <div key={`item-${index}`} class={styles.row}>
+              {/* 同一字段的几项只有一个且 / 或，整组一起（不混用，免得要加括号分先后）；只画一个，放在竖线中间的那道空隙上（用户 2026-12-09） */}
+              {items.length > 1 && index === joinAfter && (
+                <button
+                  key="join"
+                  type="button"
+                  class={styles.join}
+                  aria-label={`${label}的几项之间：${JOIN_LABELS[join]}，点击切换`}
+                  onClick={() => emit('update', { control: 'INPUT', items, join: join === 'OR' ? 'AND' : 'OR' })}
+                >
+                  {JOIN_LABELS[join]}
+                </button>
+              )}
               <ElInput
                 class={styles.input}
                 modelValue={item.text}

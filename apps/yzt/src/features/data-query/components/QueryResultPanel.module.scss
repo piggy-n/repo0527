@@ -30,24 +30,30 @@
   min-height: 0;
 }
 
-// 标题栏：查询结果和条数按文字基线对齐；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
+// 标题栏：查询结果、条数和过时图标都是 24 高、垂直居中；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
 .header {
   display: flex;
   flex: 1;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-sm);
   min-width: 0;
 
   > :first-child {
     flex: 0 1 auto;
+    line-height: 24px;
   }
 }
 
 // 过时图标和条数：灰色小字，作为一段文字和标题按基线对齐
 .meta {
+  display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+  line-height: 24px;
 }
 
 // 统计图表 | 属性表格：标题栏右边、图标按钮前面
@@ -79,10 +85,10 @@
 
 // 条件改了还没再查：一个警示图标，悬停看说明（用户 2026-12-09）
 .stale {
-  margin-right: 4px;
+  display: inline-flex;
+  align-items: center;
   color: var(--color-warning);
   font-size: var(--font-size-base);
-  vertical-align: -2px;
   cursor: help;
 }
 

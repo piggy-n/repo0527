@@ -100,19 +100,57 @@
   gap: 6px;
 }
 
+// 几项的连线：一条竖线，每一项一条横线接进来，首尾两项是圆角；每行画自己那一段竖线，行间的空隙（6）各画一半
 .group {
   padding-left: 14px;
 
-  &::before {
-    content: '';
-    position: absolute;
-    top: 6px;
-    bottom: 34px;
-    left: 3px;
-    width: 8px;
-    border: 1.5px solid var(--color-primary-border-hover);
-    border-right: 0;
-    border-radius: var(--radius-md) 0 0 var(--radius-md);
+  .row {
+    position: relative;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      left: -11px;
+      box-sizing: border-box;
+      border: 0 solid var(--color-primary-border-hover);
+    }
+
+    // 横线
+    &::before {
+      top: 50%;
+      width: 8px;
+      border-top-width: 1.5px;
+    }
+
+    // 竖线
+    &::after {
+      top: -3px;
+      bottom: -3px;
+      border-left-width: 1.5px;
+    }
+
+    &:first-of-type::before {
+      display: none;
+    }
+
+    &:first-of-type::after {
+      top: 50%;
+      width: 8px;
+      border-top-width: 1.5px;
+      border-top-left-radius: var(--radius-md);
+    }
+
+    &:last-of-type::before {
+      display: none;
+    }
+
+    &:last-of-type::after {
+      bottom: 50%;
+      width: 8px;
+      border-bottom-width: 1.5px;
+      border-bottom-left-radius: var(--radius-md);
+    }
   }
 }
 
@@ -132,12 +170,12 @@
   width: 96px;
 }
 
-// 整组只有一个且 / 或：骑在括号竖线的中间（括号到"再加一项"上面为止）
+// 整组只有一个且 / 或：骑在竖线上，放在这一项下面的空隙中间（行间 6，自己高 18）
 .join {
   position: absolute;
   z-index: 1;
-  top: calc((100% - 28px) / 2 - 9px);
-  left: -9px;
+  top: calc(100% + 3px - 9px);
+  left: -23px;
   height: 18px;
   padding: 0 6px;
   border: 1px solid var(--color-primary-border-hover);
