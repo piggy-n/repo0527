@@ -9,6 +9,8 @@ export interface QueryLayerEntry {
   readonly key: string;
   readonly code: string;
   readonly year: number;
+  /** 勾着的才画预览、参与查询；加入时勾上 */
+  readonly checked: boolean;
   readonly conditions: ObjectConditions;
 }
 
@@ -16,7 +18,7 @@ export interface QueryLayerEntry {
 export type YearSelection = 'none' | 'some' | 'all';
 
 export function newEntry(code: string, year: number): QueryLayerEntry {
-  return { key: layerCodeOf(code, year), code, year, conditions: EMPTY_CONDITIONS };
+  return { key: layerCodeOf(code, year), code, year, checked: true, conditions: EMPTY_CONDITIONS };
 }
 
 export function hasLayer(entries: readonly QueryLayerEntry[], code: string, year: number): boolean {
@@ -78,4 +80,17 @@ export function withConditions(
     return entries;
   }
   return entries.map(entry => (entry.key === key ? { ...entry, conditions } : entry));
+}
+
+/** 勾上或取消一项；不在列表里或没变时返回原来的数组 */
+export function withChecked(
+  entries: readonly QueryLayerEntry[],
+  key: string,
+  checked: boolean
+): readonly QueryLayerEntry[] {
+  const target = entries.find(entry => entry.key === key);
+  if (!target || target.checked === checked) {
+    return entries;
+  }
+  return entries.map(entry => (entry.key === key ? { ...entry, checked } : entry));
 }

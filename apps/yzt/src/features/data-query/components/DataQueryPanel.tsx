@@ -1,9 +1,10 @@
 import { Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
-import { ElButton, ElInput } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { ElButton, ElInput, ElOption, ElSelect } from 'element-plus';
+import { computed, defineComponent, type PropType, ref, type VNode, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import type { Resource } from '@/shared/resource-catalog/catalog';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
 import { ConditionForm } from './ConditionForm';
@@ -33,7 +34,9 @@ export const DataQueryPanel = defineComponent({
   name: 'DataQueryPanel',
   props: {
     query: { type: Object as PropType<DataQuery>, required: true },
-    collapsed: { type: Boolean, default: false }
+    collapsed: { type: Boolean, default: false },
+    /** 查询对象行首的图例，页面给出现状底图的默认样子（ADR 0187）；不给时画几何类型的图标 */
+    renderSwatch: { type: Function as PropType<(resource: Resource, year: number) => VNode | null>, default: undefined }
   },
   emits: {
     submit: () => true,
@@ -65,6 +68,7 @@ export const DataQueryPanel = defineComponent({
           entry,
           name: resource?.name ?? entry.code,
           geometry: resource?.geometry ?? 'fill',
+          swatch: resource && props.renderSwatch ? props.renderSwatch(resource, entry.year) : null,
           conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0,
           total: total?.total ?? null,
           loading: total?.loading ?? false
@@ -101,6 +105,7 @@ export const DataQueryPanel = defineComponent({
                 rows={rows.value}
                 current={layers.current.value}
                 onSelect={layers.setCurrent}
+                onCheck={layers.setChecked}
                 onMove={layers.moveTo}
                 onRemove={layers.remove}
               />,
@@ -134,10 +139,23 @@ export const DataQueryPanel = defineComponent({
       return (
         <section class={[styles.step, !entry && styles.stepDisabled]} data-query-step="conditions">
           {renderStepHead(3, '属性条件', [
+            // 几个对象时在这里也能换当前对象，① 里的蓝底跟着换
             entry && many && (
-              <span class={styles.stepSub}>
-                {query.resourceOf(entry.code)?.name ?? entry.code} {entry.year}
-              </span>
+              <ElSelect
+                class={styles.stepSelect}
+                modelValue={entry.key}
+                size="small"
+                aria-label="属性条件的对象"
+                onUpdate:modelValue={(key: string) => query.layers.setCurrent(key)}
+              >
+                {query.layers.entries.value.map(item => (
+                  <ElOption
+                    key={item.key}
+                    value={item.key}
+                    label={`${query.resourceOf(item.code)?.name ?? item.code} ${item.year}`}
+                  />
+                ))}
+              </ElSelect>
             ),
             entry && fields.length > 0 && (
               <ElButton

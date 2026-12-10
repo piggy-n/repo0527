@@ -18,13 +18,9 @@ export const NavDropdown = defineComponent({
     const popoverRef = ref<PopoverInstance>();
     const groups = computed(() => (props.item.kind === 'dropdown' ? props.item.groups : []));
 
-    // 默认显示当前页面所在的分组；直接是链接的组没有下一级，右列显示第一个有下一级的组
-    const initialGroup = () => {
-      const current = groups.value.findIndex(
-        group => !group.direct && group.links.some(link => link.route === route.name)
-      );
-      return Math.max(current >= 0 ? current : groups.value.findIndex(group => !group.direct), 0);
-    };
+    // 默认显示当前页面所在的分组；当前页面不在有下一级的组里（如直接是链接的数据查询）时不选分组、不显示右列
+    const initialGroup = () =>
+      groups.value.findIndex(group => !group.direct && group.links.some(link => link.route === route.name));
     const activeGroup = ref(initialGroup());
     const links = computed(() =>
       props.item.kind === 'menu' ? props.item.links : (groups.value[activeGroup.value]?.links ?? [])
@@ -32,6 +28,8 @@ export const NavDropdown = defineComponent({
     const selectGroup = (index: number) => {
       activeGroup.value = index;
     };
+    // 点了链接就关上面板：点的是当前页面时路由不变，不会经过下面的 watch
+    const close = () => popoverRef.value?.hide();
 
     // 跳转后关闭面板，下次打开时回到当前页面所在的分组
     watch(
@@ -51,7 +49,7 @@ export const NavDropdown = defineComponent({
           target="_blank"
           rel="noopener"
           class={styles.option}
-          onClick={() => popoverRef.value?.hide()}
+          onClick={close}
         >
           {link.label}
         </a>
@@ -60,6 +58,13 @@ export const NavDropdown = defineComponent({
           key={link.route}
           to={{ name: link.route }}
           class={[styles.option, link.route === route.name && styles.optionActive]}
+          onClick={close}
+          onMouseenter={() => {
+            // 左列直接是链接的组：悬停时收起右列
+            if (groups.value.some(group => group.direct && group.links[0]?.route === link.route)) {
+              selectGroup(-1);
+            }
+          }}
         >
           {link.label}
         </RouterLink>
@@ -109,7 +114,7 @@ export const NavDropdown = defineComponent({
                     );
                   })}
                 </div>
-                {renderLinks()}
+                {links.value.length > 0 && renderLinks()}
               </div>
             )
         }}

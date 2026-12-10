@@ -158,6 +158,14 @@ async function closePicker(page: Page) {
   await expect(page.locator('[data-resource-picker]')).toHaveCount(0);
 }
 
+// 属性条件默认空：点添加条件，从展开的列表里选字段
+async function addCondition(page: Page, name: string) {
+  const panel = page.locator('[data-data-query-panel]');
+  await panel.getByRole('button', { name: '+ 添加条件' }).click();
+  await panel.locator('[data-condition-add]').getByRole('option', { name }).click();
+  await expect(panel.locator('[data-condition-add]')).toHaveCount(0);
+}
+
 // 面板底栏的查询：过时的时候按钮里多一个圆点
 const submitButton = (page: Page) =>
   page.locator('[data-data-query-panel] footer').getByRole('button', { name: '查询' });
@@ -203,7 +211,8 @@ test('全省查询：加入对象先请求预览的资源瓦片；改条件不�
   // 预览画现状底图的默认符号，请求同一套资源瓦片
   await expect.poll(() => backend.previewTiles.includes('csxhjctb_xxp_2022')).toBe(true);
 
-  // 重要字段默认列出；填了值不自动查询
+  // 条件默认空，经添加条件加上（重要字段带星）；填了值不自动查询
+  await addCondition(page, '学校名称');
   await panel.getByRole('textbox', { name: '学校名称' }).fill('琅琊');
   await expect(panel.locator('[data-condition-expression]')).toContainText('学校名称 包含 "琅琊"');
   expect(backend.pages).toEqual([]);
@@ -277,6 +286,7 @@ test('框选：画完不查，点查询才查，带条件，报命中数，发�
   const panel = page.locator('[data-data-query-panel]');
   await addYear(page, '学校点层', 2022);
   await closePicker(page);
+  await addCondition(page, '学校名称');
   await panel.getByRole('textbox', { name: '学校名称' }).fill('琅琊');
   const rectangle = panel.getByRole('radio', { name: '框选' });
   await rectangle.click();

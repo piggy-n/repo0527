@@ -80,12 +80,10 @@ export function activeFields(fields: readonly AttributeField[], conditions: Obje
   return fields.filter(field => hasValue(valueOf(conditions, field)));
 }
 
-/** 表单里列出的字段：重要字段、加上的字段，以及填了值的（加上的被移出配置时仍显示到清除） */
+/** 表单里列出的字段：加上的字段，以及填了值的（加上的被移出配置时仍显示到清除）；默认一个也没有，重要字段也要加（用户 2026-12-09） */
 export function shownFields(fields: readonly AttributeField[], conditions: ObjectConditions): AttributeField[] {
   const added = new Set(conditions.added);
-  return fields.filter(
-    field => field.important || added.has(field.code) || hasValue(valueOf(conditions, field))
-  );
+  return fields.filter(field => added.has(field.code) || hasValue(valueOf(conditions, field)));
 }
 
 /** 还能加的字段 */

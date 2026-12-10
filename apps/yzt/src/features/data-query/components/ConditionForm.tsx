@@ -37,7 +37,14 @@ const CONTROL_NAMES: Readonly<Record<AttributeField['control'], string>> = {
   DATE: '日期'
 };
 
-/** ③ 属性条件：重要字段默认列出、不能移出，其余启用的字段经"添加条件"加上；最下面是条件表达式 */
+// 重要字段的标记：名称前一颗星、名称加粗（用户 2026-12-09）
+const renderStar = () => (
+  <span class={styles.star} role="img" aria-label="重要字段" title="重要字段">
+    <SvgIcon name="star-filled" size={12} />
+  </span>
+);
+
+/** ③ 属性条件：默认空，启用的字段经"添加条件"加上（重要字段在前、带星），每个都能移出；最下面是条件表达式 */
 export const ConditionForm = defineComponent({
   name: 'ConditionForm',
   props: {
@@ -85,17 +92,16 @@ export const ConditionForm = defineComponent({
           data-condition-field={field.code}
         >
           <div class={styles.label}>
-            <span class={styles.name}>{field.name}</span>
-            {!field.important && (
-              <button
-                type="button"
-                class={styles.remove}
-                aria-label={`移除条件：${field.name}`}
-                onClick={() => emit('update', withoutField(props.conditions, field.code))}
-              >
-                <SvgIcon name="close" size={12} />
-              </button>
-            )}
+            {field.important && renderStar()}
+            <span class={[styles.name, field.important && styles.nameImportant]}>{field.name}</span>
+            <button
+              type="button"
+              class={styles.remove}
+              aria-label={`移除条件：${field.name}`}
+              onClick={() => emit('update', withoutField(props.conditions, field.code))}
+            >
+              <SvgIcon name="close" size={12} />
+            </button>
           </div>
           <FieldControl
             field={field}
@@ -163,7 +169,8 @@ export const ConditionForm = defineComponent({
             {matched.map(field => (
               <li key={field.code}>
                 <button type="button" role="option" class={styles.addItem} onClick={() => add(field.code)}>
-                  <span class={styles.addName}>{field.name}</span>
+                  {field.important && renderStar()}
+                  <span class={[styles.addName, field.important && styles.nameImportant]}>{field.name}</span>
                   <span class={styles.addType}>{CONTROL_NAMES[field.control]}</span>
                 </button>
               </li>

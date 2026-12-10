@@ -184,15 +184,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.stepSub {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--color-primary);
-  font-size: var(--font-size-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .stepAction {
   margin-left: auto;
 }
@@ -355,6 +346,36 @@
 .objectIcon {
   flex: none;
   color: var(--color-text-secondary);
+}
+
+// 勾选框：点它只勾选，不换当前对象
+.objectCheck {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+
+  :global(.el-checkbox) {
+    height: auto;
+  }
+}
+
+// 图例同现状底图图层行的小号（20 × 14）
+.objectSwatch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+}
+
+// 没勾的：名称变灰，不画预览、不参与查询
+.objectOff .objectName {
+  color: var(--color-text-secondary);
+}
+
+.stepSelect {
+  width: 150px;
+  min-width: 0;
 }
 
 .objectName {

@@ -6,6 +6,7 @@ import { notifyDrawn, notifySubmit } from '@/features/data-query/components/quer
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
 import { PREVIEW_GROUP, type PreviewStyleOf, RESULT_GROUP } from '@/features/data-query/result-layers';
+import { DefaultResourceSwatch } from '@/features/resource-map/components/DefaultResourceSwatch';
 import { defaultResourceLayers, resourceTileBase } from '@/features/resource-map/resource-layers';
 import { appConfig } from '@/shared/config/app-config';
 import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
@@ -18,8 +19,14 @@ import { useSideExclusion } from '@/shared/map/panel-group/useSideExclusion';
 import { useDefaultView } from '@/shared/map/useDefaultView';
 import { MapViewControls } from '@/shared/map/view-controls/MapViewControls';
 import { SCROLL_ZOOM_RATES } from '@/shared/map/view-controls/zoom';
+import type { Resource } from '@/shared/resource-catalog/catalog';
 import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './DataQueryPage.module.scss';
+
+// 查询对象行首的图例：现状底图的默认符号，统一配色（ADR 0187）
+const renderSwatch = (resource: Resource, year: number) => (
+  <DefaultResourceSwatch resource={resource} year={year} mode="uniform" />
+);
 
 /**
  * 数据查询（ADR 0176，四个专题合成一个页面）：左边查询面板（查询对象、查询范围、属性条件，资源目录贴着面板浮出；
@@ -37,9 +44,10 @@ export const DataQueryPage = defineComponent({
     // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认只显示省界（同旧页面）
     const basemap = useBasemap({ preferences: usePreferenceScope() });
     const boundaries = useBoundaries();
-    // 预览用现状底图的默认符号（ADR 0187）：页面把两个 feature 接起来，数据查询不依赖现状底图
+    // 预览和查询对象的图例用现状底图的默认符号，统一配色（ADR 0187，用户 2026-12-09）：页面把两个 feature 接起来，数据查询不依赖现状底图
     const resourceTiles = resourceTileBase(appConfig.apiBaseUrl, window.location.origin);
-    const previewStyle: PreviewStyleOf = (resource, year, id) => defaultResourceLayers(resource, year, id, resourceTiles);
+    const previewStyle: PreviewStyleOf = (resource, year, id) =>
+      defaultResourceLayers(resource, year, id, resourceTiles, 'uniform');
     const query = useDataQuery({ map, previewStyle });
     const { results } = query;
 
@@ -146,6 +154,7 @@ export const DataQueryPage = defineComponent({
               <DataQueryPanel
                 query={query}
                 collapsed={!sides.left.value}
+                renderSwatch={renderSwatch}
                 onSubmit={() => notifySubmit(query.submit())}
                 onAsk={() => void query.ask().then(notifySubmit)}
                 onUpdate:collapsed={changeCollapsed}

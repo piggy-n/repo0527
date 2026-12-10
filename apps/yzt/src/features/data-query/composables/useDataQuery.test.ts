@@ -60,6 +60,8 @@ const PARCEL_FIELDS = [
     ]
   }),
   fieldRow('ZLDWMC', '坐落单位名称', {}),
+  // 用户 2026-12-09：日期字段的控件类型返回的是输入框
+  fieldRow('GXSJ', '更新时间', { fieldType: 'Date' }),
   fieldRow('BZ', '-', { enable: 'false' })
 ];
 
@@ -232,15 +234,33 @@ describe('能不能查询', () => {
     expect(activeTool.value).toBe('browse');
   });
 
-  it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框', async () => {
+  it('字段只要启用的，重要的在前，没起名的用代码；关联了字典的是选择框，字段类型是日期的是日期控件', async () => {
     const { query } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
     const state = query.fieldsOf('bgdc_dltb_2022');
     expect(state.status === 'ready' && state.fields.map(field => [field.code, field.control, field.important])).toStrictEqual([
       ['DLBM', 'SELECT', true],
-      ['ZLDWMC', 'INPUT', false]
+      ['ZLDWMC', 'INPUT', false],
+      ['GXSJ', 'DATE', false]
     ]);
+  });
+
+  it('没勾的对象不画预览、不参与查询；都没勾时提示', async () => {
+    const { query, requests } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.layers.setChecked('csxhjctb_hydl_2025', false);
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-bgdc_dltb_2022']);
+    expect(query.layers.current.value).toBe('bgdc_dltb_2022');
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(requests).toStrictEqual(['attr/page bgdc_dltb_2022 320000 ']);
+
+    query.layers.setChecked('bgdc_dltb_2022', false);
+    expect(query.stale.value).toBe(true);
+    expect(query.submit()).toStrictEqual({ kind: 'invalid', reason: '请勾选要查询的资源' });
   });
 });
 

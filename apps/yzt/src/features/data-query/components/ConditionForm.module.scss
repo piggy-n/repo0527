@@ -50,6 +50,18 @@
   font-weight: var(--font-weight-semibold);
 }
 
+// 重要字段：名称前的星和加粗，卡片和添加条件的列表里一样
+.star {
+  display: inline-flex;
+  flex: none;
+  color: var(--color-warning);
+}
+
+.nameImportant {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
 .remove {
   display: inline-flex;
   align-items: center;
@@ -72,6 +84,13 @@
 
 .control {
   width: 100%;
+}
+
+// 日期区间：Element 的区间编辑器固定 350 宽，卡片里放不下，占满卡片、两个日期框跟着收窄
+:global(.el-date-editor.el-range-editor).control {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .multi {
@@ -175,6 +194,34 @@
   > :global(.el-input-number) {
     flex: 1;
     width: auto;
+  }
+}
+
+// 字典的下拉：上面是搜索和全选，树的行收紧到 28（用户 2026-12-09：行距太宽）
+.dictHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  :global(.el-input) {
+    flex: 1;
+  }
+
+  :global(.el-checkbox) {
+    height: 24px;
+    margin-right: 0;
+  }
+}
+
+:global(.el-popper).dictPopper {
+  :global(.el-select-dropdown__item) {
+    height: 28px;
+    padding: 0 8px 0 0;
+    line-height: 28px;
+  }
+
+  :global(.el-tree-node__content) {
+    height: 28px;
   }
 }
 

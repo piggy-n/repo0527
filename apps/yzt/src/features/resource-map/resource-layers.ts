@@ -10,7 +10,7 @@ import { SOURCE_MAXZOOM } from '@/shared/resource-catalog/min-zooms';
 import { defaultFilterOf, type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
 import { filterFieldsOf, type FilterFieldsOf } from './filter-fields';
 import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resourceLabelLayer } from './labels';
-import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
+import { noSymbolOverride, type ResourceSymbolOverride, type SymbolMode, type SymbolOverrideOf } from './resource-symbols';
 import {
   DEFAULT_OPACITY,
   overlayStyleLayers,
@@ -388,15 +388,17 @@ const defaultLayersCache = new Map<string, DefaultResourceLayers | null>();
 
 /**
  * 资源在现状底图上的默认样子，给别的页面用（数据查询的预览，ADR 0187）：发布的默认符号和登记的叠加项，
- * 不带各人的样式覆盖和要素过滤，平面、不透明；ID 由使用方给（以它的分组名为前缀）。校验不通过时为 null，使用方另画
+ * 不带各人的样式覆盖和要素过滤，平面、不透明；ID 由使用方给（以它的分组名为前缀）。mode 换样式方式（数据查询用统一配色），
+ * 不给时是资源的默认方式。校验不通过时为 null，使用方另画
  */
 export function defaultResourceLayers(
   resource: Resource,
   year: number,
   id: string,
-  tileBase: string
+  tileBase: string,
+  mode?: SymbolMode
 ): DefaultResourceLayers | null {
-  const key = `${tileBase}|${id}|${resource.code}|${year}`;
+  const key = `${tileBase}|${id}|${resource.code}|${year}|${mode ?? ''}`;
   const cached = defaultLayersCache.get(key);
   if (cached !== undefined) {
     return cached;
@@ -404,7 +406,8 @@ export function defaultResourceLayers(
   let result: DefaultResourceLayers | null = null;
   try {
     const display = { added: true, checked: true, opacity: DEFAULT_OPACITY, year, labeled: false, filter: NO_FILTER };
-    const entry = resourceEntry(resource, display, tileBase, resourceStyle(resource.code), undefined, valueOverlaysOf, false, id);
+    const override = mode === undefined ? undefined : { mode };
+    const entry = resourceEntry(resource, display, tileBase, resourceStyle(resource.code), override, valueOverlaysOf, false, id);
     const errors = validateStyleMin({ version: 8, sources: { [id]: entry.source }, layers: [...entry.layers] });
     result = errors.length === 0 ? { source: entry.source, layers: entry.layers, images: entry.images } : null;
   } catch {

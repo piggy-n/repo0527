@@ -86,7 +86,7 @@ describe('HeaderNav', () => {
     ]);
   });
 
-  it('数据查询在左列直接是链接，没有下一级；右列默认是专项统计的页面', async () => {
+  it('在数据查询页：数据查询是左列的链接且选中，专项统计不选中、不展开右列，点数据查询关上面板', async () => {
     const wrapper = await mountNav(Role.admin, '/data-query');
 
     const query = wrapper.findAll('button').find(button => button.text() === '查询统计');
@@ -97,8 +97,26 @@ describe('HeaderNav', () => {
       ['A', '数据查询'],
       ['BUTTON', '专项统计']
     ]);
-    expect(column.querySelector('a')?.getAttribute('href')).toBe('/data-query');
-    expect(document.querySelector('[class*="_links_"]')?.textContent).toContain('城市国土空间监测基本统计');
+    const link = required(column.querySelector('a'), '数据查询的链接');
+    expect(link.getAttribute('href')).toBe('/data-query');
+    expect(column.querySelectorAll('[class*="_optionActive_"]')).toHaveLength(1);
+    expect(link.className).toContain('_optionActive_');
+    const panel = required(column.parentElement, '查询统计的面板');
+    expect(panel.querySelector('[class*="_links_"]')).toBeNull();
+
+    // 悬停专项统计时才展开右列
+    const special = required(column.querySelector('button'), '专项统计');
+    special.dispatchEvent(new MouseEvent('mouseenter'));
+    await vi.waitFor(() => expect(panel.querySelector('[class*="_links_"]')?.textContent).toContain('城市国土空间监测基本统计'));
+
+    // 点当前页面的链接路由不变，也要关上面板
+    link.click();
+    // 关上后面板卸载，或者留着但标为隐藏
+    const shown = () => {
+      const popper = panel.closest<HTMLElement>('.el-popper');
+      return panel.isConnected && popper?.getAttribute('aria-hidden') !== 'true' && popper?.style.display !== 'none';
+    };
+    await vi.waitFor(() => expect(shown()).toBe(false));
   });
 
   it('链接项渲染为指向对应页面的链接', async () => {

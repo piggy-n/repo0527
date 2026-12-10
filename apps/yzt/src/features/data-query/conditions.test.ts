@@ -86,14 +86,16 @@ describe('字段的 SQL', () => {
 });
 
 describe('表单里的字段', () => {
-  it('重要的默认列出，加上的跟在后面；移出时值一起清掉', () => {
-    expect(shownFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual([LAND]);
-    const added = withField(EMPTY_CONDITIONS, 'TBMJ');
+  it('默认一个也不列（重要的也要加），加上的按字段顺序列出；移出时值一起清掉', () => {
+    expect(shownFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual([]);
+    expect(addableFields(FIELDS, EMPTY_CONDITIONS)).toStrictEqual(FIELDS);
+    const added = withField(withField(EMPTY_CONDITIONS, 'TBMJ'), 'DLBM');
     expect(shownFields(FIELDS, added)).toStrictEqual([LAND, AREA]);
     expect(addableFields(FIELDS, added)).toStrictEqual([UNIT, DATE]);
+    expect(withoutField(added, 'DLBM')).toStrictEqual(withField(EMPTY_CONDITIONS, 'TBMJ'));
 
     const filled = withValue(added, 'TBMJ', { control: 'AREA', min: 1, max: null });
-    expect(withoutField(filled, 'TBMJ')).toStrictEqual(EMPTY_CONDITIONS);
+    expect(withoutField(filled, 'TBMJ')).toStrictEqual(withField(EMPTY_CONDITIONS, 'DLBM'));
   });
 
   it('选了一组时换成组里的末级项', () => {

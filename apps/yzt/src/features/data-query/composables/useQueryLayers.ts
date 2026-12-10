@@ -7,6 +7,7 @@ import {
   type QueryLayerEntry,
   selectionOf,
   withAdded,
+  withChecked,
   withConditions,
   withMoved,
   withRemoved,
@@ -30,6 +31,8 @@ export interface QueryLayers {
   /** 资源这一行：没全选时把缺的年份整批放到最上面（新的年份在前），全选时全部移出 */
   readonly toggleAll: (resource: ResourceYears) => void;
   readonly setCurrent: (key: string) => void;
+  /** 勾上或取消：只管预览和查询，不换当前对象 */
+  readonly setChecked: (key: string, checked: boolean) => void;
   readonly moveTo: (key: string, to: number) => void;
   readonly remove: (key: string) => void;
   readonly setConditions: (key: string, conditions: ObjectConditions) => void;
@@ -86,6 +89,7 @@ export function useQueryLayers(): QueryLayers {
         current.value = key;
       }
     },
+    setChecked: (key, checked) => commit(withChecked(entries.value, key, checked)),
     moveTo: (key, to) => commit(withMoved(entries.value, key, to)),
     remove: key => commit(withRemoved(entries.value, new Set([key]))),
     setConditions: (key, conditions) => commit(withConditions(entries.value, key, conditions)),

@@ -1,4 +1,5 @@
-import { defineComponent, nextTick, type PropType, ref } from 'vue';
+import { ElCheckbox } from 'element-plus';
+import { defineComponent, nextTick, type PropType, ref, type VNode } from 'vue';
 import { useSortableList } from '@/shared/composables/useSortableList';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
@@ -10,6 +11,8 @@ export interface ObjectRow {
   readonly entry: QueryLayerEntry;
   readonly name: string;
   readonly geometry: ResourceGeometry;
+  /** 图例：页面给出的默认样子（统一配色）；给不出时画几何类型的图标 */
+  readonly swatch: VNode | null;
   /** 填了值的条件数 */
   readonly conditions: number;
   /** 最后一次查询的条数：还没查、查询中时为 null */
@@ -33,7 +36,10 @@ function shortNumber(value: number): string {
   return `${(value / 10000).toFixed(value >= 1e6 ? 0 : 1)}万`;
 }
 
-/** ① 查询对象的列表：手柄拖动或在手柄上按上下方向键排序（上面的画在上面），点一行设为当前对象 */
+/**
+ * ① 查询对象的列表：勾选框 + 图例 + 名称（同现状底图的图层行），勾着的画预览、参与查询；点一行设为当前对象（蓝底），
+ * 勾选不改当前对象。手柄拖动或在手柄上按上下方向键排序（上面的画在上面）
+ */
 export const QueryObjectList = defineComponent({
   name: 'QueryObjectList',
   props: {
@@ -42,6 +48,7 @@ export const QueryObjectList = defineComponent({
   },
   emits: {
     select: (key: string) => typeof key === 'string',
+    check: (key: string, checked: boolean) => typeof key === 'string' && typeof checked === 'boolean',
     move: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to),
     remove: (key: string) => typeof key === 'string'
   },
@@ -86,7 +93,7 @@ export const QueryObjectList = defineComponent({
           return (
             <li
               key={key}
-              class={[styles.object, current && styles.objectCurrent]}
+              class={[styles.object, current && styles.objectCurrent, !row.entry.checked && styles.objectOff]}
               role="option"
               aria-selected={current}
               tabindex={current ? 0 : -1}
@@ -109,7 +116,16 @@ export const QueryObjectList = defineComponent({
               >
                 <SvgIcon name="drag-handle" size={14} />
               </button>
-              <SvgIcon class={styles.objectIcon} name={GEOMETRY_ICONS[row.geometry]} size={16} />
+              <span class={styles.objectCheck} onClick={(event: MouseEvent) => event.stopPropagation()}>
+                <ElCheckbox
+                  modelValue={row.entry.checked}
+                  aria-label={`查询：${row.name} ${year}`}
+                  onUpdate:modelValue={(checked: string | number | boolean) => emit('check', key, checked === true)}
+                />
+              </span>
+              <span class={styles.objectSwatch}>
+                {row.swatch ?? <SvgIcon class={styles.objectIcon} name={GEOMETRY_ICONS[row.geometry]} size={16} />}
+              </span>
               <span class={styles.objectName} title={row.name}>
                 {row.name}
               </span>

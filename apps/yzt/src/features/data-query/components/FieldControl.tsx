@@ -1,7 +1,7 @@
-import { ElDatePicker, ElInput, ElInputNumber, ElOption, ElSelect, ElTreeSelect } from 'element-plus';
-import { defineComponent, type PropType } from 'vue';
+import { ElCheckbox, ElDatePicker, ElInput, ElInputNumber, ElOption, ElSelect, ElTreeSelect } from 'element-plus';
+import { computed, defineComponent, type PropType, ref } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
-import type { AttributeField } from '../api';
+import type { AttributeField, FieldOption } from '../api';
 import {
   type FieldValue,
   JOIN_LABELS,
@@ -14,6 +14,15 @@ import {
 import styles from './ConditionForm.module.scss';
 
 const TREE_PROPS = { value: 'code', label: 'name', children: 'children' } as const;
+
+// 字典树按名称搜索：命中的节点显示，ElTree 会连带显示它的上级
+const matchesName = (keyword: string, data: Record<string, unknown>) =>
+  keyword === '' || String(data.name).includes(keyword);
+
+// ElTreeSelect 从树上转出的方法里用到的
+interface TreeFilter {
+  readonly filter?: (keyword: string) => void;
+}
 
 const isRange = (value: unknown): value is [string, string] =>
   Array.isArray(value) && value.length === 2 && value.every(item => typeof item === 'string');
@@ -29,6 +38,43 @@ export const FieldControl = defineComponent({
     update: (value: FieldValue) => typeof value === 'object'
   },
   setup(props, { emit }) {
+    const tree = ref<TreeFilter>();
+    const keyword = ref('');
+    // 全部末级项：全选时选它们，同选一组时按组里的末级项查
+    const allLeaves = computed(() =>
+      leafCodes(props.field.options, props.field.options.map((option: FieldOption) => option.code))
+    );
+    const search = (value: string) => {
+      keyword.value = value;
+      tree.value?.filter?.(value.trim());
+    };
+    const emitCodes = (codes: readonly string[]) => emit('update', { control: 'SELECT', values: codes });
+
+    const renderSelectHeader = (values: readonly string[]) => {
+      const total = allLeaves.value.length;
+      const chosen = values.length;
+      return (
+        <div class={styles.dictHead}>
+          <ElInput
+            modelValue={keyword.value}
+            size="small"
+            clearable
+            placeholder="搜索"
+            aria-label={`搜索${props.field.name}`}
+            onUpdate:modelValue={search}
+          />
+          <ElCheckbox
+            modelValue={total > 0 && chosen >= total}
+            indeterminate={chosen > 0 && chosen < total}
+            aria-label={`全选${props.field.name}`}
+            onUpdate:modelValue={(checked: string | number | boolean) => emitCodes(checked === true ? allLeaves.value : [])}
+          >
+            全选
+          </ElCheckbox>
+        </div>
+      );
+    };
+
     const renderInput = (items: readonly TextItem[], join: 'AND' | 'OR') => {
       const label = props.field.name;
       const setItems = (next: readonly TextItem[]) => emit('update', { control: 'INPUT', items: next, join });
@@ -105,14 +151,16 @@ export const FieldControl = defineComponent({
         case 'SELECT':
           return (
             <ElTreeSelect
+              ref={tree}
               class={styles.control}
+              popperClass={styles.dictPopper}
               modelValue={[...value.values]}
               data={field.options as unknown as Record<string, unknown>[]}
               props={TREE_PROPS}
               nodeKey="code"
               multiple
               showCheckbox
-              filterable
+              filterNodeMethod={matchesName}
               clearable
               collapseTags
               collapseTagsTooltip
@@ -122,12 +170,17 @@ export const FieldControl = defineComponent({
               // ElTreeSelect 的类型没有声明这个事件
               {...{
                 'onUpdate:modelValue': (codes: unknown) =>
-                  emit('update', {
-                    control: 'SELECT',
-                    values: Array.isArray(codes) ? leafCodes(field.options, codes.map(String)) : []
-                  })
+                  emitCodes(Array.isArray(codes) ? leafCodes(field.options, codes.map(String)) : []),
+                // 关上时清掉搜索，下次打开是整棵树
+                onVisibleChange: (visible: boolean) => {
+                  if (!visible && keyword.value !== '') {
+                    search('');
+                  }
+                }
               }}
-            />
+            >
+              {{ header: () => renderSelectHeader(value.values) }}
+            </ElTreeSelect>
           );
         case 'INPUT':
           return renderInput(value.items, value.join);

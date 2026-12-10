@@ -140,9 +140,12 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     return state.status === 'ready' ? state.fields : [];
   };
 
-  // 查询的身份：对象（不计先后）、各自的条件和范围；和最后一次条件查询时的不同就是过时
+  // 勾着的对象：画预览、参与查询
+  const checkedEntries = computed(() => layers.entries.value.filter(entry => entry.checked));
+
+  // 查询的身份：勾着的对象（不计先后）、各自的条件和范围；和最后一次条件查询时的不同就是过时
   const signature = computed(() => {
-    const objects = layers.entries.value
+    const objects = checkedEntries.value
       .map(entry => `${entry.key}:${conditionsSql(readyFields(entry.key), entry.conditions)}`)
       .toSorted();
     return JSON.stringify([objects, scope.signature.value]);
@@ -178,9 +181,12 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
   });
 
   function submit(): SubmitResult {
-    const entries = layers.entries.value;
-    if (entries.length === 0) {
+    if (layers.entries.value.length === 0) {
       return { kind: 'invalid', reason: '请先选择资源' };
+    }
+    const entries = checkedEntries.value;
+    if (entries.length === 0) {
+      return { kind: 'invalid', reason: '请勾选要查询的资源' };
     }
     const check = scope.check();
     if (!check.ok) {
@@ -271,7 +277,7 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       layers.clearConditions();
     },
     derivePreview: () => previewGroup(
-      layers.entries.value.map(entry => previewLayerOf(entry.key, entry.code, entry.year)),
+      checkedEntries.value.map(entry => previewLayerOf(entry.key, entry.code, entry.year)),
       tileBase,
       previewStyle
     )

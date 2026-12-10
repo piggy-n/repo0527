@@ -40,16 +40,20 @@ describe('ConditionForm', () => {
     expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
   });
 
-  it('重要字段默认列出、不能移出；加上的字段可以移出', async () => {
-    const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MJ'));
+  it('默认一个条件也没有；重要字段带星，和其他字段一样能移出', async () => {
+    expect(mountForm(EMPTY_CONDITIONS).find('[data-condition-field]').exists()).toBe(false);
+
+    const both = withField(withField(EMPTY_CONDITIONS, 'MJ'), 'MC');
+    const wrapper = mountForm(both);
     expect(wrapper.findAll('[data-condition-field]').map(item => item.attributes('data-condition-field'))).toStrictEqual([
       'MC',
       'MJ'
     ]);
-    expect(wrapper.find('button[aria-label="移除条件：名称"]').exists()).toBe(false);
+    expect(wrapper.get('[data-condition-field="MC"]').find('[aria-label="重要字段"]').exists()).toBe(true);
+    expect(wrapper.get('[data-condition-field="MJ"]').find('[aria-label="重要字段"]').exists()).toBe(false);
 
-    await wrapper.get('button[aria-label="移除条件：面积"]').trigger('click');
-    expect(lastUpdate(wrapper)).toStrictEqual(EMPTY_CONDITIONS);
+    await wrapper.get('button[aria-label="移除条件：名称"]').trigger('click');
+    expect(lastUpdate(wrapper)).toStrictEqual(withField(EMPTY_CONDITIONS, 'MJ'));
   });
 
   it('输入框再加一项；几项之间的或 / 且点一下切换', async () => {
@@ -73,23 +77,27 @@ describe('ConditionForm', () => {
   });
 
   it('没有填值的条件时不显示条件表达式', () => {
-    const wrapper = mountForm(EMPTY_CONDITIONS);
+    const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MC'));
     expect(wrapper.find('[data-condition-field="MC"]').exists()).toBe(true);
     expect(wrapper.find('[data-condition-expression]').exists()).toBe(false);
   });
 
-  it('添加条件：就地展开，列出可加的字段和控件类型，能按名称搜索，点了加上', async () => {
+  it('添加条件：就地展开，重要字段在前、带星，列出控件类型，能按名称搜索，点了加上', async () => {
     const wrapper = mount(ConditionForm, {
       props: { state: { status: 'ready', fields: FIELDS }, conditions: EMPTY_CONDITIONS, scope: '江苏省' },
       attachTo: document.body
     });
     const trigger = wrapper.findAll('button').find(button => button.text() === '+ 添加条件');
     await trigger?.trigger('click');
-    await vi.waitFor(() => expect(panel().querySelectorAll('[role="option"]')).toHaveLength(1));
-    expect(panel().querySelector('[role="option"]')?.textContent).toBe('面积面积');
+    await vi.waitFor(() => expect(panel().querySelectorAll('[role="option"]')).toHaveLength(2));
+    const options = [...panel().querySelectorAll('[role="option"]')];
+    expect(options.map(option => [option.textContent, option.querySelector('[aria-label="重要字段"]') !== null])).toStrictEqual([
+      ['名称文本', true],
+      ['面积面积', false]
+    ]);
 
     const search = required(panel().querySelector('input'), '搜索框');
-    search.value = '名称';
+    search.value = '编号';
     search.dispatchEvent(new Event('input'));
     await vi.waitFor(() => expect(panel().textContent).toContain('没有匹配的字段'));
     search.value = '面';
