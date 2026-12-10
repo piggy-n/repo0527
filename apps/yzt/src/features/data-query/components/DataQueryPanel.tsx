@@ -2,9 +2,8 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, type VNode, watch } from 'vue';
+import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
-import type { Resource } from '@/shared/resource-catalog/catalog';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
 import { ConditionForm } from './ConditionForm';
@@ -35,9 +34,7 @@ export const DataQueryPanel = defineComponent({
   name: 'DataQueryPanel',
   props: {
     query: { type: Object as PropType<DataQuery>, required: true },
-    collapsed: { type: Boolean, default: false },
-    /** 查询对象行首的图例，页面给出现状底图的默认样子（ADR 0187）；不给时画几何类型的图标 */
-    renderSwatch: { type: Function as PropType<(resource: Resource, year: number) => VNode | null>, default: undefined }
+    collapsed: { type: Boolean, default: false }
   },
   emits: {
     submit: () => true,
@@ -73,7 +70,6 @@ export const DataQueryPanel = defineComponent({
           entry,
           name: resource?.name ?? entry.code,
           geometry: resource?.geometry ?? 'fill',
-          swatch: resource && props.renderSwatch ? props.renderSwatch(resource, entry.year) : null,
           conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0
         };
       });

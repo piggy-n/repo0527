@@ -240,9 +240,6 @@ export const ConditionForm = defineComponent({
     // 展开后的内容：查询的整句中文，或发给后端的条件拼成的 SQL（范围另外传，不在 SQL 里）
     const renderExpressionBody = (fields: readonly AttributeField[], clauses: ReturnType<typeof conditionClauses>) => (
       <div class={styles.expressionBody}>
-        <div class={styles.expressionSwitch}>
-          {renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => (expressionView.value = view))}
-        </div>
         {expressionView.value === 'text' ? (
           <ConditionSentence
             head={sentenceHead(props.scope, clauses, props.conditions.match, props.subject)}
@@ -256,10 +253,12 @@ export const ConditionForm = defineComponent({
       </div>
     );
 
-    // 表达式一直有，默认收起：没有条件时是查询全部数据（SQL 没有 WHERE）；几个条件时字段之间的全部 / 任一满足一直看得到
+    // 表达式一直有，默认收起：没有条件时是查询全部数据（SQL 没有 WHERE）；几个条件时字段之间的全部 / 任一满足一直看得到。
+    // 灰底卡片里只放内容：全部 / 任一满足在左、表达式 / SQL 在右，同一行放在卡片上面（用户 2026-12-09）
     const renderExpression = (fields: readonly AttributeField[]) => {
       const clauses = conditionClauses(fields, props.conditions);
       const open = expressionOpen.value;
+      const showMatch = clauses.length > 1;
       return (
         <div class={styles.expression} data-condition-expression>
           <MxTitle>
@@ -272,10 +271,21 @@ export const ConditionForm = defineComponent({
               )
             }}
           </MxTitle>
-          {clauses.length > 1 &&
-            renderSegment('字段之间', MATCHES, props.conditions.match, match =>
-              emit('update', withMatch(props.conditions, match))
-            )}
+          {(showMatch || open) && (
+            <div class={styles.expressionTools}>
+              {showMatch &&
+                renderSegment('字段之间', MATCHES, props.conditions.match, match =>
+                  emit('update', withMatch(props.conditions, match))
+                )}
+              {open && (
+                <div class={styles.expressionSwitch}>
+                  {renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => {
+                    expressionView.value = view;
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {open && renderExpressionBody(fields, clauses)}
         </div>
       );

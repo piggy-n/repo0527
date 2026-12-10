@@ -1,7 +1,7 @@
 import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import type { QueryExport } from '../composables/useQueryExport';
 import type { LayerRun, QueryResults, RunSource } from '../composables/useQueryResults';
@@ -83,6 +83,11 @@ function mountPanel(source: RunSource, focusable = true) {
 }
 
 describe('QueryResultPanel 摘要跳转', () => {
+  // jsdom 没有 scrollIntoView：对象页签把当前的滚到看得见时会调用
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn<() => void>();
+  });
+
   it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码', async () => {
     const { wrapper, focused } = mountPanel('query', true);
     const button = wrapper.get('[data-query-summary] button');

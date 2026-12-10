@@ -145,18 +145,19 @@ export const FieldControl = defineComponent({
       };
       return (
         <div class={[styles.multi, items.length > 1 && styles.group]}>
+          {/* 同一字段的几项只有一个且 / 或，整组一起（不混用，免得要加括号分先后）；只画一个，放在括号中间（用户 2026-12-09） */}
+          {items.length > 1 && (
+            <button
+              key="join"
+              type="button"
+              class={styles.join}
+              aria-label={`${label}的几项之间：${JOIN_LABELS[join]}，点击切换`}
+              onClick={() => emit('update', { control: 'INPUT', items, join: join === 'OR' ? 'AND' : 'OR' })}
+            >
+              {JOIN_LABELS[join]}
+            </button>
+          )}
           {items.map((item, index) => [
-            index > 0 && (
-              <button
-                key={`join-${index}`}
-                type="button"
-                class={styles.join}
-                aria-label={`${label}的几项之间：${JOIN_LABELS[join]}，点击切换`}
-                onClick={() => emit('update', { control: 'INPUT', items, join: join === 'OR' ? 'AND' : 'OR' })}
-              >
-                {JOIN_LABELS[join]}
-              </button>
-            ),
             <div key={`item-${index}`} class={styles.row}>
               <ElInput
                 class={styles.input}

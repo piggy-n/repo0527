@@ -132,12 +132,13 @@
   width: 96px;
 }
 
+// 整组只有一个且 / 或：骑在括号竖线的中间（括号到"再加一项"上面为止）
 .join {
-  position: relative;
+  position: absolute;
   z-index: 1;
-  align-self: flex-start;
+  top: calc((100% - 28px) / 2 - 9px);
+  left: -9px;
   height: 18px;
-  margin: -3px 0 -3px -22px;
   padding: 0 6px;
   border: 1px solid var(--color-primary-border-hover);
   border-radius: 999px;
@@ -349,10 +350,16 @@
   background-color: var(--color-neutral-bg-light);
 }
 
-// 表达式 / SQL 在卡片右上
-.expressionSwitch {
+// 卡片上面一行：全部 / 任一满足在左，表达式 / SQL 在右
+.expressionTools {
   display: flex;
-  justify-content: flex-end;
+  align-self: stretch;
+  align-items: center;
+  gap: 8px;
+}
+
+.expressionSwitch {
+  margin-left: auto;
 }
 
 .sql {

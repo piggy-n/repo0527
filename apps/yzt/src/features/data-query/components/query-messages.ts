@@ -1,6 +1,8 @@
 import { ElMessage } from 'element-plus';
 import type { RemovedResults, SubmitResult } from '../composables/useDataQuery';
+import type { LayerToggle } from '../composables/useQueryLayers';
 import type { DrawOutcome } from '../composables/useQueryResults';
+import { MAX_QUERY_OBJECTS } from '../result-layers';
 
 // 提示的文案沿用旧页面；同样的提示合并显示
 const options = (message: string) => ({ message, grouping: true });
@@ -9,6 +11,13 @@ const options = (message: string) => ({ message, grouping: true });
 export function notifySubmit(result: SubmitResult): void {
   if (result.kind === 'invalid') {
     ElMessage.warning(options(result.reason));
+  }
+}
+
+/** 加入查询对象超过上限，整批没加（ADR 0188） */
+export function notifyLayerToggle(result: LayerToggle): void {
+  if (result === 'full') {
+    ElMessage.warning(options(`最多 ${MAX_QUERY_OBJECTS} 个查询对象，请先移除`));
   }
 }
 

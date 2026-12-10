@@ -1,7 +1,7 @@
 import { ElCheckbox } from 'element-plus';
-import { defineComponent, nextTick, type PropType, ref, type VNode } from 'vue';
+import { defineComponent, nextTick, type PropType, ref } from 'vue';
 import { useSortableList } from '@/shared/composables/useSortableList';
-import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { QueryLayerEntry } from '../query-layers';
 import styles from './DataQueryPanel.module.scss';
@@ -11,17 +11,24 @@ export interface ObjectRow {
   readonly entry: QueryLayerEntry;
   readonly name: string;
   readonly geometry: ResourceGeometry;
-  /** 图例：页面给出的默认样子（统一配色）；给不出时画几何类型的图标 */
-  readonly swatch: VNode | null;
   /** 填了值的条件数 */
   readonly conditions: number;
 }
 
-const GEOMETRY_ICONS: Readonly<Record<ResourceGeometry, IconName>> = {
-  fill: 'geometry-polygon',
-  line: 'geometry-line',
-  circle: 'geometry-point'
+// 图例：对象的颜色画成预览的样子，面是浅填充加边线，线是一段线，点是圆点（ADR 0188）
+const SWATCH_SHAPES: Readonly<Record<ResourceGeometry, string>> = {
+  fill: styles.swatchFill ?? '',
+  line: styles.swatchLine ?? '',
+  circle: styles.swatchPoint ?? ''
 };
+
+const renderSwatch = (geometry: ResourceGeometry, color: string) => (
+  <i
+    class={[styles.swatch, SWATCH_SHAPES[geometry]]}
+    style={{ borderColor: color, backgroundColor: geometry === 'line' ? color : `${color}33` }}
+    data-swatch={color}
+  />
+);
 
 // 上下方向键：上 -1、下 1，其他 0
 const arrowStep = (event: KeyboardEvent) => ({ ArrowUp: -1, ArrowDown: 1 })[event.key] ?? 0;
@@ -108,7 +115,7 @@ export const QueryObjectList = defineComponent({
                 />
               </span>
               <span class={styles.objectSwatch}>
-                {row.swatch ?? <SvgIcon class={styles.objectIcon} name={GEOMETRY_ICONS[row.geometry]} size={16} />}
+                {renderSwatch(row.geometry, row.entry.color)}
               </span>
               <span class={styles.objectName} title={row.name}>
                 {row.name}

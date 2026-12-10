@@ -3,6 +3,7 @@ import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import type { CatalogCategory, Resource, ResourceCatalog, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { QueryLayers } from '../composables/useQueryLayers';
+import { notifyLayerToggle } from './query-messages';
 import styles from './ResourceYearTree.module.scss';
 
 /** 树的节点：分类，或者一个资源 */
@@ -85,7 +86,7 @@ export const ResourceYearTree = defineComponent({
           ? props.catalog.resources.get(key.slice(RESOURCE_PREFIX.length))
           : undefined;
       if (resource) {
-        props.layers.toggleAll(resource);
+        notifyLayerToggle(props.layers.toggleAll(resource));
       }
     };
 
@@ -122,7 +123,7 @@ export const ResourceYearTree = defineComponent({
                   class={[styles.year, on && styles.on]}
                   aria-pressed={on}
                   aria-label={`${resource.name} ${year}`}
-                  onClick={() => layers.toggleYear(resource.code, year)}
+                  onClick={() => notifyLayerToggle(layers.toggleYear(resource.code, year))}
                 >
                   {year}
                 </button>

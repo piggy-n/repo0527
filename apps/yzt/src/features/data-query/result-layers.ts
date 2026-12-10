@@ -4,11 +4,10 @@ import type {
   SourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { Feature, FeatureCollection } from 'geojson';
-import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
-import type { Resource } from '@/shared/resource-catalog/catalog';
+import type { StyleGroup } from '@mx/map-core';
 import type { QueryRequest, ResultFeatures } from './api';
 
-/** 查询对象的预览（全省、不带条件，现状底图的默认符号，ADR 0187）；压在注记下面，同旧页面 */
+/** 查询对象的预览（全省、不带条件，对象颜色的浅色，ADR 0188）；压在注记下面，同旧页面 */
 export const PREVIEW_GROUP = 'query-preview';
 /** 查询结果：全省、行政区是带条件的 MVT，画的范围、shp 是命中的要素 */
 export const RESULT_GROUP = 'query-result';
@@ -36,13 +35,9 @@ export interface QueriedLayer extends MapLayer {
 const POINTS: ExpressionSpecification = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
 const POLYGONS: ExpressionSpecification = ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false];
 
-// 地图样式里的颜色是数据，不走 CSS 令牌；预览沿用旧页面的灰色，结果用现状底图点选的高亮色
-const PREVIEW_COLOR = '#808080';
-const PREVIEW_STROKE = '#C8C8C8';
-
 /**
- * 结果的颜色：每个查询对象加入时按先后分一种，调顺序不变，移出后空出来给下一个；
- * 第一种是现状底图点选的高亮色，其余色相拉开，和预览的默认符号也分得开（用户 2026-12-09）
+ * 查询对象的颜色（ADR 0188）：每个对象加入时按先后分一种，调顺序不变，移出后空出来给下一个；预览画浅的、结果画深的。
+ * 地图样式里的颜色是数据，不走 CSS 令牌；第一种是现状底图点选的高亮色，其余色相拉开
  */
 export const RESULT_COLORS = [
   '#F5222D',
@@ -54,6 +49,9 @@ export const RESULT_COLORS = [
   '#EB2F96',
   '#8B5A2B'
 ] as const;
+
+/** 最多几个查询对象：一个对象一种颜色（ADR 0188） */
+export const MAX_QUERY_OBJECTS = RESULT_COLORS.length;
 
 /** 下一个对象的颜色：没用过的里排第一的；都用过时按个数轮回 */
 export function nextResultColor(used: readonly string[]): string {
@@ -86,8 +84,13 @@ function vectorSource(tileBase: string, layer: MapLayer, xzqdm: string, conditio
   };
 }
 
-function previewLayers(source: string, layer: MapLayer): LayerSpecification[] {
+// 预览的边线：全省看时图斑密，线压成一片，级别低时更淡
+const PREVIEW_LINE_OPACITY: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 8, 0.15, 13, 0.5];
+
+// 预览：对象的颜色画浅的，面是浅填充加细边线，点是半透明的小点（结果是同色的实线、实心点，ADR 0188）
+function previewLayers(source: string, layer: PreviewLayer): LayerSpecification[] {
   const common = { source, 'source-layer': layer.key } as const;
+  const { color } = layer;
   if (layer.shape === 'point') {
     return [
       {
@@ -97,11 +100,11 @@ function previewLayers(source: string, layer: MapLayer): LayerSpecification[] {
         filter: POINTS,
         paint: {
           'circle-radius': 4,
-          'circle-color': PREVIEW_COLOR,
-          'circle-opacity': 0.55,
+          'circle-color': color,
+          'circle-opacity': 0.25,
           'circle-stroke-width': 1,
-          'circle-stroke-color': PREVIEW_STROKE,
-          'circle-stroke-opacity': 0.8
+          'circle-stroke-color': color,
+          'circle-stroke-opacity': 0.7
         }
       }
     ];
@@ -112,63 +115,39 @@ function previewLayers(source: string, layer: MapLayer): LayerSpecification[] {
       type: 'fill',
       ...common,
       filter: POLYGONS,
-      paint: { 'fill-color': PREVIEW_COLOR, 'fill-opacity': 0.25 }
+      paint: { 'fill-color': color, 'fill-opacity': 0.15 }
     },
     {
       id: `${source}-line`,
       type: 'line',
       ...common,
       filter: ['!', POINTS],
-      paint: { 'line-color': PREVIEW_STROKE, 'line-width': 1, 'line-opacity': 0.45 }
+      paint: { 'line-color': color, 'line-width': 1, 'line-opacity': PREVIEW_LINE_OPACITY }
     }
   ];
 }
 
-/** 预览的一个图层：资源和年份用来取现状底图的默认样子；目录里没有的资源为 undefined */
+/** 预览的一个图层：画法和对象的颜色 */
 export interface PreviewLayer extends MapLayer {
-  readonly resource: Resource | undefined;
-  readonly year: number;
+  readonly color: string;
 }
-
-/** 一个图层的预览样子：数据源和从下到上的图层，ID 用给的 id */
-export interface PreviewStyle {
-  readonly source: SourceSpecification;
-  readonly layers: readonly LayerSpecification[];
-  readonly images: StyleImages;
-}
-
-/** 预览的样子由页面给出（现状底图的默认符号，ADR 0187）；为 null 时画灰色 */
-export type PreviewStyleOf = (resource: Resource, year: number, id: string) => PreviewStyle | null;
 
 /**
- * 预览：每个查询对象一个数据源，有默认符号的画默认符号，没有的点层画灰点、其余画灰色的填充和边线。layers 从上到下，
+ * 预览：每个查询对象一个数据源（全省、不带条件），用对象的颜色画浅的。layers 从上到下，
  * 分组里的图层从下往上排（后面的画在上面）；没有图层时为空分组
  */
-export function previewGroup(
-  layers: readonly PreviewLayer[],
-  tileBase: string,
-  styleOf: PreviewStyleOf = () => null
-): StyleGroup {
+export function previewGroup(layers: readonly PreviewLayer[], tileBase: string): StyleGroup {
   if (layers.length === 0) {
     return EMPTY_GROUP;
   }
   const sources: Record<string, SourceSpecification> = {};
   const styleLayers: LayerSpecification[] = [];
-  const images: Record<string, StyleImage> = {};
   for (const layer of layers.toReversed()) {
     const source = `${PREVIEW_GROUP}-${layer.key}`;
-    const styled = layer.resource ? styleOf(layer.resource, layer.year, source) : null;
-    if (styled) {
-      sources[source] = styled.source;
-      styleLayers.push(...styled.layers);
-      // 几个图层用到同一张图片时是同一个对象
-      Object.assign(images, styled.images);
-    } else {
-      sources[source] = vectorSource(tileBase, layer, PROVINCE_CODE, '');
-      styleLayers.push(...previewLayers(source, layer));
-    }
+    sources[source] = vectorSource(tileBase, layer, PROVINCE_CODE, '');
+    styleLayers.push(...previewLayers(source, layer));
   }
-  return Object.keys(images).length > 0 ? { sources, layers: styleLayers, images } : { sources, layers: styleLayers };
+  return { sources, layers: styleLayers };
 }
 
 // 结果的样式：面和线画边线，点画带白边的点，颜色是对象的；当前对象的线粗一些、点大一些；空间类的要素可能是点、线、面，都画
@@ -186,7 +165,7 @@ function resultLayers(
     ...common,
     filter: ['!', POINTS],
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': color, 'line-width': current ? 3 : 2, 'line-opacity': 0.85 }
+    paint: { 'line-color': color, 'line-width': current ? 3 : 2 }
   };
   const point: LayerSpecification = {
     id: `${source}-point`,

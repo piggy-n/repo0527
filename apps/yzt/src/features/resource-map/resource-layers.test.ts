@@ -4,14 +4,12 @@ import type { StyleGroup } from '@mx/map-core';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
-import { required } from '@/shared/testing/required';
 import { OTHER_ITEM } from './classification';
 import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
   batchYearOptions,
-  defaultResourceLayers,
   EMPTY_RESOURCE_LAYERS,
   isDrawn,
   mergeDisplayState,
@@ -379,21 +377,6 @@ describe('当前地图：加入、移出、挪动（ADR 0157）', () => {
     expect(() => withMoved(state, 'bgdc_dltb', 2)).toThrow(RangeError);
     expect(() => withMoved(state, 'bgdc_dltb', -1)).toThrow(RangeError);
     expect(() => withMoved(state, 'bgdc_dltb', 0.5)).toThrow(RangeError);
-  });
-});
-
-describe('defaultResourceLayers', () => {
-  it('别的页面画的默认样子同现状底图的默认样子，只换 ID；同一个资源、年份、ID 第二次直接给上次的', () => {
-    const dltb = required(CATALOG.resources.get('bgdc_dltb'), '地类图斑');
-    const id = 'query-preview-bgdc_dltb_2022';
-    const own = derive(withDisplay(mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG), 'bgdc_dltb', { added: true, checked: true }));
-    const styled = required(defaultResourceLayers(dltb, 2022, id, TILE_BASE), '默认样子');
-
-    expect(styled.source).toStrictEqual(own.sources['resources-bgdc_dltb']);
-    // 图层、数据源的 ID 都以资源的 ID 开头
-    const renamed = JSON.stringify(own.layers).replaceAll('"resources-bgdc_dltb', `"${id}`);
-    expect(JSON.stringify(styled.layers)).toBe(renamed);
-    expect(defaultResourceLayers(dltb, 2022, id, TILE_BASE)).toBe(styled);
   });
 });
 

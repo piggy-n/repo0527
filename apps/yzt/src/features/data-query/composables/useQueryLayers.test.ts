@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { EMPTY_CONDITIONS, withMatch } from '../conditions';
-import { RESULT_COLORS } from '../result-layers';
+import { MAX_QUERY_OBJECTS, RESULT_COLORS } from '../result-layers';
 import { useQueryLayers } from './useQueryLayers';
 
 // 目录里的年份是升序
@@ -24,6 +24,23 @@ describe('useQueryLayers', () => {
 
     layers.clear();
     expect(layers.current.value).toBeNull();
+  });
+
+  it('最多 8 个查询对象：超过时不加、报 full；资源这一行整批超过时一个也不加', () => {
+    const layers = useQueryLayers();
+    expect(MAX_QUERY_OBJECTS).toBe(8);
+    for (let year = 2015; year < 2022; year++) {
+      expect(layers.toggleYear('bgdc_dltb', year)).toBe('done');
+    }
+    expect(layers.toggleAll(PARCEL)).toBe('full');
+    expect(keysOf(layers)).toHaveLength(7);
+
+    expect(layers.toggleYear('csxhjctb_xxa', 2026)).toBe('done');
+    expect(layers.toggleYear('csxhjctb_xxp', 2022)).toBe('full');
+    expect(keysOf(layers)).toHaveLength(8);
+    // 移出不受上限影响
+    expect(layers.toggleYear('csxhjctb_xxa', 2026)).toBe('done');
+    expect(keysOf(layers)).toHaveLength(7);
   });
 
   it('每个对象加入时分一种没用过的颜色，调顺序不变，移出后空出来给下一个', () => {

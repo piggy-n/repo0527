@@ -17,7 +17,6 @@ import {
   type MapLayer,
   previewGroup,
   type PreviewLayer,
-  type PreviewStyleOf,
   queryTileBase,
   RESULT_COLORS
 } from '../result-layers';
@@ -55,8 +54,6 @@ export interface DataQueryOptions {
   >;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
-  /** 预览的样子，页面给出现状底图的默认符号（ADR 0187）；不传时都画灰色 */
-  readonly previewStyle?: PreviewStyleOf;
 }
 
 /** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
@@ -124,7 +121,7 @@ function requestOf(layerCode: string, conditions: string, target: ScopeTarget): 
   return { kind: 'shp', layerCode, fileId: target.file.id, file: target.file.file, conditions };
 }
 
-export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): DataQuery {
+export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const catalogQuery = useResourceCatalogQuery();
   const catalog = computed(() => catalogQuery.data.value ?? null);
   const catalogStatus = computed(() => {
@@ -148,9 +145,11 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
     const minzoom = resource?.minzoom;
     return { key, shape: shapeOf(resource), ...(minzoom === undefined ? {} : { minzoom }) };
   };
-  const previewLayerOf = (key: string, code: string, year: number): PreviewLayer => {
-    const layer = mapLayerOf(key, code);
-    return { ...layer, resource: resourceOf(code), year };
+  // 预览用对象的颜色画浅的（ADR 0188）
+  const previewLayerOf = (entry: QueryLayerEntry): PreviewLayer => {
+    const layer: PreviewLayer = { key: entry.key, shape: shapeOf(resourceOf(entry.code)), color: entry.color };
+    const minzoom = resourceOf(entry.code)?.minzoom;
+    return minzoom === undefined ? layer : { ...layer, minzoom };
   };
   const namesOf = (code: string, year: number) => {
     const name = resourceOf(code)?.name ?? code;
@@ -378,10 +377,6 @@ export function useDataQuery({ map, loader, previewStyle }: DataQueryOptions): D
       results.clear();
       submitted.value = null;
     },
-    derivePreview: () => previewGroup(
-      checkedEntries.value.map(entry => previewLayerOf(entry.key, entry.code, entry.year)),
-      tileBase,
-      previewStyle
-    )
+    derivePreview: () => previewGroup(checkedEntries.value.map(previewLayerOf), tileBase)
   };
 }

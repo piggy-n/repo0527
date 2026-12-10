@@ -1,25 +1,25 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { h } from 'vue';
 import { newEntry } from '../query-layers';
 import { type ObjectRow, QueryObjectList } from './QueryObjectList';
 
 const row = (code: string, year: number, checked: boolean): ObjectRow => ({
   entry: { ...newEntry(code, year), checked },
   name: code === 'bgdc_dltb' ? '地类图斑' : '水域线层',
-  geometry: 'fill',
-  swatch: code === 'bgdc_dltb' ? h('i', { 'data-swatch': code }) : null,
+  geometry: code === 'bgdc_dltb' ? 'fill' : 'line',
   conditions: 0
 });
 
 describe('QueryObjectList', () => {
-  it('每行是勾选框、图例和名称；页面给不出图例的画几何图标；只有当前对象是蓝底', () => {
+  it('每行是勾选框、图例和名称；图例是对象的颜色；只有当前对象是蓝底', () => {
     const wrapper = mount(QueryObjectList, {
       props: { rows: [row('bgdc_dltb', 2022, true), row('csxhjctb_hydl', 2025, false)], current: 'csxhjctb_hydl_2025' }
     });
     const [first, second] = wrapper.findAll('[data-object-row]');
-    expect(first?.find('[data-swatch="bgdc_dltb"]').exists()).toBe(true);
-    expect(second?.find('[data-swatch]').exists()).toBe(false);
+    expect([first, second].map(item => item?.get('[data-swatch]').attributes('data-swatch'))).toStrictEqual([
+      '#F5222D',
+      '#F5222D'
+    ]);
     expect(wrapper.findAll('input[type="checkbox"]').map(input => (input.element as HTMLInputElement).checked)).toStrictEqual([
       true,
       false

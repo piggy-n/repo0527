@@ -10,11 +10,9 @@ interface QueryGeometry {
 interface Backend {
   // 查询瓦片的地址参数，按请求顺序
   tiles: URLSearchParams[];
-  // 预览请求的资源瓦片（现状底图同一套，ADR 0187）的瓦片集，按请求顺序
-  previewTiles: string[];
-  // 查询瓦片、资源瓦片请求带的 token，按请求顺序
+  // 查询瓦片请求带的 token，按请求顺序
   tileTokens: (string | undefined)[];
-  // 查询瓦片、资源瓦片返回的状态码
+  // 查询瓦片返回的状态码
   tileStatus: number;
   // 结果表分页的接口和参数
   pages: { readonly endpoint: string; readonly params: URLSearchParams }[];
@@ -85,7 +83,7 @@ const SCHOOL_CONDITIONS = "NAME LIKE '%琅琊%'";
 // 产物测试只使用本地接口样本，不导入源码；没有列出的接口交给公共夹具
 const test = base.extend<{ backend: Backend }>({
   backend: [async ({ context }, use) => {
-    const backend: Backend = { tiles: [], previewTiles: [], tileTokens: [], tileStatus: 200, pages: [], geometries: [], exports: [] };
+    const backend: Backend = { tiles: [], tileTokens: [], tileStatus: 200, pages: [], geometries: [], exports: [] };
     await context.route('**/backend/resource-map/base/tree', route => route.fulfill({ json: { code: 200, data: TREE } }));
     await context.route('**/backend/resource-management/layer/attribute-dict?*', route => {
       const property = new URL(route.request().url()).searchParams.get('property');
@@ -100,10 +98,6 @@ const test = base.extend<{ backend: Backend }>({
       if (endpoint === '/api/query/mvt' && request.method() === 'GET') {
         // 空瓦片：只确认地址，地图上没有要素
         backend.tiles.push(url.searchParams);
-        backend.tileTokens.push(request.headers().token);
-        await route.fulfill({ status: backend.tileStatus, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
-      } else if (endpoint.startsWith('/api/tiles/') && request.method() === 'GET') {
-        backend.previewTiles.push(endpoint.split('/')[3] ?? '');
         backend.tileTokens.push(request.headers().token);
         await route.fulfill({ status: backend.tileStatus, contentType: 'application/x-protobuf', body: Buffer.alloc(0) });
       } else if (endpoint === '/api/query/attr/page' || endpoint === '/api/query/scope/geojson/page') {
@@ -202,14 +196,16 @@ test('四个专题原来的地址跳到数据查询；顶栏"查询统计"里数
   await expect(page.getByRole('button', { name: '数据查询', exact: true })).toHaveCount(0);
 });
 
-test('全省查询：加入对象先请求预览的资源瓦片；改条件不查，点查询后才查，带条件；改了条件结果过时；导出以"资源名-年份"下载', async ({ page, backend }) => {
+test('全省查询：加入对象先请求全省的预览瓦片；改条件不查，点查询后才查，带条件；改了条件结果过时；导出以"资源名-年份"下载', async ({ page, backend }) => {
   await openQuery(page);
   const panel = page.locator('[data-data-query-panel]');
   await addYear(page, '学校点层', 2022);
   await closePicker(page);
   await expect(panel.locator('[data-object-row="csxhjctb_xxp_2022"]')).toContainText('学校点层');
-  // 预览画现状底图的默认符号，请求同一套资源瓦片
-  await expect.poll(() => backend.previewTiles.includes('csxhjctb_xxp_2022')).toBe(true);
+  // 预览是全省、不带条件的查询瓦片，用对象的颜色画浅的（ADR 0188）
+  await expect.poll(() => backend.tiles.some(params =>
+    params.get('layerCode') === 'csxhjctb_xxp_2022' && params.get('xzqdm') === '320000' && params.get('conditions') === ''
+  )).toBe(true);
 
   // 条件默认空，经添加条件加上（重要字段带星）；填了值不自动查询
   await addCondition(page, '学校名称');

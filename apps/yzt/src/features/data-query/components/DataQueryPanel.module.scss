@@ -313,7 +313,6 @@
     background-color: var(--color-primary);
   }
 
-  .objectIcon,
   .objectName {
     color: var(--color-primary);
   }
@@ -346,11 +345,6 @@
   }
 }
 
-.objectIcon {
-  flex: none;
-  color: var(--color-text-secondary);
-}
-
 // 勾选框：点它只勾选，不换当前对象
 .objectCheck {
   display: inline-flex;
@@ -369,6 +363,31 @@
   align-items: center;
   justify-content: center;
   width: 20px;
+}
+
+// 图例的形状，颜色由行内样式给出
+.swatch {
+  display: block;
+  box-sizing: border-box;
+  border: 1.5px solid;
+}
+
+.swatchFill {
+  width: 16px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.swatchLine {
+  width: 16px;
+  height: 0;
+  border-width: 1px;
+}
+
+.swatchPoint {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
 }
 
 // 没勾的：名称变灰，不画预览、不参与查询
