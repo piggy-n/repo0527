@@ -184,8 +184,51 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.stepAction {
+// 标题栏右边的图标按钮：清空 / 清除、收起 / 展开
+.stepTools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
+}
+
+.stepIcon:global(.el-button) {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+
+  &:hover:not(.is-disabled),
+  &:focus-visible {
+    background-color: var(--color-neutral-bg);
+    color: var(--color-primary);
+  }
+}
+
+// 收起的步骤只有标题一行
+.stepFolded {
+  padding-bottom: 0;
+}
+
+// 属性条件：面板放不下时只有它在自己里面滚（标题、对象页签不动）
+.stepConditions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+
+  > :not(.conditionsScroll) {
+    flex: none;
+  }
+}
+
+.conditionsScroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 // 没有内容的步骤只有标题一行，去掉下边距，标题在这一行里上下居中

@@ -46,22 +46,22 @@ describe('useQueryLayers', () => {
   it('每个对象加入时分一种没用过的颜色，调顺序不变，移出后空出来给下一个', () => {
     const layers = useQueryLayers();
     const colorsOf = () => layers.entries.value.map(entry => [entry.key, entry.color]);
-    const [red, blue, orange] = RESULT_COLORS;
+    const [first, second, third] = RESULT_COLORS;
     layers.toggleYear('bgdc_dltb', 2025);
     layers.toggleYear('csxhjctb_xxa', 2026);
     layers.moveTo('bgdc_dltb_2025', 0);
     expect(colorsOf()).toStrictEqual([
-      ['bgdc_dltb_2025', red],
-      ['csxhjctb_xxa_2026', blue]
+      ['bgdc_dltb_2025', first],
+      ['csxhjctb_xxa_2026', second]
     ]);
 
     layers.remove('bgdc_dltb_2025');
     layers.toggleYear('csxhjctb_xxp', 2022);
     layers.toggleYear('csxhjctb_hydl', 2025);
     expect(colorsOf()).toStrictEqual([
-      ['csxhjctb_hydl_2025', orange],
-      ['csxhjctb_xxp_2022', red],
-      ['csxhjctb_xxa_2026', blue]
+      ['csxhjctb_hydl_2025', third],
+      ['csxhjctb_xxp_2022', first],
+      ['csxhjctb_xxa_2026', second]
     ]);
   });
 

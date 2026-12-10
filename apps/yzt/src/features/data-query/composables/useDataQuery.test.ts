@@ -223,6 +223,31 @@ describe('能不能查询', () => {
     ]);
   });
 
+  it('清空查询对象：画的范围、shp 和正在画的一起清掉，行政区保留', async () => {
+    const { query, activeTool, dragBox } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.choose('rectangle');
+    dragBox([100, 100], [200, 200]);
+    expect(query.scope.scope.value?.kind).toBe('shape');
+    query.clearObjects();
+    expect([query.layers.entries.value, query.scope.scope.value, query.scope.option.value]).toStrictEqual([[], null, 'region']);
+
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.chooseFile(new File(['zip'], 'scope.zip'));
+    query.clearObjects();
+    expect(query.scope.scope.value).toBeNull();
+
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.choose('polygon');
+    query.clearObjects();
+    expect(activeTool.value).toBe('browse');
+
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.setRegion('320100');
+    query.clearObjects();
+    expect(query.scope.region.value).toBe('320100');
+  });
+
   it('看不到范围这一步时结束正在画的框，画好的保留', async () => {
     const { query, activeTool } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);

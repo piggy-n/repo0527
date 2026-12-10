@@ -103,6 +103,8 @@ export interface DataQuery {
   readonly removedResults: Readonly<ShallowRef<RemovedResults | null>>;
   /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
   readonly showResult: (key: string) => void;
+  /** 清空查询对象：画的范围、shp 一起清掉，免得没有对象时地图上还留着范围（用户 2026-12-09）；行政区保留 */
+  readonly clearObjects: () => void;
   /** 关掉结果（结果栏的关闭、底部的清空结果）：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
   readonly closeResults: () => void;
   /** 绑定到 query-preview 分组：全部查询对象 */
@@ -372,6 +374,10 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
         layers.setCurrent(key);
       }
       results.setActive(key);
+    },
+    clearObjects: () => {
+      layers.clear();
+      scope.clearDrawn();
     },
     closeResults: () => {
       results.clear();

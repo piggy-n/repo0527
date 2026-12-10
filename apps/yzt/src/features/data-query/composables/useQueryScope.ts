@@ -52,6 +52,8 @@ export interface QueryScopeOwner {
   readonly setRegion: (code: string | null) => void;
   /** 结束正在画的范围（界面不显示了，如清空了查询对象、换到智能问数），画好的保留 */
   readonly stopDrawing: () => void;
+  /** 清掉地图上画的范围、选的 shp 和正在画的（清空查询对象时），行政区保留 */
+  readonly clearDrawn: () => void;
   /** 范围的身份：同一个范围相同，换了范围不同（判断结果是否过时） */
   readonly signature: ComputedRef<string>;
   readonly summary: ComputedRef<ScopeSummary>;
@@ -166,6 +168,12 @@ export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QuerySco
       region.value = next;
     },
     stopDrawing: () => draw.stop(),
+    clearDrawn: () => {
+      draw.stop();
+      draw.clear();
+      file.value = null;
+      pending.value = null;
+    },
     signature,
     summary,
     check: () => {

@@ -17,8 +17,8 @@ describe('QueryObjectList', () => {
     });
     const [first, second] = wrapper.findAll('[data-object-row]');
     expect([first, second].map(item => item?.get('[data-swatch]').attributes('data-swatch'))).toStrictEqual([
-      '#F5222D',
-      '#F5222D'
+      '#1677FF',
+      '#1677FF'
     ]);
     expect(wrapper.findAll('input[type="checkbox"]').map(input => (input.element as HTMLInputElement).checked)).toStrictEqual([
       true,

@@ -16,10 +16,10 @@ import {
 } from './result-layers';
 
 const BASE = queryTileBase('/backend', 'http://localhost:5173');
-const [RED, BLUE] = RESULT_COLORS;
-const SCHOOL_POINTS: PreviewLayer = { key: 'csxhjctb_xxp_2022', shape: 'point', color: RED };
-const TOWN: PreviewLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon', color: BLUE };
-const VILLAGES: PreviewLayer = { key: 'bgdc_cjdcq_2024', shape: 'polygon', minzoom: 8, color: RED };
+const [FIRST, SECOND] = RESULT_COLORS;
+const SCHOOL_POINTS: PreviewLayer = { key: 'csxhjctb_xxp_2022', shape: 'point', color: FIRST };
+const TOWN: PreviewLayer = { key: 'bgdc_czcdyd_2025', shape: 'polygon', color: SECOND };
+const VILLAGES: PreviewLayer = { key: 'bgdc_cjdcq_2024', shape: 'polygon', minzoom: 8, color: FIRST };
 
 function vectorSource(group: ReturnType<typeof previewGroup>, id: string): VectorSourceSpecification {
   return group.sources[id] as VectorSourceSpecification;
@@ -72,21 +72,21 @@ describe('previewGroup', () => {
   it('用对象的颜色画浅的：面是浅填充加细边线，点是半透明的小点', () => {
     const group = previewGroup([SCHOOL_POINTS, TOWN], BASE);
     expect(group.layers.map(({ id, paint }) => [id, paint])).toStrictEqual([
-      [`${PREVIEW_GROUP}-bgdc_czcdyd_2025-fill`, { 'fill-color': BLUE, 'fill-opacity': 0.15 }],
+      [`${PREVIEW_GROUP}-bgdc_czcdyd_2025-fill`, { 'fill-color': SECOND, 'fill-opacity': 0.08 }],
       [`${PREVIEW_GROUP}-bgdc_czcdyd_2025-line`, {
-          'line-color': BLUE,
+          'line-color': SECOND,
           'line-width': 1,
-          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.15, 13, 0.5]
+          'line-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.1, 13, 0.35]
         }],
       [
         `${PREVIEW_GROUP}-csxhjctb_xxp_2022-point`,
         {
           'circle-radius': 4,
-          'circle-color': RED,
-          'circle-opacity': 0.25,
+          'circle-color': FIRST,
+          'circle-opacity': 0.15,
           'circle-stroke-width': 1,
-          'circle-stroke-color': RED,
-          'circle-stroke-opacity': 0.7
+          'circle-stroke-color': FIRST,
+          'circle-stroke-opacity': 0.5
         }
       ]
     ]);
@@ -125,7 +125,7 @@ describe('resultGroup', () => {
   const points = featureCollection([{ guid: 'a', geom: { type: 'Point', coordinates: [118, 32] } }]);
 
   it('属性类按查询的区划和条件出 MVT；面层画边线', () => {
-    const group = resultGroup([{ ...TOWN, request: attribute, color: RED }], [null], BASE);
+    const group = resultGroup([{ ...TOWN, request: attribute, color: FIRST }], [null], BASE);
     expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-bgdc_czcdyd_2025-line`]);
     const query = tilesQuery(vectorSource(group, `${RESULT_GROUP}-bgdc_czcdyd_2025`));
     expect([query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]).toStrictEqual([
@@ -136,11 +136,11 @@ describe('resultGroup', () => {
   });
 
   it('空间类等命中的要素到了才出图层，点、线、面都画；没有命中时没有图层', () => {
-    expect(resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [null], BASE).layers).toStrictEqual([]);
-    const empty = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [featureCollection([])], BASE);
+    expect(resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: FIRST }], [null], BASE).layers).toStrictEqual([]);
+    const empty = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: FIRST }], [featureCollection([])], BASE);
     expect(empty).toStrictEqual({ sources: {}, layers: [] });
 
-    const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: RED }], [points], BASE);
+    const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: FIRST }], [points], BASE);
     expect(group.sources[`${RESULT_GROUP}-csxhjctb_xxp_2022`]).toStrictEqual({ type: 'geojson', data: points });
     expect(group.layers.map(({ id }) => id)).toStrictEqual([
       `${RESULT_GROUP}-csxhjctb_xxp_2022-line`,
@@ -152,8 +152,8 @@ describe('resultGroup', () => {
   it('几个图层各一个数据源，列表最上面的画在最上面', () => {
     const group = resultGroup(
       [
-        { ...SCHOOL_POINTS, request: geometry, color: RED },
-        { ...TOWN, request: attribute, color: RED }
+        { ...SCHOOL_POINTS, request: geometry, color: FIRST },
+        { ...TOWN, request: attribute, color: FIRST }
       ],
       [points, null],
       BASE
@@ -166,19 +166,19 @@ describe('resultGroup', () => {
   });
 
   it('各用自己的颜色；当前对象画在最上面，线粗一些', () => {
-    const blue = RESULT_COLORS[1];
+    const second = RESULT_COLORS[1];
     const layers = [
-      { ...SCHOOL_POINTS, request: geometry, color: RED },
-      { ...TOWN, request: attribute, color: blue }
+      { ...SCHOOL_POINTS, request: geometry, color: FIRST },
+      { ...TOWN, request: attribute, color: second }
     ];
     const group = resultGroup(layers, [points, null], BASE, 'bgdc_czcdyd_2025');
     expect(group.layers.map(layer => [layer.id, layer.paint])).toStrictEqual([
-      [`${RESULT_GROUP}-csxhjctb_xxp_2022-line`, { 'line-color': RED, 'line-width': 2 }],
+      [`${RESULT_GROUP}-csxhjctb_xxp_2022-line`, { 'line-color': FIRST, 'line-width': 2 }],
       [
         `${RESULT_GROUP}-csxhjctb_xxp_2022-point`,
-        { 'circle-radius': 5, 'circle-color': RED, 'circle-stroke-width': 2, 'circle-stroke-color': '#FFFFFF' }
+        { 'circle-radius': 5, 'circle-color': FIRST, 'circle-stroke-width': 2, 'circle-stroke-color': '#FFFFFF' }
       ],
-      [`${RESULT_GROUP}-bgdc_czcdyd_2025-line`, { 'line-color': blue, 'line-width': 3 }]
+      [`${RESULT_GROUP}-bgdc_czcdyd_2025-line`, { 'line-color': second, 'line-width': 3 }]
     ]);
   });
 

@@ -1,8 +1,8 @@
-import { Refresh, Search } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Delete, Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
-import { ElButton, ElInput } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { ElButton, ElInput, ElTooltip } from 'element-plus';
+import { type Component, computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
@@ -18,12 +18,19 @@ const MODES: readonly { readonly id: QueryMode; readonly label: string }[] = [
   { id: 'ai', label: '智能问数' }
 ];
 
-const renderStepHead = (no: number, title: string, extra: unknown[] = []) => (
-  <header class={styles.stepHead}>
-    <span class={styles.stepNo}>{no}</span>
-    <span class={styles.stepTitle}>{title}</span>
-    {extra}
-  </header>
+type StepId = 'objects' | 'scope' | 'conditions';
+
+const STEPS: Readonly<Record<StepId, { readonly no: number; readonly title: string }>> = {
+  objects: { no: 1, title: '查询对象' },
+  scope: { no: 2, title: '查询范围' },
+  conditions: { no: 3, title: '属性条件' }
+};
+
+// 步骤标题栏右边的图标按钮，悬停看说明（用户 2026-12-09）
+const renderStepIcon = (key: string, icon: Component, label: string, onClick: () => void, disabled = false) => (
+  <ElTooltip key={key} content={label} placement="top">
+    <ElButton class={styles.stepIcon} link icon={icon} aria-label={label} disabled={disabled} onClick={onClick} />
+  </ElTooltip>
 );
 
 /**
@@ -75,6 +82,44 @@ export const DataQueryPanel = defineComponent({
       });
     });
 
+    // 三个步骤都能收起（用户 2026-12-09），只记在面板里
+    const folded = ref<ReadonlySet<StepId>>(new Set());
+    const isOpen = (id: StepId) => !folded.value.has(id);
+    const toggleStep = (id: StepId) => {
+      const next = new Set(folded.value);
+      if (!next.delete(id)) {
+        next.add(id);
+      }
+      folded.value = next;
+    };
+    // 标题栏：序号、名称、标签，右边是操作图标和收起 / 展开；没有内容的步骤不能收起
+    const renderStepHead = (id: StepId, extra: unknown[] = [], actions: unknown[] = [], foldable = true) => {
+      const { no, title } = STEPS[id];
+      const open = isOpen(id);
+      return (
+        <header class={styles.stepHead}>
+          <span class={styles.stepNo}>{no}</span>
+          <span class={styles.stepTitle}>{title}</span>
+          {extra}
+          <span class={styles.stepTools}>
+            {actions}
+            {foldable && (
+              <ElTooltip key="fold" content={open ? `收起${title}` : `展开${title}`} placement="top">
+                <ElButton
+                  class={styles.stepIcon}
+                  link
+                  icon={open ? ArrowUp : ArrowDown}
+                  aria-label={open ? `收起${title}` : `展开${title}`}
+                  aria-expanded={open}
+                  onClick={() => toggleStep(id)}
+                />
+              </ElTooltip>
+            )}
+          </span>
+        </header>
+      );
+    };
+
     const currentEntry = computed(() => {
       const key = props.query.layers.current.value;
       return props.query.layers.entries.value.find(entry => entry.key === key) ?? null;
@@ -83,16 +128,16 @@ export const DataQueryPanel = defineComponent({
     const renderObjects = () => {
       const { layers } = props.query;
       const count = layers.entries.value.length;
+      const open = isOpen('objects');
       return (
-        <section class={styles.step} data-query-step="objects">
-          {renderStepHead(1, '查询对象', [
-            count > 0 && (
-              <ElButton class={styles.stepAction} link type="primary" onClick={layers.clear}>
-                清空
-              </ElButton>
-            )
-          ])}
-          {count === 0 ? (
+        <section class={[styles.step, !open && styles.stepFolded]} data-query-step="objects">
+          {renderStepHead(
+            'objects',
+            [],
+            // 清空对象时画的范围、shp 一起清掉（用户 2026-12-09）
+            [count > 0 && renderStepIcon('clear', Delete, '清空查询对象', props.query.clearObjects)]
+          )}
+          {!open ? null : count === 0 ? (
             <button type="button" class={styles.pickEmpty} onClick={() => (pickerOpen.value = true)}>
               + 选择资源
             </button>
@@ -129,34 +174,36 @@ export const DataQueryPanel = defineComponent({
       const state = entry ? query.fieldsOf(entry.key) : null;
       // 有字段才有"清除"；没填、没加条件时不能点
       const fields = state?.status === 'ready' ? state.fields : [];
+      const open = isOpen('conditions');
       const dirty =
         entry !== null &&
         (entry.conditions.added.length > 0 ||
           entry.conditions.match === 'OR' ||
           activeFields(fields, entry.conditions).length > 0);
       return (
-        <section class={[styles.step, !entry && styles.stepDisabled]} data-query-step="conditions">
-          {renderStepHead(3, '属性条件', [
-            // 没勾的对象不画预览、查询时跳过，条件留着（用户 2026-12-09）
-            entry && !entry.checked && (
-              <span class={styles.offTag} data-object-off>
-                未勾选
-              </span>
-            ),
-            entry && fields.length > 0 && (
-              <ElButton
-                class={styles.stepAction}
-                link
-                type="primary"
-                disabled={!dirty}
-                onClick={() => query.layers.setConditions(entry.key, EMPTY_CONDITIONS)}
-              >
-                清除
-              </ElButton>
-            )
-          ])}
+        <section
+          class={[styles.step, !entry && styles.stepDisabled, entry && open && styles.stepConditions, !open && styles.stepFolded]}
+          data-query-step="conditions"
+        >
+          {renderStepHead(
+            'conditions',
+            [
+              // 没勾的对象不画预览、查询时跳过，条件留着（用户 2026-12-09）
+              entry && !entry.checked && (
+                <span class={styles.offTag} data-object-off>
+                  未勾选
+                </span>
+              )
+            ],
+            [
+              entry &&
+                fields.length > 0 &&
+                renderStepIcon('clear', Delete, '清除属性条件', () => query.layers.setConditions(entry.key, EMPTY_CONDITIONS), !dirty)
+            ],
+            entry !== null
+          )}
           {/* 几个对象时在这里换当前对象，① 里的蓝底、结果栏的页签跟着换（用户 2026-12-09） */}
-          {entry && many && (
+          {entry && open && many && (
             <ObjectTabs
               class={styles.objectTabs}
               label="属性条件的对象"
@@ -170,18 +217,21 @@ export const DataQueryPanel = defineComponent({
               onSelect={(key: string) => query.layers.setCurrent(key)}
             />
           )}
-          {entry && (
-            <ConditionForm
-              key={entry.key}
-              state={state ?? { status: 'loading' }}
-              conditions={entry.conditions}
-              scope={query.scope.summary.value.text}
-              subject={{ name: query.resourceOf(entry.code)?.name ?? entry.code, year: entry.year }}
-              table={entry.key}
-              focus={query.focus.value}
-              onUpdate={conditions => query.layers.setConditions(entry.key, conditions)}
-              onRetry={() => query.retryFields(entry.key)}
-            />
+          {/* 面板里只有属性条件在自己里面滚，其余照常列出（用户 2026-12-09） */}
+          {entry && open && (
+            <div class={styles.conditionsScroll} data-conditions-scroll>
+              <ConditionForm
+                key={entry.key}
+                state={state ?? { status: 'loading' }}
+                conditions={entry.conditions}
+                scope={query.scope.summary.value.text}
+                subject={{ name: query.resourceOf(entry.code)?.name ?? entry.code, year: entry.year }}
+                table={entry.key}
+                focus={query.focus.value}
+                onUpdate={conditions => query.layers.setConditions(entry.key, conditions)}
+                onRetry={() => query.retryFields(entry.key)}
+              />
+            </div>
           )}
         </section>
       );
@@ -192,9 +242,12 @@ export const DataQueryPanel = defineComponent({
       return [
         <div key="body" class={styles.body}>
           {renderObjects()}
-          <section class={[styles.step, !hasObjects && styles.stepDisabled]} data-query-step="scope">
-            {renderStepHead(2, '查询范围')}
-            {hasObjects && <ScopeStep scope={props.query.scope} />}
+          <section
+            class={[styles.step, !hasObjects && styles.stepDisabled, !isOpen('scope') && styles.stepFolded]}
+            data-query-step="scope"
+          >
+            {renderStepHead('scope', [], [], hasObjects)}
+            {hasObjects && isOpen('scope') && <ScopeStep scope={props.query.scope} />}
           </section>
           {renderConditions()}
         </div>,

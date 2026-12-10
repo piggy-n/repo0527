@@ -37,13 +37,13 @@ const POLYGONS: ExpressionSpecification = ['match', ['geometry-type'], ['Polygon
 
 /**
  * 查询对象的颜色（ADR 0188）：每个对象加入时按先后分一种，调顺序不变，移出后空出来给下一个；预览画浅的、结果画深的。
- * 地图样式里的颜色是数据，不走 CSS 令牌；第一种是现状底图点选的高亮色，其余色相拉开
+ * 地图样式里的颜色是数据，不走 CSS 令牌；第一种是冷色（蓝，用户 2026-12-09），相邻的色相拉开
  */
 export const RESULT_COLORS = [
-  '#F5222D',
   '#1677FF',
   '#FA8C16',
   '#13A8A8',
+  '#F5222D',
   '#722ED1',
   '#52C41A',
   '#EB2F96',
@@ -85,9 +85,9 @@ function vectorSource(tileBase: string, layer: MapLayer, xzqdm: string, conditio
 }
 
 // 预览的边线：全省看时图斑密，线压成一片，级别低时更淡
-const PREVIEW_LINE_OPACITY: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 8, 0.15, 13, 0.5];
+const PREVIEW_LINE_OPACITY: ExpressionSpecification = ['interpolate', ['linear'], ['zoom'], 8, 0.1, 13, 0.35];
 
-// 预览：对象的颜色画浅的，面是浅填充加细边线，点是半透明的小点（结果是同色的实线、实心点，ADR 0188）
+// 预览：对象的颜色画淡的，面是很浅的填充加细边线，点是半透明的小点，突出同色的结果（用户 2026-12-09 要更淡）（结果是同色的实线、实心点，ADR 0188）
 function previewLayers(source: string, layer: PreviewLayer): LayerSpecification[] {
   const common = { source, 'source-layer': layer.key } as const;
   const { color } = layer;
@@ -101,10 +101,10 @@ function previewLayers(source: string, layer: PreviewLayer): LayerSpecification[
         paint: {
           'circle-radius': 4,
           'circle-color': color,
-          'circle-opacity': 0.25,
+          'circle-opacity': 0.15,
           'circle-stroke-width': 1,
           'circle-stroke-color': color,
-          'circle-stroke-opacity': 0.7
+          'circle-stroke-opacity': 0.5
         }
       }
     ];
@@ -115,7 +115,7 @@ function previewLayers(source: string, layer: PreviewLayer): LayerSpecification[
       type: 'fill',
       ...common,
       filter: POLYGONS,
-      paint: { 'fill-color': color, 'fill-opacity': 0.15 }
+      paint: { 'fill-color': color, 'fill-opacity': 0.08 }
     },
     {
       id: `${source}-line`,
