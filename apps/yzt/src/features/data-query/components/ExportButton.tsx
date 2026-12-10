@@ -20,7 +20,11 @@ const FORMATS: readonly { readonly id: ExportFormat; readonly label: string }[] 
 export const ExportButton = defineComponent({
   name: 'ExportButton',
   props: {
-    exporter: { type: Object as PropType<QueryExport>, required: true }
+    exporter: { type: Object as PropType<QueryExport>, required: true },
+    /** 当前导出的对象名称（资源名 年份） */
+    target: { type: String, default: undefined },
+    /** 条件已改动尚未重新查询 */
+    stale: { type: Boolean, default: false }
   },
   setup(props) {
     const open = ref(false);
@@ -53,6 +57,7 @@ export const ExportButton = defineComponent({
           header: () => <MxTitle level="panel">导出</MxTitle>,
           default: () => (
             <div class={styles.body} data-export-dialog>
+              {props.target && <p class={styles.target}>{props.target}</p>}
               <ElCheckboxGroup
                 class={styles.formats}
                 modelValue={pending.value}
@@ -68,6 +73,7 @@ export const ExportButton = defineComponent({
                 ))}
               </ElCheckboxGroup>
               <p class={styles.hint}>选多种格式时打包为一个 zip</p>
+              {props.stale && <p class={styles.staleHint}>条件已改动尚未重新查询，本次导出上次查询结果</p>}
             </div>
           ),
           footer: () => (
@@ -96,12 +102,12 @@ export const ExportButton = defineComponent({
       );
       // 禁用的按钮不触发提示，外面包一层接收悬停
       return (
-        <span class={styles.trigger}>
+        <>
           <ElTooltip {...MAP_TOOLTIP_PROPS} content={blocked ?? '导出'} placement="top">
             <span class={styles.trigger}>{button}</span>
           </ElTooltip>
           {renderDialog()}
-        </span>
+        </>
       );
     };
   }

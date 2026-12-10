@@ -55,13 +55,30 @@ export const ObjectTabs = defineComponent({
       if (key === null || expanded.value) {
         return;
       }
-      const tab = element.value?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
-      tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const list = element.value;
+      const tab = list?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
+      if (!list || !tab) {
+        return;
+      }
+      // 只调自身横向滚动，避免 scrollIntoView 连带滚偏外层面板
+      const listRect = list.getBoundingClientRect();
+      const tabRect = tab.getBoundingClientRect();
+      if (tabRect.left < listRect.left) {
+        list.scrollLeft += tabRect.left - listRect.left;
+      } else if (tabRect.right > listRect.right) {
+        list.scrollLeft += tabRect.right - listRect.right;
+      }
     };
     watch(() => props.current, reveal, { immediate: true });
     watch(
-      () => props.tabs.length,
-      () => void reveal(props.current)
+      () => props.tabs.map(tab => `${tab.key}:${tab.label}`).join('\0'),
+      () => {
+        if (props.tabs.length <= 1) {
+          expanded.value = false;
+          overflow.value = false;
+        }
+        void reveal(props.current);
+      }
     );
 
     // 竖着滚的滚轮换成横着滚

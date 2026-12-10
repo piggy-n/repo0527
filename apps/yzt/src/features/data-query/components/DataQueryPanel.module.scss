@@ -183,12 +183,27 @@
   font-weight: var(--font-weight-semibold);
 }
 
+// 步骤折叠时在标题旁显示的简短摘要
+.stepSummary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 // 标题栏右边的图标按钮：清空 / 清除、收起 / 展开
 .stepTools {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 4px;
   margin-left: auto;
+}
+
+.stepIconWrap {
+  display: inline-flex;
 }
 
 .stepIcon:global(.el-button) {
@@ -220,7 +235,8 @@
   padding-bottom: 0;
 }
 
-// 属性条件：面板放不下时只有它在自己里面滚（标题、对象页签不动）
+// 属性条件：空间足够时只在 .conditionsScroll 内部滚动（标题、对象页签不动）；
+// .conditionsScroll 保留最小高度，对象多或矮屏时溢出到外层 .body 整体滚动，避免被压成 0px
 .stepConditions {
   display: flex;
   flex: 0 1 auto;
@@ -234,7 +250,7 @@
 
 .conditionsScroll {
   flex: 0 1 auto;
-  min-height: 0;
+  min-height: 140px;
   overflow-y: auto;
 }
 
@@ -308,7 +324,7 @@
 }
 
 .objects {
-  // 最多 8 个对象（ADR 0188），全部列出、不在列表里滚动，面板整体滚（用户 2026-12-09）
+  // 最多 8 个对象（ADR 0188），全部列出、不在列表里单独滚动（用户 2026-12-09）
   margin: 0;
   padding: 0 var(--space-sm);
   list-style: none;
@@ -418,7 +434,7 @@
 .swatchFill {
   width: 16px;
   height: 12px;
-  border-radius: 2px;
+  border-radius: var(--radius-xs);
 }
 
 .swatchLine {
@@ -433,9 +449,15 @@
   border-radius: 50%;
 }
 
-// 没勾的：名称变灰，不画预览、不参与查询
-.objectOff .objectName {
-  color: var(--color-text-secondary);
+// 没勾的：名称变灰、图例淡显（同 ③ 页签的颜色点），不画预览、不参与查询
+.objectOff {
+  .objectName {
+    color: var(--color-text-secondary);
+  }
+
+  .objectSwatch {
+    opacity: 0.4;
+  }
 }
 
 // ③ 换对象的页签：在标题和条件之间
@@ -587,6 +609,23 @@
 .scopeDrawing {
   background-color: var(--color-warning-bg);
   color: var(--color-warning-text);
+}
+
+// ② 范围状态条里的重选 / 重绘文字按钮
+.scopeAction {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-alpha-12);
+  }
 }
 
 .scopeClear {

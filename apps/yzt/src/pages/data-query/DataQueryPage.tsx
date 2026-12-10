@@ -63,16 +63,13 @@ export const DataQueryPage = defineComponent({
       rightOpen: () => basemapOpen.value || boundariesOpen.value || hasResult()
     });
 
-    // 每次查询都展开结果（同旧页面），窄屏时显示结果
-    watch(
-      () => results.runs.value,
-      runs => {
-        if (runs.length > 0) {
-          resultView.value = 'expanded';
-          sides.activate('right');
-        }
+    // 每次新提交查询都展开结果（同旧页面），窄屏时显示结果；重排或移除单个对象不强行改变当前收起/最大化状态
+    watch(results.revision, () => {
+      if (results.runs.value.length > 0) {
+        resultView.value = 'expanded';
+        sides.activate('right');
       }
-    );
+    });
     // 空间类的查询画完了报画了几个；同一个查询再提交也提示（每次是新的对象）
     watch(
       () => results.drawn.value,

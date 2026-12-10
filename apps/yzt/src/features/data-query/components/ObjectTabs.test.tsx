@@ -1,0 +1,48 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { type ObjectTab, ObjectTabs } from './ObjectTabs';
+
+const makeTab = (index: number, label = `地类图斑 ${2020 + index}`): ObjectTab => ({
+  key: `layer_${index}`,
+  label,
+  color: '#1677FF'
+});
+
+describe('ObjectTabs', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn<() => void>();
+  });
+
+  it('展开后页签减至 1 个时自动收起，不残留无意义的收起按钮；标签文本变化会重新测量溢出', async () => {
+    const wrapper = mount(ObjectTabs, {
+      props: { tabs: [makeTab(1), makeTab(2), makeTab(3)], current: 'layer_1', label: '测试页签' }
+    });
+    const list = wrapper.get('[role="tablist"]').element;
+    let simulatedScrollWidth = 400;
+    Object.defineProperty(list, 'clientWidth', { configurable: true, get: () => 200 });
+    Object.defineProperty(list, 'scrollWidth', { configurable: true, get: () => simulatedScrollWidth });
+
+    // 先触发重测让溢出控制栏出现，再点击展开全部
+    await wrapper.setProps({ tabs: [makeTab(1), makeTab(2), makeTab(3), makeTab(4)] });
+    await flushPromises();
+    const expandButton = wrapper.get('button[aria-label="展开全部"]');
+    await expandButton.trigger('click');
+    expect(wrapper.find('button[aria-label="收起"]').exists()).toBe(true);
+
+    // 页签减至 1 个时自动退出展开状态，不再残留“收起”箭头
+    simulatedScrollWidth = 100;
+    await wrapper.setProps({ tabs: [makeTab(1)] });
+    await flushPromises();
+    expect(wrapper.find('button[aria-label="收起"]').exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="展开全部"]').exists()).toBe(false);
+
+    // 个数不变但标签文本变长溢出时重新测量并出现展开按钮
+    await wrapper.setProps({ tabs: [makeTab(1, '短'), makeTab(2, '短')] });
+    await flushPromises();
+    expect(wrapper.find('button[aria-label="展开全部"]').exists()).toBe(false);
+    simulatedScrollWidth = 360;
+    await wrapper.setProps({ tabs: [makeTab(1, '很长的中文资源名称 2022'), makeTab(2, '另一个很长的资源名称 2023')] });
+    await flushPromises();
+    expect(wrapper.find('button[aria-label="展开全部"]').exists()).toBe(true);
+  });
+});

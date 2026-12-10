@@ -160,7 +160,7 @@ async function addCondition(page: Page, name: string) {
   await expect(panel.locator('[data-condition-add]')).toHaveCount(0);
 }
 
-// 面板底栏的查询：过时的时候按钮里多一个圆点
+// 面板底栏的查询按钮
 const submitButton = (page: Page) =>
   page.locator('[data-data-query-panel] footer').getByRole('button', { name: '查询' });
 

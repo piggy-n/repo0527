@@ -188,24 +188,24 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const stale = computed(() => submitted.value !== null && !sameSignature(submitted.value, signature.value));
 
   // 移出了查过的对象：它的结果从结果区和地图上去掉，过时也不再算它；一次移出几个合并成一次（用户 2026-12-09）。
-  // 条件查询的结果都来自列表里的对象，列表里没有了就是移出了；不比新旧两次的列表，同一轮里加了又移的也算对
+  // 拖动调顺序时同步重排条件查询的结果页签和地图结果层，并在移除当前对象时直接切到新的 current，避免多发一次分页请求
   const removedResults = shallowRef<RemovedResults | null>(null);
   watch(
     () => layers.entries.value.map(entry => entry.key),
     keys => {
       const kept = new Set(keys);
       const dropped = results.runs.value.filter(run => run.source === 'query' && !kept.has(run.key));
-      if (dropped.length === 0) {
-        return;
+      if (dropped.length > 0) {
+        const droppedKeys = new Set(dropped.map(run => run.key));
+        results.drop(droppedKeys, layers.current.value);
+        const last = submitted.value;
+        if (last) {
+          const objects = new Map([...last.objects].filter(([key]) => !droppedKeys.has(key)));
+          submitted.value = objects.size === 0 ? null : { ...last, objects };
+        }
+        removedResults.value = { labels: dropped.map(run => run.label) };
       }
-      const droppedKeys = new Set(dropped.map(run => run.key));
-      results.drop(droppedKeys);
-      const last = submitted.value;
-      if (last) {
-        const objects = new Map([...last.objects].filter(([key]) => !droppedKeys.has(key)));
-        submitted.value = objects.size === 0 ? null : { ...last, objects };
-      }
-      removedResults.value = { labels: dropped.map(run => run.label) };
+      results.reorder(keys);
     }
   );
 
@@ -263,12 +263,16 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       }
     }
     natural.cancel();
-    // 顺序同列表（地图上的上下），结果区直接看当前对象
+    // 顺序同列表（地图上的上下），结果区直接看当前对象；若当前对象未勾选，左侧焦点同步切到本次查询的第一个对象
     results.submit(
       entries.map(entry => runOf(entry, check.target)),
       check.target,
       layers.current.value
     );
+    const activeRun = results.active.value;
+    if (activeRun && activeRun.key !== layers.current.value) {
+      layers.setCurrent(activeRun.key);
+    }
     submitted.value = signature.value;
     return { kind: 'submitted' };
   }
@@ -383,6 +387,8 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       results.clear();
       submitted.value = null;
     },
-    derivePreview: () => previewGroup(checkedEntries.value.map(previewLayerOf), tileBase)
+    // 切到智能问数时隐藏条件查询的预览层，避免跨模式图层叠放撞色
+    derivePreview: () =>
+      mode.value === 'ai' ? previewGroup([], tileBase) : previewGroup(checkedEntries.value.map(previewLayerOf), tileBase)
   };
 }

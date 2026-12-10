@@ -111,4 +111,11 @@ describe('ResourceYearTree', () => {
     const shown = wrapper.findAll('.el-tree-node__content').filter(node => node.isVisible());
     expect(shown.map(node => node.text())).toStrictEqual(['基础库', '水资源', '坑塘2025']);
   });
+
+  it('首次挂载即带有搜索词时立即执行过滤（目录重开或异步加载后挂载不漏滤）', async () => {
+    const { wrapper } = mountTree('坑塘');
+    await flushPromises();
+    expect(resourceRow(wrapper, 'szy_kt').isVisible()).toBe(true);
+    expect(resourceRow(wrapper, 'csxhjctb_hydl').isVisible()).toBe(false);
+  });
 });

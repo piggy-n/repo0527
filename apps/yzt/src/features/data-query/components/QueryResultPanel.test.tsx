@@ -1,7 +1,7 @@
 import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import type { QueryExport } from '../composables/useQueryExport';
 import type { LayerRun, QueryResults, RunSource } from '../composables/useQueryResults';
@@ -36,7 +36,7 @@ function makeRun(source: RunSource): LayerRun {
   };
 }
 
-function mountPanel(source: RunSource, focusable = true) {
+function mountPanel(source: RunSource, focusable = true, stale = false) {
   const run = makeRun(source);
   const focused: [string, string][] = [];
   const result: QueryResults = {
@@ -51,9 +51,11 @@ function mountPanel(source: RunSource, focusable = true) {
     spatialLoading: computed(() => false),
     isError: ref(false),
     drawn: shallowRef(null),
+    revision: ref(1),
     submit: () => undefined,
     clear: () => undefined,
     drop: () => undefined,
+    reorder: () => undefined,
     setActive: () => undefined,
     setPage: () => undefined,
     refresh: async () => undefined,
@@ -73,19 +75,24 @@ function mountPanel(source: RunSource, focusable = true) {
           result={result}
           exporter={exporter}
           view="expanded"
+          stale={stale}
           focusable={focusable}
           onFocus={(key: string, field: string) => focused.push([key, field])}
         />
       );
     }
   });
-  return { wrapper: mount(Host), focused };
+  return { wrapper: mount(Host, { attachTo: document.body }), focused };
 }
 
-describe('QueryResultPanel 摘要跳转', () => {
+describe('QueryResultPanel 摘要跳转与导出弹框', () => {
   // jsdom 没有 scrollIntoView：对象页签把当前的滚到看得见时会调用
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn<() => void>();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
   });
 
   it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码', async () => {
@@ -103,5 +110,14 @@ describe('QueryResultPanel 摘要跳转', () => {
 
     const removed = mountPanel('query', false);
     expect(removed.wrapper.find('[data-query-summary] button').exists()).toBe(false);
+  });
+
+  it('导出弹框标明当前对象名称，结果过时时给出说明', async () => {
+    const { wrapper } = mountPanel('query', true, true);
+    await wrapper.get('button[aria-label="导出"]').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[data-export-dialog]')).not.toBeNull());
+    const text = document.querySelector('[data-export-dialog]')?.textContent ?? '';
+    expect(text).toContain('地类图斑 2022');
+    expect(text).toContain('本次导出上次查询结果');
   });
 });

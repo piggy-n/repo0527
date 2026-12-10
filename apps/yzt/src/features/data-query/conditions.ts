@@ -207,18 +207,6 @@ function findOption(options: readonly FieldOption[], code: string): FieldOption 
 
 const optionName = (field: AttributeField, code: string) => findOption(field.options, code)?.name ?? code;
 
-const leaves = (option: FieldOption): string[] =>
-  option.children.length === 0 ? [option.code] : option.children.flatMap(leaves);
-
-/** 选中的字典项落到条件上：选了一组时换成组里的末级项（组的代码只是分类，如地类的"湿地"） */
-export function leafCodes(options: readonly FieldOption[], codes: readonly string[]): string[] {
-  const result = codes.flatMap(code => {
-    const option = findOption(options, code);
-    return option ? leaves(option) : [code];
-  });
-  return [...new Set(result)];
-}
-
 /**
  * 中文语句里的一段：逻辑词和运算符（查询、且、或、包含……）蓝色，辅助词（范围内、数据）浅灰，字段名加粗、取值深色；
  * 字段名带代码，点了回到表单

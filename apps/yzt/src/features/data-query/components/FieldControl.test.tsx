@@ -97,4 +97,51 @@ describe('FieldControl 的字典选择', () => {
     await flushPromises();
     expect(wrapper.emitted('update')?.at(-1)).toStrictEqual([{ control: 'SELECT', values: ['其他', 'A1', 'B1'] }]);
   });
+
+  it('多个不同分组下共享相同 code 的末级项，点击任意一个取消勾选时可正常取消而不弹回', async () => {
+    const sharedLeaves: AttributeField = {
+      code: 'LX',
+      name: '类型',
+      control: 'SELECT',
+      important: false,
+      options: [
+        {
+          code: 'G1',
+          name: '第一类',
+          children: [
+            { code: '其他', name: '其他', children: [] },
+            { code: 'A1', name: '甲类', children: [] }
+          ]
+        },
+        {
+          code: 'G2',
+          name: '第二类',
+          children: [{ code: '其他', name: '其他', children: [] }]
+        }
+      ]
+    };
+    const wrapper = mount(FieldControl, {
+      props: { field: sharedLeaves, value: { control: 'SELECT', values: ['其他', 'A1'] } },
+      attachTo: document.body
+    });
+    // 打开下拉并点击第一个分组下的“其他”复选框取消勾选，应将共享的“其他”从 values 中移除而保留 A1
+    await wrapper.get('.el-select__wrapper').trigger('click');
+    await vi.waitFor(() => expect(document.querySelectorAll('.el-tree-node').length).toBeGreaterThan(0));
+    const closeButtons = wrapper.findAll('.el-tag__close');
+    expect(closeButtons.length).toBeGreaterThanOrEqual(2);
+    await required(closeButtons[0], '第一个标签关闭按钮').trigger('click');
+    await flushPromises();
+    expect(wrapper.emitted('update')?.at(-1)).toStrictEqual([{ control: 'SELECT', values: ['A1'] }]);
+
+    // 同步通过树复选框取消其中一个共享 code 节点，也应一次性取消该 code 而不弹回
+    await wrapper.setProps({ value: { control: 'SELECT', values: ['其他', 'A1'] } });
+    await flushPromises();
+    const otherChecks = [...document.querySelectorAll<HTMLElement>('.el-tree-node__content')]
+      .filter(row => row.textContent.trim() === '其他')
+      .map(row => required(row.querySelector<HTMLInputElement>('input[type="checkbox"]'), '其他节点复选框'));
+    expect(otherChecks.length).toBe(2);
+    required(otherChecks[0], '第一个其他复选框').click();
+    await flushPromises();
+    expect(wrapper.emitted('update')?.at(-1)).toStrictEqual([{ control: 'SELECT', values: ['A1'] }]);
+  });
 });

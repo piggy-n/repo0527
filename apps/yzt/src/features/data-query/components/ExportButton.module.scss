@@ -15,8 +15,21 @@
   align-items: flex-start;
 }
 
+.target {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
 .hint {
   margin: 0;
   color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.staleHint {
+  margin: 0;
+  color: var(--color-warning-text);
   font-size: var(--font-size-xs);
 }

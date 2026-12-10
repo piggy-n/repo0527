@@ -198,8 +198,13 @@ export const ConditionForm = defineComponent({
           </button>
         );
       }
-      const word = keyword.value.trim();
-      const matched = word === '' ? addable : addable.filter(field => field.name.includes(word));
+      const word = keyword.value.trim().toLowerCase();
+      const matched =
+        word === ''
+          ? addable
+          : addable.filter(
+              field => field.name.toLowerCase().includes(word) || field.code.toLowerCase().includes(word)
+            );
       return (
         <div ref={addPanel} class={styles.addPanel} data-condition-add>
           <div class={styles.addHead}>
@@ -254,7 +259,7 @@ export const ConditionForm = defineComponent({
     );
 
     // 表达式一直有，默认收起：没有条件时是查询全部数据（SQL 没有 WHERE）；几个条件时字段之间的全部 / 任一满足一直看得到。
-    // 灰底卡片里只放内容：全部 / 任一满足在左、表达式 / SQL 在右，同一行放在卡片上面（用户 2026-12-09）
+    // 灰底卡片里只放内容：表达式 / SQL 在左、全部 / 任一满足在右，同一行放在卡片上面（用户 2026-12-09）
     const renderExpression = (fields: readonly AttributeField[]) => {
       const clauses = conditionClauses(fields, props.conditions);
       const open = expressionOpen.value;

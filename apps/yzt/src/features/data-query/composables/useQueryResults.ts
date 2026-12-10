@@ -72,7 +72,10 @@ export interface RunSummary {
 }
 
 /** 空间类的查询画完了：页面据此提示（如"空间查询成功，已绘制 N 个结果"）；每次提交一个新的对象 */
-export type DrawOutcome = { readonly status: 'success'; readonly total: number } | { readonly status: 'error' };
+export type DrawOutcome =
+  | { readonly status: 'success'; readonly total: number }
+  | { readonly status: 'partial'; readonly total: number; readonly failed: number }
+  | { readonly status: 'error' };
 
 /**
  * 数据查询的结果（ADR 0176 第 7 节）：一次查询每个查询对象一份结果，结果表只请求当前对象的那一页，
@@ -92,11 +95,15 @@ export interface QueryResults {
   readonly spatialLoading: ComputedRef<boolean>;
   readonly isError: Readonly<Ref<boolean>>;
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
+  /** 每次提交查询递增，页面据此区分新提交与结果列表的重排/移除（ADR 0039） */
+  readonly revision: Readonly<Ref<number>>;
   /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围；initialKey 指定初始显示的对象 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget, initialKey?: string | null) => void;
   readonly clear: () => void;
-  /** 去掉这些对象的结果：当前对象去掉时换到剩下的第一个，都去掉时同 clear */
-  readonly drop: (keys: ReadonlySet<string>) => void;
+  /** 去掉这些对象的结果：当前对象去掉时优先切到 preferredActive，否则换到剩下的第一个，都去掉时同 clear */
+  readonly drop: (keys: ReadonlySet<string>, preferredActive?: string | null) => void;
+  /** 按查询对象列表的最新顺序重排条件查询的结果（顺序不变时不替换） */
+  readonly reorder: (keys: readonly string[]) => void;
   /** 换当前对象：回到那个对象上次看的页 */
   readonly setActive: (key: string) => void;
   readonly setPage: (page: number) => void;
@@ -149,6 +156,7 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   }
   const runs = shallowRef<readonly LayerRun[]>([]);
   const activeKey = shallowRef<string | null>(null);
+  const revision = ref(0);
   // 各对象上次看的页
   let pagesSeen = new Map<string, number>();
   const list = usePagedList({
@@ -164,10 +172,18 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
   const requests = computed(() => runs.value.map(run => run.request));
   const features = useResultFeaturesQueries(requests);
   const refetchFeatures = useResultFeaturesRefetch();
-  // 交给会话的 GeoJSON 换新对象，不原地修改（ADR 0022）
-  const collections = computed(() =>
-    features.value.map(result => (result.data ? featureCollection(result.data) : null))
-  );
+  // 按请求身份建表并交出新 GeoJSON 对象（不依赖数组下标，重排时不会错位，ADR 0022）
+  const collections = computed(() => {
+    const byKey = new Map<string, FeatureCollection>();
+    for (const result of features.value) {
+      if (result.data) {
+        byKey.set(result.data.key, featureCollection(result.data.features));
+      }
+    }
+    return runs.value.map(run =>
+      run.request.kind === 'attribute' ? null : (byKey.get(hashKey([run.request])) ?? null)
+    );
+  });
 
   const columns = computed((): readonly ResultColumn[] => {
     const run = active.value;
@@ -216,13 +232,12 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     }
     if (awaitingDraw.value) {
       awaitingDraw.value = false;
-      if (spatial.every(result => result.isError)) {
+      const failed = spatial.filter(result => result.isError).length;
+      if (failed === spatial.length) {
         drawn.value = { status: 'error' };
       } else {
-        drawn.value = {
-          status: 'success',
-          total: spatial.reduce((sum, result) => sum + (result.data?.length ?? 0), 0)
-        };
+        const total = spatial.reduce((sum, result) => sum + (result.data?.features.length ?? 0), 0);
+        drawn.value = failed > 0 ? { status: 'partial', total, failed } : { status: 'success', total };
       }
     }
     if (pendingShp) {
@@ -277,11 +292,13 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
     spatialLoading,
     isError: list.isError,
     drawn: shallowReadonly(drawn),
+    revision: readonly(revision),
     submit: (next, target, initialKey) => {
       const previousSpatialKeys = new Set(
         runs.value.filter(run => run.request.kind !== 'attribute').map(run => hashKey([run.request]))
       );
       runs.value = next;
+      revision.value += 1;
       pagesSeen = new Map();
       awaitingDraw.value = target.kind !== 'attribute' && next.length > 0;
       const initial = (initialKey ? next.find(run => run.key === initialKey) : undefined) ?? next[0] ?? null;
@@ -296,7 +313,7 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
       }
     },
     clear,
-    drop: keys => {
+    drop: (keys, preferredActive) => {
       const next = runs.value.filter(run => !keys.has(run.key));
       if (next.length === runs.value.length) {
         return;
@@ -310,7 +327,19 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
         pagesSeen.delete(key);
       }
       if (activeKey.value !== null && keys.has(activeKey.value)) {
-        show(next[0] ?? null);
+        const preferred = preferredActive ? next.find(run => run.key === preferredActive) : undefined;
+        show(preferred ?? next[0] ?? null);
+      }
+    },
+    reorder: keys => {
+      const current = runs.value;
+      if (current.length < 2 || current.some(run => run.source !== 'query')) {
+        return;
+      }
+      const rank = new Map(keys.map((key, index) => [key, index]));
+      const next = current.toSorted((a, b) => (rank.get(a.key) ?? keys.length) - (rank.get(b.key) ?? keys.length));
+      if (next.some((run, index) => run !== current[index])) {
+        runs.value = next;
       }
     },
     setActive: key => {

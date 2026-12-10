@@ -7,6 +7,7 @@ import {
   fetchResultPage,
   type PageParams,
   type QueryRequest,
+  type ResultFeatures,
   type ResultPage
 } from './api';
 
@@ -49,20 +50,33 @@ export function useResultPageQuery(params: ComputedRef<ResultPageParams>) {
   return { ...query, rememberPage };
 }
 
-/** 空间类的查询命中的全部要素，画在地图上（每个图层一个查询，顺序同 requests）；属性类的不请求 */
+/** 一个空间查询命中的要素，标上请求的身份（hashKey） */
+export interface RequestFeatures {
+  readonly key: string;
+  readonly features: ResultFeatures;
+}
+
+/**
+ * 空间类的查询命中的全部要素，画在地图上（每个图层一个查询）；属性类的不请求。
+ * 结果标上请求的身份，图层重排时按身份取、不按数组下标硬配对
+ */
 export function useResultFeaturesQueries(requests: MaybeRefOrGetter<readonly QueryRequest[]>) {
   return useQueries({
     queries: computed(() =>
-      toValue(requests).map(request => ({
-        queryKey: dataQueryKeys.features(request),
-        queryFn: ({ signal }: { signal: AbortSignal }) => {
-          if (request.kind === 'attribute') {
-            throw new Error('属性类的查询不请求要素');
-          }
-          return fetchResultFeatures(request, signal);
-        },
-        enabled: request.kind !== 'attribute'
-      }))
+      toValue(requests).map(request => {
+        const key = hashKey([request]);
+        return {
+          queryKey: dataQueryKeys.features(request),
+          queryFn: ({ signal }: { signal: AbortSignal }) => {
+            if (request.kind === 'attribute') {
+              throw new Error('属性类的查询不请求要素');
+            }
+            return fetchResultFeatures(request, signal);
+          },
+          select: (features: ResultFeatures): RequestFeatures => ({ key, features }),
+          enabled: request.kind !== 'attribute'
+        };
+      })
     )
   });
 }

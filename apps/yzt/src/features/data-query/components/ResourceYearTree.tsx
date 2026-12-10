@@ -72,9 +72,16 @@ export const ResourceYearTree = defineComponent({
     );
     const expanded = computed(() => categoryKeys(nodes.value));
 
+    let filtered = false;
     watch(
-      () => [props.search.trim(), nodes.value] as const,
-      ([value]) => tree.value?.filter(value),
+      () => [tree.value, props.search.trim(), nodes.value] as const,
+      ([instance, value]) => {
+        if (!instance || (value === '' && !filtered)) {
+          return;
+        }
+        filtered = value !== '';
+        instance.filter(value);
+      },
       { flush: 'post' }
     );
 

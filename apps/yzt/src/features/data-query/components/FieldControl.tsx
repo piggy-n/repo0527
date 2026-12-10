@@ -98,13 +98,22 @@ export const FieldControl = defineComponent({
     const emitCodes = (codes: readonly string[]) => emit('update', { control: 'SELECT', values: codes });
     const selectedKeys = (values: readonly string[]) =>
       values.flatMap(code => treeModel.value.leafKeysByCode.get(code) ?? [code]);
-    const codesFromKeys = (keys: readonly string[]) => {
-      const { byKey } = treeModel.value;
-      const result = keys.flatMap(key => {
+    // 多个末级节点共享同一个 code 时，任意一个被取消勾选（点复选框或标签 ×）即取消该 code，避免立即弹回
+    const updateFromKeys = (nextKeys: readonly string[], previousValues: readonly string[]) => {
+      const nextSet = new Set(nextKeys);
+      const removedCodes = new Set<string>();
+      const { byKey, leafKeysByCode } = treeModel.value;
+      for (const code of previousValues) {
+        const leafKeys = leafKeysByCode.get(code);
+        if (leafKeys && leafKeys.length > 1 && leafKeys.some(key => !nextSet.has(key))) {
+          removedCodes.add(code);
+        }
+      }
+      const result = nextKeys.flatMap(key => {
         const node = byKey.get(key);
         return node ? collectLeafCodes(node) : [key];
       });
-      return [...new Set(result)];
+      emitCodes([...new Set(result)].filter(code => !removedCodes.has(code)));
     };
 
     const renderSelectHeader = (values: readonly string[]) => {
@@ -233,7 +242,7 @@ export const FieldControl = defineComponent({
               // ElTreeSelect 的类型没有声明这个事件
               {...{
                 'onUpdate:modelValue': (keys: unknown) =>
-                  emitCodes(Array.isArray(keys) ? codesFromKeys(keys.map(String)) : []),
+                  updateFromKeys(Array.isArray(keys) ? keys.map(String) : [], value.values),
                 // 关上时清掉搜索，下次打开是整棵树
                 onVisibleChange: (visible: boolean) => {
                   if (!visible && keyword.value !== '') {

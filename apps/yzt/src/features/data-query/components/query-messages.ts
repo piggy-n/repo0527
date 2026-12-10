@@ -27,9 +27,17 @@ export function notifyRemovedResults({ labels }: RemovedResults): void {
   ElMessage.info(options(`已移除 ${names} 的查询结果`));
 }
 
-/** 空间类的查询画完了：报画了几个；失败的由结果面板显示 */
+/** 空间类的查询画完了：报画了几个；部分失败时明确提示失败图层数，全部失败的由结果面板显示 */
 export function notifyDrawn(outcome: DrawOutcome): void {
-  if (outcome.status !== 'success') {
+  if (outcome.status === 'error') {
+    return;
+  }
+  if (outcome.status === 'partial') {
+    const message =
+      outcome.total > 0
+        ? `已绘制 ${outcome.total} 个结果，${outcome.failed} 个图层加载失败`
+        : `查询完成，${outcome.failed} 个图层加载失败`;
+    ElMessage.warning(options(message));
     return;
   }
   if (outcome.total > 0) {

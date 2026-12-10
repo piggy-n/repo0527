@@ -53,10 +53,12 @@ export const ScopeStep = defineComponent({
     onBeforeUnmount(() => props.scope.stopDrawing());
 
     const choose = (option: ScopeOption) => {
-      props.scope.choose(option);
       if (option === 'shp') {
+        // 仅打开文件框，选中文件后再由 chooseFile 替换原范围；在系统弹窗点取消不丢失原范围
         fileInput.value?.click();
+        return;
       }
+      props.scope.choose(option);
     };
 
     const onFileChange = (event: Event) => {
@@ -99,14 +101,32 @@ export const ScopeStep = defineComponent({
         );
       }
       if (props.scope.scope.value === null) {
+        if (current === 'shp') {
+          return (
+            <button type="button" class={styles.dashed} onClick={() => fileInput.value?.click()}>
+              + 选择 shp 文件
+            </button>
+          );
+        }
         return null;
       }
+      const scopeOption = summary.value.option;
+      const onReplace = () => {
+        if (scopeOption === 'shp') {
+          fileInput.value?.click();
+        } else {
+          props.scope.choose(scopeOption);
+        }
+      };
       return (
         <div class={styles.scopeState}>
-          <SvgIcon name={SCOPE_ICONS[summary.value.option]} size={14} />
+          <SvgIcon name={SCOPE_ICONS[scopeOption]} size={14} />
           <span class={styles.scopeText} title={summary.value.text}>
             {summary.value.text}
           </span>
+          <button type="button" class={styles.scopeAction} onClick={onReplace}>
+            {scopeOption === 'shp' ? '重选' : '重绘'}
+          </button>
           <button
             type="button"
             class={styles.scopeClear}

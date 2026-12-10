@@ -195,7 +195,7 @@ export const QueryResultPanel = defineComponent({
               // 四个图标按钮同尺寸、同间距（用户 2026-12-09）
               actions: () => (
                 <div class={styles.tools}>
-                  <ExportButton key="export" exporter={props.exporter} />
+                  <ExportButton key="export" exporter={props.exporter} target={run?.label} stale={props.stale} />
                   <ElButton
                     key="collapse"
                     link

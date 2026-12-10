@@ -110,7 +110,8 @@ describe('ConditionForm', () => {
     search.value = '编号';
     search.dispatchEvent(new Event('input'));
     await vi.waitFor(() => expect(panel().textContent).toContain('没有匹配的字段'));
-    search.value = '面';
+    // 支持按字段代码不区分大小写搜索
+    search.value = 'mj';
     search.dispatchEvent(new Event('input'));
     await vi.waitFor(() => expect(panel().querySelectorAll('[role="option"]')).toHaveLength(1));
     required(panel().querySelector<HTMLElement>('[role="option"]'), '面积').click();

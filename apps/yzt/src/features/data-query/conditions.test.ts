@@ -12,7 +12,6 @@ import {
   hasFilledCondition,
   invalidConditionReason,
   type Join,
-  leafCodes,
   type ObjectConditions,
   quoteValue,
   sentenceHead,
@@ -123,10 +122,6 @@ describe('表单里的字段', () => {
       "TBMJ >= 1 AND DLBM IN ('0101')"
     );
     expect(withoutField(filled, 'TBMJ')).toStrictEqual(withField(EMPTY_CONDITIONS, 'DLBM'));
-  });
-
-  it('选了一组时换成组里的末级项', () => {
-    expect(leafCodes(LAND.options, ['01', '0101', '0201'])).toStrictEqual(['0101', '0103', '0201']);
   });
 });
 

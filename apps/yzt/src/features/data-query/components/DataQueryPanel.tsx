@@ -7,6 +7,7 @@ import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
+import { MAX_QUERY_OBJECTS } from '../result-layers';
 import { ConditionForm } from './ConditionForm';
 import { ObjectTabs } from './ObjectTabs';
 import { type ObjectRow, QueryObjectList } from './QueryObjectList';
@@ -27,10 +28,13 @@ const STEPS: Readonly<Record<StepId, { readonly no: number; readonly title: stri
   conditions: { no: 3, title: '属性条件' }
 };
 
-// 步骤标题栏右边的图标按钮，悬停看说明，移出立即关闭（同地图页的提示，用户 2026-12-09）
+// 步骤标题栏右边的图标按钮，悬停看说明，移出立即关闭（同地图页的提示，用户 2026-12-09）；
+// 外面包一层 span 接收悬停和移出，避免禁用态无提示或点击变禁用后提示框残留
 const renderStepIcon = (key: string, icon: Component, label: string, onClick: () => void, disabled = false) => (
   <ElTooltip key={key} {...MAP_TOOLTIP_PROPS} content={label} placement="top">
-    <ElButton class={styles.stepIcon} link icon={icon} aria-label={label} disabled={disabled} onClick={onClick} />
+    <span class={styles.stepIconWrap}>
+      <ElButton class={styles.stepIcon} link icon={icon} aria-label={label} disabled={disabled} onClick={onClick} />
+    </span>
   </ElTooltip>
 );
 
@@ -55,16 +59,24 @@ export const DataQueryPanel = defineComponent({
     const keyword = ref('');
     // 资源目录默认不打开，点"选择资源""添加资源"才打开（用户 2026-12-09）
     const pickerOpen = ref(false);
+    // 三个步骤都能收起（用户 2026-12-09），只记在面板里
+    const folded = ref<ReadonlySet<StepId>>(new Set());
     const close = () => {
       pickerOpen.value = false;
+      keyword.value = '';
     };
-    // 摘要里点了条件：关掉资源目录、回到条件查询
+    // 摘要里点了条件：关掉资源目录、回到条件查询，并确保步骤 ③ 展开
     watch(
       () => props.query.focus.value,
       focus => {
         if (focus) {
-          pickerOpen.value = false;
+          close();
           props.query.setMode('query');
+          if (folded.value.has('conditions')) {
+            const next = new Set(folded.value);
+            next.delete('conditions');
+            folded.value = next;
+          }
         }
       }
     );
@@ -83,8 +95,6 @@ export const DataQueryPanel = defineComponent({
       });
     });
 
-    // 三个步骤都能收起（用户 2026-12-09），只记在面板里
-    const folded = ref<ReadonlySet<StepId>>(new Set());
     const isOpen = (id: StepId) => !folded.value.has(id);
     const toggleStep = (id: StepId) => {
       const next = new Set(folded.value);
@@ -105,7 +115,12 @@ export const DataQueryPanel = defineComponent({
           <span class={styles.stepTools}>
             {actions}
             {foldable && (
-              <ElTooltip key="fold" {...MAP_TOOLTIP_PROPS} content={open ? `收起${title}` : `展开${title}`} placement="top">
+              <ElTooltip
+                key="fold"
+                {...MAP_TOOLTIP_PROPS}
+                content={open ? `收起${title}` : `展开${title}`}
+                placement="right"
+              >
                 <ElButton
                   class={styles.stepIcon}
                   link
@@ -134,7 +149,7 @@ export const DataQueryPanel = defineComponent({
         <section class={[styles.step, !open && styles.stepFolded]} data-query-step="objects">
           {renderStepHead(
             'objects',
-            [],
+            [!open && count > 0 && <span class={styles.stepSummary}>{count} 项</span>],
             // 清空对象时画的范围、shp 一起清掉（用户 2026-12-09）
             [count > 0 && renderStepIcon('clear', Delete, '清空查询对象', props.query.clearObjects)]
           )}
@@ -247,7 +262,18 @@ export const DataQueryPanel = defineComponent({
             class={[styles.step, !hasObjects && styles.stepDisabled, !isOpen('scope') && styles.stepFolded]}
             data-query-step="scope"
           >
-            {renderStepHead('scope', [], [], hasObjects)}
+            {renderStepHead(
+              'scope',
+              [
+                hasObjects && !isOpen('scope') && (
+                  <span class={styles.stepSummary} title={props.query.scope.summary.value.text}>
+                    {props.query.scope.summary.value.text}
+                  </span>
+                )
+              ],
+              [],
+              hasObjects
+            )}
             {hasObjects && isOpen('scope') && <ScopeStep scope={props.query.scope} />}
           </section>
           {renderConditions()}
@@ -333,7 +359,9 @@ export const DataQueryPanel = defineComponent({
           </div>
           <div class={styles.pickerTree}>{tree}</div>
           <footer class={styles.pickerFoot}>
-            <span>已选 {count}</span>
+            <span>
+              已选 {count} / {MAX_QUERY_OBJECTS}
+            </span>
             <ElButton type="primary" disabled={count === 0} onClick={close}>
               完成
             </ElButton>

@@ -614,4 +614,78 @@ describe('重复提交、定位与摘要跳转', () => {
       vi.useRealTimers();
     }
   });
+
+  it('拖动调整 ① 顺序同步重排结果页签，且移除当前对象只触发一次分页请求', async () => {
+    const { query, requests } = await setup();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('csxhjctb_gyssp', 2025);
+    // 列表顺序：[gyssp, hydl, dltb]，当前在 gyssp
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(query.results.runs.value.map(run => run.key)).toStrictEqual([
+      'csxhjctb_gyssp_2025',
+      'csxhjctb_hydl_2025',
+      'bgdc_dltb_2022'
+    ]);
+
+    // 把 dltb 拖到最上面 -> [dltb, gyssp, hydl]，结果页签随之重排且 revision 不变
+    const revisionBefore = query.results.revision.value;
+    query.layers.moveTo('bgdc_dltb_2022', 0);
+    await flushPromises();
+    expect(query.results.runs.value.map(run => run.key)).toStrictEqual([
+      'bgdc_dltb_2022',
+      'csxhjctb_gyssp_2025',
+      'csxhjctb_hydl_2025'
+    ]);
+    expect(query.results.revision.value).toBe(revisionBefore);
+
+    // 移除当前对象 gyssp：layers.current 切到第一项 dltb，只发一次 dltb 的分页请求（不白发 hydl）
+    const before = requests.length;
+    query.layers.remove('csxhjctb_gyssp_2025');
+    await flushPromises();
+    expect(query.results.active.value?.key).toBe('bgdc_dltb_2022');
+    expect(requests.slice(before)).toStrictEqual(['attr/page bgdc_dltb_2022 320000 ']);
+  });
+
+  it('当前焦点在未勾选对象上提交查询时，左侧焦点自动同步到查询结果对象；切到智能问数隐藏预览层', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    // 当前在 bgdc_dltb_2022，将其取消勾选后提交
+    query.layers.setChecked('bgdc_dltb_2022', false);
+    expect(query.layers.current.value).toBe('bgdc_dltb_2022');
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
+    expect(query.layers.current.value).toBe('csxhjctb_hydl_2025');
+
+    // 切到智能问数隐藏条件查询预览层，切回条件查询恢复
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
+    query.setMode('ai');
+    expect(query.derivePreview().layers).toStrictEqual([]);
+    query.setMode('query');
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
+  });
+
+  it('多图层空间查询部分失败时，drawn 报告 partial 及失败数', async () => {
+    const { query, dragBox } = await setup();
+    server.use(
+      mock.get('/backend/api/query/scope/geojson', ({ request }) => {
+        const code = new URL(request.url).searchParams.get('layerCode');
+        if (code === 'csxhjctb_hydl_2025') {
+          return HttpResponse.json({ success: false, code: 500, msg: '系统异常', data: null });
+        }
+        return HttpResponse.json(FEATURES);
+      })
+    );
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.scope.choose('rectangle');
+    dragBox([100, 100], [300, 200]);
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() =>
+      expect(query.results.drawn.value).toStrictEqual({ status: 'partial', total: 3, failed: 1 })
+    );
+  });
 });
