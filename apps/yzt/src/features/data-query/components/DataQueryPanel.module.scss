@@ -140,7 +140,7 @@
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
 }
 
 // 步骤
@@ -235,8 +235,8 @@
   padding-bottom: 0;
 }
 
-// 属性条件：空间足够时只在内部条件卡片区滚动（标题、对象页签、条件关系与条件表达式固定不滚）；
-// 最小高度由 ConditionForm 按 min(内容高度, 140px) 设置：内容少时紧凑不留白，对象多或矮屏时溢出到 .body 整体滚动，避免被压成 0px
+// 属性条件：外层面板不整体滚动，仅条件卡片列表区自适应剩余高度并内部滚动，
+// 子标题、条件关系与条件表达式（灰框超限独立滚动）固定在其外
 .stepConditions {
   display: flex;
   flex: 0 1 auto;

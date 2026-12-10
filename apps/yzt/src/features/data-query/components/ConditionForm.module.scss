@@ -1,10 +1,15 @@
-// ③ 属性条件：条件卡片区独立滚动；条件关系（≥2 条条件时）与条件表达式固定在其下方，不随卡片滚动被遮挡
+// ③ 属性条件：筛选条件标题固定在顶部，条件卡片区自适应剩余高度并内部滚动；条件关系（≥2 条条件时）与条件表达式固定在下方
 
 .root {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
   min-height: 0;
+}
+
+.listHead {
+  flex: none;
+  padding: 2px var(--space-lg) 6px;
 }
 
 .scroll {
@@ -422,8 +427,11 @@
   display: flex;
   flex-direction: column;
   align-self: stretch;
+  box-sizing: border-box;
   gap: 8px;
+  max-height: 120px;
   padding: 8px 10px;
+  overflow-y: auto;
   border-radius: var(--radius-sm);
   background-color: var(--color-neutral-bg-light);
 }

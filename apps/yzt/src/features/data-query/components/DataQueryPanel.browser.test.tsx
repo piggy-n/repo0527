@@ -311,54 +311,54 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     });
   });
 
-  it('8 个对象且矮屏时：属性条件区不被压成 0px，回退由面板主体整体滚动', async () => {
-    using ctx = await setup(560);
-    for (const year of [2022, 2023, 2024, 2025]) {
-      ctx.query.layers.toggleYear('bgdc_dltb', year);
-      ctx.query.layers.toggleYear('bgdc_czcdyd', year);
-    }
-    ctx.query.layers.setConditions(
-      'bgdc_czcdyd_2025',
-      withValue(
-        withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'INPUT', items: [{ operator: 'LIKE', text: '100' }], join: 'OR' }),
-        'DLMC',
-        { control: 'INPUT', items: [{ operator: 'LIKE', text: '水田' }], join: 'OR' }
-      )
-    );
-    await nextTick();
-
-    const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
-    const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
-    await vi.waitFor(() => {
-      expect(scroll.getBoundingClientRect().height).toBeGreaterThanOrEqual(140);
-      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
-    });
-  });
-
-  it('中等高度下条件较多时：优先在属性条件内部滚动，条件关系与条件表达式固定在滚动区外不随卡片滚走', async () => {
-    using ctx = await setup(680);
+  it('多条件且展开长条件表达式时：外层面板不出现滚动条，仅卡片区与表达式灰框各自独立滚动，且“筛选条件”标题固定不随卡片滚动', async () => {
+    using ctx = await setup(860);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
     let conditions = EMPTY_CONDITIONS;
     for (const field of FIELDS) {
       conditions = withValue(conditions, field.code, {
         control: 'INPUT',
-        items: [{ operator: 'LIKE', text: field.name }],
-        join: 'OR'
+        items: [
+          { operator: 'LIKE', text: `${field.name}一` },
+          { operator: 'LIKE', text: `${field.name}二` }
+        ],
+        join: 'AND'
       });
     }
-    ctx.query.layers.setConditions('bgdc_dltb_2022', conditions);
+    ctx.query.layers.setConditions('bgdc_dltb_2022', { ...conditions, match: 'OR' });
     await nextTick();
 
+    const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
+    required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮').click();
+    await nextTick();
+
+    const listHead = required(ctx.host.querySelector<HTMLElement>('[data-condition-list-head]'), '筛选条件标题');
     const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
     const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
     const matchSection = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系');
-    const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
+    const sentence = required(expression.querySelector<HTMLElement>('[data-condition-sentence]'), '表达式内容');
+    const expressionBody = required(sentence.parentElement, '表达式灰框');
+
+    // 外层面板禁止纵向滚动，消除大滚动条套小滚动条
+    expect(getComputedStyle(body).overflowY).toBe('hidden');
+    expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
+
+    // “筛选条件”子标题固定在滚动区外、位于卡片区上方，滚动卡片时位置不动
+    expect(listHead.querySelector('h3')?.textContent).toBe('筛选条件');
+    expect(scroll.contains(listHead)).toBe(false);
     expect(scroll.contains(matchSection)).toBe(false);
     expect(scroll.contains(expression)).toBe(false);
-    await vi.waitFor(() => {
-      expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
-      expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
-    });
+    const headTopBefore = listHead.getBoundingClientRect().top;
+
+    // 卡片列表区自适应剩余高度并内部滚动
+    expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    scroll.scrollTop = 80;
+    expect(listHead.getBoundingClientRect().top).toBe(headTopBefore);
+
+    // 条件表达式展开后的灰框受 max-height 限制，内容超出时在灰框内部单独滚动
+    expect(getComputedStyle(expressionBody).overflowY).toBe('auto');
+    expect(expressionBody.getBoundingClientRect().height).toBeLessThanOrEqual(121);
+    expect(expressionBody.scrollHeight).toBeGreaterThan(expressionBody.clientHeight);
   });
 
   it('资源切换条展开换行时箭头与标题栏箭头竖直对齐并与第一行胶囊垂直居中；条件关系位于条件表达式正上方且按钮组换行在标题下方', async () => {

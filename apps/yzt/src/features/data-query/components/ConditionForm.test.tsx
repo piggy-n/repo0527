@@ -145,10 +145,14 @@ describe('ConditionForm', () => {
     expect(expression().find('[data-condition-sql]').exists()).toBe(false);
     expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
 
-    // 添加第 2 条条件（即使尚未填值）即在滚动区外、条件表达式正上方显示蓝色竖杠标题“条件关系”及全部 / 任一满足
+    // 筛选条件标题独立于滚动区外；添加第 2 条条件（即使尚未填值）即在滚动区外、条件表达式正上方显示蓝色竖杠标题“条件关系”及全部 / 任一满足
     await wrapper.setProps({ conditions: withField(one, 'MJ') });
+    const listHead = wrapper.get('[data-condition-list-head]');
     const scroll = wrapper.get('[data-conditions-scroll]');
     const matchSection = wrapper.get('[data-condition-match]');
+    expect(listHead.get('h3').text()).toBe('筛选条件');
+    expect(scroll.element.contains(listHead.element)).toBe(false);
+    expect(listHead.element.compareDocumentPosition(scroll.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(scroll.element.contains(matchSection.element)).toBe(false);
     expect(matchSection.get('h3').text()).toBe('条件关系');
     expect(
