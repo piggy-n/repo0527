@@ -244,7 +244,7 @@ export const ConditionForm = defineComponent({
 
     // 展开后的内容：查询的整句中文，或发给后端的条件拼成的 SQL（范围另外传，不在 SQL 里）
     const renderExpressionBody = (fields: readonly AttributeField[], clauses: ReturnType<typeof conditionClauses>) => (
-      <div class={styles.expressionBody}>
+      <div key="body" class={styles.expressionBody}>
         {expressionView.value === 'text' ? (
           <ConditionSentence
             head={sentenceHead(props.scope, clauses, props.conditions.match, props.subject)}
@@ -258,12 +258,10 @@ export const ConditionForm = defineComponent({
       </div>
     );
 
-    // 表达式一直有，默认收起：没有条件时是查询全部数据（SQL 没有 WHERE）；几个条件时字段之间的全部 / 任一满足一直看得到。
-    // 灰底卡片里只放内容：表达式 / SQL 在左、全部 / 任一满足在右，同一行放在卡片上面（用户 2026-12-09）
+    // 条件表达式（纯只读预览区）：默认收起只留标题与展开按钮，展开后显示表达式 / SQL 切换及对应语句内容
     const renderExpression = (fields: readonly AttributeField[]) => {
       const clauses = conditionClauses(fields, props.conditions);
       const open = expressionOpen.value;
-      const showMatch = clauses.length > 1;
       return (
         <div class={styles.expression} data-condition-expression>
           <MxTitle>
@@ -276,20 +274,11 @@ export const ConditionForm = defineComponent({
               )
             }}
           </MxTitle>
-          {(showMatch || open) && (
-            <div class={styles.expressionTools}>
-              {/* 左边表达式 / SQL，右边全部 / 任一满足（用户 2026-12-09） */}
-              {open &&
-                renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => {
-                  expressionView.value = view;
-                })}
-              {showMatch && (
-                <div class={styles.expressionMatch}>
-                  {renderSegment('字段之间', MATCHES, props.conditions.match, match =>
-                    emit('update', withMatch(props.conditions, match))
-                  )}
-                </div>
-              )}
+          {open && (
+            <div key="tools" class={styles.expressionTools}>
+              {renderSegment('表达式的写法', EXPRESSION_VIEWS, expressionView.value, view => {
+                expressionView.value = view;
+              })}
             </div>
           )}
           {open && renderExpressionBody(fields, clauses)}
@@ -323,9 +312,18 @@ export const ConditionForm = defineComponent({
           </div>
         );
       }
+      const shown = shownFields(fields, props.conditions);
       return (
         <div ref={element} class={styles.form} data-condition-form>
-          {shownFields(fields, props.conditions).map(renderField)}
+          {shown.length > 1 && (
+            <div class={styles.matchBar} data-condition-match>
+              <span class={styles.matchLabel}>条件关系</span>
+              {renderSegment('条件关系', MATCHES, props.conditions.match, match =>
+                emit('update', withMatch(props.conditions, match))
+              )}
+            </div>
+          )}
+          {shown.map(renderField)}
           {renderAdd(fields)}
           {renderExpression(fields)}
         </div>

@@ -120,27 +120,38 @@ describe('ConditionForm', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-condition-add]')).toBeNull());
   });
 
-  it('条件表达式默认收起，展开是整句中文，能切到 SQL；两个以上字段有值时才能选全部 / 任一满足', async () => {
-    const one = withValue(EMPTY_CONDITIONS, 'MC', { control: 'INPUT', items: [{ operator: 'EQ', text: '甲' }], join: 'OR' });
+  it('条件表达式为纯预览区：收起时仅留标题与展开，展开后切换表达式与 SQL；全部 / 任一满足在已添加 ≥ 2 条条件时显示于卡片列表上方', async () => {
+    const one = withValue(withField(EMPTY_CONDITIONS, 'MC'), 'MC', {
+      control: 'INPUT',
+      items: [{ operator: 'EQ', text: '甲' }],
+      join: 'OR'
+    });
     const wrapper = mountForm(one);
     const expression = () => wrapper.get('[data-condition-expression]');
     expect(expression().find('h3').text()).toBe('条件表达式');
     expect(expression().find('[data-condition-sentence]').exists()).toBe(false);
-    expect(wrapper.find('[role="radiogroup"]').exists()).toBe(false);
+    expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
+    expect(wrapper.find('[data-condition-match]').exists()).toBe(false);
 
     const toggle = expression().get('button[aria-expanded]');
     expect(toggle.text()).toBe('展开');
     await toggle.trigger('click');
     // 段与段之间的空隙是样式的间距，文字里没有空格
     expect(expression().get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据，且满足：名称等于"甲"');
-    const sql = wrapper.findAll('[role="radio"]').find(radio => radio.text() === 'SQL');
+    const sql = expression().findAll('[role="radio"]').find(radio => radio.text() === 'SQL');
     await sql?.trigger('click');
     expect(expression().get('[data-condition-sql]').text()).toBe("SELECT * FROM bgdc_dltb_2022\nWHERE MC = '甲'");
     await expression().get('button[aria-expanded]').trigger('click');
     expect(expression().find('[data-condition-sql]').exists()).toBe(false);
+    expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
 
-    await wrapper.setProps({ conditions: withValue(one, 'MJ', { control: 'AREA', min: 1, max: null }) });
-    const any = wrapper.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
+    // 添加第 2 条条件（即使尚未填值）即在条件卡片上方显示全部 / 任一满足，且表达式收起时下方不残留任何控件
+    await wrapper.setProps({ conditions: withField(one, 'MJ') });
+    const matchBar = wrapper.get('[data-condition-match]');
+    const firstCard = wrapper.get('[data-condition-field]');
+    expect(matchBar.element.compareDocumentPosition(firstCard.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
+    const any = matchBar.findAll('[role="radio"]').find(radio => radio.text() === '任一满足');
     await any?.trigger('click');
     expect(lastUpdate(wrapper)).toMatchObject({ match: 'OR' });
   });

@@ -347,4 +347,35 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
       expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
     });
   });
+
+  it('添加 ≥ 2 条条件时：全部 / 任一满足位于卡片上方，条件表达式收起态仅保留标题一行、展开态才显示表达式与 SQL 切换', async () => {
+    using ctx = await setup(860);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    ctx.query.layers.setConditions(
+      'bgdc_dltb_2022',
+      withField(
+        withValue(withField(EMPTY_CONDITIONS, 'TBMJ'), 'TBMJ', {
+          control: 'INPUT',
+          items: [{ operator: 'LIKE', text: '100' }],
+          join: 'OR'
+        }),
+        'DLMC'
+      )
+    );
+    await nextTick();
+
+    const matchBar = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系切换栏');
+    const firstCard = required(ctx.host.querySelector<HTMLElement>('[data-condition-field="TBMJ"]'), '首条条件卡片');
+    const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
+    expect(matchBar.getBoundingClientRect().bottom).toBeLessThanOrEqual(firstCard.getBoundingClientRect().top);
+    // 收起态下条件表达式仅标题一行，下方不残留控件
+    expect(expression.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(expression.getBoundingClientRect().height).toBeLessThanOrEqual(30);
+
+    // 展开态下才显示表达式 / SQL 切换及语句预览
+    required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮').click();
+    await nextTick();
+    expect(expression.querySelector('[role="radiogroup"]')).not.toBeNull();
+    expect(expression.getBoundingClientRect().height).toBeGreaterThan(80);
+  });
 });

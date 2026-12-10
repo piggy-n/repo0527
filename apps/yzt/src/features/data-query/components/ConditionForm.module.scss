@@ -7,6 +7,20 @@
   padding: 2px var(--space-lg) var(--space-xs);
 }
 
+// 多个属性条件之间的逻辑关系：已添加 >= 2 条条件时显示在条件卡片列表上方
+.matchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.matchLabel {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 24px;
+}
+
 // 每个条件一张卡片，填了值的描边换成主色
 .field {
   padding: 8px 10px 10px;
@@ -373,7 +387,7 @@
   text-align: center;
 }
 
-// 条件表达式：区块标题，右边展开 / 收起；几个条件时下面一行是全部 / 任一满足；展开的内容在灰底卡片里
+// 条件表达式（纯只读预览区）：收起时只留标题行，展开后显示表达式 / SQL 切换和灰底预览卡片
 .expression {
   display: flex;
   flex-direction: column;
@@ -396,16 +410,11 @@
   background-color: var(--color-neutral-bg-light);
 }
 
-// 卡片上面一行：表达式 / SQL 在左，全部 / 任一满足在右
+// 展开态下灰底预览卡片上方：表达式 / SQL 切换
 .expressionTools {
   display: flex;
   align-self: stretch;
   align-items: center;
-  gap: 8px;
-}
-
-.expressionMatch {
-  margin-left: auto;
 }
 
 .sql {
