@@ -236,7 +236,7 @@
 }
 
 // 属性条件：空间足够时只在 .conditionsScroll 内部滚动（标题、对象页签不动）；
-// .conditionsScroll 保留最小高度，对象多或矮屏时溢出到外层 .body 整体滚动，避免被压成 0px
+// 最小高度由组件按 min(内容高度, 140px) 设置：内容少时紧凑不留白，对象多或矮屏时溢出到 .body 整体滚动，避免被压成 0px
 .stepConditions {
   display: flex;
   flex: 0 1 auto;
@@ -250,7 +250,7 @@
 
 .conditionsScroll {
   flex: 0 1 auto;
-  min-height: 140px;
+  min-height: 0;
   overflow-y: auto;
 }
 

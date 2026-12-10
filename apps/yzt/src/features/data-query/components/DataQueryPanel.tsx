@@ -1,4 +1,5 @@
 import { ArrowDown, ArrowUp, Delete, Refresh, Search } from '@element-plus/icons-vue';
+import { useResizeObserver } from '@vueuse/core';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput, ElTooltip } from 'element-plus';
@@ -19,6 +20,9 @@ const MODES: readonly { readonly id: QueryMode; readonly label: string }[] = [
   { id: 'query', label: '条件查询' },
   { id: 'ai', label: '智能问数' }
 ];
+
+// 对象多或矮屏时属性条件区的保底可见高度；内容不足该高度时按实际内容高度，避免出现多余空白
+const CONDITIONS_MIN_HEIGHT = 140;
 
 type StepId = 'objects' | 'scope' | 'conditions';
 
@@ -61,6 +65,25 @@ export const DataQueryPanel = defineComponent({
     const pickerOpen = ref(false);
     // 三个步骤都能收起（用户 2026-12-09），只记在面板里
     const folded = ref<ReadonlySet<StepId>>(new Set());
+    const conditionsContent = ref<HTMLElement>();
+    const conditionsContentHeight = ref(0);
+    useResizeObserver(conditionsContent, entries => {
+      const entry = entries[0];
+      if (entry) {
+        const borderHeight = entry.borderBoxSize?.[0]?.blockSize;
+        conditionsContentHeight.value = Math.ceil(borderHeight ?? entry.contentRect.height);
+      }
+    });
+    watch(conditionsContent, el => {
+      if (!el) {
+        conditionsContentHeight.value = 0;
+      }
+    });
+    const conditionsMinHeight = computed(() =>
+      conditionsContentHeight.value > 0
+        ? `${Math.min(conditionsContentHeight.value, CONDITIONS_MIN_HEIGHT)}px`
+        : undefined
+    );
     const close = () => {
       pickerOpen.value = false;
       keyword.value = '';
@@ -235,18 +258,24 @@ export const DataQueryPanel = defineComponent({
           )}
           {/* 面板里只有属性条件在自己里面滚，其余照常列出（用户 2026-12-09） */}
           {entry && open && (
-            <div class={styles.conditionsScroll} data-conditions-scroll>
-              <ConditionForm
-                key={entry.key}
-                state={state ?? { status: 'loading' }}
-                conditions={entry.conditions}
-                scope={query.scope.summary.value.text}
-                subject={{ name: query.resourceOf(entry.code)?.name ?? entry.code, year: entry.year }}
-                table={entry.key}
-                focus={query.focus.value}
-                onUpdate={conditions => query.layers.setConditions(entry.key, conditions)}
-                onRetry={() => query.retryFields(entry.key)}
-              />
+            <div
+              class={styles.conditionsScroll}
+              style={conditionsMinHeight.value ? { minHeight: conditionsMinHeight.value } : undefined}
+              data-conditions-scroll
+            >
+              <div ref={conditionsContent}>
+                <ConditionForm
+                  key={entry.key}
+                  state={state ?? { status: 'loading' }}
+                  conditions={entry.conditions}
+                  scope={query.scope.summary.value.text}
+                  subject={{ name: query.resourceOf(entry.code)?.name ?? entry.code, year: entry.year }}
+                  table={entry.key}
+                  focus={query.focus.value}
+                  onUpdate={conditions => query.layers.setConditions(entry.key, conditions)}
+                  onRetry={() => query.retryFields(entry.key)}
+                />
+              </div>
             </div>
           )}
         </section>

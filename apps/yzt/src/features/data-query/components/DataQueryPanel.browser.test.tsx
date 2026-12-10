@@ -1,0 +1,350 @@
+import 'element-plus/dist/index.css';
+import type { CameraState, StyleGroup } from '@mx/map-core';
+import { provideMap } from '@mx/map-vue';
+import { mount } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import { computed, defineComponent, nextTick, ref, shallowRef } from 'vue';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
+import { required } from '@/shared/testing/required';
+import type { AttributeField } from '../api';
+import { EMPTY_CONDITIONS, withField, withValue } from '../conditions';
+import type { DataQuery, FieldsState, QueryMode } from '../composables/useDataQuery';
+import type { QueryExport } from '../composables/useQueryExport';
+import { useQueryLayers } from '../composables/useQueryLayers';
+import type { QueryResults } from '../composables/useQueryResults';
+import { useQueryScope } from '../composables/useQueryScope';
+import { useNaturalLanguage } from '../composables/useNaturalLanguage';
+import { DataQueryPanel } from './DataQueryPanel';
+
+const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
+
+const CATALOG = buildCatalog([
+  {
+    code: null,
+    name: '基础库',
+    children: [
+      { code: 'bgdc_dltb', name: '地类图斑', geoType: 'Polygon', yearList: [2022, 2023, 2024, 2025] },
+      { code: 'bgdc_czcdyd', name: '城镇村等用地', geoType: 'Polygon', yearList: [2022, 2023, 2024, 2025] }
+    ]
+  }
+]);
+
+const FIELDS: readonly AttributeField[] = [
+  { code: 'TBMJ', name: '图斑面积', control: 'INPUT', important: true, options: [] },
+  { code: 'DLMC', name: '地类名称', control: 'INPUT', important: false, options: [] },
+  { code: 'BSM', name: '标识码', control: 'INPUT', important: false, options: [] },
+  { code: 'TBBH', name: '图斑编号', control: 'INPUT', important: false, options: [] },
+  { code: 'BZ', name: '备注', control: 'INPUT', important: false, options: [] }
+];
+
+const EMPTY_GROUP: StyleGroup = { sources: {}, layers: [] };
+
+// 与页面一致的设计令牌（feature 浏览器测试不反向导入 app）
+const THEME_CSS = `
+@font-face {
+  font-family: 'Alibaba PuHuiTi';
+  font-style: normal;
+  font-weight: 400;
+  src: url('/fonts/AlibabaPuHuiTi-3-55-Regular.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Alibaba PuHuiTi';
+  font-style: normal;
+  font-weight: 600;
+  src: url('/fonts/AlibabaPuHuiTi-3-75-SemiBold.woff2') format('woff2');
+}
+:root {
+  --color-primary: #597ef7;
+  --color-primary-border: #c9d4fb;
+  --color-primary-border-hover: #9fb3ff;
+  --color-primary-bg: #eef3ff;
+  --color-primary-bg-light: #f3f6ff;
+  --color-primary-alpha-12: rgba(89, 126, 247, 0.12);
+  --color-text-title: #1f2937;
+  --color-text-strong: #2f3a4f;
+  --color-text-primary: #333333;
+  --color-text-regular: #4b5563;
+  --color-text-secondary: #8a94a6;
+  --color-text-placeholder: #9aa5b8;
+  --color-text-disabled: #c7ced9;
+  --color-text-inverse: #ffffff;
+  --color-border: #e6ebf3;
+  --color-border-light: #edf1f7;
+  --color-neutral-bg: #eef1f5;
+  --color-neutral-bg-light: #f1f4f8;
+  --color-bg-container: #ffffff;
+  --color-bg-mask: rgba(255, 255, 255, 0.96);
+  --color-warning: #f0a020;
+  --color-danger: #e64b4b;
+  --color-danger-bg: rgba(245, 108, 108, 0.16);
+  --font-family-base: 'Alibaba PuHuiTi', 'Microsoft YaHei', sans-serif;
+  --font-size-xs: 12px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
+  --font-weight-semibold: 600;
+  --line-height-compact: 18px;
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --shadow-sm: 0 4px 16px rgba(25, 55, 110, 0.08);
+  --shadow-md: 0 6px 18px rgba(20, 52, 105, 0.16);
+  --el-font-family: var(--font-family-base);
+  --el-font-size-base: var(--font-size-base);
+  --el-border-color: var(--color-primary-border);
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-base);
+}
+`;
+
+const ignore = () => undefined;
+
+function createFakeResults(): QueryResults {
+  return {
+    runs: shallowRef([]),
+    active: computed(() => null),
+    columns: computed(() => []),
+    page: computed(() => undefined),
+    total: computed(() => 0),
+    pageNum: ref(1),
+    initialLoading: computed(() => false),
+    refreshing: computed(() => false),
+    spatialLoading: computed(() => false),
+    isError: ref(false),
+    drawn: shallowRef(null),
+    revision: ref(0),
+    submit: ignore,
+    clear: ignore,
+    drop: ignore,
+    reorder: ignore,
+    setActive: ignore,
+    setPage: ignore,
+    refresh: () => Promise.resolve(),
+    deriveGroup: () => EMPTY_GROUP
+  };
+}
+
+function createFakeExporter(): QueryExport {
+  return {
+    exporting: ref(false),
+    blocked: computed(() => null),
+    formats: shallowRef(['excel']),
+    run: () => Promise.resolve(false)
+  };
+}
+
+async function setup(height: number) {
+  const host = document.body.appendChild(document.createElement('div'));
+  host.style.display = 'flex';
+  host.style.flexDirection = 'column';
+  host.style.width = '360px';
+  host.style.height = `${height}px`;
+  host.style.padding = '16px';
+  host.style.boxSizing = 'border-box';
+  host.style.background = '#eef2f7';
+  const style = host.appendChild(document.createElement('style'));
+  style.textContent = THEME_CSS;
+
+  let query: DataQuery | undefined;
+  const Host = defineComponent({
+    setup() {
+      const map = provideMap({ groups: [], camera: CAMERA });
+      const mode = ref<QueryMode>('query');
+      const layers = useQueryLayers();
+      const scope = useQueryScope(map);
+      const results = createFakeResults();
+      const exporter = createFakeExporter();
+      const natural = useNaturalLanguage();
+      const fieldsState: FieldsState = { status: 'ready', fields: FIELDS };
+      query = {
+        catalog: computed(() => CATALOG),
+        catalogStatus: computed(() => 'ready'),
+        retryCatalog: ignore,
+        mode,
+        setMode: next => {
+          mode.value = next;
+        },
+        layers,
+        scope,
+        results,
+        exporter,
+        natural,
+        resourceOf: code => CATALOG.resources.get(code),
+        fieldsOf: () => fieldsState,
+        retryFields: ignore,
+        stale: computed(() => false),
+        busy: computed(() => false),
+        focus: shallowRef(null),
+        focusField: ignore,
+        submit: () => ({ kind: 'submitted' }),
+        ask: () => Promise.resolve({ kind: 'canceled' }),
+        removedResults: shallowRef(null),
+        showResult: ignore,
+        clearObjects: () => layers.clear(),
+        closeResults: ignore,
+        derivePreview: () => EMPTY_GROUP
+      };
+      return () => (
+        <div style={{ display: 'flex', flexDirection: 'column', height: `${height - 32}px`, minHeight: '0' }}>
+          <DataQueryPanel query={required(query, '数据查询拥有者')} />
+        </div>
+      );
+    }
+  });
+
+  const wrapper = mount(Host, { attachTo: host });
+  await document.fonts.ready;
+  await nextTick();
+  return {
+    host,
+    wrapper,
+    query: required(query, '数据查询拥有者'),
+    [Symbol.dispose]() {
+      wrapper.unmount();
+      host.remove();
+    }
+  };
+}
+
+const centerX = (el: Element) => {
+  const rect = el.getBoundingClientRect();
+  return rect.left + rect.width / 2;
+};
+
+describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
+  it('属性条件卡片：运算符收窄且完整显示"不包含"，右侧 × 垂直对齐，左侧"或"与输入框保留间距不碰撞', async () => {
+    using ctx = await setup(860);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    ctx.query.layers.setConditions(
+      'bgdc_dltb_2022',
+      withValue(withField(EMPTY_CONDITIONS, 'TBMJ'), 'TBMJ', {
+        control: 'INPUT',
+        items: [
+          { operator: 'NOT', text: '' },
+          { operator: 'LIKE', text: '' }
+        ],
+        join: 'OR'
+      })
+    );
+    await nextTick();
+
+    const card = required(ctx.host.querySelector<HTMLElement>('[data-condition-field="TBMJ"]'), '图斑面积卡片');
+    const operators = [...card.querySelectorAll<HTMLElement>('.el-input-group__prepend .el-select')];
+    expect(operators).toHaveLength(2);
+    const firstOp = required(operators[0], '第一项运算符');
+    expect(firstOp.getBoundingClientRect().width).toBeLessThanOrEqual(80);
+    // "不包含"完整显示，不出现省略或横向溢出（Element Plus 的省略截断设在 .el-select__placeholder 上）
+    const selectedText = required(
+      firstOp.querySelector<HTMLElement>('.el-select__selected-item.el-select__placeholder'),
+      '运算符文案'
+    );
+    expect(selectedText.textContent?.trim()).toBe('不包含');
+    expect(selectedText.clientWidth).toBeGreaterThan(0);
+    expect(selectedText.scrollWidth).toBeLessThanOrEqual(selectedText.clientWidth);
+
+    // 卡片右上角 × 与各子项行尾 × 中心与右边缘对齐在同一垂直线上
+    const cardRemove = required(card.querySelector<HTMLElement>('button[aria-label="移除条件：图斑面积"]'), '卡片关闭按钮');
+    const itemRemoves = [...card.querySelectorAll<HTMLElement>('button[aria-label^="删除图斑面积的第"]')];
+    expect(itemRemoves).toHaveLength(2);
+    for (const itemRemove of itemRemoves) {
+      expect(Math.abs(centerX(cardRemove) - centerX(itemRemove))).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(cardRemove.getBoundingClientRect().right - itemRemove.getBoundingClientRect().right)).toBeLessThanOrEqual(0.5);
+    }
+
+    // 左侧"或"按钮不超出卡片内容左缘，且与右侧输入框之间保留清晰间距（不碰撞重叠）
+    const join = required(card.querySelector<HTMLElement>('button[aria-label^="图斑面积的几项之间"]'), '或按钮');
+    const joinRect = join.getBoundingClientRect();
+    const cardStyle = getComputedStyle(card);
+    const cardInnerLeft =
+      card.getBoundingClientRect().left +
+      Number.parseFloat(cardStyle.borderLeftWidth) +
+      Number.parseFloat(cardStyle.paddingLeft);
+    expect(joinRect.left).toBeGreaterThanOrEqual(cardInnerLeft - 0.5);
+
+    const inputs = [...card.querySelectorAll<HTMLElement>('.el-input')];
+    expect(inputs).toHaveLength(2);
+    for (const input of inputs) {
+      expect(input.getBoundingClientRect().left - joinRect.right).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it('条件较少且"条件表达式"收起时：底部紧凑，不出现大块空白；展开再收起后恢复紧凑', async () => {
+    using ctx = await setup(860);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    await nextTick();
+
+    const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
+    const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
+    const footer = required(ctx.host.querySelector<HTMLElement>('footer'), '底部操作栏');
+
+    await vi.waitFor(() => {
+      const gap = footer.getBoundingClientRect().top - expression.getBoundingClientRect().bottom;
+      expect(gap).toBeLessThanOrEqual(16);
+      expect(scroll.getBoundingClientRect().height).toBeLessThan(110);
+    });
+
+    // 展开条件表达式后高度增长，再收起后重新恢复紧凑无空白
+    const toggle = required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮');
+    toggle.click();
+    await nextTick();
+    const expandedHeight = scroll.getBoundingClientRect().height;
+    expect(expandedHeight).toBeGreaterThan(110);
+
+    toggle.click();
+    await nextTick();
+    await vi.waitFor(() => {
+      const gap = footer.getBoundingClientRect().top - expression.getBoundingClientRect().bottom;
+      expect(gap).toBeLessThanOrEqual(16);
+      expect(scroll.getBoundingClientRect().height).toBeLessThan(110);
+    });
+  });
+
+  it('8 个对象且矮屏时：属性条件区不被压成 0px，回退由面板主体整体滚动', async () => {
+    using ctx = await setup(560);
+    for (const year of [2022, 2023, 2024, 2025]) {
+      ctx.query.layers.toggleYear('bgdc_dltb', year);
+      ctx.query.layers.toggleYear('bgdc_czcdyd', year);
+    }
+    ctx.query.layers.setConditions(
+      'bgdc_czcdyd_2025',
+      withValue(
+        withValue(EMPTY_CONDITIONS, 'TBMJ', { control: 'INPUT', items: [{ operator: 'LIKE', text: '100' }], join: 'OR' }),
+        'DLMC',
+        { control: 'INPUT', items: [{ operator: 'LIKE', text: '水田' }], join: 'OR' }
+      )
+    );
+    await nextTick();
+
+    const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
+    const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
+    await vi.waitFor(() => {
+      expect(scroll.getBoundingClientRect().height).toBeGreaterThanOrEqual(140);
+      expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    });
+  });
+
+  it('中等高度下条件较多时：优先在属性条件内部滚动，不触发外层面板主体滚动', async () => {
+    using ctx = await setup(680);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    let conditions = EMPTY_CONDITIONS;
+    for (const field of FIELDS) {
+      conditions = withValue(conditions, field.code, {
+        control: 'INPUT',
+        items: [{ operator: 'LIKE', text: field.name }],
+        join: 'OR'
+      });
+    }
+    ctx.query.layers.setConditions('bgdc_dltb_2022', conditions);
+    await nextTick();
+
+    const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
+    const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
+    await vi.waitFor(() => {
+      expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+      expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
+    });
+  });
+});
