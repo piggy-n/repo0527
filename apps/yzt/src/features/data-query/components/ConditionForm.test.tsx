@@ -49,7 +49,7 @@ describe('ConditionForm', () => {
     expect(wrapper.get('[data-condition-sql]').text()).toBe('SELECT * FROM bgdc_dltb_2022');
   });
 
-  it('默认一个条件也没有；按加上的先后列出；重要字段带星，和其他字段一样能移出', async () => {
+  it('默认一个条件也没有；按加上的先后列出并显示顺次序号；重要字段带星，和其他字段一样能移出', async () => {
     expect(mountForm(EMPTY_CONDITIONS).find('[data-condition-field]').exists()).toBe(false);
 
     const both = withField(withField(EMPTY_CONDITIONS, 'MJ'), 'MC');
@@ -58,11 +58,15 @@ describe('ConditionForm', () => {
       'MJ',
       'MC'
     ]);
+    expect(wrapper.findAll('[data-condition-index]').map(item => item.text())).toStrictEqual(['1.', '2.']);
     expect(wrapper.get('[data-condition-field="MC"]').find('[aria-label="重要字段"]').exists()).toBe(true);
     expect(wrapper.get('[data-condition-field="MJ"]').find('[aria-label="重要字段"]').exists()).toBe(false);
 
     await wrapper.get('button[aria-label="移除条件：名称"]').trigger('click');
-    expect(lastUpdate(wrapper)).toStrictEqual(withField(EMPTY_CONDITIONS, 'MJ'));
+    const afterRemove = lastUpdate(wrapper);
+    expect(afterRemove).toStrictEqual(withField(EMPTY_CONDITIONS, 'MJ'));
+    await wrapper.setProps({ conditions: withField(EMPTY_CONDITIONS, 'MC') });
+    expect(wrapper.findAll('[data-condition-index]').map(item => item.text())).toStrictEqual(['1.']);
   });
 
   it('输入框再加一项；几项之间的或 / 且点一下切换', async () => {
@@ -191,5 +195,46 @@ describe('ConditionForm', () => {
       props: { state: { status: 'ready', fields: FIELDS }, conditions, ...SUBJECT, focus: ownFocus }
     });
     expect(remounted.get('[data-condition-field="MC"]').classes().some(name => name.includes('flash'))).toBe(false);
+  });
+
+  it('筛选条件与条件关系各自支持独立折叠/展开，结果摘要聚焦时自动展开已收起的筛选条件', async () => {
+    const both = withField(withField(EMPTY_CONDITIONS, 'MC'), 'MJ');
+    const wrapper = mountForm(both);
+    const listToggle = () => wrapper.get('[data-condition-list-head] button[aria-expanded]');
+    const matchToggle = () => wrapper.get('[data-condition-match] button[aria-expanded]');
+
+    // 默认均为展开态
+    expect(listToggle().text()).toBe('收起');
+    expect(listToggle().attributes('aria-expanded')).toBe('true');
+    expect(matchToggle().text()).toBe('收起');
+    expect(matchToggle().attributes('aria-expanded')).toBe('true');
+    expect(wrapper.find('[data-conditions-scroll]').exists()).toBe(true);
+    expect(wrapper.find('[data-condition-match] [role="radiogroup"]').exists()).toBe(true);
+
+    // 收起筛选条件不影响条件关系
+    await listToggle().trigger('click');
+    expect(listToggle().text()).toBe('展开');
+    expect(listToggle().attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find('[data-conditions-scroll]').exists()).toBe(false);
+    expect(wrapper.find('[data-condition-add-bar]').exists()).toBe(false);
+    expect(wrapper.find('[data-condition-match] [role="radiogroup"]').exists()).toBe(true);
+
+    // 收起条件关系不影响筛选条件状态
+    await matchToggle().trigger('click');
+    expect(matchToggle().text()).toBe('展开');
+    expect(matchToggle().attributes('aria-expanded')).toBe('false');
+    expect(wrapper.find('[data-condition-match] [role="radiogroup"]').exists()).toBe(false);
+    expect(wrapper.find('[data-conditions-scroll]').exists()).toBe(false);
+
+    // 再次展开条件关系，筛选条件保持收起
+    await matchToggle().trigger('click');
+    expect(wrapper.find('[data-condition-match] [role="radiogroup"]').exists()).toBe(true);
+    expect(wrapper.find('[data-conditions-scroll]').exists()).toBe(false);
+
+    // 从结果摘要聚焦某字段时自动展开已收起的筛选条件并闪烁
+    await wrapper.setProps({ focus: { key: SUBJECT.table, field: 'MC' } });
+    expect(listToggle().text()).toBe('收起');
+    expect(wrapper.find('[data-conditions-scroll]').exists()).toBe(true);
+    expect(wrapper.get('[data-condition-field="MC"]').classes().some(name => name.includes('flash'))).toBe(true);
   });
 });

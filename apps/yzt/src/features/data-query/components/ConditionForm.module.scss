@@ -13,6 +13,10 @@
   padding: 2px var(--space-lg) 6px;
 }
 
+.listHeadFolded {
+  padding-bottom: 2px;
+}
+
 .scroll {
   flex: 0 1 auto;
   min-height: 0;
@@ -96,14 +100,32 @@
 .label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 20px;
   margin-bottom: 4px;
 }
 
+.index {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.set .index {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
 .name {
+  min-width: 0;
+  overflow: hidden;
   color: var(--color-text-regular);
   font-size: var(--font-size-xs);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .set .name {
@@ -115,6 +137,7 @@
 .star {
   display: inline-flex;
   flex: none;
+  align-items: center;
   color: var(--color-warning);
 }
 

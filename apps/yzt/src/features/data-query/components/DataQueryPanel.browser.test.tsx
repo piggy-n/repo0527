@@ -444,4 +444,67 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(expression.querySelector('[role="radiogroup"]')).not.toBeNull();
     expect(expression.getBoundingClientRect().height).toBeGreaterThan(80);
   });
+
+  it('筛选条件字段显示顺次序号并与重要字段星标垂直居中对齐，筛选条件与条件关系右侧收起/展开按钮与条件表达式右缘对齐且独立折叠', async () => {
+    using ctx = await setup(860);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2022);
+    let conditions = withField(EMPTY_CONDITIONS, 'TBMJ');
+    conditions = withValue(conditions, 'TBMJ', {
+      control: 'INPUT',
+      items: [{ operator: 'LIKE', text: '100' }],
+      join: 'OR'
+    });
+    conditions = withField(conditions, 'DLMC');
+    conditions = withField(conditions, 'BSM');
+    ctx.query.layers.setConditions('bgdc_dltb_2022', { ...conditions, match: 'OR' });
+    await nextTick();
+
+    const cards = [...ctx.host.querySelectorAll<HTMLElement>('[data-condition-field]')];
+    expect(cards).toHaveLength(3);
+    const indexes = cards.map(card => required(card.querySelector<HTMLElement>('[data-condition-index]'), '序号'));
+    expect(indexes.map(el => el.textContent?.trim())).toStrictEqual(['1.', '2.', '3.']);
+    // 序号、重要星标与字段名垂直居中对齐，且三张卡片序号左缘对齐在同一竖线上
+    const firstCard = required(cards[0], '第一张卡片');
+    const firstIndex = required(indexes[0], '第一个序号');
+    const firstStar = required(firstCard.querySelector<HTMLElement>('[aria-label="重要字段"]'), '星标');
+    const firstName = required(firstStar.nextElementSibling, '字段名');
+    expect(Math.abs(centerY(firstIndex) - centerY(firstStar))).toBeLessThanOrEqual(1);
+    expect(Math.abs(centerY(firstIndex) - centerY(firstName))).toBeLessThanOrEqual(1);
+    for (const indexEl of indexes) {
+      expect(Math.abs(indexEl.getBoundingClientRect().left - firstIndex.getBoundingClientRect().left)).toBeLessThanOrEqual(
+        0.5
+      );
+    }
+
+    // 三处标题栏右侧的收起/展开按钮右边缘对齐在同一竖线上
+    const listToggle = required(
+      ctx.host.querySelector<HTMLButtonElement>('[data-condition-list-head] button[aria-expanded]'),
+      '筛选条件折叠按钮'
+    );
+    const matchToggle = required(
+      ctx.host.querySelector<HTMLButtonElement>('[data-condition-match] button[aria-expanded]'),
+      '条件关系折叠按钮'
+    );
+    const exprToggle = required(
+      ctx.host.querySelector<HTMLButtonElement>('[data-condition-expression] button[aria-expanded]'),
+      '条件表达式折叠按钮'
+    );
+    expect(Math.abs(listToggle.getBoundingClientRect().right - exprToggle.getBoundingClientRect().right)).toBeLessThanOrEqual(
+      0.5
+    );
+    expect(
+      Math.abs(matchToggle.getBoundingClientRect().right - exprToggle.getBoundingClientRect().right)
+    ).toBeLessThanOrEqual(0.5);
+
+    // 分别收起筛选条件和条件关系，验证紧凑且互不影响
+    listToggle.click();
+    await nextTick();
+    expect(ctx.host.querySelector('[data-conditions-scroll]')).toBeNull();
+    expect(ctx.host.querySelector('[data-condition-add-bar]')).toBeNull();
+    expect(ctx.host.querySelector('[data-condition-match] [role="radiogroup"]')).not.toBeNull();
+
+    matchToggle.click();
+    await nextTick();
+    expect(ctx.host.querySelector('[data-condition-match] [role="radiogroup"]')).toBeNull();
+  });
 });

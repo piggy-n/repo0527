@@ -86,6 +86,13 @@ const renderStar = () => (
   </span>
 );
 
+// 子区块标题右侧的收起 / 展开按钮，三处样式保持一致
+const renderCollapseToggle = (open: boolean, toggle: () => void) => (
+  <ElButton link type="primary" aria-expanded={open} onClick={toggle}>
+    {open ? '收起' : '展开'}
+  </ElButton>
+);
+
 /** ③ 属性条件：默认空，启用的字段经"添加条件"加上（重要字段在前、带星），每个都能移出；最下面是条件表达式 */
 export const ConditionForm = defineComponent({
   name: 'ConditionForm',
@@ -107,7 +114,9 @@ export const ConditionForm = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
-    // 条件表达式默认收起；展开后看中文或 SQL（用户 2026-12-09）
+    // 筛选条件与条件关系默认展开、条件表达式默认收起，三者各自独立折叠（用户 2026-12-10）
+    const listOpen = ref(true);
+    const matchOpen = ref(true);
     const expressionOpen = ref(false);
     const expressionView = ref<'text' | 'sql'>('text');
     const flashing = ref<string | null>(null);
@@ -120,8 +129,9 @@ export const ConditionForm = defineComponent({
       target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     };
 
-    // 从结果摘要点回来的字段闪一下；新加的字段只滚到看得见，不闪（用户 2026-12-09）
+    // 从结果摘要点回来的字段闪一下；若筛选条件处于收起态则自动展开以便定位
     const flash = async (code: string) => {
+      listOpen.value = true;
       flashing.value = code;
       clearTimeout(timer);
       timer = setTimeout(() => (flashing.value = null), FLASH_MS);
@@ -139,7 +149,7 @@ export const ConditionForm = defineComponent({
       { immediate: true }
     );
 
-    const renderField = (field: AttributeField) => {
+    const renderField = (field: AttributeField, index: number) => {
       const value = valueOf(props.conditions, field);
       return (
         <div
@@ -148,6 +158,9 @@ export const ConditionForm = defineComponent({
           data-condition-field={field.code}
         >
           <div class={styles.label}>
+            <span class={styles.index} data-condition-index>
+              {index + 1}.
+            </span>
             {field.important && renderStar()}
             <span class={[styles.name, field.important && styles.nameImportant]}>{field.name}</span>
             <button
@@ -170,6 +183,12 @@ export const ConditionForm = defineComponent({
 
     // 添加条件在按钮的位置就地展开，不用浮层：面板里滚动时浮层会翻上去盖住上面的条件
     const addOpen = ref(false);
+    const toggleList = () => {
+      listOpen.value = !listOpen.value;
+      if (!listOpen.value) {
+        addOpen.value = false;
+      }
+    };
     const keyword = ref('');
     const addPanel = ref<HTMLElement>();
     const addInput = ref<InstanceType<typeof ElInput>>();
@@ -267,11 +286,7 @@ export const ConditionForm = defineComponent({
           <MxTitle>
             {{
               default: () => '条件表达式',
-              extra: () => (
-                <ElButton link type="primary" aria-expanded={open} onClick={() => (expressionOpen.value = !open)}>
-                  {open ? '收起' : '展开'}
-                </ElButton>
-              )
+              extra: () => renderCollapseToggle(open, () => (expressionOpen.value = !open))
             }}
           </MxTitle>
           {open && (
@@ -285,6 +300,17 @@ export const ConditionForm = defineComponent({
         </div>
       );
     };
+
+    const renderListHead = () => (
+      <div class={[styles.listHead, !listOpen.value && styles.listHeadFolded]} data-condition-list-head>
+        <MxTitle>
+          {{
+            default: () => '筛选条件',
+            extra: () => renderCollapseToggle(listOpen.value, toggleList)
+          }}
+        </MxTitle>
+      </div>
+    );
 
     return () => {
       const { state } = props;
@@ -307,12 +333,12 @@ export const ConditionForm = defineComponent({
       if (fields.length === 0) {
         return (
           <div class={styles.root}>
-            <div class={styles.listHead} data-condition-list-head>
-              <MxTitle>筛选条件</MxTitle>
-            </div>
-            <div class={styles.plainBox}>
-              <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
-            </div>
+            {renderListHead()}
+            {listOpen.value && (
+              <div class={styles.plainBox}>
+                <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
+              </div>
+            )}
             <div class={styles.foot}>{renderExpression(fields)}</div>
           </div>
         );
@@ -321,13 +347,13 @@ export const ConditionForm = defineComponent({
       const addControl = renderAdd(fields);
       return (
         <div ref={element} class={styles.root} data-condition-form>
-          <div class={styles.listHead} data-condition-list-head>
-            <MxTitle>筛选条件</MxTitle>
-          </div>
-          <div class={[styles.scroll, shown.length > 0 && styles.scrollBox]} data-conditions-scroll>
-            {shown.length > 0 && <div class={styles.form}>{shown.map(renderField)}</div>}
-          </div>
-          {addControl !== null && (
+          {renderListHead()}
+          {listOpen.value && (
+            <div class={[styles.scroll, shown.length > 0 && styles.scrollBox]} data-conditions-scroll>
+              {shown.length > 0 && <div class={styles.form}>{shown.map(renderField)}</div>}
+            </div>
+          )}
+          {listOpen.value && addControl !== null && (
             <div class={[styles.addWrap, shown.length === 0 && styles.addWrapCompact]} data-condition-add-bar>
               {addControl}
             </div>
@@ -335,10 +361,16 @@ export const ConditionForm = defineComponent({
           <div class={styles.foot} data-condition-footer>
             {shown.length > 1 && (
               <div class={styles.matchSection} data-condition-match>
-                <MxTitle>条件关系</MxTitle>
-                {renderSegment('条件关系', MATCHES, props.conditions.match, match =>
-                  emit('update', withMatch(props.conditions, match))
-                )}
+                <MxTitle>
+                  {{
+                    default: () => '条件关系',
+                    extra: () => renderCollapseToggle(matchOpen.value, () => (matchOpen.value = !matchOpen.value))
+                  }}
+                </MxTitle>
+                {matchOpen.value &&
+                  renderSegment('条件关系', MATCHES, props.conditions.match, match =>
+                    emit('update', withMatch(props.conditions, match))
+                  )}
               </div>
             )}
             {renderExpression(fields)}
