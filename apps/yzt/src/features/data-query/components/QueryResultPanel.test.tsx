@@ -19,7 +19,7 @@ function makeRun(source: RunSource): LayerRun {
     resourceName: '地类图斑',
     source,
     label: '地类图斑 2022',
-    color: '#F5222D',
+    color: '#1677FF',
     fileName: '地类图斑-2022',
     shape: 'polygon',
     request: { kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: "DLBM IN ('0101')" },
