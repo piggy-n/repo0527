@@ -13,6 +13,7 @@ import type { QueryExport } from '../composables/useQueryExport';
 import { useQueryLayers } from '../composables/useQueryLayers';
 import type { QueryResults } from '../composables/useQueryResults';
 import { useQueryScope } from '../composables/useQueryScope';
+import type { ResultFeatureDetail } from '../composables/useResultFeatureDetail';
 import { useNaturalLanguage } from '../composables/useNaturalLanguage';
 import { DataQueryPanel } from './DataQueryPanel';
 
@@ -129,6 +130,18 @@ function createFakeResults(): QueryResults {
   };
 }
 
+function createFakeDetail(): ResultFeatureDetail {
+  return {
+    selected: shallowRef(null),
+    status: computed(() => null),
+    locate: ignore,
+    relocate: ignore,
+    retry: ignore,
+    close: ignore,
+    deriveGroup: () => EMPTY_GROUP
+  };
+}
+
 function createFakeExporter(): QueryExport {
   return {
     exporting: ref(false),
@@ -172,6 +185,7 @@ async function setup(height: number) {
         layers,
         scope,
         results,
+        detail: createFakeDetail(),
         exporter,
         natural,
         resourceOf: code => CATALOG.resources.get(code),
@@ -185,6 +199,7 @@ async function setup(height: number) {
         ask: () => Promise.resolve({ kind: 'canceled' }),
         removedResults: shallowRef(null),
         showResult: ignore,
+        locateRow: ignore,
         clearObjects: () => layers.clear(),
         closeResults: ignore,
         derivePreview: () => EMPTY_GROUP

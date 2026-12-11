@@ -14,13 +14,14 @@ import {
 } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TableLoadError } from '@/shared/table/TableLoadError';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
-import type { ResultColumn } from '../resource-fields';
+import { formatResultCell, type ResultColumn } from '../resource-fields';
 import { sentenceHead } from '../conditions';
 import { ConditionSentence } from './ConditionSentence';
 import { ExportButton } from './ExportButton';
@@ -30,19 +31,8 @@ import styles from './QueryResultPanel.module.scss';
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
 export type ResultView = 'collapsed' | 'expanded' | 'maximized';
 
-// 面积这类数值保留几位小数；其余原样，空值交给表格的全局样式
-function formatter({ prop, decimals }: ResultColumn) {
-  if (decimals === undefined) {
-    return undefined;
-  }
-  return (row: ResultRecord) => {
-    const value = row[prop];
-    if (typeof value === 'number') {
-      return value.toFixed(decimals);
-    }
-    return typeof value === 'string' ? value : '';
-  };
-}
+// 空值与 -9999 / -999 占位值转为空串，交给全局表格空值样式统一显示 "-"
+const cellFormatter = ({ prop }: ResultColumn) => (row: ResultRecord) => formatResultCell(row[prop]);
 
 /**
  * 查询结果（地图底部、查询面板右边）：标题是当前对象（资源名 年份），查了几个对象时是各对象的页签（带结果颜色）；
@@ -67,6 +57,8 @@ export const QueryResultPanel = defineComponent({
     select: (key: string) => typeof key === 'string',
     /** 点了摘要里的条件 */
     focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
+    /** 点击结果行操作列的定位 */
+    locate: (row: ResultRecord) => typeof row === 'object',
     close: () => true
   },
   setup(props, { emit }) {
@@ -88,14 +80,33 @@ export const QueryResultPanel = defineComponent({
       return '没有符合条件的数据';
     };
 
+    const renderActionCell = ({ row }: { row: ResultRecord }) => {
+      if (isFeatureGuid(row.guid)) {
+        return (
+          <ElButton link type="primary" onClick={() => emit('locate', row)}>
+            定位
+          </ElButton>
+        );
+      }
+      return (
+        <ElTooltip {...MAP_TOOLTIP_PROPS} content="该结果缺少要素标识，暂不支持定位" placement="left">
+          <span class={styles.disabledAction}>
+            <ElButton link type="primary" disabled>
+              定位
+            </ElButton>
+          </span>
+        </ElTooltip>
+      );
+    };
+
     const renderTable = () => {
       const columns = props.result.columns.value;
       return (
         <div class={styles.table}>
           <ElTable data={props.result.page.value?.list ?? []} height="100%" v-loading={showMask.value}>
             {{
-              default: () =>
-                columns.map(column => (
+              default: () => [
+                ...columns.map(column => (
                   <ElTableColumn
                     key={column.prop}
                     prop={column.prop}
@@ -103,9 +114,15 @@ export const QueryResultPanel = defineComponent({
                     minWidth={140}
                     sortable
                     showOverflowTooltip
-                    formatter={formatter(column)}
+                    formatter={cellFormatter(column)}
                   />
                 )),
+                columns.length > 0 && (
+                  <ElTableColumn key="__actions" label="操作" width="80" align="center" fixed="right">
+                    {{ default: renderActionCell }}
+                  </ElTableColumn>
+                )
+              ],
               empty: renderEmpty
             }}
           </ElTable>

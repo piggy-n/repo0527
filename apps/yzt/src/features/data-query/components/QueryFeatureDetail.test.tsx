@@ -1,0 +1,121 @@
+import type { Point } from 'geojson';
+import type { CameraState } from '@mx/map-core';
+import { provideMap } from '@mx/map-vue';
+import { mount } from '@vue/test-utils';
+import { describe, expect, it, vi } from 'vitest';
+import { computed, defineComponent, shallowRef } from 'vue';
+import type { LocatedFeature, ResultDetailStatus, ResultFeatureDetail } from '../composables/useResultFeatureDetail';
+import { QueryFeatureDetail } from './QueryFeatureDetail';
+
+const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
+const POINT: Point = { type: 'Point', coordinates: [118.8, 32.05] };
+const TARGET: LocatedFeature = {
+  layerCode: 'bgdc_dltb_2022',
+  resourceCode: 'bgdc_dltb',
+  resourceName: '地类图斑',
+  year: 2022,
+  guid: '0000007508924045a3420bf70c036cbb',
+  record: { dlmc: '旱地', bsm: '3201' }
+};
+
+function mountDetail(initial: ResultDetailStatus, collapsed = false) {
+  const selected = shallowRef<LocatedFeature | null>(TARGET);
+  const status = shallowRef<ResultDetailStatus | null>(initial);
+  const relocate = vi.fn<() => void>();
+  const retry = vi.fn<() => void>();
+  const close = vi.fn<() => void>();
+  const owner: ResultFeatureDetail = {
+    selected,
+    status: computed(() => status.value),
+    locate: vi.fn<(target: LocatedFeature) => void>(),
+    relocate,
+    retry,
+    close,
+    deriveGroup: () => ({ sources: {}, layers: [] })
+  };
+  const collapsedEvents: boolean[] = [];
+  const closedEvents: boolean[] = [];
+  const Host = defineComponent({
+    setup() {
+      provideMap({ groups: [], camera: CAMERA });
+      return () => (
+        <QueryFeatureDetail
+          detail={owner}
+          collapsed={collapsed}
+          onUpdate:collapsed={(value: boolean) => collapsedEvents.push(value)}
+          onClose={() => closedEvents.push(true)}
+        />
+      );
+    }
+  });
+  return { wrapper: mount(Host), relocate, retry, collapsedEvents, closedEvents };
+}
+
+describe('QueryFeatureDetail', () => {
+  it('默认仅展示重要字段，点击“显示全部”展开全部字段，再点切回；点击聚焦按钮触发重新定位', async () => {
+    const { wrapper, relocate } = mountDetail({
+      kind: 'ready',
+      detail: {
+        geometry: POINT,
+        fields: [
+          { code: 'dlmc', name: '地类名称', important: true },
+          { code: 'tbmj', name: '图斑面积', important: true },
+          { code: 'bsm', name: '标识码', important: false },
+          { code: 'wybm', name: null, important: false }
+        ],
+        properties: { dlmc: '旱地', tbmj: 155.19, bsm: '3201', wybm: -9999 }
+      }
+    });
+
+    expect(wrapper.get('h3').text()).toBe('旱地');
+    expect(wrapper.text()).toContain('地类图斑 · 2022');
+    expect(wrapper.findAll('dt').map(dt => dt.text())).toStrictEqual(['地类名称', '图斑面积']);
+
+    const toggle = wrapper.findAll('button').find(button => button.text() === '显示全部');
+    expect(toggle).toBeDefined();
+    await toggle?.trigger('click');
+    expect(wrapper.findAll('dt').map(dt => dt.text())).toStrictEqual(['地类名称', '图斑面积', '标识码', '唯一编码']);
+    expect(wrapper.findAll('dd').at(-1)?.text()).toBe('-');
+
+    const back = wrapper.findAll('button').find(button => button.text() === '只显示重要字段');
+    expect(back).toBeDefined();
+    await back?.trigger('click');
+    expect(wrapper.findAll('dt').map(dt => dt.text())).toStrictEqual(['地类名称', '图斑面积']);
+
+    await wrapper.get('button[aria-label="定位到要素"]').trigger('click');
+    expect(relocate).toHaveBeenCalledTimes(1);
+  });
+
+  it('无重要字段时直接展示全部且不显示展开按钮', () => {
+    const { wrapper } = mountDetail({
+      kind: 'ready',
+      detail: {
+        geometry: POINT,
+        fields: [
+          { code: 'dlmc', name: '地类名称', important: false },
+          { code: 'custom_f', name: null, important: false }
+        ],
+        properties: { dlmc: '旱地', custom_f: '值' }
+      }
+    });
+    expect(wrapper.findAll('dt').map(dt => dt.text())).toStrictEqual(['地类名称', 'custom_f']);
+    expect(wrapper.findAll('button').some(button => button.text() === '显示全部')).toBe(false);
+  });
+
+  it('加载失败时展示错误提示并支持点击重试；收起和关闭按钮发出对应事件', async () => {
+    const { wrapper, retry, collapsedEvents, closedEvents } = mountDetail({
+      kind: 'failed',
+      error: new Error('系统异常')
+    });
+    expect(wrapper.get('[data-detail-error]').text()).toContain('系统异常');
+    expect(wrapper.get('button[aria-label="定位到要素"]').attributes('disabled')).toBeDefined();
+
+    await wrapper.findAll('button').find(button => button.text() === '重试')?.trigger('click');
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    await wrapper.get('button[aria-label="收起资源详情"]').trigger('click');
+    await wrapper.get('button[aria-label="关闭资源详情"]').trigger('click');
+    expect(collapsedEvents).toStrictEqual([true]);
+    expect(closedEvents).toStrictEqual([true]);
+  });
+});

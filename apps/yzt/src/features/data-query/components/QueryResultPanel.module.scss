@@ -84,6 +84,10 @@
   min-height: 0;
 }
 
+.disabledAction {
+  display: inline-flex;
+}
+
 // 条件改了还没再查：一个警示图标，悬停看说明（用户 2026-12-09）
 .stale {
   display: inline-flex;

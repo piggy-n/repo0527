@@ -1,77 +1,71 @@
-// 数据查询按资源代码登记的结果列：一个资源的各个年份共用；没登记的资源按接口返回的字段显示。条件的字段来自 attribute-dict
+import { isEmptyValue, plainText } from '@/shared/map/feature-detail/fields';
+import type { ResultRecord, TableFieldMeta } from './api';
 
-/** 结果表的一列；decimals 是面积这类数值保留的小数位 */
+// 结果表的动态全量列推导（方案 A）：复用 attribute-dict 全量字段映射表头名称，名称优先、无则展示字段代码
+
+/** 结果表的一列 */
 export interface ResultColumn {
   readonly prop: string;
   readonly label: string;
-  readonly decimals?: number;
 }
 
-/** 一个资源结果表的列 */
-export interface ResourceFields {
-  readonly columns: readonly ResultColumn[];
-}
-
-// 结果表的列沿用旧页面，字段名按接口实际返回修正（学校的 ifch → iftc，地类图斑的 Tbxhmc → tbxhmc）；
-// 接口不返回的列（学校、医院的 gxsj，医院的 quota、bz）保留，显示为空，记在 docs/archive/migration.md
-const SCHOOL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'cc', label: '变化(或细化)后类型代码' },
-  { prop: 'ccn', label: '变化(或细化)后类型名称' },
-  { prop: 'name', label: '学校名称' },
-  { prop: 'type', label: '类型' },
-  { prop: 'iftc', label: '是否为职业教育院校' },
-  { prop: 'gxsj', label: '更新时间' }
-];
-
-const HOSPITAL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'cc', label: '变化(或细化)后类型代码' },
-  { prop: 'ccn', label: '变化(或细化)后类型名称' },
-  { prop: 'name', label: '医疗机构名称' },
-  { prop: 'type', label: '类型' },
-  { prop: 'grade', label: '医院等级' },
-  { prop: 'quota', label: '规模' },
-  { prop: 'ifch', label: '是否为县(区)级及以上医院' },
-  { prop: 'gxsj', label: '更新时间' },
-  { prop: 'bz', label: '备注' }
-];
-
-const TOWN_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'bsm', label: '标识码' },
-  { prop: 'ysdm', label: '要素代码' },
-  { prop: 'czclx', label: '城镇村等用地类型' },
-  { prop: 'czcdm', label: '城镇村代码' },
-  { prop: 'czcmc', label: '城镇村名称' },
-  { prop: 'czcmj', label: '城镇村面积（亩）', decimals: 1 },
-  { prop: 'bz', label: '备注' }
-];
-
-const PARCEL_COLUMNS: readonly ResultColumn[] = [
-  { prop: 'bsm', label: '标识码' },
-  { prop: 'tbbh', label: '图斑编号' },
-  { prop: 'dlbm', label: '地类编码' },
-  { prop: 'dlmc', label: '地类名称' },
-  { prop: 'qsxz', label: '权属性质' },
-  { prop: 'tbxhmc', label: '图斑细化名称' },
-  { prop: 'tbmj', label: '图斑面积（亩）', decimals: 1 },
-  { prop: 'bz', label: '备注' }
-];
-
-const SCHOOL: ResourceFields = { columns: SCHOOL_COLUMNS };
-const HOSPITAL: ResourceFields = { columns: HOSPITAL_COLUMNS };
-
-// 资源代码同现状底图的资源目录：学校、医疗机构的面层和点层是两个资源
-const RESOURCE_FIELDS: ReadonlyMap<string, ResourceFields> = new Map([
-  ['bgdc_dltb', { columns: PARCEL_COLUMNS }],
-  ['bgdc_czcdyd', { columns: TOWN_COLUMNS }],
-  ['csxhjctb_xxa', SCHOOL],
-  ['csxhjctb_xxp', SCHOOL],
-  ['csxhjctb_yljga', HOSPITAL],
-  ['csxhjctb_yljgp', HOSPITAL]
+// 系统主键、区划分区与几何字段不在结果表数据列中展示（guid 专供固定操作列“定位”使用）
+const HIDDEN_RESULT_FIELDS: ReadonlySet<string> = new Set([
+  'guid',
+  'region_code',
+  'geom',
+  'geometry',
+  'shape',
+  'the_geom'
 ]);
 
-/** 资源登记的条件字段和结果列；没登记时为 undefined */
-export function resourceFieldsOf(code: string): ResourceFields | undefined {
-  return RESOURCE_FIELDS.get(code);
+/**
+ * 推导结果表全量列：有数据时以分页记录实际键为准（按 attribute-dict 顺序优先排列重要字段及已配置字段，
+ * 其余未配置字段接在后面）；无数据时回退展示 attribute-dict 配置的列；名称优先展示，没有则展示字段代码
+ */
+export function buildResultColumns(
+  allFields: readonly TableFieldMeta[],
+  sampleRow?: Readonly<ResultRecord>
+): ResultColumn[] {
+  const columns: ResultColumn[] = [];
+  const emitted = new Set<string>();
+  if (sampleRow) {
+    const rowKeys = new Map<string, string>();
+    for (const key of Object.keys(sampleRow)) {
+      const lower = key.toLowerCase();
+      if (!HIDDEN_RESULT_FIELDS.has(lower) && !rowKeys.has(lower)) {
+        rowKeys.set(lower, key);
+      }
+    }
+    for (const meta of allFields) {
+      const lower = meta.code.toLowerCase();
+      const prop = rowKeys.get(lower);
+      if (prop !== undefined && !emitted.has(lower)) {
+        emitted.add(lower);
+        columns.push({ prop, label: meta.name ?? prop });
+      }
+    }
+    for (const [lower, prop] of rowKeys) {
+      if (!emitted.has(lower)) {
+        emitted.add(lower);
+        columns.push({ prop, label: prop });
+      }
+    }
+    return columns;
+  }
+  for (const meta of allFields) {
+    const lower = meta.code.toLowerCase();
+    if (!HIDDEN_RESULT_FIELDS.has(lower) && !emitted.has(lower)) {
+      emitted.add(lower);
+      columns.push({ prop: meta.code, label: meta.name ?? meta.code });
+    }
+  }
+  return columns;
+}
+
+/** 表格单元格展示文本：空值与 -9999 / -999 等占位值返回空串，交由全局表格空值样式统一显示 "-" */
+export function formatResultCell(value: unknown): string {
+  return isEmptyValue(value) ? '' : plainText(value);
 }
 
 /** 图层的表名：资源代码_年份，同瓦片集的名称；查询接口的 layerCode 就是它 */

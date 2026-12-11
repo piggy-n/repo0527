@@ -1,6 +1,6 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
-import type { CameraState, MapInputEvent, MapPointerEvent, ToolView, ViewBounds } from '@mx/map-core';
+import type { CameraState, MapInputEvent, MapPointerEvent, SelectedFeature, ToolView, ViewBounds } from '@mx/map-core';
 import type { CameraControl, CameraOperation, MapViewport } from '@mx/map-vue';
 import { DRAW_TOOL_IDS } from '@mx/map-tools';
 import { HttpResponse, http as mock } from 'msw';
@@ -135,8 +135,10 @@ async function setup(queryClient = new QueryClient({ defaultOptions: { queries: 
     return { signal: controller.signal, run: action => action(control) };
   };
   const activeTool = ref('browse');
+  const select = vi.fn<(features: readonly SelectedFeature[]) => void>();
   const map = {
     beginCameraOperation,
+    select,
     useCamera: () => shallowRef<CameraState>({ center: [119, 33], zoom: 7, bearing: 0, pitch: 0 }),
     view: shallowRef<MapViewport | null>({
       ...toolView(),
@@ -186,7 +188,7 @@ async function setup(queryClient = new QueryClient({ defaultOptions: { queries: 
       withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101', '0103'] })
     );
   };
-  return { query: owner, requests, fitBounds, activeTool, dragBox, chooseFarmland, queryClient, wrapper };
+  return { query: owner, requests, fitBounds, select, activeTool, dragBox, chooseFarmland, queryClient, wrapper };
 }
 
 const FARMLAND = "DLBM IN ('0101','0103')";
@@ -687,5 +689,87 @@ describe('重复提交、定位与摘要跳转', () => {
     await vi.waitFor(() =>
       expect(query.results.drawn.value).toStrictEqual({ status: 'partial', total: 3, failed: 1 })
     );
+  });
+
+  it('动态全量表头：复用 attribute-dict（含未启用项）映射名称、重要字段在前、无名称与未配置字段回退字段代码，隐藏 guid 和 region_code', async () => {
+    const { query } = await setup();
+    server.use(
+      mock.get('/backend/api/query/attr/page', () =>
+        HttpResponse.json({
+          total: 1,
+          pageNum: 1,
+          pages: 1,
+          list: [
+            {
+              guid: '0000007508924045a3420bf70c036cbb',
+              region_code: '320100',
+              extra_col: '扩展值',
+              bz: '测试备注',
+              zldwmc: '某村',
+              dlbm: '旱地',
+              tbmj: 155.19
+            }
+          ]
+        })
+      )
+    );
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.page.value?.list).toHaveLength(1));
+
+    // DLBM 重要在前，其余配置项按序（未启用的 BZ 名称为 "-" 回退字段代码 bz），记录中多出的 extra_col 接在最后
+    expect(query.results.columns.value).toStrictEqual([
+      { prop: 'dlbm', label: '地类编码' },
+      { prop: 'zldwmc', label: '坐落单位名称' },
+      { prop: 'tbmj', label: '图斑面积' },
+      { prop: 'bz', label: 'bz' },
+      { prop: 'extra_col', label: 'extra_col' }
+    ]);
+  });
+
+  it('点击行定位：调用 attr/byId 与 scope/geojson 拉取详情并飞行定位、高亮要素；清空结果或重新提交查询后自动关闭详情与高亮', async () => {
+    const GUID = '0000007508924045a3420bf70c036cbb';
+    const { query, fitBounds, select } = await setup();
+    const row = { guid: GUID, bsm: '1', dlmc: '水田' };
+    server.use(
+      mock.get('/backend/api/query/attr/page', () =>
+        HttpResponse.json({ total: 1, pageNum: 1, pages: 1, list: [row] })
+      ),
+      mock.get('/backend/api/query/attr/byId', ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get('layerCode')).toBe('bgdc_dltb_2022');
+        expect(url.searchParams.get('id')).toBe(GUID);
+        return HttpResponse.json([
+          { code: 'dlmc', name: '地类名称', value: '水田', important: 'true' },
+          { code: 'bsm', name: '标识码', value: '1', important: 'false' }
+        ]);
+      }),
+      mock.get('/backend/api/query/scope/geojson', () =>
+        HttpResponse.json([
+          {
+            guid: GUID,
+            geom: '{"type":"Polygon","coordinates":[[[118.7,32.0],[118.8,32.0],[118.8,32.1],[118.7,32.1],[118.7,32.0]]]}'
+          }
+        ])
+      )
+    );
+
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.page.value?.list).toHaveLength(1));
+    fitBounds.mockClear();
+
+    query.locateRow(row);
+    await vi.waitFor(() => expect(query.detail.status.value?.kind).toBe('ready'));
+    await nextTick();
+    expect(fitBounds).toHaveBeenCalledWith([118.7, 32.0, 118.8, 32.1], { maxZoom: 17 });
+    expect(select).toHaveBeenCalledWith([{ sourceId: 'selection', featureId: GUID }]);
+    expect(Object.keys(query.detail.deriveGroup().sources)).toStrictEqual(['selection']);
+
+    // 清空结果自动关闭详情并撤掉高亮
+    query.closeResults();
+    expect(query.detail.selected.value).toBeNull();
+    expect(query.detail.deriveGroup().layers).toStrictEqual([]);
   });
 });

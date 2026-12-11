@@ -2,16 +2,17 @@ import type { StyleGroup } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
+import { isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
-import type { AttributeField, QueryRequest } from '../api';
+import type { AttributeField, QueryRequest, ResultRecord, TableFieldMeta } from '../api';
 import { conditionClauses, conditionsSql, hasFilledCondition, invalidConditionReason, quoteValue } from '../conditions';
 import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
 import type { QueryLayerEntry } from '../query-layers';
-import { layerCodeOf, resourceFieldsOf } from '../resource-fields';
+import { layerCodeOf } from '../resource-fields';
 import {
   type LayerShape,
   type MapLayer,
@@ -25,6 +26,7 @@ import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
 import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
 import { PROVINCE_NAME, type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
+import { type ResultFeatureDetail, useResultFeatureDetail } from './useResultFeatureDetail';
 
 /** 面板的两个页签 */
 export type QueryMode = 'query' | 'ai';
@@ -50,7 +52,7 @@ export interface FieldFocus {
 export interface DataQueryOptions {
   readonly map: Pick<
     MapContext,
-    'beginCameraOperation' | 'useCamera' | 'view' | 'pointer' | 'activeTool' | 'activateTool' | 'releaseTool'
+    'beginCameraOperation' | 'select' | 'useCamera' | 'view' | 'pointer' | 'activeTool' | 'activateTool' | 'releaseTool'
   >;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
@@ -84,6 +86,7 @@ export interface DataQuery {
   readonly layers: QueryLayers;
   readonly scope: QueryScopeOwner;
   readonly results: QueryResults;
+  readonly detail: ResultFeatureDetail;
   readonly exporter: QueryExport;
   readonly natural: NaturalLanguage;
   readonly resourceOf: (code: string) => Resource | undefined;
@@ -103,6 +106,8 @@ export interface DataQuery {
   readonly removedResults: Readonly<ShallowRef<RemovedResults | null>>;
   /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
   readonly showResult: (key: string) => void;
+  /** 点击结果表某行的定位：拉取详情与完整几何，飞行至该要素并高亮显示详情卡 */
+  readonly locateRow: (row: ResultRecord) => void;
   /** 清空查询对象：画的范围、shp 一起清掉，免得没有对象时地图上还留着范围（用户 2026-12-09）；行政区保留 */
   readonly clearObjects: () => void;
   /** 关掉结果（结果栏的关闭、底部的清空结果）：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
@@ -135,11 +140,33 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const mode = ref<QueryMode>('query');
   const layers = useQueryLayers();
   const scope = useQueryScope(map);
-  const results = useQueryResults({ map, ...(loader && { loader }) });
+  const results = useQueryResults({
+    map,
+    ...(loader && { loader }),
+    allFieldsOf: key => allFieldsOf(key)
+  });
+  const detail = useResultFeatureDetail(map);
   const exporter = useQueryExport(results);
   const natural = useNaturalLanguage();
   const tileBase = queryTileBase(appConfig.apiBaseUrl, window.location.origin);
-  const fieldQueries = useAttributeFieldsQueries(layers.entries);
+  // 合并条件查询对象与当前结果对象（含智能问数），共享 attribute-dict 缓存用于条件表单与动态全量表头
+  const fieldTargets = computed(() => {
+    const mapByKey = new Map<string, { readonly key: string; readonly code: string; readonly year: number }>();
+    for (const entry of layers.entries.value) {
+      mapByKey.set(entry.key, { key: entry.key, code: entry.code, year: entry.year });
+    }
+    for (const run of results.runs.value) {
+      if (!mapByKey.has(run.key)) {
+        mapByKey.set(run.key, { key: run.key, code: run.code, year: run.year });
+      }
+    }
+    return [...mapByKey.values()];
+  });
+  const fieldQueries = useAttributeFieldsQueries(fieldTargets);
+
+  function allFieldsOf(key: string): readonly TableFieldMeta[] {
+    return fieldQueries.value.find(query => query.data?.key === key)?.data?.allFields ?? [];
+  }
 
   const resourceOf = (code: string) => catalog.value?.resources.get(code);
   const mapLayerOf = (key: string, code: string): MapLayer => {
@@ -154,8 +181,8 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     return minzoom === undefined ? layer : { ...layer, minzoom };
   };
   const namesOf = (code: string, year: number) => {
-    const name = resourceOf(code)?.name ?? code;
-    return { label: `${name} ${year}`, fileName: `${name}-${year}` };
+    const resourceName = resourceOf(code)?.name ?? code;
+    return { resourceName, label: `${resourceName} ${year}`, fileName: `${resourceName}-${year}` };
   };
 
   // 按身份取：换了顺序后结果到下一轮才跟上；失败的没有数据可标，按位置取（最多错一轮）
@@ -164,7 +191,7 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     if (ready) {
       return { status: 'ready', fields: ready.fields };
     }
-    const index = layers.entries.value.findIndex(entry => entry.key === key);
+    const index = fieldTargets.value.findIndex(entry => entry.key === key);
     return fieldQueries.value[index]?.isError ? { status: 'failed' } : { status: 'loading' };
   };
   const readyFields = (key: string) => {
@@ -214,10 +241,11 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     const { conditions } = entry;
     return {
       ...mapLayerOf(entry.key, entry.code),
+      code: entry.code,
+      year: entry.year,
       source: 'query',
       color: entry.color,
       ...namesOf(entry.code, entry.year),
-      columns: resourceFieldsOf(entry.code)?.columns ?? null,
       request: requestOf(entry.key, conditionsSql(fields, conditions), target),
       summary: {
         scope: scope.summary.value,
@@ -231,6 +259,17 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   watch(layers.current, key => {
     if (key !== null && mode.value === 'query') {
       results.setActive(key);
+    }
+  });
+
+  // 提交新一轮查询或移出/清空详情所属图层的结果时，关闭旧要素详情与地图高亮
+  watch(results.revision, () => {
+    detail.close();
+  });
+  watch(results.runs, runs => {
+    const selected = detail.selected.value;
+    if (selected && !runs.some(run => run.key === selected.layerCode)) {
+      detail.close();
     }
   });
 
@@ -289,10 +328,11 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     const region = findRegion(rule.region);
     return {
       ...mapLayerOf(key, rule.code),
+      code: rule.code,
+      year,
       source: 'ai',
       color: RESULT_COLORS[0],
       ...namesOf(rule.code, year),
-      columns: resourceFieldsOf(rule.code)?.columns ?? null,
       request: {
         kind: 'attribute',
         layerCode: key,
@@ -336,12 +376,13 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     layers,
     scope,
     results,
+    detail,
     exporter,
     natural,
     resourceOf,
     fieldsOf,
     retryFields: key => {
-      const index = layers.entries.value.findIndex(entry => entry.key === key);
+      const index = fieldTargets.value.findIndex(entry => entry.key === key);
       void fieldQueries.value[index]?.refetch();
     },
     stale,
@@ -379,11 +420,26 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       }
       results.setActive(key);
     },
+    locateRow: row => {
+      const activeRun = results.active.value;
+      if (!activeRun || !isFeatureGuid(row.guid)) {
+        return;
+      }
+      detail.locate({
+        layerCode: activeRun.key,
+        resourceCode: activeRun.code,
+        resourceName: activeRun.resourceName,
+        year: activeRun.year,
+        guid: row.guid,
+        record: row
+      });
+    },
     clearObjects: () => {
       layers.clear();
       scope.clearDrawn();
     },
     closeResults: () => {
+      detail.close();
       results.clear();
       submitted.value = null;
     },

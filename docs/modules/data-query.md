@@ -7,17 +7,18 @@
 ## 结构
 
 ```
-api.ts / queries.ts  结果的一页、命中的要素、导出、属性条件的字段（attribute-dict）；QueryRequest 描述一个对象的一次查询
-resource-fields.ts   按资源代码登记的结果列；layerCodeOf 是"资源代码_年份"
+api.ts / queries.ts  结果的一页、命中的要素、导出、属性条件的字段与全量表头元数据（attribute-dict）；QueryRequest 描述一个对象的一次查询
+resource-fields.ts   结果表动态全量列推导（复用 attribute-dict 名称映射，名称优先、无则代码）、空值清洗；layerCodeOf 是"资源代码_年份"
 conditions.ts        每个对象的条件（字段的值、全部 / 任一满足）、拼接口的 conditions、把条件写成中文的几段（纯函数）
 query-layers.ts      查询对象列表的纯函数：加入、移出、排序、改条件，资源的年份选了多少
 natural-language.ts  智能问数演示的示例和规则
 result-layers.ts     预览（query-preview）和结果（query-result）的样式分组，每个对象一个数据源（纯函数）
 composables/
-  useDataQuery       编排：页签、资源目录、查询对象、范围、字段、结果、导出；提交、过时、清空结果、结果页签、预览分组、智能问数
+  useDataQuery       编排：页签、资源目录、查询对象、范围、字段、结果、要素定位详情、导出；提交、过时、清空结果、结果页签、预览分组、智能问数
   useQueryLayers     查询对象的拥有者：年份标签、资源的全选、当前对象、排序、每个对象的条件
   useQueryScope      范围：行政区（默认江苏省，可选市、区县）、框选、多边形（@mx/map-tools 的绘制工具）、上传的 shp，四选一；范围这一步卸载或面板收起时结束正在画的范围
-  useQueryResults    一次查询的全部对象：当前对象的结果表（usePagedList）、命中的要素、定位、画完的提示
+  useQueryResults    一次查询的全部对象：当前对象的结果表（usePagedList）、动态全量列、命中的要素、定位、画完的提示
+  useResultFeatureDetail  结果行定位与详情的拥有者：复用 shared/map/feature-detail 的 attr/byId + scope/geojson、飞行定位与高亮闪烁
   useQueryExport     导出当前对象最后一次成功的查询
   useNaturalLanguage 智能问数：问题、换一组示例、假装识别 2 秒
 components/
@@ -29,7 +30,8 @@ components/
   ConditionForm      ③ 属性条件：字段、添加条件、全部 / 任一满足、条件表达式（默认收起，中文或 SQL）
   ConditionSentence  条件写成的中文：逻辑词和运算符蓝色，辅助词（范围内、数据）浅灰，字段名和取值深色、字段名加粗；结果区一行，③ 里每个条件一行
   FieldControl       一个字段的控件：INPUT、SELECT、AREA、DATE
-  QueryResultPanel   结果：当前对象的名称（几个对象时是页签）、条数、查询时的范围和条件（一句话）、表格和分页、导出、收起、最大化和关闭
+  QueryResultPanel   结果：当前对象的名称（几个对象时是页签）、条数、查询时的范围和条件（一句话）、动态全量表格（含右侧固定操作列“定位”）和分页、导出、收起、最大化和关闭
+  QueryFeatureDetail 结果行定位后弹出的要素详情卡：与现状底图一致的默认重要字段 + 展开全部，复用 shared/map/feature-detail
 ```
 
 资源目录来自 `shared/resource-catalog`（和现状底图共用一份缓存，见 [resource-catalog.md](resource-catalog.md)）。
@@ -50,15 +52,16 @@ components/
 - 结果区的摘要是查询时的范围和条件写成的一句（"江苏省 范围内，且满足：……"，之后改表单也不变），放不下省略、悬停看全句；点条件查询对象的字段名展开面板、关掉资源目录、自动展开已收起的 ③ 属性条件、切回对应对象并闪一下（智能问数和已移出列表的对象不可点）
 - 条件表达式：纯只读预览区，与“条件关系”一起固定在 ③ 属性条件滚动区外部下方（不随条件卡片滚动），条件卡片区上方同样设固定的蓝色竖杠子标题“筛选条件”（不随卡片滚动）；区块标题默认收起、仅保留标题与“展开”按钮，下方不残留任何控件；没有条件时是全量查询（"查询 江苏省 范围内 2022年 地类图斑 数据"，SQL 没有 WHERE）；资源没配置筛选字段时提示"未配置筛选字段，查询全部数据"，表达式照常（用户 2026-12-09）。新加的条件只滚到看得见、不闪，从结果摘要点回来的才闪；展开后显示"表达式 / SQL"切换与对应语句内容（灰框内容区设最大高度 120px、超出时在灰框内部单独滚动；整句中文为"查询 江苏省 范围内 2022年 地类图斑 数据，且满足："后每个条件一行，条件之间写且 / 或，任一满足时写"满足任一"；SQL 为 `SELECT * FROM 表名 WHERE 条件`，范围另外传、不在 SQL 里）。“条件关系”位于“条件表达式”正上方，使用蓝色竖杠标题（`MxTitle`）并在标题下方换行展示“全部满足 / 任一满足”，当已添加 ≥ 2 条属性条件时显示（用户 2026-12-10）
 - 导出当前对象最后一次查询的结果，文件名是"资源名-年份"；入口是结果栏的图标按钮，点开弹框标明导出对象并选格式（条件已修改未重新查询时提示按上次查询结果导出，用户 2026-12-09）。结果栏（按设计稿，用户 2026-12-09）：标题栏是"查询结果"、当前对象的条数（灰色小字）和过时图标（线框、14，放在条数后面：图标出现、消失时标题和条数不动），三者都是 24 高、垂直居中，右边是"统计图表 | 属性表格"（统计图表还没做，置灰）；标题栏下面一行是各对象的页签（带颜色点，一个对象也显示，最多占六成宽），点了换结果和 ①③ 的当前对象，后面是"查询条件："和白底浅边框的摘要（按内容宽，占满这一行剩下的宽度后才省略；页签不收缩），这一行都是 24 高、12 号字，顶部对齐（页签展开换行时，查询条件和第一行页签齐平）；收起时只留标题栏；右上角导出、收起、最大化、关闭四个图标按钮 28 见方、间距 4，悬停有底色（用户 2026-12-09）
+- 结果表动态全量表头与单行“定位 + 详情”（用户 2026-12-10，方案 A）：不再前端写死结果列，复用 `attribute-dict` 返回的全量配置字段（含未启用项，重要字段在前）与当前页数据键合并生成全量列（隐藏 `guid`、`region_code` 及几何字段），字段名称优先展示、未配置或为 `"-"` / 同代码时展示字段代码，无数据时回退展示已配置列，超出横向滚动，`-9999` / `-999` 等占位值按全局表格空值样式显示 `-`。表格最右侧固定增加 **操作** 列（`定位` 按钮；行缺少 32 位 `guid` 时禁用并悬停提示），点击后若结果表处于最大化则自动还原为展开态，并行调用 `/api/query/attr/byId` 与 `/api/query/scope/geojson`（经 `shared/map/feature-detail/` 与现状底图共用缓存与高亮样式），飞行定位至要素并闪烁高亮，同时在右上地图控制左侧、结果表上方弹出 **资源详情** 卡片（默认展示重要字段、支持切换“显示全部 / 只显示重要字段”，无重要字段时直接展示全部）。提交新查询、清空结果或移出该对象时自动关闭详情与高亮
 - 智能问数是演示：关键字匹配 `natural-language.ts` 的规则，转成一次属性查询，不改条件查询的表单；切到智能问数时隐藏条件查询的预览图层，避免与结果撞色混叠；目录已加载该资源且不含规则写死的年份时，对齐到目录中实际存在的最新年份
 - 界面不标注配置来源，不加说明性的灰色小字（用户 2026-12-08）
 
 ## 测试
 
-- 纯函数：`conditions.test.ts`、`result-layers.test.ts`
-- 接口：`api.test.ts`（MSW；空间类带条件；带 File 的 FormData 检查交给公共层的内容）
-- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useDataQuery.test.ts`（字段、不自动查询、全省查询、摘要、过时、清空结果、预览）
-- 组件：`ResourceYearTree.test.tsx`、`ConditionForm.test.tsx`；页面：`pages/data-query/DataQueryPage.test.tsx`
+- 纯函数：`conditions.test.ts`、`result-layers.test.ts`、`resource-fields.test.ts`、`shared/map/feature-detail/fields.test.ts`
+- 接口：`api.test.ts`（MSW；空间类带条件；attribute-dict 双视图解析；带 File 的 FormData 检查交给公共层的内容）
+- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useDataQuery.test.ts`（字段、动态全量表头、单行定位详情、不自动查询、全省查询、摘要、过时、清空结果、预览）
+- 组件：`ResourceYearTree.test.tsx`、`ConditionForm.test.tsx`、`QueryResultPanel.test.tsx`、`QueryFeatureDetail.test.tsx`；浏览器布局：`DataQueryPanel.browser.test.tsx`、`QueryResultPanel.browser.test.tsx`；页面：`pages/data-query/DataQueryPage.test.tsx`
 - 真实引擎：`app/data-query-layers.browser.test.ts`（结果的点、面和画的范围在 MapLibre 上画得出来）
 - 生产冒烟：`tools/smoke/data-query.spec.ts`，本地固定的资源目录、字段和接口：瓦片带 token、401 回登录页、旧地址跳转、全省查询（预览瓦片、改条件不查、带条件的结果、过时、导出）、资源的全选和切换当前对象、框选后点查询（带条件、闭合矩形）
 

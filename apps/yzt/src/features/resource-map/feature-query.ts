@@ -1,4 +1,3 @@
-import { bbox } from '@turf/bbox';
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import type { Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson';
 import type {
@@ -8,10 +7,16 @@ import type {
   ScreenBox,
   ScreenPoint,
   ToolView,
-  ViewBounds,
   ViewKind
 } from '@mx/map-core';
 import { lngLatAt, pixelSizeAt, queryGeometry, screenBoxPolygon } from '@mx/map-tools';
+import {
+  canShowAllFields,
+  featureBounds,
+  type FeatureRow,
+  hasImportantFields,
+  isEmptyValue
+} from '@/shared/map/feature-detail/fields';
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { type FeatureField, type FeatureRecord, isFeatureGuid } from './api';
@@ -29,6 +34,8 @@ import {
   resourceSourceId
 } from './resource-layers';
 import { type PointMarkOf, resourceStyle, tilesetOf } from './style-registry';
+
+export { canShowAllFields, featureBounds, type FeatureRow, hasImportantFields, isEmptyValue };
 
 // 点选与详情的纯函数（ADR 0047 第 1～3 节、ADR 0048）：识别的顺序、方式和候选，详情的标题和字段行
 
@@ -705,25 +712,10 @@ export function screenDistance(
   return Math.min(Infinity, ...geometry.geometries.map(part => screenDistance(part, point, project)));
 }
 
-/** 定位用的外包范围 */
-export function featureBounds(geometry: Geometry): ViewBounds {
-  // 查询结果没有 bbox 属性，坐标只取前两维，结果总是四个数
-  const [west, south, east, north] = bbox(geometry, { recompute: true });
-  return [west, south, east, north];
-}
-
 // 地类图斑（含城镇村）
 function isLanduse(code: string): boolean {
   const kind = resourceStyle(code).color?.kind;
   return kind === 'landuse-code' || kind === 'landuse-name';
-}
-
-// 后端用来占位的"没有值"（城市现状数据的大多数字段是 -9999）
-const PLACEHOLDERS: ReadonlySet<unknown> = new Set([null, undefined, '', -9999, '-9999', -999, '-999']);
-
-/** 字段没有值：null、空字符串和 -9999、-999 这类占位值；"-" 可能有意义（如无变化），不算 */
-export function isEmptyValue(value: unknown): boolean {
-  return PLACEHOLDERS.has(value);
 }
 
 // 没登记详情字段的资源，名称、分类取哪些字段，按顺序取第一个有值的（设计稿 5D.6）：地类取地类名称和编码，
@@ -813,19 +805,6 @@ export function searchLabels(code: string, spec: DetailSpec | null = detailSpecO
   };
 }
 
-/** 详情的一行 */
-export interface FeatureRow {
-  readonly key: string;
-  /** 没登记叫法、字段名表里也没有时为 null，显示字段编码 */
-  readonly label: string | null;
-  /** 没有值时为 null */
-  readonly value: string | null;
-  /** 值下面灰色的第二行（面积的换算、登记的附注） */
-  readonly secondary?: string;
-  /** 值还在加载（挂接的汇总）：值的位置转圈，不写"-" */
-  readonly pending?: boolean;
-}
-
 // 主键和几何不在详情里列出
 const HIDDEN_FIELDS = new Set(['guid', 'geom', 'geometry']);
 
@@ -892,16 +871,6 @@ export interface FeatureRowsOptions {
   readonly fields?: readonly FeatureField[] | null;
   /** 显示全部：同时有重要和不重要的字段时列出全部字段，连登记为隐藏的；否则不起作用 */
   readonly all?: boolean;
-}
-
-/** 字段里有勾了重要字段的：详情默认只列这些，可以切换显示全部 */
-export function hasImportantFields(fields: readonly FeatureField[] | null | undefined): boolean {
-  return fields?.some(field => field.important) ?? false;
-}
-
-/** 同时有重要和不重要的字段：只有这时"显示全部"才有区别，才给切换的按钮 */
-export function canShowAllFields(fields: readonly FeatureField[] | null | undefined): boolean {
-  return hasImportantFields(fields) && (fields?.some(field => !field.important) ?? false);
 }
 
 /**

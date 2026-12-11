@@ -2,7 +2,14 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http } from '@/shared/http/client';
-import { exportFileName, exportResult, fetchResultFeatures, fetchResultPage, type QueryRequest } from './api';
+import {
+  exportFileName,
+  exportResult,
+  fetchAttributeFields,
+  fetchResultFeatures,
+  fetchResultPage,
+  type QueryRequest
+} from './api';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -116,6 +123,36 @@ describe('命中的要素', () => {
       { guid: 'g', geom: { type: 'Point', coordinates: [118.81, 32.09] } }
     ]);
     expect(conditions).toBe("TYPE IN ('小学')");
+  });
+});
+
+describe('属性条件与全量表头字段配置', () => {
+  it('attribute-dict 同时产出启用的条件字段（fields）与含未启用项的全量表头元数据（allFields），重要字段排在前面', async () => {
+    server.use(
+      mock.get('/backend/resource-management/layer/attribute-dict', () =>
+        HttpResponse.json({
+          code: 200,
+          success: true,
+          data: [
+            { attrId: '1', name: '标识码', code: 'BSM', enable: 'false', enableImportant: 'false', control: 'INPUT', dict: null },
+            { attrId: '2', name: '图斑面积', code: 'TBMJ', enable: 'true', enableImportant: 'true', control: 'AREA', dict: null },
+            { attrId: '3', name: '-', code: 'WYBM', enable: 'false', enableImportant: null, control: 'INPUT', dict: null },
+            { attrId: '4', name: '备注', code: 'BZ', enable: 'true', enableImportant: 'false', control: 'INPUT', dict: null }
+          ]
+        })
+      )
+    );
+    const catalog = await fetchAttributeFields('bgdc_dltb', 2022);
+    expect(catalog.fields.map(field => [field.code, field.name, field.important])).toStrictEqual([
+      ['TBMJ', '图斑面积', true],
+      ['BZ', '备注', false]
+    ]);
+    expect(catalog.allFields).toStrictEqual([
+      { code: 'TBMJ', name: '图斑面积', important: true },
+      { code: 'BSM', name: '标识码', important: false },
+      { code: 'WYBM', name: null, important: false },
+      { code: 'BZ', name: '备注', important: false }
+    ]);
   });
 });
 

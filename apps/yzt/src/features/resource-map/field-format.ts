@@ -1,3 +1,7 @@
+import { plainText } from '@/shared/map/feature-detail/fields';
+
+export { plainText };
+
 // 详情字段的取值格式：登记在 detail-fields.ts。数值可能是数字，也可能是数字字符串（瓦片里的 '19990.0'）
 
 /** 面积（平方米）：第一行平方米，第二行换算成公顷和亩 */
@@ -49,11 +53,6 @@ function formatterOf(style: 'decimal' | 'percent', digits: number): Intl.NumberF
     formatters.set(key, formatter);
   }
   return formatter;
-}
-
-/** 没有登记格式的值的文字：字符串原样，其他写成 JSON */
-export function plainText(value: unknown): string {
-  return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 // 数字或数字字符串的数值；空串和别的值为 NaN

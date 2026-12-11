@@ -5,10 +5,12 @@ import {
   fetchAttributeFields,
   fetchResultFeatures,
   fetchResultPage,
+  type LayerFieldsCatalog,
   type PageParams,
   type QueryRequest,
   type ResultFeatures,
-  type ResultPage
+  type ResultPage,
+  type TableFieldMeta
 } from './api';
 
 /** 结果表的参数：查询加上页码；没有查询时不请求 */
@@ -95,6 +97,7 @@ export function useResultFeaturesRefetch() {
 export interface ObjectFields {
   readonly key: string;
   readonly fields: readonly AttributeField[];
+  readonly allFields: readonly TableFieldMeta[];
 }
 
 /**
@@ -109,7 +112,7 @@ export function useAttributeFieldsQueries(
       toValue(objects).map(({ key, code, year }) => ({
         queryKey: dataQueryKeys.fields(code, year),
         queryFn: ({ signal }: { signal: AbortSignal }) => fetchAttributeFields(code, year, signal),
-        select: (fields: AttributeField[]): ObjectFields => ({ key, fields })
+        select: ({ fields, allFields }: LayerFieldsCatalog): ObjectFields => ({ key, fields, allFields })
       }))
     )
   });

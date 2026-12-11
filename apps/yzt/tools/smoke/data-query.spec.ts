@@ -47,10 +47,18 @@ const TREE = [
   }
 ];
 
+const SCHOOL_GUID_A = '0000007508924045a3420bf70c036cbb';
+
 // 本地接口样本：结构按 2026-10-28 只读核对的真实接口（docs/archive/migration.md），成功时没有信封
 const SCHOOLS = [
-  { guid: 'a', cc: '08H213', ccn: '中小学', name: '南京市琅琊路小学', type: '小学', iftc: '否' },
-  { guid: 'b', cc: '08H213', ccn: '中小学', name: '南京市拉萨路小学', type: '小学', iftc: '-9999' }
+  { guid: SCHOOL_GUID_A, cc: '08H213', ccn: '中小学', name: '南京市琅琊路小学', type: '小学', iftc: '否' },
+  { cc: '08H213', ccn: '中小学', name: '南京市拉萨路小学', type: '小学', iftc: '-9999' }
+];
+
+const SCHOOL_DETAIL = [
+  { code: 'name', name: '学校名称', value: '南京市琅琊路小学', important: 'true' },
+  { code: 'type', name: '类型', value: '小学', important: 'false' },
+  { code: 'ccn', name: '细化类型', value: '中小学', important: 'false' }
 ];
 
 const resultPage = (list: readonly unknown[]) => ({
@@ -58,8 +66,8 @@ const resultPage = (list: readonly unknown[]) => ({
 });
 
 const FEATURES = [
-  { guid: 'a', geom: '{"type":"Point","coordinates":[118.78,32.06]}' },
-  { guid: 'b', geom: '{"type":"Point","coordinates":[118.77,32.05]}' }
+  { guid: SCHOOL_GUID_A, geom: '{"type":"Point","coordinates":[118.78,32.06]}' },
+  { guid: '0000007508924045a3420bf70c036cbc', geom: '{"type":"Point","coordinates":[118.77,32.05]}' }
 ];
 
 // 属性条件的字段（结构同 2026-12-08 实测的 attribute-dict）：学校有一个重要字段，地类图斑没启用字段
@@ -103,10 +111,17 @@ const test = base.extend<{ backend: Backend }>({
       } else if (endpoint === '/api/query/attr/page' || endpoint === '/api/query/scope/geojson/page') {
         backend.pages.push({ endpoint, params: url.searchParams });
         await route.fulfill({ json: resultPage(SCHOOLS) });
+      } else if (endpoint === '/api/query/attr/byId' && request.method() === 'GET') {
+        await route.fulfill({ json: SCHOOL_DETAIL });
       } else if (endpoint === '/api/query/scope/geojson' && request.method() === 'GET') {
+        const conditions = url.searchParams.get('conditions');
+        if (conditions === `"guid" = '${SCHOOL_GUID_A}'`) {
+          await route.fulfill({ json: [FEATURES[0]] });
+          return;
+        }
         backend.geometries.push({
           geometry: JSON.parse(url.searchParams.get('geometry') ?? 'null') as QueryGeometry,
-          conditions: url.searchParams.get('conditions')
+          conditions
         });
         await route.fulfill({ json: FEATURES });
       } else if (endpoint.startsWith('/api/export/') && request.method() === 'POST') {
@@ -225,6 +240,20 @@ test('全省查询：加入对象先请求全省的预览瓦片；改条件不�
   await expect(result.locator('[data-condition-sentence]')).toHaveAttribute('title', '江苏省 范围内，且满足：学校名称 包含 "琅琊"');
   await expect(result.locator('.el-table__body tr')).toHaveCount(2);
   await expect(result.locator('.el-table__body')).toContainText('南京市琅琊路小学');
+  // 动态全量表头：已配置名称显示中文，未配置显示字段代码；最右侧固定操作列支持定位并打开详情卡（默认重要字段 + 展开全部）
+  await expect(result.locator('.el-table__header')).toContainText('学校名称');
+  await expect(result.locator('.el-table__header')).toContainText('ccn');
+  await expect(result.locator('.el-table__header')).toContainText('操作');
+  const locateButtons = result.getByRole('button', { name: '定位', exact: true });
+  await expect(locateButtons).toHaveCount(2);
+  await expect(locateButtons.nth(0)).toBeEnabled();
+  await expect(locateButtons.nth(1)).toBeDisabled();
+  await locateButtons.nth(0).click();
+  const detailWin = page.locator('[data-query-detail-window]');
+  await expect(detailWin).toBeVisible();
+  await expect(detailWin.locator('dt')).toHaveText(['学校名称']);
+  await detailWin.getByRole('button', { name: '显示全部' }).click();
+  await expect(detailWin.locator('dt')).toHaveText(['学校名称', '类型', '细化类型']);
   expect(backend.pages.map(({ endpoint, params }) => [endpoint, params.get('conditions'), params.get('pageSize')]))
     .toEqual([['/api/query/attr/page', SCHOOL_CONDITIONS, '100']]);
   await expect.poll(() => backend.tiles.some(params => params.get('conditions') === SCHOOL_CONDITIONS)).toBe(true);

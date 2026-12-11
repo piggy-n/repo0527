@@ -2,6 +2,7 @@ import type { ViewBounds } from '@mx/map-core';
 import { z } from 'zod';
 import { fetchFile } from '@/shared/file-transfer';
 import { http } from '@/shared/http/client';
+import { configuredFieldName } from '@/shared/map/feature-detail/api';
 import { geometryTextSchema } from '@/shared/map/geometry-schema';
 
 // 查询接口成功时没有信封，失败时返回信封（ADR 0047 第 8 节）；结构按 2026-10-28 实测确定（docs/archive/migration.md）
@@ -70,6 +71,20 @@ export interface AttributeField {
   readonly options: readonly FieldOption[];
 }
 
+/** 资源某一年全量表头字段配置（来自 attribute-dict，含未启用项） */
+export interface TableFieldMeta {
+  readonly code: string;
+  /** 后端配置的有效名称；未配置、为"-"或与字段编码相同时为 null */
+  readonly name: string | null;
+  readonly important: boolean;
+}
+
+/** 资源某一年 attribute-dict 解析结果：启用的条件字段 + 全量表头元数据 */
+export interface LayerFieldsCatalog {
+  readonly fields: readonly AttributeField[];
+  readonly allFields: readonly TableFieldMeta[];
+}
+
 // 2026-12-08 实测 attribute-dict：字典项同字典管理的 /zd-item（mc 名称、dm 代码、xh 序号），按 children 成树
 interface RawOption {
   readonly mc: string;
@@ -111,8 +126,15 @@ const fieldName = (name: string | null, code: string) => {
   return trimmed && trimmed !== '-' ? trimmed : code;
 };
 
-const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): AttributeField[] => {
-  const fields = rows
+const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): LayerFieldsCatalog => {
+  const all = rows.map(
+    (row): TableFieldMeta => ({
+      code: row.code,
+      name: configuredFieldName(row.code, row.name),
+      important: row.enableImportant === 'true'
+    })
+  );
+  const enabled = rows
     .filter(row => row.enable === 'true')
     .map((row): AttributeField => {
       const linked = Boolean(row.dict?.trim());
@@ -129,10 +151,13 @@ const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): At
         options: linked ? optionsOf(row.dictItems ?? []) : []
       };
     });
-  return [...fields.filter(field => field.important), ...fields.filter(field => !field.important)];
+  return {
+    fields: [...enabled.filter(field => field.important), ...enabled.filter(field => !field.important)],
+    allFields: [...all.filter(field => field.important), ...all.filter(field => !field.important)]
+  };
 });
 
-/** 资源某一年能设条件的字段 */
+/** 资源某一年能设条件的字段及全量表头元数据 */
 export function fetchAttributeFields(code: string, year: number, signal?: AbortSignal) {
   return http.get('/resource-management/layer/attribute-dict', {
     query: { property: code, year },

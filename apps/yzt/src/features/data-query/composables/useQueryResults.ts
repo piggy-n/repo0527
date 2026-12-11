@@ -24,9 +24,9 @@ import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import { findRegion } from '@/shared/map/region/region-catalog';
 import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
-import type { QueryRequest, ResultPage } from '../api';
+import type { QueryRequest, ResultPage, TableFieldMeta } from '../api';
 import { useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
-import type { ResultColumn } from '../resource-fields';
+import { buildResultColumns, type ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
 import type { ScopeSummary, ScopeTarget } from './useQueryScope';
@@ -38,8 +38,6 @@ export const RESULT_PAGE_SIZE = 100;
 const FIT_MAX_ZOOM = 14;
 // 画的范围按外包框放大一倍定位，周围的结果也看得到（同旧页面）
 const SHAPE_FIT_SCALE = 2;
-// 没登记结果列的资源按返回的字段显示，几何不显示
-const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(['geom', 'geometry', 'shape', 'the_geom']);
 
 /** 一次查询结果的来源：条件查询或智能问数 */
 export type RunSource = 'query' | 'ai';
@@ -48,6 +46,12 @@ export type RunSource = 'query' | 'ai';
 export interface LayerRun {
   /** 表名，也是结果的身份 */
   readonly key: string;
+  /** 资源代码 */
+  readonly code: string;
+  /** 数据年份 */
+  readonly year: number;
+  /** 资源名称（详情卡片副标题用） */
+  readonly resourceName: string;
   readonly source: RunSource;
   /** 结果区显示的名称：资源名 年份 */
   readonly label: string;
@@ -55,8 +59,6 @@ export interface LayerRun {
   readonly fileName: string;
   readonly shape: LayerShape;
   readonly minzoom?: number;
-  /** 登记的结果列；没登记时按返回的字段显示 */
-  readonly columns: readonly ResultColumn[] | null;
   readonly request: QueryRequest;
   /** 地图上和页签上的颜色，同查询对象的 */
   readonly color: string;
@@ -116,6 +118,8 @@ export interface QueryResultsOptions {
   readonly map: Pick<MapContext, 'beginCameraOperation'>;
   /** 测试时传入；默认是共用的区划边界 */
   readonly loader?: RegionBoundaryLoader;
+  /** 取指定图层（表名）的 attribute-dict 全量字段配置，供动态全量表头映射名称 */
+  readonly allFieldsOf?: (key: string) => readonly TableFieldMeta[];
 }
 
 // 外包框以中心放大 scale 倍
@@ -150,7 +154,11 @@ async function fitAfterRender(
   }
 }
 
-export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: QueryResultsOptions): QueryResults {
+export function useQueryResults({
+  map,
+  loader = sharedRegionBoundaryLoader(),
+  allFieldsOf
+}: QueryResultsOptions): QueryResults {
   if (!getCurrentScope()) {
     throw new Error('useQueryResults 只能在组件的 setup 或 effectScope 中调用');
   }
@@ -187,15 +195,10 @@ export function useQueryResults({ map, loader = sharedRegionBoundaryLoader() }: 
 
   const columns = computed((): readonly ResultColumn[] => {
     const run = active.value;
-    if (run?.columns) {
-      return run.columns;
+    if (!run) {
+      return [];
     }
-    const first = list.page.value?.list[0];
-    return first
-      ? Object.keys(first)
-          .filter(prop => !GEOMETRY_FIELDS.has(prop.toLowerCase()))
-          .map(prop => ({ prop, label: prop }))
-      : [];
+    return buildResultColumns(allFieldsOf?.(run.key) ?? [], list.page.value?.list[0]);
   });
 
   const show = (run: LayerRun | null) => {

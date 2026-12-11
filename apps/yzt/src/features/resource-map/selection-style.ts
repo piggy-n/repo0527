@@ -1,16 +1,12 @@
 import type { ExpressionSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Feature } from 'geojson';
 import type { StyleGroup } from '@mx/map-core';
+import { FLASH_COLOR, HIGHLIGHT_COLOR, SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
 import type { ResourceLayerStyle } from './symbols';
 
-/** 分组名：选中要素的高亮，放在 resources 之上、basemap-labels 之下（ADR 0047 第 5 节） */
-export const SELECTION_GROUP = 'selection';
+export { SELECTION_GROUP };
 
 const SOURCE = SELECTION_GROUP;
-
-// 沿用旧项目的高亮色和闪烁色；地图样式里的颜色是数据，不走 CSS 令牌
-const HIGHLIGHT_COLOR = '#f5222d';
-const FLASH_COLOR = '#ff7875';
 
 // 三维里拉伸的面的顶盖厚度（米）：压在楼顶上，不和墙、屋顶共面
 const CAP_THICKNESS = 1.5;

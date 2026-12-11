@@ -1,7 +1,9 @@
 import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
 import { defineComponent, ref, watch } from 'vue';
+import type { ResultRecord } from '@/features/data-query/api';
 import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel';
+import { QueryFeatureDetail } from '@/features/data-query/components/QueryFeatureDetail';
 import {
   notifyDrawn,
   notifyRemovedResults,
@@ -14,6 +16,7 @@ import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
 import { useBasemap } from '@/shared/map/basemap/useBasemap';
 import { useBoundaries } from '@/shared/map/boundary/useBoundaries';
+import { SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
 import { JIANGSU_CAMERA, JIANGSU_ZOOM_RANGE } from '@/shared/map/jiangsu';
 import { MapStatusNotice } from '@/shared/map/MapStatusNotice';
 import { useSideExclusion } from '@/shared/map/panel-group/useSideExclusion';
@@ -30,9 +33,9 @@ import styles from './DataQueryPage.module.scss';
 export const DataQueryPage = defineComponent({
   name: 'DataQueryPage',
   setup() {
-    // 预览压在注记下面，结果和画的范围在边界上面（同旧页面）
+    // 预览压在注记下面，结果、选中要素高亮和画的范围在边界上面（同旧页面）
     const map = provideMap({
-      groups: ['basemap', PREVIEW_GROUP, 'basemap-labels', 'boundaries', RESULT_GROUP, 'draw'],
+      groups: ['basemap', PREVIEW_GROUP, 'basemap-labels', 'boundaries', RESULT_GROUP, SELECTION_GROUP, 'draw'],
       camera: JIANGSU_CAMERA
     });
     const { goToDefaultView } = useDefaultView(map);
@@ -49,6 +52,7 @@ export const DataQueryPage = defineComponent({
       'basemap-labels': basemap.deriveLabelsGroup,
       boundaries: boundaries.deriveGroup,
       [RESULT_GROUP]: results.deriveGroup,
+      [SELECTION_GROUP]: query.detail.deriveGroup,
       draw: query.scope.draw.deriveGroup
     });
 
@@ -56,11 +60,18 @@ export const DataQueryPage = defineComponent({
     const basemapOpen = ref(false);
     const boundariesOpen = ref(false);
     const resultView = ref<ResultView>('expanded');
+    const detailCollapsed = ref(false);
     const hasResult = () => results.runs.value.length > 0;
-    // 窄屏时查询面板和其余的（结果、底图、行政区边界）只显示最后操作的一边
+    const hasDetail = () => query.detail.selected.value !== null;
+    // 窄屏时查询面板和其余的（结果、详情、底图、行政区边界）只显示最后操作的一边
     const sides = useSideExclusion({
       leftExpanded: () => !collapsed.value,
-      rightOpen: () => basemapOpen.value || boundariesOpen.value || hasResult()
+      rightOpen: () => basemapOpen.value || boundariesOpen.value || hasResult() || hasDetail()
+    });
+    watch(query.detail.selected, selected => {
+      if (selected === null) {
+        detailCollapsed.value = false;
+      }
     });
 
     // 每次新提交查询都展开结果（同旧页面），窄屏时显示结果；重排或移除单个对象不强行改变当前收起/最大化状态
@@ -110,6 +121,15 @@ export const DataQueryPage = defineComponent({
       }
     };
 
+    const locateRow = (row: ResultRecord) => {
+      query.locateRow(row);
+      detailCollapsed.value = false;
+      if (resultView.value === 'maximized') {
+        resultView.value = 'expanded';
+      }
+      sides.activate('right');
+    };
+
     // 都在右上角：底图卡在地图控制的正上方
     const renderTools = () => (
       <div key="tools" class={styles.tools}>
@@ -132,51 +152,74 @@ export const DataQueryPage = defineComponent({
       </div>
     );
 
-    return () => (
-      <div class={styles.root} data-data-query-page>
-        <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
-        <BoxSelectOverlay pick={query.scope.draw} />
-        <div class={styles.overlay}>
-          {/* 面板在左边一列，结果在它右边、贴底，不压住面板（用户 2026-12-09，取代 2026-10-29 的横跨整页） */}
-          <div key="left" class={styles.left}>
-            <DataQueryPanel
-              query={query}
-              collapsed={!sides.left.value}
-              onSubmit={() => notifySubmit(query.submit())}
-              onAsk={() => void query.ask().then(notifySubmit)}
-              onUpdate:collapsed={changeCollapsed}
-            />
-          </div>
-          {hasResult() && (
-            <div
-              key="results"
-              class={[styles.results, resultView.value === 'maximized' && styles.maximized]}
-              v-show={sides.right.value}
-            >
-              <QueryResultPanel
-                result={results}
-                exporter={query.exporter}
-                view={resultView.value}
-                stale={query.stale.value}
-                focusable={
-                  results.active.value !== null &&
-                  results.active.value.source === 'query' &&
-                  query.layers.entries.value.some(entry => entry.key === results.active.value?.key)
-                }
-                onUpdate:view={(view: ResultView) => (resultView.value = view)}
-                onFocus={(key: string, field: string) => {
-                  changeCollapsed(false);
-                  query.focusField(key, field);
-                }}
-                onSelect={query.showResult}
-                onClose={query.closeResults}
+    return () => {
+      const resultsOpen = hasResult();
+      const maximized = resultsOpen && resultView.value === 'maximized';
+      return (
+        <div class={styles.root} data-data-query-page>
+          <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
+          <BoxSelectOverlay pick={query.scope.draw} />
+          <div
+            class={[
+              styles.overlay,
+              resultsOpen && !maximized && styles.withResults,
+              maximized && styles.resultsMaximized
+            ]}
+          >
+            {/* 面板在左边一列，结果在它右边、贴底，不压住面板（用户 2026-12-09，取代 2026-10-29 的横跨整页） */}
+            <div key="left" class={styles.left}>
+              <DataQueryPanel
+                query={query}
+                collapsed={!sides.left.value}
+                onSubmit={() => notifySubmit(query.submit())}
+                onAsk={() => void query.ask().then(notifySubmit)}
+                onUpdate:collapsed={changeCollapsed}
               />
             </div>
-          )}
-          {renderTools()}
+            <div key="upper" class={styles.upper}>
+              {hasDetail() && !maximized && (
+                <div key="detail" class={styles.detail} v-show={sides.right.value}>
+                  <QueryFeatureDetail
+                    detail={query.detail}
+                    collapsed={detailCollapsed.value}
+                    onUpdate:collapsed={(value: boolean) => (detailCollapsed.value = value)}
+                    onClose={query.detail.close}
+                  />
+                </div>
+              )}
+              {renderTools()}
+            </div>
+            {resultsOpen && (
+              <div
+                key="results"
+                class={[styles.results, maximized && styles.maximized]}
+                v-show={sides.right.value}
+              >
+                <QueryResultPanel
+                  result={results}
+                  exporter={query.exporter}
+                  view={resultView.value}
+                  stale={query.stale.value}
+                  focusable={
+                    results.active.value !== null &&
+                    results.active.value.source === 'query' &&
+                    query.layers.entries.value.some(entry => entry.key === results.active.value?.key)
+                  }
+                  onUpdate:view={(view: ResultView) => (resultView.value = view)}
+                  onFocus={(key: string, field: string) => {
+                    changeCollapsed(false);
+                    query.focusField(key, field);
+                  }}
+                  onLocate={locateRow}
+                  onSelect={query.showResult}
+                  onClose={query.closeResults}
+                />
+              </div>
+            )}
+          </div>
+          <MapStatusNotice />
         </div>
-        <MapStatusNotice />
-      </div>
-    );
+      );
+    };
   }
 });
