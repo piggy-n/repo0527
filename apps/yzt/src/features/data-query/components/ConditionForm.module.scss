@@ -1,4 +1,5 @@
-// ③ 属性条件：筛选条件标题固定在顶部，条件卡片区自适应剩余高度并内部滚动；条件关系（≥2 条条件时）与条件表达式固定在下方
+// ③ 属性条件：筛选条件标题固定在顶部，条件卡片区带浅色底色并在内部滚动，"+ 添加条件"固定在其下方，
+// 条件关系（≥2 条条件时）与条件表达式固定在底部
 
 .root {
   display: flex;
@@ -18,11 +19,33 @@
   overflow-y: auto;
 }
 
+// 有条件卡片时：浅蓝灰底色 + 细描边 + 圆角，使白色条件卡片形成清晰的视觉层次
+.scrollBox {
+  margin: 0 var(--space-lg);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background-color: var(--color-neutral-bg-light);
+}
+
 .form {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  padding: var(--space-sm);
+}
+
+.plainBox {
   padding: 2px var(--space-lg) var(--space-xs);
+}
+
+// “+ 添加条件”按钮与就地选择卡片固定在滚动区下方，不随条件卡片一起滚动
+.addWrap {
+  flex: none;
+  padding: 8px var(--space-lg) 0;
+}
+
+.addWrapCompact {
+  padding-top: 2px;
 }
 
 // 独立于条件卡片滚动区外的固定区：上方是条件关系（≥2 条时），正下方是条件表达式
@@ -48,7 +71,7 @@
 // 每个条件一张卡片，填了值的描边换成主色
 .field {
   padding: 8px 10px 10px;
-  border: 1px solid var(--color-border-light);
+  border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-container);
   transition: border-color 0.2s;
@@ -361,7 +384,7 @@
 }
 
 .addList {
-  max-height: 240px;
+  max-height: 168px;
   margin: 0;
   padding: 0;
   overflow-y: auto;

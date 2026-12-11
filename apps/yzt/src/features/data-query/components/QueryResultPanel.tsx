@@ -12,17 +12,23 @@ import {
   ElTooltip,
   vLoading
 } from 'element-plus';
-import { defineComponent, type PropType, ref } from 'vue';
+import { computed, defineComponent, type PropType, ref, shallowRef, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TableLoadError } from '@/shared/table/TableLoadError';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
+import {
+  type ColumnFilter,
+  DEFAULT_COLUMN_FILTER,
+  filterResultColumns
+} from '../column-filter';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
 import { formatResultCell, type ResultColumn } from '../resource-fields';
 import { sentenceHead } from '../conditions';
+import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
 import { ExportButton } from './ExportButton';
 import { ObjectTabs } from './ObjectTabs';
@@ -66,6 +72,32 @@ export const QueryResultPanel = defineComponent({
     useMapOverlay(element, 'bottom');
     const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
     const showMask = useDelayedFlag(() => props.result.refreshing.value);
+    // 按结果对象独立保存列显示过滤状态，默认全部字段；对象被移出或清空结果时同步清理
+    const columnFilters = shallowRef<ReadonlyMap<string, ColumnFilter>>(new Map());
+    watch(
+      () => props.result.runs.value,
+      runs => {
+        const alive = new Set(runs.map(item => item.key));
+        const next = new Map([...columnFilters.value].filter(([key]) => alive.has(key)));
+        if (next.size !== columnFilters.value.size) {
+          columnFilters.value = next;
+        }
+      }
+    );
+    const currentFilter = computed((): ColumnFilter => {
+      const key = props.result.active.value?.key;
+      return key ? (columnFilters.value.get(key) ?? DEFAULT_COLUMN_FILTER) : DEFAULT_COLUMN_FILTER;
+    });
+    const visibleColumns = computed(() => filterResultColumns(props.result.columns.value, currentFilter.value));
+    const updateColumnFilter = (nextFilter: ColumnFilter) => {
+      const key = props.result.active.value?.key;
+      if (!key) {
+        return;
+      }
+      const next = new Map(columnFilters.value);
+      next.set(key, nextFilter);
+      columnFilters.value = next;
+    };
 
     const renderEmpty = () => {
       if (showSkeleton.value) {
@@ -76,6 +108,9 @@ export const QueryResultPanel = defineComponent({
       }
       if (props.result.isError.value) {
         return <TableLoadError onRetry={() => void props.result.refresh()} />;
+      }
+      if (props.result.columns.value.length > 0 && visibleColumns.value.length === 0) {
+        return '已隐藏全部列，请在列设置中重新勾选';
       }
       return '没有符合条件的数据';
     };
@@ -100,10 +135,11 @@ export const QueryResultPanel = defineComponent({
     };
 
     const renderTable = () => {
-      const columns = props.result.columns.value;
+      const columns = visibleColumns.value;
+      const rows = columns.length === 0 && props.result.columns.value.length > 0 ? [] : (props.result.page.value?.list ?? []);
       return (
         <div class={styles.table}>
-          <ElTable data={props.result.page.value?.list ?? []} height="100%" v-loading={showMask.value}>
+          <ElTable data={rows} height="100%" v-loading={showMask.value}>
             {{
               default: () => [
                 ...columns.map(column => (
@@ -209,9 +245,17 @@ export const QueryResultPanel = defineComponent({
                   {renderSummary(run)}
                 </div>
               ),
-              // 四个图标按钮同尺寸、同间距（用户 2026-12-09）
+              // 右上角图标按钮同尺寸、同间距：列设置、导出、收起、最大化、关闭
               actions: () => (
                 <div class={styles.tools}>
+                  {!collapsed && (
+                    <ColumnFilterButton
+                      key="columns"
+                      columns={props.result.columns.value}
+                      filter={currentFilter.value}
+                      onUpdate={updateColumnFilter}
+                    />
+                  )}
                   <ExportButton key="export" exporter={props.exporter} target={run?.label} stale={props.stale} />
                   <ElButton
                     key="collapse"

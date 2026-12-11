@@ -326,11 +326,12 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     });
   });
 
-  it('多条件且展开长条件表达式时：外层面板不出现滚动条，仅卡片区与表达式灰框各自独立滚动，且“筛选条件”标题固定不随卡片滚动', async () => {
+  it('多条件且展开长条件表达式时：外层面板不出现滚动条，仅卡片区与表达式灰框各自独立滚动，且“筛选条件”标题与“+ 添加条件”固定不随卡片滚动', async () => {
     using ctx = await setup(860);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
     let conditions = EMPTY_CONDITIONS;
-    for (const field of FIELDS) {
+    // 加入前 4 个字段，保留第 5 个字段以便验证“+ 添加条件”按钮固定在滚动区下方
+    for (const field of FIELDS.slice(0, 4)) {
       conditions = withValue(conditions, field.code, {
         control: 'INPUT',
         items: [
@@ -349,6 +350,7 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
 
     const listHead = required(ctx.host.querySelector<HTMLElement>('[data-condition-list-head]'), '筛选条件标题');
     const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
+    const addBar = required(ctx.host.querySelector<HTMLElement>('[data-condition-add-bar]'), '添加条件按钮区');
     const body = required(scroll.closest<HTMLElement>('[data-query-step="conditions"]')?.parentElement, '面板主体');
     const matchSection = required(ctx.host.querySelector<HTMLElement>('[data-condition-match]'), '条件关系');
     const sentence = required(expression.querySelector<HTMLElement>('[data-condition-sentence]'), '表达式内容');
@@ -358,17 +360,21 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(getComputedStyle(body).overflowY).toBe('hidden');
     expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
 
-    // “筛选条件”子标题固定在滚动区外、位于卡片区上方，滚动卡片时位置不动
+    // 筛选条件滚动容器带浅灰底色以与白色卡片形成层级区分，标题与“+ 添加条件”均固定在滚动区外
+    expect(getComputedStyle(scroll).backgroundColor).toBe('rgb(241, 244, 248)');
     expect(listHead.querySelector('h3')?.textContent).toBe('筛选条件');
     expect(scroll.contains(listHead)).toBe(false);
+    expect(scroll.contains(addBar)).toBe(false);
     expect(scroll.contains(matchSection)).toBe(false);
     expect(scroll.contains(expression)).toBe(false);
     const headTopBefore = listHead.getBoundingClientRect().top;
+    const addTopBefore = addBar.getBoundingClientRect().top;
 
-    // 卡片列表区自适应剩余高度并内部滚动
+    // 卡片列表区自适应剩余高度并内部滚动，标题与“+ 添加条件”位置不动
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
     scroll.scrollTop = 80;
     expect(listHead.getBoundingClientRect().top).toBe(headTopBefore);
+    expect(addBar.getBoundingClientRect().top).toBe(addTopBefore);
 
     // 条件表达式展开后的灰框受 max-height 限制，内容超出时在灰框内部单独滚动
     expect(getComputedStyle(expressionBody).overflowY).toBe('auto');

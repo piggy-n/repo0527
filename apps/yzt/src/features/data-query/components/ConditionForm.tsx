@@ -289,11 +289,11 @@ export const ConditionForm = defineComponent({
     return () => {
       const { state } = props;
       if (state.status === 'loading') {
-        return <div class={[styles.form, styles.status]}>加载中</div>;
+        return <div class={[styles.plainBox, styles.status]}>加载中</div>;
       }
       if (state.status === 'failed') {
         return (
-          <div class={[styles.form, styles.status]}>
+          <div class={[styles.plainBox, styles.status]}>
             <span>
               字段加载失败
               <ElButton link type="primary" onClick={() => emit('retry')}>
@@ -310,7 +310,7 @@ export const ConditionForm = defineComponent({
             <div class={styles.listHead} data-condition-list-head>
               <MxTitle>筛选条件</MxTitle>
             </div>
-            <div class={styles.form}>
+            <div class={styles.plainBox}>
               <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
             </div>
             <div class={styles.foot}>{renderExpression(fields)}</div>
@@ -318,17 +318,20 @@ export const ConditionForm = defineComponent({
         );
       }
       const shown = shownFields(fields, props.conditions);
+      const addControl = renderAdd(fields);
       return (
         <div ref={element} class={styles.root} data-condition-form>
           <div class={styles.listHead} data-condition-list-head>
             <MxTitle>筛选条件</MxTitle>
           </div>
-          <div class={styles.scroll} data-conditions-scroll>
-            <div class={styles.form}>
-              {shown.map(renderField)}
-              {renderAdd(fields)}
-            </div>
+          <div class={[styles.scroll, shown.length > 0 && styles.scrollBox]} data-conditions-scroll>
+            {shown.length > 0 && <div class={styles.form}>{shown.map(renderField)}</div>}
           </div>
+          {addControl !== null && (
+            <div class={[styles.addWrap, shown.length === 0 && styles.addWrapCompact]} data-condition-add-bar>
+              {addControl}
+            </div>
+          )}
           <div class={styles.foot} data-condition-footer>
             {shown.length > 1 && (
               <div class={styles.matchSection} data-condition-match>

@@ -148,10 +148,10 @@ describe('属性条件与全量表头字段配置', () => {
       ['BZ', '备注', false]
     ]);
     expect(catalog.allFields).toStrictEqual([
-      { code: 'TBMJ', name: '图斑面积', important: true },
-      { code: 'BSM', name: '标识码', important: false },
-      { code: 'WYBM', name: null, important: false },
-      { code: 'BZ', name: '备注', important: false }
+      { code: 'TBMJ', name: '图斑面积', important: true, enabled: true },
+      { code: 'BSM', name: '标识码', important: false, enabled: false },
+      { code: 'WYBM', name: null, important: false, enabled: false },
+      { code: 'BZ', name: '备注', important: false, enabled: true }
     ]);
   });
 });

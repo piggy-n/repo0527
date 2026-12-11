@@ -53,8 +53,10 @@ function mountPanel(
     runs: shallowRef([run]),
     active: computed(() => run),
     columns: computed(() => [
-      { prop: 'dlmc', label: '地类名称' },
-      { prop: 'bz', label: '备注' }
+      { prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true },
+      { prop: 'bz', label: '备注', important: false, enabled: false, named: true },
+      { prop: 'wybm', label: 'wybm', important: false, enabled: false, named: false }
     ]),
     page: computed(() => ({ total: rows.length, pageNum: 1, pages: 1, list: [...rows] })),
     total: computed(() => rows.length),
@@ -152,5 +154,84 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
 
     // -9999 占位值不原样渲染到表格单元格里
     expect(wrapper.find('.el-table__body').text()).not.toContain('-9999');
+  });
+
+  it('列设置：默认显示全部字段，支持快捷筛选（重要/已启用/已命名）、单列勾选与全选/反选', async () => {
+    const { wrapper } = mountPanel('query', true, false, [
+      { guid: VALID_GUID, dlmc: '水田', tbmj: 10, bz: '甲', wybm: 'W1' }
+    ]);
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual([
+        '地类名称',
+        '图斑面积',
+        '备注',
+        'wybm',
+        '操作'
+      ])
+    );
+
+    await wrapper.get('button[aria-label="列设置"]').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[data-column-filter-popover]')).not.toBeNull());
+    const popover = document.querySelector<HTMLElement>('[data-column-filter-popover]');
+    expect(popover?.querySelector('[data-column-filter-count]')?.textContent).toBe('4 / 4');
+
+    // 快捷筛选：重要字段（仅地类名称）
+    popover?.querySelector<HTMLButtonElement>('[data-column-preset="important"]')?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual(['地类名称', '操作'])
+    );
+
+    // 反选：切到其余 3 列
+    const invertBtn = [...(popover?.querySelectorAll<HTMLButtonElement>('[data-column-filter-actions] button') ?? [])].find(
+      button => button.textContent === '反选'
+    );
+    invertBtn?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual([
+        '图斑面积',
+        '备注',
+        'wybm',
+        '操作'
+      ])
+    );
+
+    // 快捷筛选：已启用字段
+    popover?.querySelector<HTMLButtonElement>('[data-column-preset="enabled"]')?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual([
+        '地类名称',
+        '图斑面积',
+        '操作'
+      ])
+    );
+
+    // 勾选“备注”单列：追加到表格
+    const bzLabel = [...(popover?.querySelectorAll<HTMLLabelElement>('label.el-checkbox') ?? [])].find(label =>
+      label.textContent?.includes('备注')
+    );
+    bzLabel?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual([
+        '地类名称',
+        '图斑面积',
+        '备注',
+        '操作'
+      ])
+    );
+
+    // 全选：恢复全部 4 列
+    const selectAllBtn = [
+      ...(popover?.querySelectorAll<HTMLButtonElement>('[data-column-filter-actions] button') ?? [])
+    ].find(button => button.textContent === '全选');
+    selectAllBtn?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual([
+        '地类名称',
+        '图斑面积',
+        '备注',
+        'wybm',
+        '操作'
+      ])
+    );
   });
 });

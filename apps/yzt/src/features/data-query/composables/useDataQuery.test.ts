@@ -720,11 +720,11 @@ describe('重复提交、定位与摘要跳转', () => {
 
     // DLBM 重要在前，其余配置项按序（未启用的 BZ 名称为 "-" 回退字段代码 bz），记录中多出的 extra_col 接在最后
     expect(query.results.columns.value).toStrictEqual([
-      { prop: 'dlbm', label: '地类编码' },
-      { prop: 'zldwmc', label: '坐落单位名称' },
-      { prop: 'tbmj', label: '图斑面积' },
-      { prop: 'bz', label: 'bz' },
-      { prop: 'extra_col', label: 'extra_col' }
+      { prop: 'dlbm', label: '地类编码', important: true, enabled: true, named: true },
+      { prop: 'zldwmc', label: '坐落单位名称', important: false, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true },
+      { prop: 'bz', label: 'bz', important: false, enabled: false, named: false },
+      { prop: 'extra_col', label: 'extra_col', important: false, enabled: false, named: false }
     ]);
   });
 

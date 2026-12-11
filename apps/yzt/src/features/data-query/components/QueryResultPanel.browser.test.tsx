@@ -91,18 +91,18 @@ const THEME_CSS = `
 `;
 
 const ALL_FIELDS: readonly TableFieldMeta[] = [
-  { code: 'DLBM', name: '地类编码', important: true },
-  { code: 'DLMC', name: '地类名称', important: true },
-  { code: 'QSXZ', name: '权属性质', important: true },
-  { code: 'TBMJ', name: '图斑面积', important: true },
-  { code: 'BSM', name: '标识码', important: false },
-  { code: 'TBBH', name: '图斑编号', important: false },
-  { code: 'QSDWMC', name: '权属单位名称', important: false },
-  { code: 'ZLDWMC', name: '坐落单位名称', important: false },
-  { code: 'TBXHMC', name: '图斑细化名称', important: false },
-  { code: 'SJNF', name: '数据年份', important: false },
-  { code: 'WYBM', name: null, important: false },
-  { code: 'BZ', name: '备注', important: false }
+  { code: 'DLBM', name: '地类编码', important: true, enabled: true },
+  { code: 'DLMC', name: '地类名称', important: true, enabled: true },
+  { code: 'QSXZ', name: '权属性质', important: true, enabled: true },
+  { code: 'TBMJ', name: '图斑面积', important: true, enabled: true },
+  { code: 'BSM', name: '标识码', important: false, enabled: false },
+  { code: 'TBBH', name: '图斑编号', important: false, enabled: true },
+  { code: 'QSDWMC', name: '权属单位名称', important: false, enabled: false },
+  { code: 'ZLDWMC', name: '坐落单位名称', important: false, enabled: false },
+  { code: 'TBXHMC', name: '图斑细化名称', important: false, enabled: false },
+  { code: 'SJNF', name: '数据年份', important: false, enabled: true },
+  { code: 'WYBM', name: null, important: false, enabled: false },
+  { code: 'BZ', name: '备注', important: false, enabled: false }
 ];
 
 const ROWS: readonly ResultRecord[] = [
@@ -156,7 +156,7 @@ const DETAIL_PROPERTIES: ResultRecord = {
 const ignore = () => undefined;
 
 describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布局（浏览器）', () => {
-  it('全量列支持横向滚动且操作列固定在最右侧；点击定位展开重要字段详情，展开全部时在卡片内滚动且不压住底部结果表', async () => {
+  it('全量列支持横向滚动且操作列固定在最右侧；支持列设置快捷筛选与单列勾选；点击定位展开详情卡不压住底部结果表', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.position = 'relative';
     host.style.width = '1200px';
@@ -371,6 +371,21 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(detailWin.querySelectorAll('dt')).toHaveLength(DETAIL_FIELDS.length);
       expect(detailWin.getBoundingClientRect().bottom).toBeLessThanOrEqual(resultPanel.getBoundingClientRect().top + 1);
       expect(scrollBox.scrollHeight).toBeGreaterThan(scrollBox.clientHeight);
+
+      // 打开列设置浮层：默认全部 12 列，切“重要字段”仅保留 4 列 + 操作列
+      const colBtn = required(resultPanel.querySelector<HTMLButtonElement>('button[aria-label="列设置"]'), '列设置按钮');
+      colBtn.click();
+      const popover = await vi.waitFor(() =>
+        required(document.querySelector<HTMLElement>('[data-column-filter-popover]'), '列设置浮层')
+      );
+      expect(popover.querySelector('[data-column-filter-count]')?.textContent).toBe('12 / 12');
+      required(popover.querySelector<HTMLButtonElement>('[data-column-preset="important"]'), '重要字段预设').click();
+      await vi.waitFor(() => {
+        const headers = [...resultPanel.querySelectorAll<HTMLElement>('.el-table__header th .cell')].map(el =>
+          el.textContent?.trim()
+        );
+        expect(headers).toStrictEqual(['地类编码', '地类名称', '权属性质', '图斑面积', '操作']);
+      });
     } finally {
       wrapper.unmount();
       host.remove();

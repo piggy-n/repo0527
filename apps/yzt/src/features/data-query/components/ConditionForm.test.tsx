@@ -145,7 +145,14 @@ describe('ConditionForm', () => {
     expect(expression().find('[data-condition-sql]').exists()).toBe(false);
     expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
 
-    // 筛选条件标题独立于滚动区外；添加第 2 条条件（即使尚未填值）即在滚动区外、条件表达式正上方显示蓝色竖杠标题“条件关系”及全部 / 任一满足
+    // 筛选条件标题与“+ 添加条件”均独立于滚动区外；添加第 2 条条件（即使尚未填值）即在滚动区外、条件表达式正上方显示蓝色竖杠标题“条件关系”及全部 / 任一满足
+    const oneAddBar = wrapper.get('[data-condition-add-bar]');
+    expect(wrapper.get('[data-conditions-scroll]').element.contains(oneAddBar.element)).toBe(false);
+    expect(
+      wrapper.get('[data-conditions-scroll]').element.compareDocumentPosition(oneAddBar.element) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
     await wrapper.setProps({ conditions: withField(one, 'MJ') });
     const listHead = wrapper.get('[data-condition-list-head]');
     const scroll = wrapper.get('[data-conditions-scroll]');

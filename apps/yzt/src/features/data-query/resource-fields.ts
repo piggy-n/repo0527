@@ -3,10 +3,13 @@ import type { ResultRecord, TableFieldMeta } from './api';
 
 // 结果表的动态全量列推导（方案 A）：复用 attribute-dict 全量字段映射表头名称，名称优先、无则展示字段代码
 
-/** 结果表的一列 */
+/** 结果表的一列（携带重要、启用、已命名标记供表头列显示过滤使用） */
 export interface ResultColumn {
   readonly prop: string;
   readonly label: string;
+  readonly important: boolean;
+  readonly enabled: boolean;
+  readonly named: boolean;
 }
 
 // 系统主键、区划分区与几何字段不在结果表数据列中展示（guid 专供固定操作列“定位”使用）
@@ -18,6 +21,22 @@ const HIDDEN_RESULT_FIELDS: ReadonlySet<string> = new Set([
   'shape',
   'the_geom'
 ]);
+
+const columnFromMeta = (prop: string, meta: TableFieldMeta): ResultColumn => ({
+  prop,
+  label: meta.name ?? prop,
+  important: meta.important,
+  enabled: meta.enabled,
+  named: meta.name !== null
+});
+
+const unconfiguredColumn = (prop: string): ResultColumn => ({
+  prop,
+  label: prop,
+  important: false,
+  enabled: false,
+  named: false
+});
 
 /**
  * 推导结果表全量列：有数据时以分页记录实际键为准（按 attribute-dict 顺序优先排列重要字段及已配置字段，
@@ -42,13 +61,13 @@ export function buildResultColumns(
       const prop = rowKeys.get(lower);
       if (prop !== undefined && !emitted.has(lower)) {
         emitted.add(lower);
-        columns.push({ prop, label: meta.name ?? prop });
+        columns.push(columnFromMeta(prop, meta));
       }
     }
     for (const [lower, prop] of rowKeys) {
       if (!emitted.has(lower)) {
         emitted.add(lower);
-        columns.push({ prop, label: prop });
+        columns.push(unconfiguredColumn(prop));
       }
     }
     return columns;
@@ -57,7 +76,7 @@ export function buildResultColumns(
     const lower = meta.code.toLowerCase();
     if (!HIDDEN_RESULT_FIELDS.has(lower) && !emitted.has(lower)) {
       emitted.add(lower);
-      columns.push({ prop: meta.code, label: meta.name ?? meta.code });
+      columns.push(columnFromMeta(meta.code, meta));
     }
   }
   return columns;

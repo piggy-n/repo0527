@@ -77,6 +77,7 @@ export interface TableFieldMeta {
   /** 后端配置的有效名称；未配置、为"-"或与字段编码相同时为 null */
   readonly name: string | null;
   readonly important: boolean;
+  readonly enabled: boolean;
 }
 
 /** 资源某一年 attribute-dict 解析结果：启用的条件字段 + 全量表头元数据 */
@@ -131,7 +132,8 @@ const attributeFieldsSchema = z.array(attributeFieldSchema).transform((rows): La
     (row): TableFieldMeta => ({
       code: row.code,
       name: configuredFieldName(row.code, row.name),
-      important: row.enableImportant === 'true'
+      important: row.enableImportant === 'true',
+      enabled: row.enable === 'true'
     })
   );
   const enabled = rows
