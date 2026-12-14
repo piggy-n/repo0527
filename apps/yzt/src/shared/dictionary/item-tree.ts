@@ -57,6 +57,36 @@ export function dictionaryItemTree(items: readonly DictionaryItem[]): Dictionary
   return roots;
 }
 
+/** 字典项列表的筛选：名称或代码包含关键词（不分大小写）、第几级；两个都给时同时符合 */
+export interface DictionaryItemFilter {
+  readonly keyword: string;
+  readonly level: number | null;
+}
+
+/** 筛选字典项的树：留下符合的行和它们的上级；matched 是符合的行，不在里面的是只为了看出层级的上级 */
+export function filterDictionaryItems(
+  rows: readonly DictionaryItemNode[],
+  { keyword, level }: DictionaryItemFilter
+): { readonly rows: DictionaryItemNode[]; readonly matched: ReadonlySet<string> } {
+  const term = keyword.trim().toLowerCase();
+  const matched = new Set<string>();
+  const visit = (list: readonly DictionaryItemNode[]): DictionaryItemNode[] =>
+    list.flatMap(({ children, ...row }) => {
+      const hit =
+        (level === null || row.level === level) &&
+        (row.name.toLowerCase().includes(term) || row.code.toLowerCase().includes(term));
+      if (hit) {
+        matched.add(row.id);
+      }
+      const below = visit(children ?? []);
+      if (below.length > 0) {
+        return [{ ...row, children: below }];
+      }
+      return hit ? [row] : [];
+    });
+  return { rows: visit(rows), matched };
+}
+
 /** 第几级，从 1 开始，同树形表格里显示的（上级 ID 成环时也一样）；不在 items 里时是 0 */
 export function dictionaryItemLevel(items: readonly DictionaryItem[], id: string): number {
   const pending = [...dictionaryItemTree(items)];

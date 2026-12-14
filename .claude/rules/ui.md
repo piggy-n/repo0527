@@ -52,6 +52,7 @@ paths:
 - 字号只用双数
 - 页面排布按 `docs/design/page-layout.md`：分栏型页面由 `packages/ui` 的布局、面板、区块、标题组件组成（ADR 0016）；页面不设背景，侧栏宽度只用固定档位，高度靠布局占满、面板内部滚动，不写 `calc(100% - 32px)` 这类计算
 - 列表页的筛选栏用 `shared/query-form` 的 `QueryForm`（控件等宽；条件不换行时标签按文字宽度，换行时标签统一宽度并两端对齐；按钮放不下就另起一行），不用 `<label>` 包住控件；工具栏和筛选栏的按钮按 `page-layout.md` "操作按钮"的对照表配图标，表格行内的文字按钮不加图标
+- 树的默认展开全系统统一（用户 2026-12-13）：只展开选中或已添加的节点所在的路径，没有时展开第一条路径；用 `shared/tree` 的 `defaultExpandedKeys`、`useTreeExpansion`，不写 `defaultExpandAll`（见 `theme.md` 的"树的默认展开"）
 - 不给 `ElTree` 设置 `indent`：树的层级引导线按 Element 默认缩进 18 定位（见 `theme.md` 的"树的全局样式"）
 - 表格的空值由全局样式显示 `-`（见 `theme.md` 的"表格的全局样式"），列上不再用 `formatter` 或插槽处理空值
 - `packages/ui`、`packages/map-tools` 的组件只通过 CSS 变量使用令牌，不 import `@mx/theme` 的 SCSS；不能引用 `SvgIcon`，自定义图标由使用方通过插槽传入

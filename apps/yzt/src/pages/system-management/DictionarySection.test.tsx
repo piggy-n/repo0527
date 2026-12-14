@@ -449,6 +449,23 @@ function press(name: string, key: string, isComposing = false) {
   required(treeNode(name), name).dispatchEvent(new KeyboardEvent('keydown', { key, isComposing, bubbles: true }));
 }
 
+async function toggle(name: string) {
+  required(treeNode(name)?.querySelector<HTMLElement>('.el-tree-node__content'), name).click();
+  await settle();
+}
+
+const pickLevel = async (label: string) => {
+  required(document.querySelector<HTMLElement>('[class*="_levelSelect_"] .el-select__wrapper'), '层级').click();
+  await flushPromises();
+  required(
+    [...document.querySelectorAll<HTMLElement>('.el-select-dropdown__item')].find(item => item.textContent === label),
+    label
+  ).click();
+  await flushPromises();
+};
+
+const isContext = (name: string) => /_contextRow_/.test(tableRow(name).className);
+
 const searchValue = () => document.querySelector<HTMLInputElement>('input[aria-label="搜索字典"]')?.value;
 
 async function search(value: string) {
@@ -486,7 +503,8 @@ describe('字典项管理', () => {
       release = resolve;
     });
 
-    // 右边看着林业的"林种"
+    // 右边看着林业的"林种"；默认只展开选中的字典所在的分类
+    await toggle('林业');
     required(treeNode('林种')?.querySelector<HTMLElement>('.el-tree-node__content'), '林种').click();
     await settle();
     expect(itemNames()).toEqual([]);
@@ -544,8 +562,6 @@ describe('字典项管理', () => {
     const { backend } = await mountAt({}, seedLand);
     const error = vi.spyOn(ElMessage, 'error').mockReturnValue({ close: () => undefined });
     vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
-    required(treeNode('林业')?.querySelector<HTMLElement>('.el-tree-node__content'), '林业').click();
-    await settle();
     expect(isExpanded('林业')).toBe(false);
 
     backend.state.breakImport = true;
@@ -609,7 +625,7 @@ describe('字典项管理', () => {
     backend.state.failTree = false;
     await click(document, '重试');
     await settle();
-    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业']);
   });
 
   it('新增分类、再在分类下新增字典：新字典直接选中、地址带上 dict；字典行没有新增按钮', async () => {
@@ -843,6 +859,73 @@ describe('字典项管理', () => {
     expect(addChild('望天田').disabled).toBe(true);
   });
 
+  it('分类默认只展开选中的字典所在的；换到别的分类的字典时展开它，用户的展开收起在搜索后、刷新后都保留', async () => {
+    const { backend, router, client } = await mountAt({}, seedLand);
+    const expanded = () => ['国土调查', '林业'].map(isExpanded);
+    expect(expanded()).toEqual([true, false]);
+
+    await router.replace({ query: { dict: backend.dictionaryId('林种') } });
+    await settle();
+    expect(expanded()).toEqual([true, true]);
+    expect(current()).toBe('林种');
+
+    await toggle('国土调查');
+    await search('地类');
+    expect(isExpanded('国土调查')).toBe(true);
+    await search('');
+    expect(expanded()).toEqual([false, true]);
+    backend.addDictionary(required(backend.categories[0], '国土调查').id, '新字典');
+    await client.invalidateQueries();
+    await settle();
+    expect(expanded()).toEqual([false, true]);
+  });
+
+  it('字典项按名称、代码搜索和按层级筛选：上级留着，有子项的仍不能删；新增后、换字典时清空', async () => {
+    const { backend, router } = await mountAt({}, api => {
+      seedLand(api);
+      const arable = api.itemId('耕地');
+      api.addItem(api.dictionaryId('地类编码'), '水田', '0101', 1, '', arable);
+      api.addItem(api.dictionaryId('地类编码'), '旱地', '0103', 2, '', arable);
+    });
+    const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索字典项的名称、代码"]'), '搜索框');
+    const searchItems = async (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      await flushPromises();
+    };
+
+    await searchItems('水田');
+    expect(itemNames()).toEqual(['耕地', '水田']);
+    expect(['耕地', '水田'].map(isContext)).toEqual([true, false]);
+    expect(document.body.textContent).toContain('1 / 4 项');
+    await searchItems('02');
+    expect(itemNames()).toEqual(['园地']);
+
+    // 子项被筛掉的上级照样不能删
+    await searchItems('');
+    await pickLevel('一级');
+    expect(itemNames()).toEqual(['耕地', '园地']);
+    expect(['耕地', '园地'].map(name => button(tableRow(name), '删除')?.disabled)).toEqual([true, false]);
+    await searchItems('旱地');
+    expect(itemNames()).toEqual([]);
+    expect(document.body.textContent).toContain('没有匹配的字典项');
+
+    await click(document, '新增字典项');
+    type(openDialog(), '名称', '林地');
+    await click(openDialog(), '保存');
+    await vi.waitFor(() => expect(openDialog()).toBeUndefined());
+    await settle();
+    expect(input.value).toBe('');
+    expect(itemNames()).toContain('林地');
+    expect(itemNames()).toHaveLength(5);
+
+    await searchItems('水田');
+    await router.replace({ query: { dict: backend.dictionaryId('权属性质') } });
+    await settle();
+    expect(input.value).toBe('');
+    expect(document.querySelector('[class*="_levelSelect_"]')).toBeNull();
+  });
+
   it('在收起的字典项下添加子项时展开它；换字典再回来全部展开', async () => {
     const { backend, router } = await mountAt({}, api => {
       seedLand(api);
@@ -1021,7 +1104,7 @@ describe('字典项管理', () => {
     // 防抖窗口到期后只发送最后一次关键词，请求未返回前仍用全量树占位、不显示"无匹配字典"
     await vi.waitFor(() => expect(backend.keywords).toEqual(['土地资源']), { timeout: 1000 });
     expect(document.body.textContent).not.toContain('无匹配字典');
-    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业']);
 
     // 首次请求返回空结果后才显示"无匹配字典"
     release();
@@ -1040,7 +1123,7 @@ describe('字典项管理', () => {
     input.value = '';
     input.dispatchEvent(new Event('input'));
     await flushPromises();
-    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业']);
   });
 
   it('搜索直连后端 /zd-category/tree?keyword=：命中结果展示，无结果写"无匹配字典"，清空恢复全量', async () => {
@@ -1056,7 +1139,7 @@ describe('字典项管理', () => {
     expect(current()).toBeUndefined();
     expect(headings()).toContain('地类编码');
     await search('');
-    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业', '林种']);
+    expect(treeNames()).toEqual(['国土调查', '地类编码', '权属性质', '坐落类型', '林业']);
     expect(current()).toBe('地类编码');
   });
 
@@ -1089,6 +1172,9 @@ describe('字典项管理', () => {
     await settle();
     expect(router.currentRoute.value.query).toEqual({ dict: backend.dictionaryId('地类编码') });
 
+    press('林业', ' ');
+    await flushPromises();
+    expect(isExpanded('林业')).toBe(true);
     press('林业', ' ');
     await flushPromises();
     expect(isExpanded('林业')).toBe(false);

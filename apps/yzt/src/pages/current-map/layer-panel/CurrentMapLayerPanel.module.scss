@@ -5,7 +5,7 @@
   min-width: 0;
 }
 
-// 图层列表顶部的批量操作：像表头，勾选框对齐行里的勾选框（左边让出拖动手柄的 16 和间距 6），滚动时贴在顶上
+// 图层列表顶部的批量操作：灰底一行，显示、年份、清空和下面行里的勾选框、年份、移除上下对齐，滚动时贴在顶上
 .batchBar {
   position: sticky;
   z-index: 1;
@@ -15,30 +15,22 @@
   gap: 6px;
   height: 32px;
   margin-bottom: 2px;
-  padding: 0 6px 0 22px;
+  padding: 0 6px 0 17px;
   border-radius: var(--radius-sm);
   background-color: var(--color-neutral-bg);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
 }
 
-.batchCheck {
-  flex: none;
-  height: auto;
-  margin-right: 0;
-}
-
-.batchTitle {
+.batchFill {
   flex: 1;
-  min-width: 0;
 }
 
 .batchYear {
   flex: none;
-  width: 88px;
+  width: 56px;
 }
 
-.batchIcon {
+.batchVisible,
+.batchClear {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -49,12 +41,30 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
-  color: var(--color-text-regular);
+  color: var(--color-text-secondary);
   cursor: pointer;
 
   &:hover,
   &:focus-visible {
     background-color: var(--color-bg-container);
+    color: var(--color-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+  }
+}
+
+.batchVisible.batchAll {
+  color: var(--color-primary);
+}
+
+// 宽同行尾的移除
+.batchClear {
+  width: 22px;
+
+  &:hover,
+  &:focus-visible {
     color: var(--color-danger);
   }
 }

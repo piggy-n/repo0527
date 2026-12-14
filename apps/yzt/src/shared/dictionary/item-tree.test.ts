@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { DictionaryItem } from './api';
-import { dictionaryItemLevel, type DictionaryItemNode, dictionaryItemTree } from './item-tree';
+import { dictionaryItemLevel, type DictionaryItemNode, dictionaryItemTree, filterDictionaryItems } from './item-tree';
 
 const item = (id: string, code: string, parentId: string | null = null): DictionaryItem => ({
   id,
@@ -90,5 +90,23 @@ describe('dictionaryItemLevel', () => {
 
     expect(shape(dictionaryItemTree(cycle))).toEqual([['环甲', 1, [['环乙', 2, [['环丙', 3]]]]]]);
     expect(['环甲', '环乙', '环丙'].map(id => dictionaryItemLevel(cycle, id))).toEqual([1, 2, 3]);
+  });
+});
+
+const filter = (keyword: string, level: number | null = null) => {
+  const { rows, matched } = filterDictionaryItems(dictionaryItemTree(items), { keyword, level });
+  return { rows: shape(rows), matched: [...matched] };
+};
+
+describe('filterDictionaryItems', () => {
+  it('名称或代码包含关键词的行连同上级留下，上级不算符合', () => {
+    expect(filter('渠灌')).toEqual({ rows: [['耕地', 1, [['水浇地', 2, [['渠灌地', 3]]]]]], matched: ['渠灌地'] });
+    expect(filter(' 03 ')).toEqual({ rows: [['林地', 1]], matched: ['林地'] });
+  });
+
+  it('按层级筛选，和关键词同时符合', () => {
+    expect(filter('', 1)).toEqual({ rows: [['耕地', 1], ['林地', 1]], matched: ['耕地', '林地'] });
+    expect(filter('水', 2)).toEqual({ rows: [['耕地', 1, [['水田', 2], ['水浇地', 2]]]], matched: ['水田', '水浇地'] });
+    expect(filter('水', 1)).toEqual({ rows: [], matched: [] });
   });
 });

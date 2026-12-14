@@ -49,7 +49,7 @@ export function indicatorLeaves(nodes: readonly IndicatorTreeNode[]): IndicatorL
   return nodes.flatMap(node => (node.kind === 'leaf' ? [node] : indicatorLeaves(node.children)));
 }
 
-/** 全部分类的编码，默认全部展开时用 */
+/** 全部分类的编码 */
 export function indicatorGroupCodes(nodes: readonly IndicatorTreeNode[]): string[] {
   return nodes.flatMap(node => (node.kind === 'group' ? [node.code, ...indicatorGroupCodes(node.children)] : []));
 }

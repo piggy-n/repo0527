@@ -12,12 +12,14 @@ import {
   ElTooltip,
   vLoading
 } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, type VNode } from 'vue';
+import { computed, defineComponent, type PropType, ref, shallowRef, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { defaultExpandedKeys, type TreeAccess } from '@/shared/tree/default-expanded';
 import type { IndicatorTree as IndicatorTreeOwner } from '../composables/useIndicatorTree';
 import type { ResultExport } from '../composables/useResultExport';
 import {
   filterIndicatorTree,
+  indicatorGroupCodes,
   INDICATOR_CATEGORIES,
   INDICATOR_STATUS_LABELS,
   type IndicatorCategory,
@@ -74,7 +76,7 @@ const renderResult = (leaf: IndicatorLeaf) =>
 
 /**
  * 指标树：分类页签、搜索和勾选。calculation 用于计算（可多选、全选，指标后面是计算状态），
- * result 用于展示（单选，指标后面是计算结果）。分类默认全部展开，搜索时展开命中的分类
+ * result 用于展示（单选，指标后面是计算结果）。默认只展开已勾选的指标所在的分类，搜索时展开命中的分类
  */
 export const IndicatorTree = defineComponent({
   name: 'IndicatorTree',
@@ -87,12 +89,31 @@ export const IndicatorTree = defineComponent({
   },
   setup(props) {
     const keyword = ref('');
-    // 记收起的分类：新出现的分类默认展开，刷新后按编码保留收起状态
-    const collapsed = ref(new Set<string>());
+    // 记展开的分类，刷新后按编码保留
+    const opened = shallowRef<ReadonlySet<string>>(new Set());
+    const known = new Set<string>();
     const searching = computed(() => keyword.value.trim() !== '');
 
     const state = computed(() => props.tree.state.value);
     const nodes = computed(() => (state.value.kind === 'ready' ? state.value.nodes : []));
+    // 分类都没见过的树（第一次加载、换了页签）按默认规则展开，见过的不改用户的展开
+    watch(
+      nodes,
+      list => {
+        const groups = indicatorGroupCodes(list);
+        if (groups.length > 0 && !groups.some(code => known.has(code))) {
+          const access: TreeAccess<IndicatorTreeNode> = {
+            keyOf: node => node.code,
+            childrenOf: node => (node.kind === 'group' ? node.children : undefined)
+          };
+          const isChecked = (node: IndicatorTreeNode) =>
+            node.kind === 'leaf' && props.tree.checked.value.has(node.code);
+          opened.value = new Set([...opened.value, ...defaultExpandedKeys(list, access, isChecked)]);
+        }
+        groups.forEach(code => known.add(code));
+      },
+      { immediate: true }
+    );
     const shown = computed(() => filterIndicatorTree(nodes.value, keyword.value));
     const enabled = computed(() => indicatorLeaves(nodes.value).filter(leaf => !leaf.disabled));
     const checkedCount = computed(() => enabled.value.filter(leaf => props.tree.checked.value.has(leaf.code)).length);
@@ -102,11 +123,11 @@ export const IndicatorTree = defineComponent({
     const showMask = useDelayedFlag(() => state.value.kind === 'ready' && state.value.refreshing);
 
     const toggleGroup = (code: string) => {
-      const next = new Set(collapsed.value);
+      const next = new Set(opened.value);
       if (!next.delete(code)) {
         next.add(code);
       }
-      collapsed.value = next;
+      opened.value = next;
     };
 
     // 计算结果和导出叠在同一格：悬停这一行时导出按钮盖住数值
@@ -146,7 +167,7 @@ export const IndicatorTree = defineComponent({
           if (node.kind === 'leaf') {
             return renderLeaf(node);
           }
-          const expanded = searching.value || !collapsed.value.has(node.code);
+          const expanded = searching.value || opened.value.has(node.code);
           return (
             <li key={node.code}>
               <button

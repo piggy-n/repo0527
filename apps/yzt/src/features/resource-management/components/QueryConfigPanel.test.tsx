@@ -309,6 +309,22 @@ describe('查询配置面板', () => {
     expect(button(dialog, '确定关联')?.disabled).toBe(true);
     expect(button(dialog, '解除关联')).toBeUndefined();
 
+    // 搜索字典、分类：分类命中时它下面的都留下
+    const search = required(dialog?.querySelector<HTMLInputElement>('input[aria-label="搜索分类、字典"]'), '搜索框');
+    const searched = async (value: string) => {
+      search.value = value;
+      search.dispatchEvent(new Event('input'));
+      await flushPromises();
+      return [...(dialog?.querySelectorAll<HTMLElement>('.el-tree-node') ?? [])]
+        .filter(item => item.style.display !== 'none')
+        .flatMap(item => item.querySelector(':scope > .el-tree-node__content')?.textContent?.trim() ?? []);
+    };
+    expect(await searched('权属')).toEqual(['国土调查', '权属性质']);
+    expect(await searched('国土')).toEqual(['国土调查', '地类编码', '权属性质']);
+    expect(await searched('没有这个')).toEqual([]);
+    expect(dialog?.textContent).toContain('没有匹配的字典');
+    expect(await searched('')).toEqual(['国土调查', '地类编码', '权属性质']);
+
     required(dialog?.querySelector<HTMLElement>('.el-radio'), '地类编码的单选框').click();
     await vi.waitFor(() => expect(rows(required(dialog, '弹窗'))).toHaveLength(2));
     expect(rows(required(dialog, '弹窗'))).toEqual([

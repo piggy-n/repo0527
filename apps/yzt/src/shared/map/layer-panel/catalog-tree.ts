@@ -1,4 +1,5 @@
 import type { IconName } from '../../icons/SvgIcon';
+import { defaultExpandedKeys } from '../../tree/default-expanded';
 
 // 资源目录的节点（ADR 0157）：各 feature 把自己的目录推导成这种通用的节点，页面拼在一起交给目录树；键带种类前缀，互不冲突
 
@@ -69,19 +70,16 @@ export function findCatalogNode(nodes: readonly CatalogNode[], key: string): Cat
 
 /**
  * 默认展开的分类：含有已加入的项的分类，进入页面时当前地图里的资源在目录里看得见；
- * 一项也没有加入时展开全部（ADR 0094）；空分类没有可展开的，不算
+ * 一项也没有加入时展开第一条路径（用户 2026-12-13，取代 ADR 0094 的展开全部）；空分类没有可展开的，不算
  */
 export function expandedByDefault(nodes: readonly CatalogNode[]): Set<string> {
-  const anyAdded = nodes.some(node => leavesOf(node).some(leaf => leaf.added));
-  const walk = (list: readonly CatalogNode[]): string[] =>
-    list.flatMap(node =>
-      node.kind === 'branch' &&
-      node.children.length > 0 &&
-      (!anyAdded || leavesOf(node).some(leaf => leaf.added))
-        ? [node.key, ...walk(node.children)]
-        : []
-    );
-  return new Set(walk(nodes));
+  return new Set(
+    defaultExpandedKeys(
+      nodes,
+      { keyOf: node => node.key, childrenOf: node => (node.kind === 'branch' ? node.children : undefined) },
+      node => node.kind === 'leaf' && node.added
+    )
+  );
 }
 
 /** 选中的节点合起来能加入、能移出的项 */

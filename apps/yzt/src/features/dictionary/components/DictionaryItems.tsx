@@ -1,4 +1,4 @@
-import { ArrowLeft, Plus } from '@element-plus/icons-vue';
+import { ArrowLeft, Plus, Search } from '@element-plus/icons-vue';
 import { MxTitle } from '@mx/ui';
 import {
   ElAlert,
@@ -10,6 +10,8 @@ import {
   ElInputNumber,
   ElMessage,
   ElMessageBox,
+  ElOption,
+  ElSelect,
   ElSkeleton,
   ElTable,
   ElTableColumn,
@@ -32,7 +34,8 @@ import {
 import {
   DICTIONARY_ITEM_MAX_LEVEL,
   type DictionaryItemNode,
-  dictionaryItemTree
+  dictionaryItemTree,
+  filterDictionaryItems
 } from '@/shared/dictionary/item-tree';
 import { useDeleteDictionaryItemMutation, useDictionaryItemsQuery } from '@/shared/dictionary/queries';
 import { ApiError } from '@/shared/http/errors';
@@ -108,6 +111,33 @@ export const DictionaryItems = defineComponent({
 
     expose({ focusBack });
     const rows = computed(() => dictionaryItemTree(items.value));
+    // 有子项的行：按全部字典项算，筛选掉子项的行照样不能删
+    const parents = computed(() => new Set(parentIds(rows.value)));
+    // 搜索和层级筛选：换字典、新增字典项后清空
+    const keyword = ref('');
+    const pickedLevel = ref<number | null>(null);
+    const levels = computed(() => {
+      const found = new Set<number>();
+      const visit = (list: readonly DictionaryItemNode[]) => {
+        for (const row of list) {
+          found.add(row.level);
+          visit(row.children ?? []);
+        }
+      };
+      visit(rows.value);
+      return [...found].toSorted((a, b) => a - b);
+    });
+    // 选着的层级已经没有字典项时（删掉了最后一项）不再筛选
+    const level = computed(() =>
+      pickedLevel.value !== null && levels.value.includes(pickedLevel.value) ? pickedLevel.value : null
+    );
+    const filtering = computed(() => keyword.value.trim() !== '' || level.value !== null);
+    const filtered = computed(() => filterDictionaryItems(rows.value, { keyword: keyword.value, level: level.value }));
+    const shownRows = computed(() => (filtering.value ? filtered.value.rows : rows.value));
+    function clearFilter() {
+      keyword.value = '';
+      pickedLevel.value = null;
+    }
     const dialogTitle = computed(() => {
       const current = owner.target.value;
       if (current?.kind === 'edit') {
@@ -118,10 +148,14 @@ export const DictionaryItems = defineComponent({
 
     // 收起的行记在组件里，默认全部展开：增删改会重建表格的数据，Element 自己的展开状态在新出现的上级上是收起
     const collapsed = shallowRef<ReadonlySet<string>>(new Set());
-    const expandedKeys = computed(() => parentIds(rows.value).filter(id => !collapsed.value.has(id)));
-    // 换字典时全部展开
+    // 筛选时全部展开，这时的收起不记
+    const expandedKeys = computed(() =>
+      parentIds(shownRows.value).filter(id => filtering.value || !collapsed.value.has(id))
+    );
+    // 换字典时全部展开，清空筛选
     watch(dictionaryId, () => {
       collapsed.value = new Set();
+      clearFilter();
     });
 
     function setCollapsed(id: string, value: boolean) {
@@ -158,7 +192,7 @@ export const DictionaryItems = defineComponent({
 
     async function remove(item: DictionaryItemNode) {
       const categoryId = dictionaryId.value;
-      if (confirmingRemoval || removingIds.has(item.id) || Boolean(item.children?.length)) {
+      if (confirmingRemoval || removingIds.has(item.id) || parents.value.has(item.id)) {
         return;
       }
       const token = sessionGuard.capture();
@@ -210,6 +244,10 @@ export const DictionaryItems = defineComponent({
         if (parentId !== null) {
           setCollapsed(parentId, false);
         }
+        // 新增的可能不符合筛选条件，清空后看得见
+        if (current?.kind === 'add') {
+          clearFilter();
+        }
         ElMessage.success('字典项已保存');
       }
     }
@@ -217,7 +255,7 @@ export const DictionaryItems = defineComponent({
     // 三级是末级，"添加子项"置灰；有子项的行后端不允许直接删除（请先删除子项），"删除"置灰保持三按钮对齐
     function renderActions({ row }: { row: DictionaryItemNode }) {
       const busy = removingIds.has(row.id);
-      const hasChildren = Boolean(row.children?.length);
+      const hasChildren = parents.value.has(row.id);
       return (
         <>
           <ElButton
@@ -352,42 +390,69 @@ export const DictionaryItems = defineComponent({
     function renderHead() {
       const { category, dictionary } = props.location;
       const loaded = loadedItems.value !== undefined;
-      const description = loaded ? `${category.name} · ${loadedItems.value?.length ?? 0} 项` : category.name;
+      const total = items.value.length;
+      const count = filtering.value ? `${filtered.value.matched.size} / ${total}` : `${total}`;
+      const description = loaded ? `${category.name} · ${count} 项` : category.name;
       return (
-        <MxTitle class={styles.itemsHead} description={description}>
-          {{
-            default: () => dictionary.name,
-            extra: () => [
-              props.compact && (
-                <ElButton key="back" ref={backButton} icon={ArrowLeft} onClick={() => emit('back')}>
-                  返回
-                </ElButton>
-              ),
-              props.compact ? (
-                <ElTooltip key="add" content="新增字典项" placement="top" showAfter={200} hideAfter={0} triggerKeys={[]}>
-                  <ElButton
-                    class={styles.iconButton}
-                    type="primary"
-                    icon={Plus}
-                    disabled={!loaded}
-                    aria-label="新增字典项"
-                    onClick={() => owner.openAdd(dictionaryId.value)}
-                  />
-                </ElTooltip>
-              ) : (
+        <div class={styles.itemsHead}>
+          <MxTitle class={styles.itemsTitle} description={description}>
+            {dictionary.name}
+          </MxTitle>
+          <div class={styles.itemsFilter}>
+            <ElInput
+              modelValue={keyword.value}
+              onUpdate:modelValue={(value: string) => (keyword.value = value)}
+              placeholder="搜索名称、代码"
+              aria-label="搜索字典项的名称、代码"
+              prefixIcon={Search}
+              clearable
+              disabled={!loaded}
+            />
+            {levels.value.length > 1 && (
+              <ElSelect
+                class={styles.levelSelect}
+                modelValue={level.value ?? undefined}
+                onUpdate:modelValue={(value: number | undefined) => (pickedLevel.value = value ?? null)}
+                placeholder="全部层级"
+                aria-label="按层级筛选"
+                clearable
+              >
+                {levels.value.map(value => (
+                  <ElOption key={value} label={LEVEL_TAGS[value - 1]?.label ?? `${value}级`} value={value} />
+                ))}
+              </ElSelect>
+            )}
+          </div>
+          <div class={styles.itemsActions}>
+            {props.compact && (
+              <ElButton key="back" ref={backButton} icon={ArrowLeft} onClick={() => emit('back')}>
+                返回
+              </ElButton>
+            )}
+            {props.compact ? (
+              <ElTooltip key="add" content="新增字典项" placement="top" showAfter={200} hideAfter={0} triggerKeys={[]}>
                 <ElButton
-                  key="add"
+                  class={styles.iconButton}
                   type="primary"
                   icon={Plus}
                   disabled={!loaded}
+                  aria-label="新增字典项"
                   onClick={() => owner.openAdd(dictionaryId.value)}
-                >
-                  新增字典项
-                </ElButton>
-              )
-            ]
-          }}
-        </MxTitle>
+                />
+              </ElTooltip>
+            ) : (
+              <ElButton
+                key="add"
+                type="primary"
+                icon={Plus}
+                disabled={!loaded}
+                onClick={() => owner.openAdd(dictionaryId.value)}
+              >
+                新增字典项
+              </ElButton>
+            )}
+          </div>
+        </div>
       );
     }
 
@@ -406,13 +471,20 @@ export const DictionaryItems = defineComponent({
           {loaded ? (
             <ElTable
               class={styles.table}
-              data={rows.value}
+              data={shownRows.value}
+              rowClassName={({ row }: { row: DictionaryItemNode }) =>
+                filtering.value && !filtered.value.matched.has(row.id) ? (styles.contextRow ?? '') : ''
+              }
               rowKey="id"
               indent={24}
               expandRowKeys={expandedKeys.value}
               height="100%"
-              emptyText="暂无字典项"
-              onExpand-change={(row: DictionaryItemNode, expanded: boolean) => setCollapsed(row.id, !expanded)}
+              emptyText={filtering.value ? '没有匹配的字典项' : '暂无字典项'}
+              onExpand-change={(row: DictionaryItemNode, expanded: boolean) => {
+                if (!filtering.value) {
+                  setCollapsed(row.id, !expanded);
+                }
+              }}
             >
               {/* Element 把展开箭头画在第一个 type 为 default 的列：层级列声明成 index（插槽照常显示），箭头落在名称列 */}
               <ElTableColumn type="index" label="层级" width="80">

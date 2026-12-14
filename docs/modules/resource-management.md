@@ -675,3 +675,8 @@ pnpm test:smoke
 - `importResourceExcel` 的 `ResourceExcelImport` 新增必传 `layerId: string` 和可选 `datasetCode?: string`，`FormData` 发送 `file`、有年份时的字符串 `year`、有值时的 `datasetCode` 以及 `layerId`
 - `useResourceImport` 上传时传入当前资源的 `layerId: current.id`
 - `useResourceImportMutation` 成功后只失效当前图层的 `config(input.layerId)` 和 `detail(input.layerId)`，不再刷新本模块全部列表、年份及其他图层的缓存
+
+## 树的默认展开与搜索（2026-12-13）
+
+- 资源目录、调入资源、关联字典三棵树按 [theme.md](../design/theme.md)"树的默认展开"；调入资源和关联字典每次打开重新按默认展开。资源目录里新增目录、调入资源后展开目标的上级
+- 资源目录的搜索框上方留 12、和树之间留 8（原来上方没有留白、下面 16）；关联字典弹窗的字典分类上方有搜索框，写法见 [dictionary.md](dictionary.md)

@@ -215,6 +215,7 @@ packages/icons/
 | `tree-expand-all` / `tree-collapse-all` | 自绘，仿 `selector`：箭头向外、向内 | 资源的全部展开、全部收起（ADR 0157），和上移、下移的三角区分开 |
 | `move-top` / `move-bottom` | 自制：和 `move-up` / `move-down` 同样的实心三角，加一条到头的横线 | 图层的置顶、置底（ADR 0157） |
 | `eye` / `eye-off` | `eye` / `eye-off` | 图层右键菜单的显示、隐藏 |
+| `layers-shown` / `layers-hidden` | 自绘，两个错开的勾选框；隐藏的没有勾 | 图层列表顶部的全部显示、全部隐藏（用户 2026-12-13 在图层叠放、眼睛、勾选清单、双层勾选框里选的） |
 | `model-3d` / `roam-walk` | `box` / `walk` | 图层列表里三维模型的图标、行内的漫游按钮（ADR 0157） |
 | `model-covered` | 自绘：`model-3d` 加一道斜线，照 Tabler 的 `*-off` 图标在斜线一侧断开 | 图层里会把模型盖住的资源，名称后面的橙色图标（ADR 0161，2026-11-16 取代文字"盖住模型"） |
 | `layer-filter` | `filter` | 图层的要素过滤：工具栏图例后面、右键菜单的"过滤"、过滤着的行名称后面的主色漏斗（ADR 0173；图例里不再放漏斗，ADR 0175） |
