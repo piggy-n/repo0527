@@ -57,7 +57,7 @@ if (preferences) {
 
 ## 开关（ADR 0140）
 
-每一项偏好由 `.env` 的总开关 `VITE_PREFERENCES_ENABLED` 和自己的分项开关控制，变量见 [config/env.md](../config/env.md)；`.env` 现在只关着底图。
+每一项偏好由 `.env` 的总开关 `VITE_PREFERENCES_ENABLED` 和自己的分项开关控制，变量见 [config/env.md](../config/env.md)；`.env` 现在关着底图、资源图层、三维模型和图层顺序（ADR 0189）。
 
 - **生效值**：`appConfig.preferences` 按名称给出，两个开关都为 `true` 才生效
 - **判断的位置**：只在 `usePreference` 按 `name` 判断，拥有者和页面不另外判断，照常把范围传下去

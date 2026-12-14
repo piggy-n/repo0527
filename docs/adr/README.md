@@ -148,7 +148,7 @@
 | [0135](0135-overlay-detail-limit.md) | 三维覆盖物的细节上限 | 已接受（补充 0080 第 2 节；随 Cesium 引擎由 0153 移除） |
 | [0136](0136-slow-first-request-min-zoom.md) | 第一次请求很慢的资源也限制最小显示级别 | 已接受（修改 0132 中三个资源的层级） |
 | [0137](0137-resource-min-zoom-deploy-file.md) | 资源的最小显示级别放进部署文件 | 已接受（修改 0132 的层级写进代码） |
-| [0138](0138-page-state-reset-on-by-default.md) | 离开页面后重置：`.env` 提交的取值改为 true | 已接受（修改 0114 的默认取值） |
+| [0138](0138-page-state-reset-on-by-default.md) | 离开页面后重置：`.env` 提交的取值改为 true | 已取代（被 0189） |
 | [0139](0139-verification-levels.md) | 迭代期的验证分级与协作方式 | 已接受（`test:changed` 的范围由 0143 修改） |
 | [0140](0140-preference-switches.md) | 偏好的开关：一个总开关加每项一个分项开关 | 已接受（修改 0114、0138 里底图偏好的做法；分项开关多 `VITE_PREFERENCE_SCENE_MODELS`、`VITE_PREFERENCE_CURRENT_LAYERS` 由 0167 补充） |
 | [0141](0141-local-files-dir.md) | 未入库的本地文件集中到 local/ | 已接受（开发服务器设了 `YZT_SITE` 时清单来自工作区，由 0164 补充） |
@@ -199,6 +199,7 @@
 | [0186](0186-data-query-steps.md) | 数据查询按三步填表、全部点查询；属性条件的字段由查询配置给出 | 已接受（取代 0176 第 4～7 节的部分） |
 | [0187](0187-data-query-preview-default-symbols.md) | 数据查询的预览用现状底图的默认符号，由页面把两个 feature 接起来 | 已取代（被 0188） |
 | [0188](0188-data-query-object-colors.md) | 数据查询每个对象一种颜色，预览浅、结果深，最多 8 个对象 | 已接受（取代 0187） |
+| [0189](0189-layers-kept-until-reload.md) | 图层切换页面时保留，刷新和重新登录后恢复默认 | 已接受（取代 0138） |
 
 ## 模板
 

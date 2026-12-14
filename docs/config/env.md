@@ -37,16 +37,16 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `YZT_3DT_PROXY` | 不设 | `vite.config.ts` 和工具脚本 | 设了（如 `http://192.168.153.194:5173`）时开发服务器把 `/3dt/` 整个代理到那台服务器，本地的 `local/3dt/` 不再映射；在显卡机器上测三维时用，`measure:3d`、`lcc2:register` 也从它取模型。这个示例地址是内网服务器，按新的目录层级放着清单里的全部模型；测试服务器 `192.168.1.180:5173` 2026-11-18 也整理成了这个层级，但只有一部分模型（站点 `1-180`）。只在进程的环境变量里设，不写进 `.env`：工具脚本读不到 `.env`，写在 `.env.local` 里只对开发服务器生效（[local-files.md](local-files.md)） |
 | `YZT_BASEMAP_PROXY` | 不设 | 只在 `vite.config.ts` | 服务器底图（ADR 0165）：设了（如 `http://192.168.15.111:5173`）时开发服务器和 `vite preview` 把 `/basemap/` 整个代理到那台服务器，本地的 `local/basemap/` 不再映射。只在进程的环境变量里设，见下文"不放进 `.env` 的变量" |
 | `YZT_SITE` | 不设 | 只在 `vite.config.ts`（`process.env`） | 部署站点（ADR 0164），如 `15-111`：构建时三维模型清单去掉这台服务器缺的模型再写进产物，不设时发布全集。只认进程环境变量，见下文"不放进 `.env` 的变量" |
-| `VITE_PAGE_STATE_RESET` | `true` | `appConfig.pageStateReset`、`AppLayout` | 离开页面后是否重置（ADR 0114，提交的取值见 ADR 0138）。`false` 时现状底图、指标 AI 计算切走再回来保留上次的状态；`true` 时不缓存页面，每次进入都是初始状态。只管页面缓存，偏好是否恢复看下面的开关（ADR 0140） |
+| `VITE_PAGE_STATE_RESET` | `false` | `appConfig.pageStateReset`、`AppLayout` | 离开页面后是否重置（ADR 0114，提交的取值见 ADR 0189）。`false` 时现状底图、指标 AI 计算切走再回来保留上次的状态；`true` 时不缓存页面，每次进入都是初始状态。只管页面缓存，偏好是否恢复看下面的开关（ADR 0140） |
 | `VITE_PREFERENCES_ENABLED` | `true` | `appConfig.preferences`、`usePreference` | 偏好（IndexedDB）的总开关（ADR 0140）。`false` 时下面各项都不读不写，存下的数据保留，重新打开后还能恢复 |
 | `VITE_PREFERENCE_BASEMAP` | `false` | 同上 | 底图和透明度（`basemap`）。`false` 时每次进入都是默认底图 |
 | `VITE_PREFERENCE_BASEMAP_LABELS` | `true` | 同上 | 底图标注的显隐（`basemap-labels`，ADR 0146）。和底图、透明度分开，上一项关着也记住 |
 | `VITE_PREFERENCE_BOUNDARIES` | `true` | 同上 | 行政区边界的级别和透明度（`boundaries`） |
-| `VITE_PREFERENCE_RESOURCE_LAYERS` | `true` | 同上 | 资源图层的加入、勾选（显隐）、透明度、顺序、年份、标注的显隐和要素过滤的条件（`resource-layers`；没有 `added` 的老偏好按勾选算、没有 `labeled` 的不显示标注、没有 `filter` 的不过滤，版本不变，ADR 0157、0160、0173） |
+| `VITE_PREFERENCE_RESOURCE_LAYERS` | `false` | 同上 | 资源图层的加入、勾选（显隐）、透明度、顺序、年份、标注的显隐和要素过滤的条件（`resource-layers`；没有 `added` 的老偏好按勾选算、没有 `labeled` 的不显示标注、没有 `filter` 的不过滤，版本不变，ADR 0157、0160、0173）。和下面的三维模型、图层顺序一起关着：刷新、重新登录后恢复默认，切换页面靠页面缓存保留（ADR 0189） |
 | `VITE_PREFERENCE_RESOURCE_SYMBOLS` | `true` | 同上 | 资源图层的符号样式和标注的样式（`resource-symbols`）。关闭时用户看到的是发布的默认符号和标注（ADR 0154、0160），调的样式不保存 |
 | `VITE_PREFERENCE_RESOURCE_PANEL` | `true` | 同上 | 资源图层面板的收起和高度比例（`resource-panel`） |
-| `VITE_PREFERENCE_SCENE_MODELS` | `true` | 同上 | 图层里的三维模型：加入、显隐、白膜的效果（`scene-models`，ADR 0167） |
-| `VITE_PREFERENCE_CURRENT_LAYERS` | `true` | 同上 | 图层列表的顺序：资源和模型怎样穿插（`current-layers`，ADR 0167） |
+| `VITE_PREFERENCE_SCENE_MODELS` | `false` | 同上 | 图层里的三维模型：加入、显隐、白膜的效果（`scene-models`，ADR 0167） |
+| `VITE_PREFERENCE_CURRENT_LAYERS` | `false` | 同上 | 图层列表的顺序：资源和模型怎样穿插（`current-layers`，ADR 0167） |
 | `VITE_LAYER_HINTS_ENABLED` | `true` | `appConfig.layerHints` | 图层行内提示的总开关（ADR 0167）。`false` 时下面六类都不显示；只由部署方配置，界面上没有开关、不按账号记 |
 | `VITE_LAYER_HINT_LOADING` | `true` | 同上 | 加载中：名称后转圈，数据加载的"加载中"一组和状态栏前按钮的转圈、百分比。关掉时还在加载、已有失败的项不算失败，还有在加载的项时也不说已加载完成 |
 | `VITE_LAYER_HINT_FAILED` | `true` | 同上 | 加载失败：资源行的"有瓦片加载失败"、模型行的失败和重试，数据加载的"有失败"一组和按钮的警告、项数 |
