@@ -70,4 +70,31 @@ describe('column-filter', () => {
     const invertSubset = invertColumns(COLUMNS, DEFAULT_COLUMN_FILTER, subset);
     expect(filterResultColumns(COLUMNS, invertSubset).map(c => c.prop)).toStrictEqual(['gxsj', 'bsm', 'wybm']);
   });
+
+  it('自定义列过滤对 prop 大小写不敏感：大小写列定义切换时不会全部误隐藏', () => {
+    const upperColumns: readonly ResultColumn[] = COLUMNS.map(column => ({
+      ...column,
+      prop: column.prop.toUpperCase()
+    }));
+    const customFromLower = toggleColumn(COLUMNS, DEFAULT_COLUMN_FILTER, 'wybm');
+    expect(filterResultColumns(upperColumns, customFromLower).map(c => c.prop)).toStrictEqual([
+      'DLBM',
+      'TBMJ',
+      'GXSJ',
+      'BSM'
+    ]);
+
+    const customFromUpper = toggleColumn(upperColumns, DEFAULT_COLUMN_FILTER, 'WYBM');
+    expect(filterResultColumns(COLUMNS, customFromUpper).map(c => c.prop)).toStrictEqual([
+      'dlbm',
+      'tbmj',
+      'gxsj',
+      'bsm'
+    ]);
+
+    // 即使外部直接传入含大写键的自定义集合，同样可正确匹配小写列
+    expect(
+      filterResultColumns(COLUMNS, { kind: 'custom', visible: new Set(['DLBM', 'TBMJ']) }).map(c => c.prop)
+    ).toStrictEqual(['dlbm', 'tbmj']);
+  });
 });

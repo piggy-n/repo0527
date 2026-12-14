@@ -287,6 +287,45 @@ describe('资源目录面板', () => {
     expect(node('土地资源').classList.contains('is-expanded')).toBe(false);
   });
 
+  it('搜索态下新增不命中当前搜索词的目录时自动清空搜索，避免新目录立即被隐藏', async () => {
+    backend();
+    vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
+    const { nodes } = mountPanel();
+    await flushPromises();
+    server.use(
+      mock.post('/backend/resource-management/menu/add', async ({ request }) => {
+        const body = (await request.json()) as { name: string };
+        nodes.value = [...nodes.value, { id: 'added-1', name: body.name }];
+        return HttpResponse.json({ code: 200, data: true });
+      })
+    );
+
+    const search = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索目录"]'), '搜索框');
+    search.value = '城市';
+    search.dispatchEvent(new Event('input'));
+    await flushPromises();
+
+    // 点击“新增目录”，输入不命中“城市”的名称并保存
+    const addBtn = required(
+      [...document.querySelectorAll('button')].find(item => item.textContent?.trim() === '新增目录'),
+      '新增目录按钮'
+    );
+    addBtn.click();
+    await flushPromises();
+    const nameInput = required(document.querySelector<HTMLInputElement>('input[placeholder="请输入目录名称"]'), '目录名称输入框');
+    nameInput.value = '测试新目录';
+    nameInput.dispatchEvent(new Event('input'));
+    await flushPromises();
+    const saveBtn = required(
+      [...document.querySelectorAll<HTMLButtonElement>('.el-dialog button')].find(item => item.textContent?.trim() === '保存'),
+      '保存按钮'
+    );
+    saveBtn.click();
+    await vi.waitFor(() => expect(search.value).toBe(''));
+    await flushPromises();
+    expect(node('测试新目录').style.display).not.toBe('none');
+  });
+
   it('节点名称前都没有图标；每行行尾只有一个设置', async () => {
     backend();
     mountPanel();

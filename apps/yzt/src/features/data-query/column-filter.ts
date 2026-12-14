@@ -41,12 +41,18 @@ export function columnPresetOptions(columns: readonly ResultColumn[]): ColumnPre
   ];
 }
 
-/** 根据当前过滤状态筛选实际可见的列（保持原列顺序） */
+const normalizeProp = (prop: string) => prop.toLowerCase();
+
+const allColumnsSelected = (columns: readonly ResultColumn[], visibleLower: ReadonlySet<string>) =>
+  columns.every(column => visibleLower.has(normalizeProp(column.prop)));
+
+/** 根据当前过滤状态筛选实际可见的列（保持原列顺序，prop 按小写不区分大小写匹配） */
 export function filterResultColumns(columns: readonly ResultColumn[], filter: ColumnFilter): ResultColumn[] {
   if (filter.kind === 'preset') {
     return columnsForPreset(columns, filter.preset);
   }
-  return columns.filter(column => filter.visible.has(column.prop));
+  const visible = new Set([...filter.visible].map(normalizeProp));
+  return columns.filter(column => visible.has(normalizeProp(column.prop)));
 }
 
 /** 当前可见列的 prop 集合 */
@@ -54,17 +60,21 @@ export function visiblePropSet(columns: readonly ResultColumn[], filter: ColumnF
   return new Set(filterResultColumns(columns, filter).map(column => column.prop));
 }
 
+const visibleLowerSet = (columns: readonly ResultColumn[], filter: ColumnFilter) =>
+  new Set(filterResultColumns(columns, filter).map(column => normalizeProp(column.prop)));
+
 /** 勾选或取消勾选单个列；全部勾选时自动归并回默认全部预设 */
 export function toggleColumn(
   columns: readonly ResultColumn[],
   filter: ColumnFilter,
   prop: string
 ): ColumnFilter {
-  const next = new Set(visiblePropSet(columns, filter));
-  if (!next.delete(prop)) {
-    next.add(prop);
+  const next = visibleLowerSet(columns, filter);
+  const key = normalizeProp(prop);
+  if (!next.delete(key)) {
+    next.add(key);
   }
-  return next.size === columns.length ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
+  return allColumnsSelected(columns, next) ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
 }
 
 /** 全选候选列（默认全部列）；若全部列已选中则归并回默认预设 */
@@ -73,11 +83,11 @@ export function selectAllColumns(
   filter: ColumnFilter,
   targets: readonly ResultColumn[] = columns
 ): ColumnFilter {
-  const next = new Set(visiblePropSet(columns, filter));
+  const next = visibleLowerSet(columns, filter);
   for (const column of targets) {
-    next.add(column.prop);
+    next.add(normalizeProp(column.prop));
   }
-  return next.size === columns.length ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
+  return allColumnsSelected(columns, next) ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
 }
 
 /** 反选候选列（默认全部列）；若全部列被选中则归并回默认预设 */
@@ -86,11 +96,12 @@ export function invertColumns(
   filter: ColumnFilter,
   targets: readonly ResultColumn[] = columns
 ): ColumnFilter {
-  const next = new Set(visiblePropSet(columns, filter));
+  const next = visibleLowerSet(columns, filter);
   for (const column of targets) {
-    if (!next.delete(column.prop)) {
-      next.add(column.prop);
+    const key = normalizeProp(column.prop);
+    if (!next.delete(key)) {
+      next.add(key);
     }
   }
-  return next.size === columns.length ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
+  return allColumnsSelected(columns, next) ? DEFAULT_COLUMN_FILTER : { kind: 'custom', visible: next };
 }

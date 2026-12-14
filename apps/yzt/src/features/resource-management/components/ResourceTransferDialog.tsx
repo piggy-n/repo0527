@@ -18,9 +18,14 @@ import type { useResourceTransfer } from '../composables/useResourceTransfer';
 import { descendantCodes, type PickerNode } from '../transfer-tree';
 import styles from './ResourceTransferDialog.module.scss';
 
-// 按资源名称筛选；目录本身不参与，下面有匹配的资源时由 Element 显示
+// 按资源名称筛选（不区分大小写）；目录本身不参与，下面有匹配的资源时由 Element 显示
 function matches(value: unknown, data: { name?: unknown; resource?: unknown }) {
-  return data.resource === true && typeof data.name === 'string' && typeof value === 'string' && data.name.includes(value);
+  return (
+    data.resource === true &&
+    typeof data.name === 'string' &&
+    typeof value === 'string' &&
+    data.name.toLowerCase().includes(value.toLowerCase())
+  );
 }
 
 /** 调入资源：在可选树里勾资源，确定后由拥有者（useResourceTransfer）写入 */

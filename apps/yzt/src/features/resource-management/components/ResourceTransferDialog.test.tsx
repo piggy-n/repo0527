@@ -310,9 +310,9 @@ describe('调入资源弹窗', () => {
     expect(dialog().textContent).not.toContain('资源加载失败');
     expect(['未分类', 'BHFW', 'BTQY'].map(name => checkbox(name) !== null)).toEqual([true, true, true]);
 
-    // 筛选「BHFW」时「未分类」和「BHFW」可见、「BTQY」隐藏，点「未分类」仅勾选可见项
+    // 筛选小写「bhfw」时同样匹配大写「BHFW」，「未分类」和「BHFW」可见、「BTQY」隐藏，点「未分类」仅勾选可见项
     const input = required(dialog().querySelector<HTMLInputElement>('input[aria-label="筛选资源"]'), '筛选框');
-    input.value = 'BHFW';
+    input.value = 'bhfw';
     input.dispatchEvent(new Event('input'));
     await flushPromises();
     expect(['未分类', 'BHFW', 'BTQY'].map(visible)).toEqual([true, true, false]);

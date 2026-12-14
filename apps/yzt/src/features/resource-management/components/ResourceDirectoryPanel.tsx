@@ -252,6 +252,15 @@ export const ResourceDirectoryPanel = defineComponent({
       const location =
         target?.kind === 'add' && existingIds ? findAddedDirectory(props.nodes, target.id, name, existingIds) : undefined;
       if (location) {
+        // 搜索态下新增的目录不命中当前筛选词时清空搜索，避免保存后立即被树隐藏
+        const term = keyword.value.trim().toLowerCase();
+        const visibleUnderSearch =
+          term === '' ||
+          location.node.name.toLowerCase().includes(term) ||
+          location.ancestors.some(ancestor => ancestor.name.toLowerCase().includes(term));
+        if (!visibleUnderSearch) {
+          keyword.value = '';
+        }
         expansion.reveal(location.ancestors.map(node => node.id));
         // 窄屏时抽屉保持打开，用户接着在目录里操作
         await selectNode(location.node, false);

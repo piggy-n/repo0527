@@ -12,7 +12,7 @@ import {
   ElTree,
   type TreeInstance
 } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { dictionaryItemTree } from '@/shared/dictionary/item-tree';
 import { useDictionaryItemsQuery, useDictionaryTreeQuery } from '@/shared/dictionary/queries';
@@ -85,14 +85,20 @@ export const DictionaryPickDialog = defineComponent({
     const previewRows = computed(() => dictionaryItemTree(previewItems.value));
     const title = computed(() => `${row.value?.name || row.value?.code || ''}关联字典`);
 
+    const opened = ref(false);
+    let revealed = false;
+
     // 打开时预选当前关联的字典，从空的搜索、默认的展开开始
     watch(
       () => props.owner.linking.value,
       linking => {
+        revealed = false;
         if (linking !== null) {
           chosen.value = row.value?.dictionaryId ?? null;
           keyword.value = '';
           expansion.reset();
+        } else {
+          opened.value = false;
         }
       }
     );
@@ -103,14 +109,27 @@ export const DictionaryPickDialog = defineComponent({
       }
     }
 
-    // 打开动画结束后，把当前关联的字典滚到看得见；字典多时它可能在下面
+    // 打开动画结束且分类树渲染后，把当前关联的字典滚到看得见；冷启动时接口可能晚于动画结束
     function revealChosen() {
+      if (revealed || !opened.value || nodes.value.length === 0) {
+        return;
+      }
       const root: unknown = tree.value?.$el;
       const checked = root instanceof HTMLElement ? root.querySelector('.el-radio.is-checked') : null;
       if (checked instanceof HTMLElement) {
+        revealed = true;
         revealInScroll(checked);
       }
     }
+
+    watch(
+      () => [opened.value, nodes.value.length, props.owner.linking.value] as const,
+      ([isOpened, count, linking]) => {
+        if (isOpened && count > 0 && linking !== null && !revealed) {
+          void nextTick(revealChosen);
+        }
+      }
+    );
 
     async function confirm(dictionaryId: string | null) {
       if (await props.owner.finishLink(dictionaryId)) {
@@ -286,7 +305,13 @@ export const DictionaryPickDialog = defineComponent({
           closeOnClickModal={false}
           closeOnPressEscape={!pending}
           showClose={!pending}
-          onOpened={revealChosen}
+          onOpened={() => {
+            opened.value = true;
+          }}
+          onClosed={() => {
+            opened.value = false;
+            revealed = false;
+          }}
           onUpdate:modelValue={(visible: boolean) => {
             if (!visible) {
               props.owner.cancelLink();

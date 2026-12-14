@@ -10,6 +10,7 @@ import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
 import { configureHttp } from '@/shared/http/configure';
+import * as scroll from '@/shared/map/layer-panel/scroll';
 import { required } from '@/shared/testing/required';
 import { useQueryConfig } from '../composables/useQueryConfig';
 import { resourceConfigResponse, resourceRow } from '../test-data';
@@ -459,5 +460,79 @@ describe('查询配置面板', () => {
     expect(bodies[0]).not.toContain('name="datasetCode"');
     expect(controlsDisabled()).toEqual([false, false, false, false, false, false]);
     expect(reads).toBe(1);
+  });
+
+  it('关联字典弹窗首次冷启动：分类树接口晚于打开动画返回时，数据就绪后仍自动滚动到已关联字典', async () => {
+    const revealSpy = vi.spyOn(scroll, 'revealInScroll');
+    let releaseTree: (() => void) | undefined;
+    const treeGate = new Promise<void>(resolve => {
+      releaseTree = resolve;
+    });
+
+    const pinia = createPinia();
+    setActivePinia(pinia);
+    useSessionStore().start({
+      token: createTestJwtExpiringAt(Date.now() + 3_600_000),
+      user: { loginName: 'admin', role: Role.admin }
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+    clients.push(client);
+    const configs = resourceConfigResponse().data;
+    const second = required(configs[1], '第二条字段配置');
+    second.dict = 'dict-2';
+    second.dictName = '权属性质';
+    second.control = 'SELECT';
+
+    server.use(
+      mock.get('/backend/resource-management/layer/config', () => HttpResponse.json({ code: 200, data: configs })),
+      mock.get('/backend/zd-category/tree', async () => {
+        await treeGate;
+        return HttpResponse.json({
+          code: 200,
+          data: [
+            {
+              id: 'cat-1',
+              name: '国土调查',
+              parentId: null,
+              children: [
+                { id: 'dict-1', name: '地类编码', parentId: 'cat-1', children: null },
+                { id: 'dict-2', name: '权属性质', parentId: 'cat-1', children: null }
+              ]
+            }
+          ]
+        });
+      }),
+      mock.get('/backend/type/item/list', () => HttpResponse.json({ code: 200, data: [] }))
+    );
+
+    let owner: ReturnType<typeof useQueryConfig> | undefined;
+    mount(
+      defineComponent(() => {
+        const config = useQueryConfig();
+        owner = config;
+        return () => (
+          <>
+            {config.target.value && <QueryConfigPanel owner={config} />}
+            <DictionaryPickDialog owner={config} />
+          </>
+        );
+      }),
+      {
+        global: { plugins: [pinia, [VueQueryPlugin, { queryClient: client }]], stubs: { transition: false } },
+        attachTo: document.body
+      }
+    );
+    required(owner, '查询配置拥有者').open(resourceRow({ id: 'layer-1', name: '地类图斑' }));
+    await vi.waitFor(() => expect(rows()).toHaveLength(2));
+
+    // 打开弹窗：动画结束后树接口尚未返回
+    await click(document, '图斑名称关联字典');
+    await flushPromises();
+    expect(revealSpy).not.toHaveBeenCalled();
+
+    // 树接口返回后，应自动补滚到已关联的“权属性质”单选框
+    required(releaseTree, '释放字典树请求')();
+    await vi.waitFor(() => expect(revealSpy).toHaveBeenCalledTimes(1));
+    expect(revealSpy.mock.calls[0]?.[0].textContent?.trim()).toBe('权属性质');
   });
 });

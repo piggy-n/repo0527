@@ -2,6 +2,7 @@ import { ElCheckbox, ElTree, type TreeNodeData } from 'element-plus';
 import { computed, defineComponent, type PropType, ref } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import type { CatalogCategory, Resource, ResourceCatalog, ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import { matchesNameOrAncestor } from '@/shared/tree/match-name';
 import { useTreeExpansion } from '@/shared/tree/useTreeExpansion';
 import type { QueryLayers } from '../composables/useQueryLayers';
 import { notifyLayerToggle } from './query-messages';
@@ -39,11 +40,6 @@ function categoryNode(category: CatalogCategory, catalog: ResourceCatalog): Tree
 }
 
 const descending = (years: readonly number[]) => years.toSorted((a, b) => b - a);
-
-// 名称包含搜索的文字；分类下面有匹配的资源时 ElTree 自己留着分类并展开
-function matches(value: string, data: TreeNodeData): boolean {
-  return value === '' || (typeof data.label === 'string' && data.label.includes(value));
-}
 
 /**
  * 数据查询的资源目录（ADR 0176 第 3 节）：资源一行是几何图标、名称和行尾的三态复选框（同现状底图的资源树，用户 2026-11-30），
@@ -140,7 +136,7 @@ export const ResourceYearTree = defineComponent({
         props={TREE_PROPS}
         defaultExpandedKeys={expansion.keys.value}
         autoExpandParent={false}
-        filterNodeMethod={matches}
+        filterNodeMethod={matchesNameOrAncestor}
         emptyText="没有匹配的资源"
         onNode-click={onNodeClick}
         onNode-expand={expansion.onExpand}

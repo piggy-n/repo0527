@@ -188,7 +188,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const result: QueryResults = {
       runs: shallowRef([run]),
       active: computed(() => run),
-      columns: computed(() => buildResultColumns(ALL_FIELDS, ROWS[0])),
+      columns: computed(() => buildResultColumns(ALL_FIELDS, ROWS)),
       page: computed(() => ({ total: ROWS.length, pageNum: 1, pages: 1, list: [...ROWS] })),
       total: computed(() => ROWS.length),
       pageNum: ref(1),

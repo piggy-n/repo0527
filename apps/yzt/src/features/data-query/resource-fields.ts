@@ -39,21 +39,24 @@ const unconfiguredColumn = (prop: string): ResultColumn => ({
 });
 
 /**
- * 推导结果表全量列：有数据时以分页记录实际键为准（按 attribute-dict 顺序优先排列重要字段及已配置字段，
- * 其余未配置字段接在后面）；无数据时回退展示 attribute-dict 配置的列；名称优先展示，没有则展示字段代码
+ * 推导结果表全量列：有数据时取当页全部记录键的并集（避免首行字段为空被漏列，按 attribute-dict 顺序
+ * 优先排列重要字段及已配置字段，其余未配置字段接在后面）；无数据时回退展示 attribute-dict 配置的列
+ * （prop 统一转小写以和后端分页记录键保持一致）；名称优先展示，没有则展示字段代码
  */
 export function buildResultColumns(
   allFields: readonly TableFieldMeta[],
-  sampleRow?: Readonly<ResultRecord>
+  rows?: readonly Readonly<ResultRecord>[]
 ): ResultColumn[] {
   const columns: ResultColumn[] = [];
   const emitted = new Set<string>();
-  if (sampleRow) {
+  if (rows && rows.length > 0) {
     const rowKeys = new Map<string, string>();
-    for (const key of Object.keys(sampleRow)) {
-      const lower = key.toLowerCase();
-      if (!HIDDEN_RESULT_FIELDS.has(lower) && !rowKeys.has(lower)) {
-        rowKeys.set(lower, key);
+    for (const row of rows) {
+      for (const key of Object.keys(row)) {
+        const lower = key.toLowerCase();
+        if (!HIDDEN_RESULT_FIELDS.has(lower) && !rowKeys.has(lower)) {
+          rowKeys.set(lower, key);
+        }
       }
     }
     for (const meta of allFields) {
@@ -76,7 +79,7 @@ export function buildResultColumns(
     const lower = meta.code.toLowerCase();
     if (!HIDDEN_RESULT_FIELDS.has(lower) && !emitted.has(lower)) {
       emitted.add(lower);
-      columns.push(columnFromMeta(meta.code, meta));
+      columns.push(columnFromMeta(lower, meta));
     }
   }
   return columns;

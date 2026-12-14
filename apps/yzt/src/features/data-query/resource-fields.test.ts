@@ -23,8 +23,8 @@ describe('buildResultColumns 与 formatResultCell', () => {
       tbmj: 155.19,
       dlbm: '旱地'
     };
-    // GXSJ 不在 row 中不出现；WYBM 无配置名回退字段代码 wybm；未配置的 extra_field 接在末尾
-    expect(buildResultColumns(META, row)).toStrictEqual([
+    // GXSJ 不在 rows 中不出现；WYBM 无配置名回退字段代码 wybm；未配置的 extra_field 接在末尾
+    expect(buildResultColumns(META, [row])).toStrictEqual([
       { prop: 'dlbm', label: '地类编码', important: true, enabled: true, named: true },
       { prop: 'tbmj', label: '图斑面积', important: true, enabled: true, named: true },
       { prop: 'bsm', label: '标识码', important: false, enabled: false, named: true },
@@ -33,21 +33,31 @@ describe('buildResultColumns 与 formatResultCell', () => {
     ]);
   });
 
+  it('遍历当页全部记录收集键并集：首行缺少的可空字段在后续行出现时不会漏列', () => {
+    const first = { guid: 'g1', dlbm: '水田' };
+    const second = { guid: 'g2', dlbm: '旱地', gxsj: '2024-01-01', extra_note: '补录' };
+    expect(buildResultColumns(META, [first, second]).map(column => column.prop)).toStrictEqual([
+      'dlbm',
+      'gxsj',
+      'extra_note'
+    ]);
+  });
+
   it('attribute-dict 为空时按记录全量键展示字段代码并隐藏系统与几何字段', () => {
     const row = { guid: 'a', region_code: '3201', the_geom: '', cc: '08H2', name: '学校' };
-    expect(buildResultColumns([], row)).toStrictEqual([
+    expect(buildResultColumns([], [row])).toStrictEqual([
       { prop: 'cc', label: 'cc', important: false, enabled: false, named: false },
       { prop: 'name', label: 'name', important: false, enabled: false, named: false }
     ]);
   });
 
-  it('查询结果为空（无样本行）时回退展示 attribute-dict 配置的列，保持表头不空白', () => {
+  it('查询结果为空（无样本行）时回退展示 attribute-dict 配置的列，prop 统一小写与分页记录键一致', () => {
     expect(buildResultColumns(META, undefined)).toStrictEqual([
-      { prop: 'DLBM', label: '地类编码', important: true, enabled: true, named: true },
-      { prop: 'TBMJ', label: '图斑面积', important: true, enabled: true, named: true },
-      { prop: 'BSM', label: '标识码', important: false, enabled: false, named: true },
-      { prop: 'WYBM', label: 'WYBM', important: false, enabled: false, named: false },
-      { prop: 'GXSJ', label: '更新时间', important: false, enabled: true, named: true }
+      { prop: 'dlbm', label: '地类编码', important: true, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: true, enabled: true, named: true },
+      { prop: 'bsm', label: '标识码', important: false, enabled: false, named: true },
+      { prop: 'wybm', label: 'wybm', important: false, enabled: false, named: false },
+      { prop: 'gxsj', label: '更新时间', important: false, enabled: true, named: true }
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { hashKey, useQueries, useQuery, useQueryClient } from '@tanstack/vue-query';
-import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from 'vue';
+import { computed, type ComputedRef, type MaybeRefOrGetter, shallowRef, toValue, watch } from 'vue';
 import {
   type AttributeField,
   fetchAttributeFields,
@@ -28,28 +28,51 @@ export const dataQueryKeys = {
 
 const sameRequest = (a: QueryRequest | null, b: QueryRequest | null) => hashKey([a]) === hashKey([b]);
 
+/** 结果表的一页，带着它属于哪次查询（hashKey），用于换页签或重查时核对归属 */
+export interface OwnedResultPage extends ResultPage {
+  readonly requestKey: string;
+}
+
 /** 结果表的一页（交给 usePagedList）：同一次查询翻页时保留上一页，换了查询不保留（不同图层的列不同） */
 export function useResultPageQuery(params: ComputedRef<ResultPageParams>) {
   const queryClient = useQueryClient();
+  const currentRequest = computed(() => hashKey([params.value.request]));
   const query = useQuery({
     queryKey: computed(() => dataQueryKeys.page(params.value)),
     // 参数从 key 里取，请求用的参数和缓存的 key 一定一致；没有查询时 enabled 为 false，不会调用
-    queryFn: ({ queryKey: [, , page], signal }) => {
+    queryFn: async ({ queryKey: [, , page], signal }): Promise<OwnedResultPage> => {
       if (page.request === null) {
         throw new Error('没有查询时不请求结果');
       }
-      return fetchResultPage(page.request, page, signal);
+      const result = await fetchResultPage(page.request, page, signal);
+      return { ...result, requestKey: hashKey([page.request]) };
     },
     enabled: computed(() => params.value.request !== null),
     placeholderData: (previous, previousQuery) =>
       previousQuery && sameRequest(previousQuery.queryKey[2].request, params.value.request) ? previous : undefined
   });
+  // 紧跟在 useQuery 之后注册：同轮调度先跑 Vue Query 的 observer.setOptions，再放行新查询的状态
+  const syncedRequest = shallowRef(currentRequest.value);
+  watch(currentRequest, next => {
+    syncedRequest.value = next;
+  });
+  const synced = computed(() => syncedRequest.value === currentRequest.value);
 
-  function rememberPage(pageParams: ResultPageParams, page: ResultPage) {
+  const data = computed(() =>
+    query.data.value?.requestKey === currentRequest.value ? query.data.value : undefined
+  );
+  const isError = computed(() => synced.value && query.isError.value);
+  const isSuccess = computed(() => synced.value && query.isSuccess.value);
+  const refetch = (...args: Parameters<typeof query.refetch>) => {
+    syncedRequest.value = currentRequest.value;
+    return query.refetch(...args);
+  };
+
+  function rememberPage(pageParams: ResultPageParams, page: OwnedResultPage) {
     queryClient.setQueryData(dataQueryKeys.page(pageParams), page);
   }
 
-  return { ...query, rememberPage };
+  return { ...query, data, isError, isSuccess, refetch, rememberPage };
 }
 
 /** 一个空间查询命中的要素，标上请求的身份（hashKey） */

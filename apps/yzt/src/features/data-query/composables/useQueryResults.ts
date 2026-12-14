@@ -198,7 +198,7 @@ export function useQueryResults({
     if (!run) {
       return [];
     }
-    return buildResultColumns(allFieldsOf?.(run.key) ?? [], list.page.value?.list[0]);
+    return buildResultColumns(allFieldsOf?.(run.key) ?? [], list.page.value?.list);
   });
 
   const show = (run: LayerRun | null) => {

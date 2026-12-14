@@ -134,4 +134,38 @@ describe('ResourceYearTree', () => {
     expect(resourceRow(wrapper, 'szy_kt').isVisible()).toBe(true);
     expect(resourceRow(wrapper, 'csxhjctb_hydl').isVisible()).toBe(false);
   });
+
+  it('搜索命中分类名时保留该分类下全部资源，且搜索不区分大小写', async () => {
+    const data = resourceTreeData();
+    const water = data[0]?.children.find(child => child.name === '水资源');
+    if (water && 'children' in water) {
+      water.children.push({
+        code: 'szy_dem',
+        name: 'DEM高程',
+        geoType: 'Polygon',
+        resource: '水资源',
+        yearList: [2025]
+      });
+    }
+    const customCatalog = buildCatalog(data as unknown as ResourceTreeCategory[], {});
+    const layers = useQueryLayers();
+    const wrapper = mount(ResourceYearTree, { props: { catalog: customCatalog, layers, search: '' } });
+
+    // 搜分类名“水资源”：其下“坑塘”与“DEM高程”均保留，不出现空壳分类
+    const nodeVisible = (code: string) => {
+      const node = wrapper.get<HTMLElement>(`[data-key="resource:${code}"]`);
+      return node.element.style.display !== 'none' && !node.classes().includes('is-hidden');
+    };
+    await wrapper.setProps({ search: '水资源' });
+    await flushPromises();
+    expect(nodeVisible('szy_kt')).toBe(true);
+    expect(nodeVisible('szy_dem')).toBe(true);
+    expect(nodeVisible('csxhjctb_hydl')).toBe(false);
+
+    // 搜小写“dem”：能匹配大写“DEM高程”，同分类下不匹配的“坑塘”隐藏
+    await wrapper.setProps({ search: 'dem' });
+    await flushPromises();
+    expect(nodeVisible('szy_dem')).toBe(true);
+    expect(nodeVisible('szy_kt')).toBe(false);
+  });
 });

@@ -234,4 +234,70 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       ])
     );
   });
+
+  it('列设置跨空结果/大小写列定义切换时保持选中列，不误报“已隐藏全部列”', async () => {
+    const run = makeRun('query');
+    const dynamicColumns = shallowRef([
+      { prop: 'DLMC', label: '地类名称', important: true, enabled: true, named: true },
+      { prop: 'TBMJ', label: '图斑面积', important: false, enabled: true, named: true }
+    ]);
+    const dynamicRows = shallowRef<readonly ResultRecord[]>([]);
+    const result: QueryResults = {
+      runs: shallowRef([run]),
+      active: computed(() => run),
+      columns: computed(() => dynamicColumns.value),
+      page: computed(() => ({ total: dynamicRows.value.length, pageNum: 1, pages: dynamicRows.value.length ? 1 : 0, list: [...dynamicRows.value] })),
+      total: computed(() => dynamicRows.value.length),
+      pageNum: ref(1),
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision: ref(1),
+      submit: () => undefined,
+      clear: () => undefined,
+      drop: () => undefined,
+      reorder: () => undefined,
+      setActive: () => undefined,
+      setPage: () => undefined,
+      refresh: async () => undefined,
+      deriveGroup: () => ({ sources: {}, layers: [] })
+    };
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: async () => false
+    };
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => <QueryResultPanel result={result} exporter={exporter} view="expanded" />;
+      }
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+
+    // 空结果（大写 prop）时取消勾选“图斑面积”
+    await wrapper.get('button[aria-label="列设置"]').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[data-column-filter-popover]')).not.toBeNull());
+    const tbmjLabel = [...document.querySelectorAll<HTMLLabelElement>('[data-column-filter-popover] label.el-checkbox')].find(
+      label => label.textContent?.includes('图斑面积')
+    );
+    tbmjLabel?.click();
+    await vi.waitFor(() => expect(wrapper.text()).toContain('没有符合条件的数据'));
+    expect(wrapper.text()).not.toContain('已隐藏全部列');
+
+    // 再查出数据（小写 prop）后，地类名称列与数据行正常显示
+    dynamicColumns.value = [
+      { prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true }
+    ];
+    dynamicRows.value = [{ guid: VALID_GUID, dlmc: '水田', tbmj: 12.5 }];
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toStrictEqual(['地类名称', '操作'])
+    );
+    expect(wrapper.find('.el-table__body').text()).toContain('水田');
+    expect(wrapper.text()).not.toContain('已隐藏全部列');
+  });
 });

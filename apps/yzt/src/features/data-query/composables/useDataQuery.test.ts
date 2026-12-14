@@ -772,4 +772,95 @@ describe('重复提交、定位与摘要跳转', () => {
     expect(query.detail.selected.value).toBeNull();
     expect(query.detail.deriveGroup().layers).toStrictEqual([]);
   });
+
+  it('切换结果页签的同步窗口内不串用上一个对象的 page、columns 与 isError', async () => {
+    const { query } = await setup();
+    let failFirst = false;
+    server.use(
+      mock.get('/backend/api/query/attr/page', ({ request }) => {
+        const layerCode = new URL(request.url).searchParams.get('layerCode');
+        if (layerCode === 'bgdc_dltb_2022') {
+          if (failFirst) {
+            return HttpResponse.json({ code: 500, msg: '失败' });
+          }
+          return HttpResponse.json({
+            total: 1,
+            pageNum: 1,
+            pages: 1,
+            list: [{ guid: '0000007508924045a3420bf70c036cbb', dlbm: '水田', dltb_only: '甲' }]
+          });
+        }
+        return HttpResponse.json({
+          total: 1,
+          pageNum: 1,
+          pages: 1,
+          list: [{ guid: '0000007508924045a3420bf70c036cbc', hydl_only: '河道' }]
+        });
+      })
+    );
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.page.value?.list).toHaveLength(1));
+    expect(query.results.columns.value.map(c => c.prop)).toContain('dltb_only');
+
+    // 同步切到第二个对象：未等下一轮调度时，page 与 columns 都不应残留第一个对象的字段与记录
+    query.showResult('csxhjctb_hydl_2025');
+    expect(query.results.page.value).toBeUndefined();
+    expect(query.results.columns.value.map(c => c.prop)).not.toContain('dltb_only');
+
+    // 第一个对象加载失败后，同步切到第二个对象不应串入第一个对象的 isError
+    await vi.waitFor(() => expect(query.results.page.value?.list).toHaveLength(1));
+    failFirst = true;
+    query.showResult('bgdc_dltb_2022');
+    await query.results.refresh();
+    await vi.waitFor(() => expect(query.results.isError.value).toBe(true));
+
+    query.showResult('csxhjctb_hydl_2025');
+    expect(query.results.isError.value).toBe(false);
+  });
+
+  it('要素详情从失败要素切换到新要素的同步窗口内返回 loading，不串入上一要素的失败状态', async () => {
+    const GUID_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const GUID_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    const { query } = await setup();
+    server.use(
+      mock.get('/backend/api/query/attr/page', () =>
+        HttpResponse.json({
+          total: 2,
+          pageNum: 1,
+          pages: 1,
+          list: [
+            { guid: GUID_A, dlmc: '甲' },
+            { guid: GUID_B, dlmc: '乙' }
+          ]
+        })
+      ),
+      mock.get('/backend/api/query/attr/byId', ({ request }) => {
+        const id = new URL(request.url).searchParams.get('id');
+        if (id === GUID_A) {
+          return HttpResponse.json({ code: 500, msg: '详情加载失败' });
+        }
+        return HttpResponse.json([{ code: 'dlmc', name: '地类名称', value: '乙', important: 'true' }]);
+      }),
+      mock.get('/backend/api/query/scope/geojson', () =>
+        HttpResponse.json([{ guid: GUID_B, geom: '{"type":"Point","coordinates":[119.1,32.1]}' }])
+      )
+    );
+
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await vi.waitFor(() => expect(query.results.page.value?.list).toHaveLength(2));
+
+    // 先定位失败的要素 A
+    query.locateRow({ guid: GUID_A, dlmc: '甲' });
+    await vi.waitFor(() => expect(query.detail.status.value?.kind).toBe('failed'));
+
+    // 紧接着定位新要素 B：同步读取应立刻为 loading，不能残留要素 A 的 failed
+    query.locateRow({ guid: GUID_B, dlmc: '乙' });
+    expect(query.detail.status.value).toStrictEqual({ kind: 'loading' });
+
+    await vi.waitFor(() => expect(query.detail.status.value?.kind).toBe('ready'));
+  });
 });

@@ -99,12 +99,14 @@ export function useTreeExpansion<T>(options: TreeExpansionOptions<T>) {
     reveal: (added: readonly string[]) => {
       if (opened.value && added.some(key => !opened.value?.has(key))) {
         opened.value = new Set([...opened.value, ...added]);
+        void nextTick(sync);
       }
     },
     /** 重新按默认展开，如弹窗每次打开时 */
     reset: () => {
       opened.value = null;
       ensure();
+      void nextTick(sync);
     }
   };
 }
