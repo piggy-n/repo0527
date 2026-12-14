@@ -1,6 +1,5 @@
 import type { Point } from 'geojson';
 import type { FeatureRecord } from '@/features/resource-map/api';
-import { buildCatalog, type ResourceCatalog } from '@/features/resource-map/catalog';
 import type { FeatureDetailStatus } from '@/features/resource-map/composables/useFeaturePick';
 import { type DetailSpec, type DetailSpecOf, detailSpecOf } from '@/features/resource-map/detail-fields';
 import { NO_FILTER } from '@/features/resource-map/feature-filter';
@@ -8,6 +7,7 @@ import type { PickCandidate, PickResource } from '@/features/resource-map/featur
 import type { RelatedStatus } from '@/features/resource-map/related';
 import { resourceSourceId } from '@/features/resource-map/resource-layers';
 import { tilesetOf } from '@/features/resource-map/style-registry';
+import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
 
 /** 资源详情的样例资源：只在本页，登记了警示条和附注，不用真实资源的登记 */
 export const SAMPLE_SITE_CODE = 'sample_site';

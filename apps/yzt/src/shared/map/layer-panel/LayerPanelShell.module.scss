@@ -51,12 +51,14 @@
   min-height: 0;
 }
 
+// 分到的高度比标题、搜索行还矮时裁掉，不压到下一段上
 .section {
   display: flex;
   flex: none;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  overflow: hidden;
 }
 
 // 两段的标题：左边竖条加名称，右边是工具栏

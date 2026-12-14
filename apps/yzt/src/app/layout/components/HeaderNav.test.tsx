@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
+import { required } from '@/shared/testing/required';
 import { routesWithoutPages } from '../../router/test-routes';
 import { HeaderNav } from './HeaderNav';
 
@@ -41,7 +42,7 @@ describe('HeaderNav', () => {
   });
 
   it('普通用户看到数据下载；在查询统计的子页面时选中查询统计', async () => {
-    const wrapper = await mountNav(Role.user, '/land-change-query');
+    const wrapper = await mountNav(Role.user, '/data-query');
 
     expect(desktopNav(wrapper)).toEqual({
       labels: ['现状底图', '查询统计', '数据下载', '文件管理', 'AI+'],
@@ -83,6 +84,39 @@ describe('HeaderNav', () => {
       ['城市国土空间监测驾驶舱', '/city-dashboard', 'noopener'],
       ['城市国土空间监测综合分析驾驶舱', '/land-space-analysis', 'noopener']
     ]);
+  });
+
+  it('在数据查询页：数据查询是左列的链接且选中，专项统计不选中、不展开右列，点数据查询关上面板', async () => {
+    const wrapper = await mountNav(Role.admin, '/data-query');
+
+    const query = wrapper.findAll('button').find(button => button.text() === '查询统计');
+    await query?.trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[class*="_groups_"]')).not.toBeNull());
+    const column = required(document.querySelector('[class*="_groups_"]'), '左列');
+    expect([...column.children].map(child => [child.tagName, child.textContent?.trim()])).toEqual([
+      ['A', '数据查询'],
+      ['BUTTON', '专项统计']
+    ]);
+    const link = required(column.querySelector('a'), '数据查询的链接');
+    expect(link.getAttribute('href')).toBe('/data-query');
+    expect(column.querySelectorAll('[class*="_optionActive_"]')).toHaveLength(1);
+    expect(link.className).toContain('_optionActive_');
+    const panel = required(column.parentElement, '查询统计的面板');
+    expect(panel.querySelector('[class*="_links_"]')).toBeNull();
+
+    // 悬停专项统计时才展开右列
+    const special = required(column.querySelector('button'), '专项统计');
+    special.dispatchEvent(new MouseEvent('mouseenter'));
+    await vi.waitFor(() => expect(panel.querySelector('[class*="_links_"]')?.textContent).toContain('城市国土空间监测基本统计'));
+
+    // 点当前页面的链接路由不变，也要关上面板
+    link.click();
+    // 关上后面板卸载，或者留着但标为隐藏
+    const shown = () => {
+      const popper = panel.closest<HTMLElement>('.el-popper');
+      return panel.isConnected && popper?.getAttribute('aria-hidden') !== 'true' && popper?.style.display !== 'none';
+    };
+    await vi.waitFor(() => expect(shown()).toBe(false));
   });
 
   it('链接项渲染为指向对应页面的链接', async () => {

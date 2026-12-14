@@ -37,6 +37,7 @@ docs/
 │  ├─ system-title.md         系统名称的 SVG 轮廓：用法、自动生成、常见问题
 │  ├─ chat-avatar.md          shared/chat-avatar：对话的头像，AI 对话与指标AI计算共用
 │  ├─ city-indicators.md      shared/city-indicators：城市指标的目录与取值
+│  ├─ resource-catalog.md     shared/resource-catalog：资源目录，现状底图和数据查询共用
 │  ├─ ui.md                   packages/ui：两个入口、窄屏断点、分栏布局、面板、区块、标题
 │  ├─ perf.md                 shared/perf：加载耗时的标记与实测脚本
 │  ├─ utils.md                packages/utils：Worker 通信层、LatestController
@@ -53,7 +54,7 @@ docs/
 │  ├─ resource-management.md  资源管理：目录、详情、Excel、自助取数、下载申请
 │  ├─ system-management.md    系统管理、数据下载与消息：分层、申请与消息的数据层、待联调
 │  ├─ dictionary.md           字典项管理与资源的查询配置：用户决定、和设计图的差异、分层、待办
-│  ├─ data-query.md           数据查询：四个页面共用的组件、四个页签的拥有者与规则
+│  ├─ data-query.md           数据查询（四合一）：资源图层面板、年份标签、每个图层的筛选条件、四种范围、按图层的结果
 │  ├─ monitoring-indicators.md 城市国土空间监测指标
 │  ├─ monitoring-statistics.md 城市国土空间监测基本统计
 │  ├─ indicator-simulation.md 城市国土空间监测指标AI计算

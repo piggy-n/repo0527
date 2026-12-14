@@ -14,9 +14,9 @@ import {
   watch
 } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
+import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
-import type { Resource, ResourceCatalog } from '../catalog';
 import { extrusionHeight, type ResourceExtrusion } from '../extrusion';
 import { type FeatureFilter, isFiltering, normalizedFilter, sameFilter } from '../feature-filter';
 import { filterFieldsOf } from '../filter-fields';

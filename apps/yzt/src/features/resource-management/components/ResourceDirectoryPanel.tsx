@@ -1,4 +1,4 @@
-import { Plus } from '@element-plus/icons-vue';
+import { Plus, Search } from '@element-plus/icons-vue';
 import { MxPanel, MxTitle, useSplitLayout } from '@mx/ui';
 import {
   ElAlert,
@@ -10,6 +10,7 @@ import {
   ElMessage,
   ElMessageBox,
   ElTree,
+  type FilterNodeMethodFunction,
   type TreeInstance
 } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, reactive, ref, watch } from 'vue';
@@ -24,6 +25,20 @@ import { directoryIds, findAddedDirectory, findDirectory, isResourceNode } from 
 import { type DirectorySettingsAction, DirectorySettingsDialog } from './DirectorySettingsDialog';
 import { ResourceTransferDialog } from './ResourceTransferDialog';
 import styles from './ResourceManagement.module.scss';
+
+// 目录搜索：名称包含关键词的节点和它下面的都留下，上级由 Element 留下并展开（用户 2026-12-11）
+const matches: FilterNodeMethodFunction = (value, _data, node) => {
+  if (typeof value !== 'string' || value === '') {
+    return true;
+  }
+  for (let current: typeof node | null = node; current !== null && current.level > 0; current = current.parent) {
+    const { name } = current.data as { name?: unknown };
+    if (typeof name === 'string' && name.includes(value)) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /**
  * 资源目录面板：多级目录树，行尾的"设置"打开目录设置（改名、调入资源、新增下级、删除、资源的排序和改名），
@@ -72,6 +87,25 @@ export const ResourceDirectoryPanel = defineComponent({
       visit(props.nodes);
       return ids;
     });
+    // 搜索词：实时过滤目录树；清空后按记下的收起状态恢复展开
+    const keyword = ref('');
+    const applyFilter = () => {
+      const term = keyword.value.trim();
+      tree.value?.filter(term);
+      if (term === '') {
+        for (const id of expandedKeys.value) {
+          tree.value?.getNode(id)?.expand();
+        }
+        for (const id of collapsed) {
+          tree.value?.getNode(id)?.collapse();
+        }
+      }
+    };
+    const setKeyword = (value: string) => {
+      keyword.value = value;
+      applyFilter();
+    };
+
     const dialogTitle = computed(() => (editor.target.value?.id === null ? '新增目录' : '新增下级目录'));
 
     // 目录设置：同一时间只开一个弹窗。从设置里开新增下级、调入资源、删除时先关设置、关完再开，
@@ -97,9 +131,13 @@ export const ResourceDirectoryPanel = defineComponent({
       () => {
         void nextTick(() => {
           tree.value?.setCurrentKey(props.selected, false);
-          // 换数据时 Element 会展开当前节点的上级，又不发 node-expand：按记下的收起状态收回去
-          for (const id of collapsed) {
-            tree.value?.getNode(id)?.collapse();
+          // 换数据时 Element 会展开当前节点的上级，又不发 node-expand：按记下的收起状态收回去；在搜索时重新过滤
+          if (keyword.value.trim() === '') {
+            for (const id of collapsed) {
+              tree.value?.getNode(id)?.collapse();
+            }
+          } else {
+            applyFilter();
           }
         });
       }
@@ -348,9 +386,20 @@ export const ResourceDirectoryPanel = defineComponent({
           autoExpandParent={false}
           highlightCurrent
           currentNodeKey={props.selected}
+          filterNodeMethod={matches}
+          emptyText={keyword.value.trim() ? '没有匹配的目录' : '暂无数据'}
           onNode-click={(node: ResourceDirectory) => void selectNode(node)}
-          onNode-collapse={(node: ResourceDirectory) => collapsed.add(node.id)}
-          onNode-expand={(node: ResourceDirectory) => collapsed.delete(node.id)}
+          // 搜索时的展开、收起不记下，清空搜索后回到原来的样子
+          onNode-collapse={(node: ResourceDirectory) => {
+            if (keyword.value.trim() === '') {
+              collapsed.add(node.id);
+            }
+          }}
+          onNode-expand={(node: ResourceDirectory) => {
+            if (keyword.value.trim() === '') {
+              collapsed.delete(node.id);
+            }
+          }}
         >
           {{ default: renderNode }}
         </ElTree>
@@ -442,6 +491,19 @@ export const ResourceDirectoryPanel = defineComponent({
               新增目录
             </ElButton>
           ),
+          subheader: () => [
+            <ElInput
+              key="search"
+              class={styles.directorySearch}
+              modelValue={keyword.value}
+              onUpdate:modelValue={setKeyword}
+              placeholder="搜索目录"
+              aria-label="搜索目录"
+              prefixIcon={Search}
+              clearable
+              disabled={props.nodes.length === 0}
+            />
+          ],
           default: () => [
             props.error && (
               <ElAlert key="error" type="error" closable={false} class={styles.notice}>

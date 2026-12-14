@@ -1,8 +1,7 @@
 import { Search } from '@element-plus/icons-vue';
 import { useMap } from '@mx/map-vue';
-import { ElButton, ElInput } from 'element-plus';
+import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onScopeDispose, type PropType, ref, type VNode, watch } from 'vue';
-import { BatchYearSelect } from '@/features/resource-map/components/BatchYearSelect';
 import { FeatureFilter } from '@/features/resource-map/components/FeatureFilter';
 import { LabelEditor } from '@/features/resource-map/components/LabelEditor';
 import { hasLegendItems, LayerLegend } from '@/features/resource-map/components/LayerLegend';
@@ -55,6 +54,7 @@ import { type PanelMenuEntry, PanelMenu } from '@/shared/map/layer-panel/PanelMe
 import type { ListSplit } from '@/shared/map/layer-panel/panel-split';
 import { type PanelToolItem, PanelToolbar } from '@/shared/map/layer-panel/PanelToolbar';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { OpacitySlider } from '@/shared/map/OpacitySlider';
 import type { RequestStatus } from '@/shared/map/request-status/useRequestStatus';
 import { LAYER_HINTS, type LayerHint } from '@/shared/config/layer-hints';
@@ -879,6 +879,84 @@ export const CurrentMapLayerPanel = defineComponent({
       onMenu: (key: string, point: MenuPoint) => (menu.value = { source: 'current', key, point })
     };
 
+    // ---------- 图层列表顶部的批量操作（用户 2026-12-11，取代上段的"筛选年份"）：都作用于列表里看得见的行
+    const shownVisibility = computed(() => {
+      const visible = shownKeys.value.filter(visibleOf).length;
+      return { all: visible === shownKeys.value.length, some: visible > 0 };
+    });
+    const setShownVisible = (visible: boolean) => {
+      for (const key of shownKeys.value) {
+        setVisible(key, visible);
+      }
+    };
+    // 看得见的资源里有几个年份的：年份是它们的并集，回显它们都在的那一年，不一致时空着
+    const shownYearly = computed(() =>
+      shownKeys.value.flatMap(key => {
+        const code = resourceCodeOfKey(key);
+        if (code === null) {
+          return [];
+        }
+        const resource = state.value.catalog?.resources.get(code);
+        const display = state.value.displays.get(code);
+        return resource && display && resource.years.length > 1 ? [{ code, years: resource.years, year: display.year }] : [];
+      })
+    );
+    const shownYears = computed(() =>
+      [...new Set(shownYearly.value.flatMap(item => item.years))].toSorted((a, b) => b - a)
+    );
+    const shownYear = computed(() => {
+      const years = new Set(shownYearly.value.map(item => item.year));
+      return years.size === 1 ? [...years][0] : undefined;
+    });
+    // 有这一年的切过去，其他不变
+    const setShownYear = (year: number) => {
+      for (const item of shownYearly.value) {
+        if (item.years.includes(year) && item.year !== year) {
+          props.resources.setYear(item.code, year);
+        }
+      }
+    };
+
+    const renderBatchBar = (): VNode => {
+      const { all, some } = shownVisibility.value;
+      return (
+        <div class={styles.batchBar} data-layer-batch>
+          <ElCheckbox
+            class={styles.batchCheck}
+            modelValue={all}
+            indeterminate={some && !all}
+            aria-label={all ? '全部隐藏' : '全部显示'}
+            onUpdate:modelValue={() => setShownVisible(!all)}
+          />
+          <span class={styles.batchTitle}>图层</span>
+          {shownYears.value.length > 0 && (
+            <ElSelect
+              class={styles.batchYear}
+              size="small"
+              modelValue={shownYear.value}
+              placeholder="年份"
+              aria-label="批量设置年份"
+              onUpdate:modelValue={(year: number) => setShownYear(year)}
+            >
+              {shownYears.value.map(year => (
+                <ElOption key={year} label={`${year} 年`} value={year} />
+              ))}
+            </ElSelect>
+          )}
+          <ElTooltip {...MAP_TOOLTIP_PROPS} content="清空图层" placement="top">
+            <button
+              type="button"
+              class={styles.batchIcon}
+              aria-label="清空图层"
+              onClick={() => removeKeys(shownKeys.value)}
+            >
+              <SvgIcon name="trash" size={14} />
+            </button>
+          </ElTooltip>
+        </div>
+      );
+    };
+
     const renderCurrent = (): VNode[] => {
       if (currentKeys.value.length === 0) {
         return [<div class={styles.empty}>当前地图还没有图层</div>];
@@ -892,6 +970,7 @@ export const CurrentMapLayerPanel = defineComponent({
       // 二维里模型行留在原位、变淡，悬停说明在行里（用户 2026-11-16）；只剩模型时上面一行说明
       const onlyModels = currentKeys.value.every(key => modelIdOfKey(key) !== null);
       return [
+        renderBatchBar(),
         <CurrentLayerList
           label="图层"
           keys={shownKeys.value}
@@ -1095,14 +1174,12 @@ export const CurrentMapLayerPanel = defineComponent({
               ariaLabel={modelsView.value ? '搜索模型或城市' : '搜索资源'}
               onUpdate:modelValue={(value: string) => (keyword.value = value)}
             />,
-            modelsView.value ? (
+            modelsView.value && (
               <ModelKindSelect
                 models={props.models.models.value}
                 kind={modelKind.value}
                 onUpdate:kind={(kind: string | null) => (modelKind.value = kind)}
               />
-            ) : (
-              <BatchYearSelect layers={props.resources} />
             )
           ],
           catalog: () => [...renderCatalog(), ...renderModelsFailed()],

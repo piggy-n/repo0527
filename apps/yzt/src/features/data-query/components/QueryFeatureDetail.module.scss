@@ -1,0 +1,178 @@
+// 数据查询结果要素详情卡：与现状底图 FeatureDetailWindow / FeatureDetailPanel 保持视觉与令牌统一
+
+.window {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  width: 320px;
+  max-width: 100%;
+  min-height: 48px;
+  max-height: 100%;
+}
+
+.collapsed {
+  flex: none;
+}
+
+.shell {
+  max-height: 100%;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  min-height: 0;
+}
+
+// 标题下面一行灰色的说明，与 MxTitle 文字对齐（竖杠 4 + 间距 8）
+.heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-left: 12px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
+
+.metaText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-regular);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+
+  &:disabled {
+    color: var(--color-text-placeholder);
+    cursor: not-allowed;
+  }
+}
+
+// 字段两列：字段名在左（灰色 12），值在右，可能很长，按字换行
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-divider);
+  line-height: var(--line-height-base);
+
+  dt {
+    overflow: hidden;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-base);
+    word-break: break-all;
+  }
+
+  .dim {
+    color: var(--color-text-placeholder);
+  }
+}
+
+// 没有配置名称时回退显示的字段编码
+.code {
+  color: var(--color-text-placeholder);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+}
+
+.link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary-hover);
+  }
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: var(--space-lg) 0 var(--space-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+  text-align: center;
+}
+
+.spinner {
+  color: var(--color-primary);
+  font-size: 16px;
+}
+
+.error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-sm) 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-danger-bg-solid);
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
+
+.errorIcon {
+  flex: none;
+  margin-top: 2px;
+}
+
+.errorText {
+  flex: 1;
+  min-width: 0;
+}

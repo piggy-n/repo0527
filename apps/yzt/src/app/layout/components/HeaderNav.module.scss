@@ -72,6 +72,12 @@
   width: 120px;
   padding-right: 8px;
   border-right: 1px solid var(--color-border-light);
+
+  // 当前页是直达链接、没选中分组时右列不显示，分隔线也去掉
+  &:only-child {
+    padding-right: 0;
+    border-right: 0;
+  }
 }
 
 .links {

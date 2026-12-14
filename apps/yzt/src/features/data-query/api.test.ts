@@ -2,7 +2,14 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { http } from '@/shared/http/client';
-import { exportFileName, exportResult, fetchResultFeatures, fetchResultPage, type QueryRequest } from './api';
+import {
+  exportFileName,
+  exportResult,
+  fetchAttributeFields,
+  fetchResultFeatures,
+  fetchResultPage,
+  type QueryRequest
+} from './api';
 
 const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
@@ -19,22 +26,24 @@ const FAILURE = { success: false, code: 500, data: null, msg: '系统异常' };
 
 const ATTRIBUTE: QueryRequest = {
   kind: 'attribute',
-  origin: 'attribute',
   layerCode: 'csxhjctb_xxp_2022',
   xzqdm: '320100',
   conditions: "TYPE IN ('小学')"
 };
-const GEOMETRY: QueryRequest = {
+// 画的范围、shp 也带这个图层的条件（ADR 0176 第 7 节）
+const GEOMETRY = {
   kind: 'geometry',
   layerCode: 'csxhjctb_xxp_2022',
   geometry: '{"type":"Polygon","coordinates":[]}',
-  bounds: [118, 32, 119, 33]
-};
+  bounds: [118, 32, 119, 33],
+  conditions: "TYPE IN ('小学')"
+} as const satisfies QueryRequest;
 const SHP: QueryRequest = {
   kind: 'shp',
   layerCode: 'csxhjctb_xxp_2022',
   fileId: 1,
-  file: new File(['shp'], '范围.zip')
+  file: new File(['shp'], '范围.zip'),
+  conditions: ''
 };
 
 const params = (request: Request) => Object.fromEntries(new URL(request.url).searchParams);
@@ -64,22 +73,31 @@ describe('结果表的一页', () => {
     });
   });
 
-  it('画的范围请求范围分页；shp 用 POST，文件在正文里、其余参数在地址里', async () => {
-    const seen: string[] = [];
+  it('画的范围请求范围分页，带这个图层的条件；shp 用 POST，文件在正文里、其余参数在地址里', async () => {
+    const seen: Record<string, string>[] = [];
     const post = vi.spyOn(http, 'post');
     server.use(
       mock.get('/backend/api/query/scope/geojson/page', ({ request }) => {
-        seen.push(params(request).geometry ?? '');
+        seen.push(params(request));
         return HttpResponse.json(PAGE);
       }),
       mock.post('/backend/api/query/scope/shp/page', ({ request }) => {
-        seen.push(params(request).pageNum ?? '');
+        seen.push(params(request));
         return HttpResponse.json(PAGE);
       })
     );
     await fetchResultPage(GEOMETRY, { pageNum: 1, pageSize: 100 });
     await fetchResultPage(SHP, { pageNum: 3, pageSize: 100 });
-    expect(seen).toStrictEqual(['{"type":"Polygon","coordinates":[]}', '3']);
+    expect(seen).toStrictEqual([
+      {
+        layerCode: 'csxhjctb_xxp_2022',
+        geometry: '{"type":"Polygon","coordinates":[]}',
+        conditions: "TYPE IN ('小学')",
+        pageNum: '1',
+        pageSize: '100'
+      },
+      { layerCode: 'csxhjctb_xxp_2022', conditions: '', pageNum: '3', pageSize: '100' }
+    ]);
     expect(entries(post.mock.calls[0]?.[1])).toStrictEqual([['file', '范围.zip']]);
   });
 
@@ -93,10 +111,47 @@ describe('结果表的一页', () => {
 });
 
 describe('命中的要素', () => {
-  it('geom 是 GeoJSON 字符串，解析成几何', async () => {
-    server.use(mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json(FEATURES)));
+  it('带这个图层的条件；geom 是 GeoJSON 字符串，解析成几何', async () => {
+    let conditions: string | undefined;
+    server.use(
+      mock.get('/backend/api/query/scope/geojson', ({ request }) => {
+        conditions = params(request).conditions;
+        return HttpResponse.json(FEATURES);
+      })
+    );
     await expect(fetchResultFeatures(GEOMETRY)).resolves.toStrictEqual([
       { guid: 'g', geom: { type: 'Point', coordinates: [118.81, 32.09] } }
+    ]);
+    expect(conditions).toBe("TYPE IN ('小学')");
+  });
+});
+
+describe('属性条件与全量表头字段配置', () => {
+  it('attribute-dict 同时产出启用的条件字段（fields）与含未启用项的全量表头元数据（allFields），重要字段排在前面', async () => {
+    server.use(
+      mock.get('/backend/resource-management/layer/attribute-dict', () =>
+        HttpResponse.json({
+          code: 200,
+          success: true,
+          data: [
+            { attrId: '1', name: '标识码', code: 'BSM', enable: 'false', enableImportant: 'false', control: 'INPUT', dict: null },
+            { attrId: '2', name: '图斑面积', code: 'TBMJ', enable: 'true', enableImportant: 'true', control: 'AREA', dict: null },
+            { attrId: '3', name: '-', code: 'WYBM', enable: 'false', enableImportant: null, control: 'INPUT', dict: null },
+            { attrId: '4', name: '备注', code: 'BZ', enable: 'true', enableImportant: 'false', control: 'INPUT', dict: null }
+          ]
+        })
+      )
+    );
+    const catalog = await fetchAttributeFields('bgdc_dltb', 2022);
+    expect(catalog.fields.map(field => [field.code, field.name, field.important])).toStrictEqual([
+      ['TBMJ', '图斑面积', true],
+      ['BZ', '备注', false]
+    ]);
+    expect(catalog.allFields).toStrictEqual([
+      { code: 'TBMJ', name: '图斑面积', important: true, enabled: true },
+      { code: 'BSM', name: '标识码', important: false, enabled: false },
+      { code: 'WYBM', name: null, important: false, enabled: false },
+      { code: 'BZ', name: '备注', important: false, enabled: true }
     ]);
   });
 });
@@ -131,6 +186,7 @@ describe('导出', () => {
       ['file', '范围.zip'],
       ['layerCode', 'csxhjctb_xxp_2022'],
       ['relation', 'INTERSECTS'],
+      ['conditions', ''],
       ['format', 'excel'],
       ['fileName', '学校点层']
     ]);
@@ -147,7 +203,7 @@ describe('导出', () => {
         layerCode: 'csxhjctb_xxp_2022',
         geometry: '{"type":"Polygon","coordinates":[]}',
         relation: 'INTERSECTS',
-        conditions: '',
+        conditions: "TYPE IN ('小学')",
         format: 'gdb',
         fileName: '学校点层'
       }

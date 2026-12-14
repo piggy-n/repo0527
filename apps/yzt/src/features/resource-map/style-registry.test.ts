@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { Color, type StyleSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
+import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
-import type { Resource, ResourceGeometry } from './catalog';
 import { classItems, type ColorRule, OTHER_ITEM } from './classification';
 import { rangeFieldOf, registeredFieldOf } from './filter-fields';
 import { pointReach } from './labels';

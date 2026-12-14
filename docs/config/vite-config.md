@@ -43,7 +43,7 @@ const generators =
 const staticFiles = viteStaticCopy({
   targets: [
     {
-      src: 'src/features/resource-map/resource-min-zooms.json',
+      src: 'src/shared/resource-catalog/resource-min-zooms.json',
       dest: '.',
       rename: { stripBase: 3 }
     }

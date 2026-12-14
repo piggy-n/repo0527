@@ -206,7 +206,7 @@ packages/icons/
 | `menu-audit` / `menu-report` | `clipboard-check` / `report-analytics` | 系统管理页面内导航的资源审核、统计报表（数据下载的统计报表也用 `menu-report`） |
 | `menu-list` | `list-details` | 数据下载页面内导航的数据列表（2026-11-02 加入，ADR 0127） |
 | `menu-dictionary` | `book-2` | 系统管理页面内导航的字典项管理；字典分类树和关联字典弹窗里分类节点前的图标（2026-11-29 加入） |
-| `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间查询的框选、shp 文件导入（2026-10-28 加入；多边形沿用 `geometry-polygon`） |
+| `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间选择方式的框选、shp 导入（2026-10-28 加入；多边形沿用 `geometry-polygon`，行政区沿用 `map-region-locate`） |
 | `vertex-edit` / `undo` / `trash` | `edit` / `arrow-back-up` / `trash` | 自定义范围弹窗的编辑节点、撤销、删除节点（2026-10-31 加入，ADR 0121）；`trash` 也是树的行尾删除 |
 | `tree-node-add` / `tree-node-edit` | `plus` / `pencil`（描边 1.5，和 `trash` 一致；`layer-add` 也是加号，但描边 2、按图层面板的用途起名，不复用） | 资源目录树、字典分类树的行尾新增、编辑（2026-11-29，需求要求编辑换成笔画更简洁的图标），见 [theme.md](../design/theme.md)"树的行尾操作"；`tree-node-edit` 也是资源模块"编辑"按钮的图标（2026-12-01） |
 | `tree-node-transfer` | `folder-symlink`（描边 1.5） | 资源目录的调入资源（2026-12-01 在行尾，2026-12-07 起在目录设置弹窗里），箭头进文件夹；`folder-down` 的箭头在外面朝下，像下载，没用 |

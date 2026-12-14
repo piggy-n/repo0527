@@ -2,16 +2,10 @@
   display: inline-flex;
 }
 
-.popover {
+.body {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-}
-
-.title {
-  color: var(--color-text-title);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-semibold);
 }
 
 // 三种格式竖排，每项一行
@@ -21,14 +15,21 @@
   align-items: flex-start;
 }
 
+.target {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
 .hint {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
 
-.actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-sm);
+.staleHint {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: var(--font-size-xs);
 }

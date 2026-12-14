@@ -1,6 +1,6 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
-import type { ResourceGeometry } from './catalog';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { PointReachStop } from './labels';
 import { containsCondition, matchExpression } from './match-expression';
 import {

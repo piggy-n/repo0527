@@ -14,7 +14,6 @@ import {
 import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import { extrusionHeight } from '@/features/resource-map/extrusion';
 import { drawnResource, type IdentifyTask, planBox, planIdentify } from '@/features/resource-map/feature-query';
 import { paletteColor } from '@/features/resource-map/palette';
@@ -29,6 +28,7 @@ import type { ResourceSymbolOverride } from '@/features/resource-map/resource-sy
 import { selectionGroup } from '@/features/resource-map/selection-style';
 import { EXTRUDED_CODE, EXTRUDED_COLORS, EXTRUDED_STYLE } from '@/features/resource-map/test-extrusion';
 import type { RegionScope } from '@/shared/map/region/region-scope';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 
 // 三维里拉伸的面画在真实 MapLibre 上（SwiftShader）：用推导出的分组，数据换成内联 GeoJSON。放在 app 里：

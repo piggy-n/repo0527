@@ -1,0 +1,500 @@
+// ③ 属性条件：筛选条件标题固定在顶部，条件卡片区带浅色底色并在内部滚动，"+ 添加条件"固定在其下方，
+// 条件关系（≥2 条条件时）与条件表达式固定在底部
+
+.root {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.listHead {
+  flex: none;
+  padding: 2px var(--space-lg) 6px;
+}
+
+.listHeadFolded {
+  padding-bottom: 2px;
+}
+
+.scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// 有条件卡片时：浅蓝灰底色 + 细描边 + 圆角，使白色条件卡片形成清晰的视觉层次
+.scrollBox {
+  margin: 0 var(--space-lg);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background-color: var(--color-neutral-bg-light);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-sm);
+}
+
+.plainBox {
+  padding: 2px var(--space-lg) var(--space-xs);
+}
+
+// “+ 添加条件”按钮与就地选择卡片固定在滚动区下方，不随条件卡片一起滚动
+.addWrap {
+  flex: none;
+  padding: 8px var(--space-lg) 0;
+}
+
+.addWrapCompact {
+  padding-top: 2px;
+}
+
+// 独立于条件卡片滚动区外的固定区：上方是条件关系（≥2 条时），正下方是条件表达式
+.foot {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px var(--space-lg) var(--space-xs);
+}
+
+.matchSection {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+
+  > :first-child {
+    align-self: stretch;
+  }
+}
+
+// 每个条件一张卡片，填了值的描边换成主色
+.field {
+  padding: 8px 10px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-container);
+  transition: border-color 0.2s;
+}
+
+.set {
+  border-color: var(--color-primary-border);
+}
+
+.flash {
+  animation: flash 1.4s ease;
+}
+
+@keyframes flash {
+  0%,
+  40% {
+    background-color: var(--color-primary-alpha-12);
+    box-shadow: 0 0 0 6px var(--color-primary-alpha-12);
+  }
+}
+
+.label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  margin-bottom: 4px;
+}
+
+.index {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 20px;
+}
+
+.set .index {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.set .name {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+// 重要字段：名称前的星和加粗，卡片和添加条件的列表里一样
+.star {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  color: var(--color-warning);
+}
+
+.nameImportant {
+  color: var(--color-text-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-placeholder);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.control {
+  width: 100%;
+}
+
+// 日期区间：Element 的区间编辑器固定 350 宽，卡片里放不下，占满卡片、两个日期框跟着收窄
+:global(.el-date-editor.el-range-editor).control {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.multi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+// 几项的连线：一条竖线，每一项一条横线接进来，首尾两项是圆角；每行画自己那一段竖线，行间的空隙（6）各画一半
+.group {
+  padding-left: 30px;
+
+  .row {
+    position: relative;
+
+    &::before,
+    &::after {
+      content: '';
+      position: absolute;
+      left: -18px;
+      box-sizing: border-box;
+      border: 0 solid var(--color-primary-border-hover);
+    }
+
+    // 横线
+    &::before {
+      top: 50%;
+      width: 15px;
+      border-top-width: 1.5px;
+    }
+
+    // 竖线
+    &::after {
+      top: -3px;
+      bottom: -3px;
+      border-left-width: 1.5px;
+    }
+
+    &:first-of-type::before {
+      display: none;
+    }
+
+    &:first-of-type::after {
+      top: 50%;
+      width: 15px;
+      border-top-width: 1.5px;
+      border-top-left-radius: var(--radius-md);
+    }
+
+    &:last-of-type::before {
+      display: none;
+    }
+
+    &:last-of-type::after {
+      bottom: 50%;
+      width: 15px;
+      border-bottom-width: 1.5px;
+      border-bottom-left-radius: var(--radius-md);
+    }
+  }
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+}
+
+.operator {
+  // 收紧内边距与间距，保证"不包含"和箭头完整显示的同时给输入框留出更多空间
+  width: 78px;
+
+  :global(.el-select__wrapper) {
+    gap: 4px;
+    padding-right: 8px;
+    padding-left: 8px;
+  }
+}
+
+// 整组只有一个且 / 或：水平居中骑在竖线上，放在这一项下面的空隙中间（行间 6，自己高 18），与右侧输入框留出间距
+.join {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 3px - 9px);
+  left: -17.25px;
+  height: 18px;
+  padding: 0 5px;
+  border: 1px solid var(--color-primary-border-hover);
+  border-radius: 999px;
+  background-color: var(--color-bg-container);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: 16px;
+  cursor: pointer;
+  transform: translateX(-50%);
+
+  &:hover {
+    background-color: var(--color-primary);
+    color: var(--color-text-inverse);
+  }
+}
+
+.itemRemove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-placeholder);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+.itemAdd {
+  align-self: flex-start;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+
+  > :global(.el-input-number) {
+    flex: 1;
+    width: auto;
+  }
+}
+
+// 字典的下拉：上面是搜索和全选，树的行收紧到 28（用户 2026-12-09：行距太宽）
+.dictHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  :global(.el-input) {
+    flex: 1;
+  }
+
+  :global(.el-checkbox) {
+    height: 24px;
+    margin-right: 0;
+  }
+}
+
+// 选择框收起的 +N 悬停时列出的其余选项：最宽 360、最高 200，超出在里面滚动
+:global(.el-popper).tagTooltip {
+  max-width: 360px;
+
+  :global(.el-select__selection) {
+    max-height: 200px;
+    overflow-y: auto;
+  }
+}
+
+:global(.el-popper).dictPopper {
+  :global(.el-select-dropdown__item) {
+    height: 28px;
+    padding: 0 8px 0 0;
+    line-height: 28px;
+  }
+
+  :global(.el-tree-node__content) {
+    height: 28px;
+  }
+}
+
+.dash {
+  color: var(--color-text-secondary);
+}
+
+.status {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 资源没有启用的字段：浅灰底的一块，同"选择资源"的大按钮一样高
+.empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border-radius: var(--radius-md);
+  background-color: var(--color-neutral-bg-light);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 添加条件：在按钮的位置展开一张卡片，搜索框在上，字段左对齐、右边是控件类型
+.addPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-container);
+  box-shadow: var(--shadow-sm);
+}
+
+.addHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.addList {
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.addItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-regular);
+  font: inherit;
+  font-size: var(--font-size-base);
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+}
+
+.addName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.addType {
+  flex: none;
+  color: var(--color-text-placeholder);
+  font-size: var(--font-size-xs);
+}
+
+.addEmpty {
+  padding: 8px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
+// 条件表达式（纯只读预览区）：收起时只留标题行，展开后显示表达式 / SQL 切换和灰底预览卡片
+.expression {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+
+  > :first-child {
+    align-self: stretch;
+  }
+}
+
+.expressionBody {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  box-sizing: border-box;
+  gap: 8px;
+  max-height: 120px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg-light);
+}
+
+// 展开态下灰底预览卡片上方：表达式 / SQL 切换
+.expressionTools {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+}
+
+.sql {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-family: Consolas, monospace;
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+  white-space: pre-wrap;
+  word-break: break-all;
+}

@@ -2,7 +2,7 @@ import type { SourceActivities } from '@mx/map-core';
 import type { IconName } from '@/shared/icons/SvgIcon';
 import type { CatalogNode } from '@/shared/map/layer-panel/catalog-tree';
 import type { RequestSource } from '@/shared/map/request-status/request-status';
-import type { CatalogCategory, ResourceGeometry } from './catalog';
+import type { CatalogCategory, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { addedCodes, type ResourceLayersState, resourceSourceId } from './resource-layers';
 
 // 资源图层在面板上显示的数据（ADR 0157），都由显示状态推导；面板只显示和调用拥有者的操作

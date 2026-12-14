@@ -1,7 +1,7 @@
 import type { PickResult, RenderedFeature, RenderedQueryOptions, ScreenBox, ScreenPoint } from '@mx/map-core';
 import type { Geometry, Polygon } from 'geojson';
 import { describe, expect, it, vi } from 'vitest';
-import { buildCatalog } from './catalog';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { classItems, OTHER_ITEM } from './classification';
 import type { FeatureFilter } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';

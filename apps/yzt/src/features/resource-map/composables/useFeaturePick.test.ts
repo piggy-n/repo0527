@@ -19,9 +19,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
+import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
+import { byIdFields } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
-import type { FeatureRecord, ResourceTreeCategory, ResourceTreeLayer } from '../api';
-import { buildCatalog } from '../catalog';
+import type { FeatureRecord } from '../api';
 import { type FeatureFilter, NO_FILTER } from '../feature-filter';
 import { CLASS_FIELD } from '../filter-fields';
 import type { PickCandidate, PickResource } from '../feature-query';
@@ -30,7 +32,6 @@ import type { PointMark } from '../point-shapes';
 import type { LabelTarget } from '../labels';
 import type { PointHighlightOf } from '../selection-style';
 import { type PointMarkOf, tilesetOf } from '../style-registry';
-import { byIdFields } from '../test-data';
 import { type FeaturePick, hasMorePages, useFeaturePick } from './useFeaturePick';
 
 // 五角星的高亮样式，描边是给的颜色（ADR 0159）

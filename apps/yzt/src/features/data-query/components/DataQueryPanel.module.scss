@@ -1,0 +1,742 @@
+// 数据查询面板（原型 local/design/data-query-v3）：页签、三步（查询对象、查询范围、属性条件）、底栏；资源目录贴着面板浮出
+
+// 占满所在列的高度，资源目录按列高；面板按内容定高，下面空着的地方不挡地图
+.root {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+.panel {
+  display: flex;
+  flex: 0 1 auto;
+  align-self: flex-start;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 320px;
+  max-width: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-md);
+}
+
+// 选资源时占满所在列的高度
+.panelFull {
+  flex: 1 1 auto;
+  align-self: stretch;
+  width: 320px;
+}
+
+// 页签：浅灰底，选中的白底加竖条；高 48 同面板的标题栏（MxPanel）
+.tabs {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-lg);
+  height: 48px;
+  padding: 0 12px 0 var(--space-lg);
+  background-color: var(--color-neutral-bg-light);
+}
+
+// 页签就是标题栏里的标题：选中的同 MxTitle（竖杠、深色、中粗），没选的灰色
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: var(--font-size-lg);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.tabOn {
+  &,
+  &:hover {
+    color: var(--color-text-strong);
+    font-weight: var(--font-weight-semibold);
+  }
+
+  &::before {
+    content: '';
+    width: 4px;
+    height: 1em;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+}
+
+.tabFill {
+  flex: 1;
+}
+
+.collapse {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+}
+
+// 收起后是左上角的竖条（同资源图层面板）
+.strip {
+  display: flex;
+  flex-direction: column;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-sm);
+  width: 40px;
+  padding: 10px 0 14px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-md);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.stripIcon {
+  color: var(--color-primary);
+}
+
+.stripLabel {
+  letter-spacing: 2px;
+  writing-mode: vertical-rl;
+}
+
+.body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+// 步骤
+.step {
+  flex: none;
+  padding-bottom: var(--space-xs);
+
+  & + & {
+    border-top: 1px solid var(--color-border-light);
+  }
+}
+
+.stepHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 12px 0 var(--space-lg);
+}
+
+.stepNo {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.stepTitle {
+  flex: none;
+  color: var(--color-text-title);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+}
+
+// 步骤折叠时在标题旁显示的简短摘要
+.stepSummary {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+// 标题栏右边的图标按钮：清空 / 清除、收起 / 展开
+.stepTools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.stepIconWrap {
+  display: inline-flex;
+}
+
+.stepIcon:global(.el-button) {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-regular);
+  font-size: var(--font-size-base);
+
+  &:hover:not(:global(.is-disabled)),
+  &:focus-visible:not(:global(.is-disabled)) {
+    background-color: var(--color-neutral-bg);
+    color: var(--color-primary);
+  }
+
+  // 禁用：浅灰、没有悬停底色
+  &:global(.is-disabled),
+  &:global(.is-disabled):hover {
+    background: none;
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+}
+
+// 收起的步骤只有标题一行
+.stepFolded {
+  padding-bottom: 0;
+}
+
+// 属性条件：外层面板不整体滚动，仅条件卡片列表区自适应剩余高度并内部滚动，
+// 子标题、条件关系与条件表达式（灰框超限独立滚动）固定在其外
+.stepConditions {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+
+  > :not(.conditionsForm) {
+    flex: none;
+  }
+}
+
+.conditionsForm {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
+// 没有内容的步骤只有标题一行，去掉下边距，标题在这一行里上下居中
+.stepDisabled {
+  padding-bottom: 0;
+
+  .stepNo {
+    background-color: var(--color-neutral-bg);
+    color: var(--color-text-placeholder);
+  }
+
+  .stepTitle {
+    color: var(--color-text-placeholder);
+  }
+}
+
+// ① 查询对象
+.pickEmpty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: calc(100% - var(--space-lg) * 2);
+  height: 64px;
+  margin: 0 var(--space-lg) 8px;
+  border: 1px dashed var(--color-primary-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-base);
+  cursor: pointer;
+
+  &:hover {
+    border-style: solid;
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-bg);
+  }
+}
+
+.dashed {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  border: 1px dashed var(--color-primary-border-hover);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-bg-light);
+  }
+}
+
+.dashedOn {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.objectAdd {
+  width: calc(100% - var(--space-lg) * 2);
+  margin: var(--space-xs) var(--space-lg) var(--space-sm);
+}
+
+.objects {
+  // 最多 8 个对象（ADR 0188），全部列出、不在列表里单独滚动（用户 2026-12-09）
+  margin: 0;
+  padding: 0 var(--space-sm);
+  list-style: none;
+}
+
+.object {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 6px 0 4px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-regular);
+  cursor: pointer;
+
+  & + & {
+    margin-top: 2px;
+  }
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: -2px;
+  }
+}
+
+.objectCurrent {
+  &,
+  &:hover {
+    background-color: var(--color-primary-bg);
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 3px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+
+  .objectName {
+    color: var(--color-primary);
+  }
+
+  .objectName {
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.handle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-disabled);
+  cursor: grab;
+
+  .object:hover & {
+    color: var(--color-text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+  }
+}
+
+// 勾选框：点它只勾选，不换当前对象
+.objectCheck {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+
+  :global(.el-checkbox) {
+    height: auto;
+  }
+}
+
+// 图例同现状底图图层行的小号（20 × 14）
+.objectSwatch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+}
+
+// 图例的形状，颜色由行内样式给出
+.swatch {
+  display: block;
+  box-sizing: border-box;
+  border: 1.5px solid;
+}
+
+.swatchFill {
+  width: 16px;
+  height: 12px;
+  border-radius: var(--radius-xs);
+}
+
+.swatchLine {
+  width: 16px;
+  height: 0;
+  border-width: 1px;
+}
+
+.swatchPoint {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+// 没勾的：名称变灰、图例淡显（同 ③ 页签的颜色点），不画预览、不参与查询
+.objectOff {
+  .objectName {
+    color: var(--color-text-secondary);
+  }
+
+  .objectSwatch {
+    opacity: 0.4;
+  }
+}
+
+// ③ 换对象的页签：在标题和条件之间，右边距 12 与标题栏图标按钮右缘对齐
+.objectTabs {
+  margin: 0 12px var(--space-xs) var(--space-lg);
+}
+
+// 当前对象没勾：标题后面一个灰色小标签
+.offTag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 20px;
+}
+
+
+.objectName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objectYear {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.fill {
+  flex: 1;
+}
+
+.badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: var(--color-bg-container);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
+}
+
+// ② 查询范围
+.scope {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  padding: 0 var(--space-lg) var(--space-sm);
+}
+
+.segment {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg);
+}
+
+// 只有文字，各项等宽
+.segmentItem {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 28px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--color-text-regular);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.segmentOn {
+  &,
+  &:hover {
+    background-color: var(--color-bg-container);
+    box-shadow: var(--shadow-sm);
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.segmentSmall .segmentItem {
+  height: 24px;
+  padding: 0 10px;
+  font-size: var(--font-size-xs);
+}
+
+.region {
+  width: 100%;
+}
+
+.scopeState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
+.scopeText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scopeDrawing {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+}
+
+// ② 范围状态条里的重选 / 重绘文字按钮
+.scopeAction {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-alpha-12);
+  }
+}
+
+.scopeClear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-alpha-12);
+  }
+}
+
+// 底栏
+.footer {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  padding: 10px var(--space-lg);
+  border-top: 1px solid var(--color-border);
+
+  > :global(.el-button) {
+    flex: 1;
+    margin: 0;
+  }
+}
+
+// 资源目录：选资源时换掉面板的内容
+.picker {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+// 标题栏同 MxPanel 的浅灰底标题：高 48，竖杠加标题；右边是返回
+.pickerHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+  height: 48px;
+  padding: 0 12px 0 var(--space-lg);
+  background-color: var(--color-neutral-bg-light);
+}
+
+.back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+}
+
+.pickerSearch {
+  flex: none;
+  padding: 12px var(--space-lg) var(--space-sm);
+}
+
+.pickerTree {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0 var(--space-sm) var(--space-sm) 12px;
+  overflow: auto;
+}
+
+.pickerFoot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px var(--space-lg);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.status {
+  padding: var(--space-lg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+// 智能问数
+.ai {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--space-lg);
+}
+
+.aiActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}

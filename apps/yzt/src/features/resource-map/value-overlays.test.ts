@@ -8,9 +8,9 @@ import {
 } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
-import type { ResourceTreeLayer } from './api';
-import { buildCatalog } from './catalog';
 import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { pointReach } from './labels';
 import { overlayFieldOf } from './legend';

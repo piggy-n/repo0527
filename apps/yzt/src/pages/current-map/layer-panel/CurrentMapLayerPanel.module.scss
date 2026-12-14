@@ -5,6 +5,60 @@
   min-width: 0;
 }
 
+// 图层列表顶部的批量操作：像表头，勾选框对齐行里的勾选框（左边让出拖动手柄的 16 和间距 6），滚动时贴在顶上
+.batchBar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin-bottom: 2px;
+  padding: 0 6px 0 22px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.batchCheck {
+  flex: none;
+  height: auto;
+  margin-right: 0;
+}
+
+.batchTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.batchYear {
+  flex: none;
+  width: 88px;
+}
+
+.batchIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text-regular);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background-color: var(--color-bg-container);
+    color: var(--color-danger);
+  }
+}
+
 .empty {
   padding: var(--space-lg) var(--space-sm);
   color: var(--color-text-secondary);

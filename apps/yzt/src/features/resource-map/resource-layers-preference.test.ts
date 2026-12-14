@@ -1,11 +1,11 @@
 import type { ViewKind } from '@mx/map-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { createMemoryStore, type KeyValueStore } from '@/shared/storage/key-value-store';
 import { createTestPreferenceScope } from '@/shared/storage/testing';
 import { PREFERENCE_READ_TIMEOUT, PREFERENCE_WRITE_DEBOUNCE } from '@/shared/storage/use-preference';
-import type { ResourceTreeLayer } from './api';
-import { buildCatalog, type ResourceCatalog } from './catalog';
 import { NO_FILTER } from './feature-filter';
 import { CLASS_FIELD } from './filter-fields';
 import { useResourceLayers } from './composables/useResourceLayers';

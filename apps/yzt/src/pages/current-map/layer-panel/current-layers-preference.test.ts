@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, effectScope, shallowRef } from 'vue';
 import type { ViewKind } from '@mx/map-core';
-import type { ResourceTreeCategory } from '@/features/resource-map/api';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import type { ResourceLayerSetId } from '@/features/resource-map/composables/useResourceLayers';
 import {
   EMPTY_RESOURCE_LAYERS,
@@ -13,6 +11,8 @@ import {
   withRemoved
 } from '@/features/resource-map/resource-layers';
 import type { SceneModel } from '@/features/scene-models/catalog';
+import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { createMemoryStore } from '@/shared/storage/key-value-store';
 import { createTestPreferenceScope } from '@/shared/storage/testing';
 import { PREFERENCE_WRITE_DEBOUNCE } from '@/shared/storage/use-preference';

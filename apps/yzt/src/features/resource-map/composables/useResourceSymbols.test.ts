@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
-import type { ResourceTreeLayer } from '../api';
-import { buildCatalog, type ResourceCatalog } from '../catalog';
+import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { ResourceSymbolOverride } from '../resource-symbols';
 import { defaultSymbol } from '../style-registry';
 import type { PointShape } from '../point-shapes';

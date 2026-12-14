@@ -19,7 +19,7 @@
 | 专题 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `themes` | 只给有 `color` 的资源登记：基本专题的名称，另外几套按属性配色；见"专题怎么登记" | 0177 |
 | 叠加项 | `src/features/resource-map/value-overlays.ts` 的 `VALUE_OVERLAYS` | 一个资源一行：按另一个属性的取值在面上叠描边，给点改色、在点的右上角加小标（徽标、小标要登记才画）；见"叠加项怎么登记" | 0178、0180 |
 | 三维拉伸 | `style-registry.ts` 的 `RESOURCE_STYLES` 里的 `extrusion` | 只对面：高度的字段、层数的字段、层高，三维里主图层换成同 ID 的 `fill-extrusion`；见"三维拉伸怎么登记" | — |
-| 最小显示级别 | `src/features/resource-map/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
+| 最小显示级别 | `src/shared/resource-catalog/resource-min-zooms.json`，发布目录里的同名文件可以直接换 | 单张瓦片解压后 6 MB | 0132、0137 |
 | 默认符号 | `src/features/resource-map/resource-symbol-defaults.json` | 只由 `symbols:import` 写入（[storage.md](../modules/storage.md)"发布的默认符号"） | 0154 |
 | 规则清单 | `style-registry.test.ts` 的 `RULE_CODES`，`tools/probe-resource-classes/report.ts` 的 `CURRENT_RULE_FIELDS`，`tools/probe-resource-classes/tile-check.test.ts` 里 `rules` 的个数 | 加、删分类规则时三处一起改，测试保证和登记表一致 | 0123 |
 

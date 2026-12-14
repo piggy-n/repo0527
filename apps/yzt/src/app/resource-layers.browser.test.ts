@@ -15,7 +15,6 @@ import {
 import type { Feature, FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
-import { buildCatalog } from '@/features/resource-map/catalog';
 import { classItems } from '@/features/resource-map/classification';
 import type { FeatureFilter } from '@/features/resource-map/feature-filter';
 import { pickResources, planIdentify, pointsInBox } from '@/features/resource-map/feature-query';
@@ -33,6 +32,7 @@ import { selectionGroup } from '@/features/resource-map/selection-style';
 import { pointLooks, pointMarkOf, resourceHighlightStyle, resourceStyle } from '@/features/resource-map/style-registry';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from '@/features/resource-map/test-overlays';
 import type { ValueOverlaysOf } from '@/features/resource-map/value-overlays';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 
 // 资源图层放在真实 MapLibre 上（按线型拆层 ADR 0046、面的花纹 ADR 0045）：用推导出的分组，数据换成内联 GeoJSON。

@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue';
-import type { ResourceCatalog } from '../catalog';
+import type { ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import { type RelatedKey, useRelatedRecordsQuery } from '../queries';
 import { relatedYear, type RelatedStatus } from '../related';

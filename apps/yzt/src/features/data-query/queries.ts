@@ -1,6 +1,17 @@
-import { hashKey, useQuery, useQueryClient } from '@tanstack/vue-query';
+import { hashKey, useQueries, useQuery, useQueryClient } from '@tanstack/vue-query';
 import { computed, type ComputedRef, type MaybeRefOrGetter, toValue } from 'vue';
-import { fetchResultFeatures, fetchResultPage, type PageParams, type QueryRequest, type ResultPage } from './api';
+import {
+  type AttributeField,
+  fetchAttributeFields,
+  fetchResultFeatures,
+  fetchResultPage,
+  type LayerFieldsCatalog,
+  type PageParams,
+  type QueryRequest,
+  type ResultFeatures,
+  type ResultPage,
+  type TableFieldMeta
+} from './api';
 
 /** 结果表的参数：查询加上页码；没有查询时不请求 */
 export interface ResultPageParams extends PageParams {
@@ -11,7 +22,8 @@ export interface ResultPageParams extends PageParams {
 export const dataQueryKeys = {
   all: ['data-query'] as const,
   page: (params: ResultPageParams) => [...dataQueryKeys.all, 'page', params] as const,
-  features: (request: QueryRequest | null) => [...dataQueryKeys.all, 'features', request] as const
+  features: (request: QueryRequest) => [...dataQueryKeys.all, 'features', request] as const,
+  fields: (code: string, year: number) => [...dataQueryKeys.all, 'fields', code, year] as const
 };
 
 const sameRequest = (a: QueryRequest | null, b: QueryRequest | null) => hashKey([a]) === hashKey([b]);
@@ -40,19 +52,68 @@ export function useResultPageQuery(params: ComputedRef<ResultPageParams>) {
   return { ...query, rememberPage };
 }
 
-/** 空间查询命中的全部要素，画在地图上；属性类的查询不请求 */
-export function useResultFeaturesQuery(request: MaybeRefOrGetter<QueryRequest | null>) {
-  return useQuery({
-    queryKey: computed(() => dataQueryKeys.features(toValue(request))),
-    queryFn: ({ queryKey: [, , current], signal }) => {
-      if (current === null || current.kind === 'attribute') {
-        throw new Error('属性类的查询不请求要素');
-      }
-      return fetchResultFeatures(current, signal);
-    },
-    enabled: computed(() => {
-      const current = toValue(request);
-      return current !== null && current.kind !== 'attribute';
-    })
+/** 一个空间查询命中的要素，标上请求的身份（hashKey） */
+export interface RequestFeatures {
+  readonly key: string;
+  readonly features: ResultFeatures;
+}
+
+/**
+ * 空间类的查询命中的全部要素，画在地图上（每个图层一个查询）；属性类的不请求。
+ * 结果标上请求的身份，图层重排时按身份取、不按数组下标硬配对
+ */
+export function useResultFeaturesQueries(requests: MaybeRefOrGetter<readonly QueryRequest[]>) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(requests).map(request => {
+        const key = hashKey([request]);
+        return {
+          queryKey: dataQueryKeys.features(request),
+          queryFn: ({ signal }: { signal: AbortSignal }) => {
+            if (request.kind === 'attribute') {
+              throw new Error('属性类的查询不请求要素');
+            }
+            return fetchResultFeatures(request, signal);
+          },
+          select: (features: ResultFeatures): RequestFeatures => ({ key, features }),
+          enabled: request.kind !== 'attribute'
+        };
+      })
+    )
+  });
+}
+
+/** 重新请求指定空间查询的命中要素（同条件再提交时 observer 复用，不会自动重新请求） */
+export function useResultFeaturesRefetch() {
+  const queryClient = useQueryClient();
+  return (request: QueryRequest) => {
+    if (request.kind !== 'attribute') {
+      void queryClient.refetchQueries({ queryKey: dataQueryKeys.features(request), exact: true });
+    }
+  };
+}
+
+/** 一个查询对象的字段，标上对象的身份 */
+export interface ObjectFields {
+  readonly key: string;
+  readonly fields: readonly AttributeField[];
+  readonly allFields: readonly TableFieldMeta[];
+}
+
+/**
+ * 查询对象的字段（每个对象一个查询）；按默认策略在重新挂载时后台刷新最新配置（页面停留期间同对象复用缓存）。
+ * 对象换了顺序后结果要到下一轮才跟上，所以结果标上对象的身份（key），按身份取
+ */
+export function useAttributeFieldsQueries(
+  objects: MaybeRefOrGetter<readonly { readonly key: string; readonly code: string; readonly year: number }[]>
+) {
+  return useQueries({
+    queries: computed(() =>
+      toValue(objects).map(({ key, code, year }) => ({
+        queryKey: dataQueryKeys.fields(code, year),
+        queryFn: ({ signal }: { signal: AbortSignal }) => fetchAttributeFields(code, year, signal),
+        select: ({ fields, allFields }: LayerFieldsCatalog): ObjectFields => ({ key, fields, allFields })
+      }))
+    )
   });
 }

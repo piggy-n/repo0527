@@ -1,188 +1,450 @@
 import type { StyleGroup } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
-import { computed, type ComputedRef, readonly, type Ref, ref } from 'vue';
+import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
+import { isFeatureGuid } from '@/shared/map/feature-detail/api';
+import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
-import { previewGroup, PROVINCE_CODE, queryTileBase } from '../result-layers';
-import type { QueryLayer, QueryTopic } from '../topics';
-import { type AdvancedForm, useAdvancedForm } from './useAdvancedForm';
-import { type AttributeForm, type FormCheck, useAttributeForm } from './useAttributeForm';
+import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
+import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
+import type { AttributeField, QueryRequest, ResultRecord, TableFieldMeta } from '../api';
+import { conditionClauses, conditionsSql, hasFilledCondition, invalidConditionReason, quoteValue } from '../conditions';
+import type { NaturalRule } from '../natural-language';
+import { useAttributeFieldsQueries } from '../queries';
+import type { QueryLayerEntry } from '../query-layers';
+import { layerCodeOf } from '../resource-fields';
+import {
+  type LayerShape,
+  type MapLayer,
+  previewGroup,
+  type PreviewLayer,
+  queryTileBase,
+  RESULT_COLORS
+} from '../result-layers';
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
-import { type QueryResult, useQueryResult } from './useQueryResult';
-import { type SpatialForm, useSpatialForm } from './useSpatialForm';
+import { type QueryLayers, useQueryLayers } from './useQueryLayers';
+import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
+import { PROVINCE_NAME, type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
+import { type ResultFeatureDetail, useResultFeatureDetail } from './useResultFeatureDetail';
 
-/** 查询面板的四个页签：高级查询从旧页面的单独按钮并入，排在空间查询之后（ADR 0104） */
-export type QueryTab = 'attribute' | 'spatial' | 'advanced' | 'natural';
+/** 面板的两个页签 */
+export type QueryMode = 'query' | 'ai';
 
-export const QUERY_TABS: readonly { readonly id: QueryTab; readonly label: string }[] = [
-  { id: 'attribute', label: '属性查询' },
-  { id: 'spatial', label: '空间查询' },
-  { id: 'advanced', label: '高级查询' },
-  { id: 'natural', label: '自然语言查询' }
-];
-
-/** 面板上显示的页签：高级查询暂时隐藏（2026-10-30），表单、提交和导出的逻辑都保留，去掉过滤即恢复 */
-export const SHOWN_QUERY_TABS = QUERY_TABS.filter(item => item.id !== 'advanced');
-
-/** 点"查询"（或画完范围自动查询）的结果，页面据此提示 */
+/** 点"查询"的结果，页面据此提示 */
 export type SubmitResult =
   | { readonly kind: 'submitted' }
   | { readonly kind: 'invalid'; readonly reason: string }
-  /** 画完了范围，还没选图层 */
-  | { readonly kind: 'drawn' }
-  /** 自然语言没有匹配的规则 */
-  | { readonly kind: 'unrecognized' }
-  /** 自然语言的解析被作废（切页签、重置、卸载） */
   | { readonly kind: 'canceled' };
 
+/** 查询对象的字段：加载中、失败或到了 */
+export type FieldsState =
+  | { readonly status: 'loading' }
+  | { readonly status: 'failed' }
+  | { readonly status: 'ready'; readonly fields: readonly AttributeField[] };
+
+/** 摘要里点了一个条件：回到对应对象表单里的这个字段；每次一个新对象 */
+export interface FieldFocus {
+  readonly key: string;
+  readonly field: string;
+}
+
 export interface DataQueryOptions {
-  readonly topic: QueryTopic;
   readonly map: Pick<
     MapContext,
-    'beginCameraOperation' | 'useCamera' | 'view' | 'pointer' | 'activeTool' | 'activateTool' | 'releaseTool'
+    'beginCameraOperation' | 'select' | 'useCamera' | 'view' | 'pointer' | 'activeTool' | 'activateTool' | 'releaseTool'
   >;
-  /** 画完范围后自动查询的结果（同旧页面：已选图层时直接查询） */
-  readonly onDrawSubmit?: (result: SubmitResult) => void;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
 }
 
-/** 一个专题的数据查询：四个页签的表单、查询结果和导出，在页面的 setup 中调用 */
+/** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
+/** 随对象移出而去掉的结果：各对象的名称（资源名 年份） */
+export interface RemovedResults {
+  readonly labels: readonly string[];
+}
+
+// 查询的身份：勾着的对象各自的条件 SQL 和范围的签名
+interface QuerySignature {
+  readonly objects: ReadonlyMap<string, string>;
+  readonly scope: string;
+}
+
+function sameSignature(a: QuerySignature, b: QuerySignature): boolean {
+  if (a.scope !== b.scope || a.objects.size !== b.objects.size) {
+    return false;
+  }
+  return [...a.objects].every(([key, sql]) => b.objects.get(key) === sql);
+}
+
 export interface DataQuery {
-  readonly topic: QueryTopic;
-  readonly tab: Readonly<Ref<QueryTab>>;
-  readonly attribute: AttributeForm;
-  readonly spatial: SpatialForm;
-  readonly advanced: AdvancedForm;
-  /** 建设中的专题没有 */
-  readonly natural: NaturalLanguage | null;
-  readonly result: QueryResult;
+  readonly catalog: ComputedRef<ResourceCatalog | null>;
+  readonly catalogStatus: ComputedRef<'ready' | 'loading' | 'failed'>;
+  readonly retryCatalog: () => void;
+  readonly mode: Readonly<Ref<QueryMode>>;
+  readonly setMode: (mode: QueryMode) => void;
+  readonly layers: QueryLayers;
+  readonly scope: QueryScopeOwner;
+  readonly results: QueryResults;
+  readonly detail: ResultFeatureDetail;
   readonly exporter: QueryExport;
-  /** 查询按钮转圈：自然语言在解析，或者刚提交的查询还没有结果 */
+  readonly natural: NaturalLanguage;
+  readonly resourceOf: (code: string) => Resource | undefined;
+  readonly fieldsOf: (key: string) => FieldsState;
+  readonly retryFields: (key: string) => void;
+  /** 条件查询的结果和现在的对象、范围、条件对不上：要再点查询 */
+  readonly stale: ComputedRef<boolean>;
+  /** 查询按钮转圈：刚提交的查询还没有结果 */
   readonly busy: ComputedRef<boolean>;
-  /** 切页签：属性和自然语言查询共用结果，其余切换清掉结果；离开空间查询时结束绘制、清掉画的范围（同旧页面） */
-  readonly changeTab: (tab: QueryTab) => void;
-  readonly submit: () => Promise<SubmitResult>;
-  /** 重置当前页签的表单并清掉结果；自然语言的重置同时重置属性查询（同旧页面） */
-  readonly reset: () => void;
-  /** 绑定到 query-preview 分组：当前页签选的图层，自然语言查询不预览 */
+  readonly focus: Readonly<ShallowRef<FieldFocus | null>>;
+  readonly focusField: (key: string, field: string) => void;
+  /** 每个查询对象一次请求，带各自的条件 */
+  readonly submit: () => SubmitResult;
+  /** 智能问数：模拟解析后查询 */
+  readonly ask: () => Promise<SubmitResult>;
+  /** 移出了查过的对象、它们的结果随之去掉：页面据此提示；一次移出几个是一个对象 */
+  readonly removedResults: Readonly<ShallowRef<RemovedResults | null>>;
+  /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
+  readonly showResult: (key: string) => void;
+  /** 点击结果表某行的定位：拉取详情与完整几何，飞行至该要素并高亮显示详情卡 */
+  readonly locateRow: (row: ResultRecord) => void;
+  /** 清空查询对象：画的范围、shp 一起清掉，免得没有对象时地图上还留着范围（用户 2026-12-09）；行政区保留 */
+  readonly clearObjects: () => void;
+  /** 关掉结果（结果栏的关闭、底部的清空结果）：结果区和地图上的结果都清掉，也不再标过时，下次点查询再查 */
+  readonly closeResults: () => void;
+  /** 绑定到 query-preview 分组：全部查询对象 */
   readonly derivePreview: () => StyleGroup;
 }
 
-const ATTRIBUTE_FAMILY: ReadonlySet<QueryTab> = new Set(['attribute', 'natural']);
+const shapeOf = (resource: Resource | undefined): LayerShape => (resource?.geometry === 'circle' ? 'point' : 'polygon');
 
-export function useDataQuery({ topic, map, onDrawSubmit, loader }: DataQueryOptions): DataQuery {
-  const tab = ref<QueryTab>('attribute');
-  const attribute = useAttributeForm(topic);
-  const advanced = useAdvancedForm(topic);
-  const natural = topic.natural ? useNaturalLanguage(topic.natural) : null;
-  const result = useQueryResult({ map, topic, ...(loader && { loader }) });
-  const exporter = useQueryExport(result);
+function requestOf(layerCode: string, conditions: string, target: ScopeTarget): QueryRequest {
+  if (target.kind === 'attribute') {
+    return { kind: 'attribute', layerCode, xzqdm: target.xzqdm, conditions };
+  }
+  if (target.kind === 'geometry') {
+    return { kind: 'geometry', layerCode, geometry: target.geometry, bounds: target.bounds, conditions };
+  }
+  return { kind: 'shp', layerCode, fileId: target.file.id, file: target.file.file, conditions };
+}
+
+export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
+  const catalogQuery = useResourceCatalogQuery();
+  const catalog = computed(() => catalogQuery.data.value ?? null);
+  const catalogStatus = computed(() => {
+    if (catalog.value) {
+      return 'ready';
+    }
+    return catalogQuery.isError.value ? 'failed' : 'loading';
+  });
+  const mode = ref<QueryMode>('query');
+  const layers = useQueryLayers();
+  const scope = useQueryScope(map);
+  const results = useQueryResults({
+    map,
+    ...(loader && { loader }),
+    allFieldsOf: key => allFieldsOf(key)
+  });
+  const detail = useResultFeatureDetail(map);
+  const exporter = useQueryExport(results);
+  const natural = useNaturalLanguage();
   const tileBase = queryTileBase(appConfig.apiBaseUrl, window.location.origin);
+  // 合并条件查询对象与当前结果对象（含智能问数），共享 attribute-dict 缓存用于条件表单与动态全量表头
+  const fieldTargets = computed(() => {
+    const mapByKey = new Map<string, { readonly key: string; readonly code: string; readonly year: number }>();
+    for (const entry of layers.entries.value) {
+      mapByKey.set(entry.key, { key: entry.key, code: entry.code, year: entry.year });
+    }
+    for (const run of results.runs.value) {
+      if (!mapByKey.has(run.key)) {
+        mapByKey.set(run.key, { key: run.key, code: run.code, year: run.year });
+      }
+    }
+    return [...mapByKey.values()];
+  });
+  const fieldQueries = useAttributeFieldsQueries(fieldTargets);
 
-  const submitCheck = (check: FormCheck): SubmitResult => {
+  function allFieldsOf(key: string): readonly TableFieldMeta[] {
+    return fieldQueries.value.find(query => query.data?.key === key)?.data?.allFields ?? [];
+  }
+
+  const resourceOf = (code: string) => catalog.value?.resources.get(code);
+  const mapLayerOf = (key: string, code: string): MapLayer => {
+    const resource = resourceOf(code);
+    const minzoom = resource?.minzoom;
+    return { key, shape: shapeOf(resource), ...(minzoom === undefined ? {} : { minzoom }) };
+  };
+  // 预览用对象的颜色画浅的（ADR 0188）
+  const previewLayerOf = (entry: QueryLayerEntry): PreviewLayer => {
+    const layer: PreviewLayer = { key: entry.key, shape: shapeOf(resourceOf(entry.code)), color: entry.color };
+    const minzoom = resourceOf(entry.code)?.minzoom;
+    return minzoom === undefined ? layer : { ...layer, minzoom };
+  };
+  const namesOf = (code: string, year: number) => {
+    const resourceName = resourceOf(code)?.name ?? code;
+    return { resourceName, label: `${resourceName} ${year}`, fileName: `${resourceName}-${year}` };
+  };
+
+  // 按身份取：换了顺序后结果到下一轮才跟上；失败的没有数据可标，按位置取（最多错一轮）
+  const fieldsOf = (key: string): FieldsState => {
+    const ready = fieldQueries.value.find(query => query.data?.key === key)?.data;
+    if (ready) {
+      return { status: 'ready', fields: ready.fields };
+    }
+    const index = fieldTargets.value.findIndex(entry => entry.key === key);
+    return fieldQueries.value[index]?.isError ? { status: 'failed' } : { status: 'loading' };
+  };
+  const readyFields = (key: string) => {
+    const state = fieldsOf(key);
+    return state.status === 'ready' ? state.fields : [];
+  };
+
+  // 勾着的对象：画预览、参与查询
+  const checkedEntries = computed(() => layers.entries.value.filter(entry => entry.checked));
+
+  // 查询的身份：勾着的对象（不计先后）各自的条件 SQL，加上范围；和最后一次条件查询时的不同就是过时
+  const signature = computed(
+    (): QuerySignature => ({
+      objects: new Map(
+        checkedEntries.value.map(entry => [entry.key, conditionsSql(readyFields(entry.key), entry.conditions)])
+      ),
+      scope: scope.signature.value
+    })
+  );
+  const submitted = shallowRef<QuerySignature | null>(null);
+  const stale = computed(() => submitted.value !== null && !sameSignature(submitted.value, signature.value));
+
+  // 移出了查过的对象：它的结果从结果区和地图上去掉，过时也不再算它；一次移出几个合并成一次（用户 2026-12-09）。
+  // 拖动调顺序时同步重排条件查询的结果页签和地图结果层，并在移除当前对象时直接切到新的 current，避免多发一次分页请求
+  const removedResults = shallowRef<RemovedResults | null>(null);
+  watch(
+    () => layers.entries.value.map(entry => entry.key),
+    keys => {
+      const kept = new Set(keys);
+      const dropped = results.runs.value.filter(run => run.source === 'query' && !kept.has(run.key));
+      if (dropped.length > 0) {
+        const droppedKeys = new Set(dropped.map(run => run.key));
+        results.drop(droppedKeys, layers.current.value);
+        const last = submitted.value;
+        if (last) {
+          const objects = new Map([...last.objects].filter(([key]) => !droppedKeys.has(key)));
+          submitted.value = objects.size === 0 ? null : { ...last, objects };
+        }
+        removedResults.value = { labels: dropped.map(run => run.label) };
+      }
+      results.reorder(keys);
+    }
+  );
+
+  const runOf = (entry: QueryLayerEntry, target: ScopeTarget): LayerRun => {
+    const fields = readyFields(entry.key);
+    const { conditions } = entry;
+    return {
+      ...mapLayerOf(entry.key, entry.code),
+      code: entry.code,
+      year: entry.year,
+      source: 'query',
+      color: entry.color,
+      ...namesOf(entry.code, entry.year),
+      request: requestOf(entry.key, conditionsSql(fields, conditions), target),
+      summary: {
+        scope: scope.summary.value,
+        match: conditions.match,
+        clauses: conditionClauses(fields, conditions)
+      }
+    };
+  };
+
+  // 换了当前对象，结果区跟着换（只在它查过时）
+  watch(layers.current, key => {
+    if (key !== null && mode.value === 'query') {
+      results.setActive(key);
+    }
+  });
+
+  // 提交新一轮查询或移出/清空详情所属图层的结果时，关闭旧要素详情与地图高亮
+  watch(results.revision, () => {
+    detail.close();
+  });
+  watch(results.runs, runs => {
+    const selected = detail.selected.value;
+    if (selected && !runs.some(run => run.key === selected.layerCode)) {
+      detail.close();
+    }
+  });
+
+  function submit(): SubmitResult {
+    if (layers.entries.value.length === 0) {
+      return { kind: 'invalid', reason: '请先选择资源' };
+    }
+    const entries = checkedEntries.value;
+    if (entries.length === 0) {
+      return { kind: 'invalid', reason: '请勾选要查询的资源' };
+    }
+    const check = scope.check();
     if (!check.ok) {
       return { kind: 'invalid', reason: check.reason };
     }
-    result.submit(check.request);
+    for (const entry of entries) {
+      const state = fieldsOf(entry.key);
+      if (state.status !== 'ready') {
+        if (hasFilledCondition(entry.conditions)) {
+          return {
+            kind: 'invalid',
+            reason: state.status === 'failed' ? '属性字段加载失败，请重试后再查询' : '属性字段加载中，请稍后再试'
+          };
+        }
+        continue;
+      }
+      const invalid = invalidConditionReason(state.fields, entry.conditions);
+      if (invalid !== null) {
+        return { kind: 'invalid', reason: invalid };
+      }
+    }
+    natural.cancel();
+    // 顺序同列表（地图上的上下），结果区直接看当前对象；若当前对象未勾选，左侧焦点同步切到本次查询的第一个对象
+    results.submit(
+      entries.map(entry => runOf(entry, check.target)),
+      check.target,
+      layers.current.value
+    );
+    const activeRun = results.active.value;
+    if (activeRun && activeRun.key !== layers.current.value) {
+      layers.setCurrent(activeRun.key);
+    }
+    submitted.value = signature.value;
     return { kind: 'submitted' };
+  }
+
+  const aiRunOf = (rule: NaturalRule): LayerRun => {
+    // 目录中已加载该资源且不含规则写死的年份时，对齐到目录中实际存在的最新年份
+    const resource = resourceOf(rule.code);
+    const year =
+      resource && resource.years.length > 0 && !resource.years.includes(rule.year)
+        ? (resource.years.at(-1) ?? rule.year)
+        : rule.year;
+    const key = layerCodeOf(rule.code, year);
+    const condition = rule.condition;
+    const region = findRegion(rule.region);
+    return {
+      ...mapLayerOf(key, rule.code),
+      code: rule.code,
+      year,
+      source: 'ai',
+      color: RESULT_COLORS[0],
+      ...namesOf(rule.code, year),
+      request: {
+        kind: 'attribute',
+        layerCode: key,
+        xzqdm: rule.region,
+        conditions: condition ? `${condition.field} IN (${condition.values.map(quoteValue).join(',')})` : ''
+      },
+      summary: {
+        scope: { option: 'region', text: region ? regionPath(region) : PROVINCE_NAME },
+        match: 'AND',
+        clauses: condition
+          ? [
+              {
+                join: '',
+                tokens: [
+                  { kind: 'field', text: condition.label, field: condition.field },
+                  { kind: 'operator', text: '属于' },
+                  { kind: 'value', text: condition.values.join('、') }
+                ]
+              }
+            ]
+          : []
+      }
+    };
   };
 
-  const spatial = useSpatialForm(map, topic, {
-    // 开始画新的范围时，上一次空间查询的结果作废（同旧页面）
-    onDrawStart: () => result.clear(),
-    onDrawComplete: () => onDrawSubmit?.(spatial.layer.value ? submitCheck(spatial.check()) : { kind: 'drawn' })
-  });
-
-  const submitNatural = async (): Promise<SubmitResult> => {
-    if (natural === null) {
-      return { kind: 'invalid', reason: '该专题暂无可查询的图层' };
+  const focus = shallowRef<FieldFocus | null>(null);
+  const setMode = (next: QueryMode) => {
+    if (next !== mode.value) {
+      mode.value = next;
+      scope.draw.stop();
+      natural.cancel();
     }
-    if (natural.text.value.trim() === '') {
-      return { kind: 'invalid', reason: '请输入查询内容' };
-    }
-    const parsed = await natural.parse();
-    if (parsed.kind === 'canceled') {
-      return parsed;
-    }
-    if (parsed.rule === null) {
-      return { kind: 'unrecognized' };
-    }
-    attribute.apply(parsed.rule);
-    return submitCheck(attribute.check('natural'));
   };
-
-  // 每个页签各自选的图层；自然语言查询不预览（同旧页面）
-  const previewLayers: Readonly<Record<QueryTab, () => QueryLayer | null>> = {
-    attribute: () => attribute.layer.value,
-    spatial: () => spatial.layer.value,
-    advanced: () => advanced.layer.value,
-    natural: () => null
-  };
-  const previewLayer = computed(() => previewLayers[tab.value]());
-
-  // 各页签的提交；高级查询的 SQL 里没写区划时，用属性查询选的，都没有时是全省（同旧页面）
-  const submits: Readonly<Record<QueryTab, () => SubmitResult | Promise<SubmitResult>>> = {
-    attribute: () => submitCheck(attribute.check('attribute')),
-    spatial: () => submitCheck(spatial.check()),
-    advanced: () => submitCheck(advanced.check(attribute.region.value ?? PROVINCE_CODE)),
-    natural: submitNatural
-  };
-
-  const busy = computed(() => {
-    const request = result.request.value;
-    const origin = request?.kind === 'attribute' ? request.origin : 'spatial';
-    const waiting = request !== null && result.initialLoading.value && origin === tab.value;
-    return natural?.parsing.value === true || waiting;
-  });
 
   return {
-    topic,
-    tab: readonly(tab),
-    attribute,
-    spatial,
-    advanced,
-    natural,
-    result,
+    catalog,
+    catalogStatus,
+    retryCatalog: () => void catalogQuery.refetch(),
+    mode: shallowReadonly(mode),
+    setMode,
+    layers,
+    scope,
+    results,
+    detail,
     exporter,
-    busy,
-    changeTab: next => {
-      const previous = tab.value;
-      if (next === previous) {
+    natural,
+    resourceOf,
+    fieldsOf,
+    retryFields: key => {
+      const index = fieldTargets.value.findIndex(entry => entry.key === key);
+      void fieldQueries.value[index]?.refetch();
+    },
+    stale,
+    busy: computed(
+      () =>
+        results.active.value !== null &&
+        (results.initialLoading.value || results.refreshing.value || results.spatialLoading.value)
+    ),
+    focus: shallowReadonly(focus),
+    focusField: (key, field) => {
+      if (!layers.entries.value.some(entry => entry.key === key)) {
         return;
       }
-      if (!(ATTRIBUTE_FAMILY.has(next) && ATTRIBUTE_FAMILY.has(previous))) {
-        result.clear();
-      }
-      if (previous === 'natural') {
-        natural?.cancel();
-      }
-      if (previous === 'spatial') {
-        spatial.draw.stop();
-        spatial.draw.clear();
-      }
-      tab.value = next;
+      layers.setCurrent(key);
+      setMode('query');
+      focus.value = { key, field };
     },
-    submit: async () => submits[tab.value](),
-    reset: () => {
-      switch (tab.value) {
-        case 'attribute':
-          attribute.reset();
-          break;
-        case 'spatial':
-          spatial.reset();
-          break;
-        case 'advanced':
-          advanced.reset();
-          break;
-        case 'natural':
-          natural?.reset();
-          attribute.reset();
-          break;
+    submit,
+    ask: async () => {
+      const parsed = await natural.parse();
+      if (parsed.kind === 'canceled') {
+        return { kind: 'canceled' };
       }
-      result.clear();
+      if (parsed.rule === null) {
+        return { kind: 'invalid', reason: '没有识别出查询条件，请换个说法' };
+      }
+      results.submit([aiRunOf(parsed.rule)], { kind: 'attribute', xzqdm: parsed.rule.region });
+      submitted.value = null;
+      return { kind: 'submitted' };
     },
-    derivePreview: () => previewGroup(previewLayer.value, tileBase)
+    removedResults: shallowReadonly(removedResults),
+    showResult: key => {
+      if (mode.value === 'query' && layers.entries.value.some(entry => entry.key === key)) {
+        layers.setCurrent(key);
+      }
+      results.setActive(key);
+    },
+    locateRow: row => {
+      const activeRun = results.active.value;
+      if (!activeRun || !isFeatureGuid(row.guid)) {
+        return;
+      }
+      detail.locate({
+        layerCode: activeRun.key,
+        resourceCode: activeRun.code,
+        resourceName: activeRun.resourceName,
+        year: activeRun.year,
+        guid: row.guid,
+        record: row
+      });
+    },
+    clearObjects: () => {
+      layers.clear();
+      scope.clearDrawn();
+    },
+    closeResults: () => {
+      detail.close();
+      results.clear();
+      submitted.value = null;
+    },
+    // 切到智能问数时隐藏条件查询的预览层，避免跨模式图层叠放撞色
+    derivePreview: () =>
+      mode.value === 'ai' ? previewGroup([], tileBase) : previewGroup(checkedEntries.value.map(previewLayerOf), tileBase)
   };
 }

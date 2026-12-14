@@ -6,7 +6,7 @@ import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { isNavItemActive, type NavDropdown as NavDropdownItem, type NavLinkTarget, type NavMenu } from '../menus';
 import styles from './HeaderNav.module.scss';
 
-/** 下拉的导航项：两级下拉左列是分组，悬停或聚焦分组时右列显示该组的页面；一层下拉只有一列页面 */
+/** 下拉的导航项：两级下拉左列是分组（只有一页的组直接是链接），悬停或聚焦分组时右列显示该组的页面；一层下拉只有一列页面 */
 export const NavDropdown = defineComponent({
   name: 'NavDropdown',
   props: {
@@ -18,12 +18,9 @@ export const NavDropdown = defineComponent({
     const popoverRef = ref<PopoverInstance>();
     const groups = computed(() => (props.item.kind === 'dropdown' ? props.item.groups : []));
 
-    // 默认显示当前页面所在的分组
+    // 默认显示当前页面所在的分组；当前页面不在有下一级的组里（如直接是链接的数据查询）时不选分组、不显示右列
     const initialGroup = () =>
-      Math.max(
-        groups.value.findIndex(group => group.links.some(link => link.route === route.name)),
-        0
-      );
+      groups.value.findIndex(group => !group.direct && group.links.some(link => link.route === route.name));
     const activeGroup = ref(initialGroup());
     const links = computed(() =>
       props.item.kind === 'menu' ? props.item.links : (groups.value[activeGroup.value]?.links ?? [])
@@ -31,6 +28,8 @@ export const NavDropdown = defineComponent({
     const selectGroup = (index: number) => {
       activeGroup.value = index;
     };
+    // 点了链接就关上面板：点的是当前页面时路由不变，不会经过下面的 watch
+    const close = () => popoverRef.value?.hide();
 
     // 跳转后关闭面板，下次打开时回到当前页面所在的分组
     watch(
@@ -50,7 +49,7 @@ export const NavDropdown = defineComponent({
           target="_blank"
           rel="noopener"
           class={styles.option}
-          onClick={() => popoverRef.value?.hide()}
+          onClick={close}
         >
           {link.label}
         </a>
@@ -59,6 +58,13 @@ export const NavDropdown = defineComponent({
           key={link.route}
           to={{ name: link.route }}
           class={[styles.option, link.route === route.name && styles.optionActive]}
+          onClick={close}
+          onMouseenter={() => {
+            // 左列直接是链接的组：悬停时收起右列
+            if (groups.value.some(group => group.direct && group.links[0]?.route === link.route)) {
+              selectGroup(-1);
+            }
+          }}
         >
           {link.label}
         </RouterLink>
@@ -87,22 +93,28 @@ export const NavDropdown = defineComponent({
             ) : (
               <div class={styles.panel}>
                 <div class={styles.groups}>
-                  {groups.value.map((group, index) => (
-                    <button
-                      key={group.label}
-                      type="button"
-                      class={[styles.option, index === activeGroup.value && styles.optionActive]}
-                      onMouseenter={() => selectGroup(index)}
-                      onFocus={() => selectGroup(index)}
-                    >
-                      {group.label}
-                      <ElIcon>
-                        <ArrowRight />
-                      </ElIcon>
-                    </button>
-                  ))}
+                  {groups.value.map((group, index) => {
+                    const [direct] = group.links;
+                    if (group.direct && direct) {
+                      return renderLink(direct);
+                    }
+                    return (
+                      <button
+                        key={group.label}
+                        type="button"
+                        class={[styles.option, index === activeGroup.value && styles.optionActive]}
+                        onMouseenter={() => selectGroup(index)}
+                        onFocus={() => selectGroup(index)}
+                      >
+                        {group.label}
+                        <ElIcon>
+                          <ArrowRight />
+                        </ElIcon>
+                      </button>
+                    );
+                  })}
                 </div>
-                {renderLinks()}
+                {links.value.length > 0 && renderLinks()}
               </div>
             )
         }}

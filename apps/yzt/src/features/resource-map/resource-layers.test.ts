@@ -2,8 +2,8 @@
 import { featureFilter, type LayerSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
 import { describe, expect, it, vi } from 'vitest';
-import type { ResourceTreeCategory, ResourceTreeLayer } from './api';
-import { buildCatalog } from './catalog';
+import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
+import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { OTHER_ITEM } from './classification';
 import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
