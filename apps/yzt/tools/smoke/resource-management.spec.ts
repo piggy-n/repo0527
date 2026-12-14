@@ -626,8 +626,10 @@ test('目录整行悬浮时出现设置、移出后隐藏且不占宽；键盘�
   // 鼠标关闭弹窗后焦点回到按钮，移开鼠标操作照样隐藏
   await page.mouse.move(700, 130);
   await expect(actions).toBeHidden();
-  // 键盘：从头部按钮 Tab 进树，焦点在第一个节点上时它的设置出现，再 Tab 进入；回车打开，Esc 关闭
+  // 键盘：从头部按钮 Tab 到搜索框、再 Tab 进树，焦点在第一个节点上时它的设置出现，再 Tab 进入；回车打开，Esc 关闭
   await page.getByRole('button', { name: '新增目录', exact: true }).focus();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('textbox', { name: '搜索目录', exact: true })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(treeRow(page, '基础库').locator('[class*="_actions_"]')).toBeVisible();
   await page.keyboard.press('Tab');
