@@ -240,7 +240,8 @@
       "cityCode": "320200",
       "kind": "oblique",
       "underground": false,
-      "tileset": "wuxi/3dtiles/%E7%BB%8F%E5%BC%80%E5%8C%BA/tileset.json"
+      "tileset": "wuxi/3dtiles/%E7%BB%8F%E5%BC%80%E5%8C%BA/tileset.json",
+      "ground": { "lng": 120.3643733, "lat": 31.4976441, "height": 4.88 }
     },
     {
       "id": "wx-xwq02",
@@ -248,7 +249,8 @@
       "cityCode": "320200",
       "kind": "oblique",
       "underground": false,
-      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA02/tileset.json"
+      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA02/tileset.json",
+      "ground": { "lng": 120.3643733, "lat": 31.4976441, "height": 4.88 }
     },
     {
       "id": "wx-xwq03",
@@ -256,7 +258,8 @@
       "cityCode": "320200",
       "kind": "oblique",
       "underground": false,
-      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA03/tileset.json"
+      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA03/tileset.json",
+      "ground": { "lng": 120.3643733, "lat": 31.4976441, "height": 4.88 }
     },
     {
       "id": "xz-cws1",
@@ -293,6 +296,7 @@
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E9%A9%AE%E7%AF%AE%E5%B1%B11%E5%8F%B7/lcc2-sog-result/%E9%A9%AE%E7%AF%AE%E5%B1%B11%E5%8F%B7.lcc2",
       "placement": { "lng": 117.2571863, "lat": 34.3057291, "height": 48.13, "heading": -0.145 },
+      "ground": { "lng": 117.2607265, "lat": 34.3045471, "height": 38.59 },
       "spawn": { "lng": 117.2571918, "lat": 34.3057322, "height": 47.6, "heading": 4 },
       "routes": [
         {
@@ -473,6 +477,7 @@
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E5%BE%90%E5%B7%9E%E5%8D%9A%E7%89%A9%E9%A6%86%E5%9C%9F%E5%B1%B1%E5%A2%93/lcc2-sog-result/%E5%BE%90%E5%B7%9E%E5%8D%9A%E7%89%A9%E9%A6%86%E5%9C%9F%E5%B1%B1%E5%A2%93.lcc2",
       "placement": { "lng": 117.1810873, "lat": 34.2525473, "height": 41.98, "heading": -0.102 },
+      "ground": { "lng": 117.1785516, "lat": 34.251829, "height": 32.3 },
       "spawn": { "lng": 117.1811033, "lat": 34.2525666, "height": 41.31, "heading": 20.6 },
       "routes": [
         {
@@ -701,6 +706,7 @@
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E9%BE%9F%E5%B1%B1%E6%B1%89%E5%A2%93/lcc2-sog-result/20260921%E9%BE%9F%E5%B1%B1%E6%B1%89%E5%A2%93.lcc2",
       "placement": { "lng": 117.1312244, "lat": 34.3084234, "height": 38.24, "heading": -0.074 },
+      "ground": { "lng": 117.130486, "lat": 34.3065667, "height": 38.33 },
       "spawn": { "lng": 117.1312149, "lat": 34.3084755, "height": 37.49, "heading": 95.6 },
       "routes": [
         {
@@ -1091,7 +1097,8 @@
       "kind": "splat",
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E9%A9%AE%E7%AF%AE%E5%B1%B12%E5%8F%B7/lcc2-sog-result/%E9%A9%AE%E7%AF%AE%E5%B1%B12%E5%8F%B7.lcc2",
-      "placement": { "lng": 117.258553, "lat": 34.3064735, "height": 49.03, "heading": -0.146 }
+      "placement": { "lng": 117.258553, "lat": 34.3064735, "height": 49.03, "heading": -0.146 },
+      "ground": { "lng": 117.2607265, "lat": 34.3045471, "height": 38.59 }
     },
     {
       "id": "xz-ddsh",
@@ -1101,6 +1108,7 @@
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E4%B8%9C%E6%B4%9E%E5%B1%B1%E6%A5%9A%E7%8E%8B%E5%A2%93/lcc2-sog-result/%E4%B8%9C%E6%B4%9E%E5%B1%B1%E6%A5%9A%E7%8E%8B%E5%A2%93.lcc2",
       "placement": { "lng": 117.244982, "lat": 34.2930005, "height": 41.18, "heading": -0.138 },
+      "ground": { "lng": 117.2440075, "lat": 34.2903892, "height": 37.19 },
       "spawn": { "lng": 117.2449833, "lat": 34.2930037, "height": 40.75, "heading": 122.6 },
       "routes": [
         {
@@ -1200,7 +1208,8 @@
       "kind": "splat",
       "underground": false,
       "lcc2": "xuzhou/lcc2/%E7%8B%AE%E5%AD%90%E5%B1%B1%E6%A5%9A%E7%8E%8B%E5%A2%93/lcc2-sog-result/%E7%8B%AE%E5%AD%90%E5%B1%B1%E6%A5%9A%E7%8E%8B.lcc2",
-      "placement": { "lng": 117.2193888, "lat": 34.2458529, "height": 38.64, "heading": -0.123 }
+      "placement": { "lng": 117.2193888, "lat": 34.2458529, "height": 38.64, "heading": -0.123 },
+      "ground": { "lng": 117.2093833, "lat": 34.253272, "height": 39.55 }
     },
     {
       "id": "wx-xwq01",
@@ -1208,7 +1217,8 @@
       "cityCode": "320200",
       "kind": "oblique",
       "underground": false,
-      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA01/tileset.json"
+      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA01/tileset.json",
+      "ground": { "lng": 120.3643733, "lat": 31.4976441, "height": 4.88 }
     },
     {
       "id": "wx-xwq06",
@@ -1216,7 +1226,8 @@
       "cityCode": "320200",
       "kind": "oblique",
       "underground": false,
-      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA06/tileset.json"
+      "tileset": "wuxi/3dtiles/%E6%96%B0%E5%90%B4%E5%8C%BA06/tileset.json",
+      "ground": { "lng": 120.3643733, "lat": 31.4976441, "height": 4.88 }
     },
     {
       "id": "wx-white",
@@ -1226,7 +1237,8 @@
       "underground": false,
       "effects": [
         { "id": "default", "label": "默认", "tileset": "wuxi/3dtiles/%E7%99%BD%E8%86%9C/tileset.json" }
-      ]
+      ],
+      "ground": { "lng": 120.3617795, "lat": 31.4938725, "height": 0 }
     },
     {
       "id": "sq-syq01",
@@ -1235,7 +1247,7 @@
       "kind": "oblique",
       "underground": false,
       "tileset": "suqian/3dtiles/%E5%AE%BF%E8%B1%AB%E5%8C%BA01/tileset.json",
-      "ground": { "lng": 118.347779, "lat": 33.9456341, "height": 20.55 }
+      "ground": { "lng": 118.3444836, "lat": 33.9534786, "height": 20.46 }
     },
     {
       "id": "sq-syq02",
@@ -1243,7 +1255,8 @@
       "cityCode": "321300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "suqian/3dtiles/%E5%AE%BF%E8%B1%AB%E5%8C%BA02/tileset.json"
+      "tileset": "suqian/3dtiles/%E5%AE%BF%E8%B1%AB%E5%8C%BA02/tileset.json",
+      "ground": { "lng": 118.3444836, "lat": 33.9534786, "height": 20.46 }
     },
     {
       "id": "sq-white",
@@ -1253,7 +1266,8 @@
       "underground": false,
       "effects": [
         { "id": "default", "label": "默认", "tileset": "suqian/3dtiles/%E7%99%BD%E8%86%9C/tileset.json" }
-      ]
+      ],
+      "ground": { "lng": 118.331578, "lat": 33.8862186, "height": 0 }
     },
     {
       "id": "xz-m1",
@@ -1261,7 +1275,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%80/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%80/tileset.json",
+      "ground": { "lng": 117.130486, "lat": 34.3065667, "height": 38.33 }
     },
     {
       "id": "xz-m2-1",
@@ -1269,7 +1284,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%8C-1/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%8C-1/tileset.json",
+      "ground": { "lng": 117.1290604, "lat": 34.2587568, "height": 42.85 }
     },
     {
       "id": "xz-m2-2",
@@ -1277,7 +1293,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%8C-2/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%8C-2/tileset.json",
+      "ground": { "lng": 117.1290604, "lat": 34.2587568, "height": 42.85 }
     },
     {
       "id": "xz-m3",
@@ -1285,7 +1302,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%89/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%89/tileset.json",
+      "ground": { "lng": 117.1221008, "lat": 34.2292741, "height": 35.99 }
     },
     {
       "id": "xz-m4",
@@ -1293,7 +1311,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%9B%9B/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%9B%9B/tileset.json",
+      "ground": { "lng": 117.1785516, "lat": 34.251829, "height": 32.3 }
     },
     {
       "id": "xz-m5-1",
@@ -1301,7 +1320,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-1/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-1/tileset.json",
+      "ground": { "lng": 117.2093833, "lat": 34.253272, "height": 39.55 }
     },
     {
       "id": "xz-m5-2",
@@ -1309,7 +1329,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-2/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-2/tileset.json",
+      "ground": { "lng": 117.2093833, "lat": 34.253272, "height": 39.55 }
     },
     {
       "id": "xz-m5-3",
@@ -1317,7 +1338,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-3/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%BA%94-3/tileset.json",
+      "ground": { "lng": 117.2093833, "lat": 34.253272, "height": 39.55 }
     },
     {
       "id": "xz-m6-1",
@@ -1325,7 +1347,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%85%AD-1/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%85%AD-1/tileset.json",
+      "ground": { "lng": 117.2440075, "lat": 34.2903892, "height": 37.19 }
     },
     {
       "id": "xz-m6-2",
@@ -1333,7 +1356,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%85%AD-2/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E5%85%AD-2/tileset.json",
+      "ground": { "lng": 117.2440075, "lat": 34.2903892, "height": 37.19 }
     },
     {
       "id": "xz-m7",
@@ -1341,7 +1365,8 @@
       "cityCode": "320300",
       "kind": "oblique",
       "underground": false,
-      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%83/tileset.json"
+      "tileset": "xuzhou/3dtiles/%E6%A8%A1%E5%9E%8B%E4%B8%83/tileset.json",
+      "ground": { "lng": 117.2607265, "lat": 34.3045471, "height": 38.59 }
     }
   ]
 }

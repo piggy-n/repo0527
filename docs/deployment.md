@@ -195,7 +195,8 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://<主机>/basemap/nothing/conf.x
   ```
 
 - 路径要和 `tiles.json` 的 `tiles` 一致（默认 `/terrain/jiangsu-alos/{z}/{x}/{y}.png`）；放在别的路径时改 `tiles.json` 和 `.env` 的 `VITE_SCENE_TERRAIN_URL`
-- 验收：`curl -s -o /dev/null -w "%{http_code} %{content_type}\n" http://<主机>/terrain/jiangsu-alos/tiles.json`，再取一块 12 级的瓦片（如 `/terrain/jiangsu-alos/12/3393/1652.png`），都应是 200，不能是回落的 `index.html`
+- 验收：`curl -s -o /dev/null -w "%{http_code} %{content_type}\n" http://<主机>/terrain/jiangsu-alos/tiles.json`，再取一块 12 级的瓦片（如 `/terrain/jiangsu-alos/12/3393/1652.png`），都应是 200，不能是回落的 `index.html`（看 content_type：瓦片应是 `image/png`，`text/html` 就是回落）
+- Windows 版 nginx 的 `alias` 一律写 `/`：反斜杠加 `t`、`n`、`r` 会被当成转义，`D:\02Data\terrain` 里的 `\t` 变成制表符，路径非法。15.111 的瓦片在 `D:/02Data/terrain/`
 - 换了瓦片（重新生成）时浏览器可能还用着缓存的旧瓦片（30 天），要立刻生效就换一个目录名（如 `jiangsu-alos-2`），同时改 `tiles.json` 和 `VITE_SCENE_TERRAIN_URL`
 
 ### 后端新增资源或重新切片以后
