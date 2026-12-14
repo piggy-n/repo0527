@@ -873,6 +873,11 @@ test('目录设置里的资源：按住手柄拖、上移下移置顶置底即�
   }
 });
 
+async function expandTopic(page: Page) {
+  await treeRow(page, '主题库').click();
+  await treeRow(page, '耕地保护区').click();
+}
+
 test('多级目录：第三级能选中、名称跟着高亮；收起选中所在的目录不弹开；目录树没有复选框', async ({ page, resourceBackend }) => {
   await enter(page);
   const current = page.locator('.el-tree-node.is-current > .el-tree-node__content');
@@ -880,6 +885,9 @@ test('多级目录：第三级能选中、名称跟着高亮；收起选中所�
   // 先选二级再选三级：文字、底色跟着新节点高亮，上一个节点恢复，右侧换成新节点的资源
   await treeRow(page, '海洋资源').click();
   await expect(page.locator('h2').filter({ hasText: '海洋资源' })).toBeVisible();
+  // 默认只展开选中节点所在的路径，别的目录逐级点开
+  await expect(treeRow(page, '耕地保护区')).toBeHidden();
+  await expandTopic(page);
   await treeRow(page, '耕地后备资源').click();
   await expect(current).toHaveText('耕地后备资源');
   await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
@@ -902,6 +910,7 @@ test('调入资源：目录设置里打开（先关设置），父级目录支�
   const filledCounted = countLoaded(page, 'topic-1-1');
   await enter(page);
   await expect(page.locator('h2').filter({ hasText: '土地资源' })).toBeVisible();
+  await expandTopic(page);
   // 有下级的目录节点不列资源，调入资源置灰
   await openSettings(page, '耕地保护区');
   await expect(settingsButton(page, '调入资源')).toBeDisabled();
@@ -1754,6 +1763,7 @@ test('字典项管理与查询配置：新增字典和三级字典项，关联�
 
   await page.getByRole('link', { name: '资源管理', exact: true }).click();
   // 选中第三级目录、筛选、调整分页并翻到第 2 页后再进查询配置，验证从字典项管理返回时上下文完整保留
+  await expandTopic(page);
   await treeRow(page, '耕地后备资源').click();
   await expect(page.locator('h2').filter({ hasText: '耕地后备资源' })).toBeVisible();
   await page.getByPlaceholder('请输入资源名称').fill('记录');

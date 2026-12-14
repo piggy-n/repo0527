@@ -40,6 +40,11 @@
   margin-top: 0;
 }
 
+.search {
+  flex: none;
+  margin-bottom: var(--space-sm);
+}
+
 .tree {
   flex: 1;
   min-height: 0;

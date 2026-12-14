@@ -1,6 +1,6 @@
 import { Search } from '@element-plus/icons-vue';
 import { useMap } from '@mx/map-vue';
-import { ElButton, ElCheckbox, ElInput, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { ElButton, ElInput, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onScopeDispose, type PropType, ref, type VNode, watch } from 'vue';
 import { FeatureFilter } from '@/features/resource-map/components/FeatureFilter';
 import { LabelEditor } from '@/features/resource-map/components/LabelEditor';
@@ -222,10 +222,10 @@ export const CurrentMapLayerPanel = defineComponent({
       }));
     });
     const expanded = ref<ReadonlySet<string>>(new Set());
-    // 第一次显示"三维模型"时展开各市，模型一眼能看到；之后不改用户的展开
+    // 第一次显示"三维模型"时展开已添加的模型所在的市，没有时展开第一个市；之后不改用户的展开
     let citiesOpened = false;
     watch(
-      () => (modelsView.value ? branchKeys(cityNodes.value) : []),
+      () => (modelsView.value ? [...expandedByDefault(cityNodes.value)] : []),
       keys => {
         if (!citiesOpened && keys.length > 0) {
           citiesOpened = true;
@@ -889,7 +889,7 @@ export const CurrentMapLayerPanel = defineComponent({
         setVisible(key, visible);
       }
     };
-    // 看得见的资源里有几个年份的：年份是它们的并集，回显它们都在的那一年，不一致时空着
+    // 看得见的资源里有几个年份的：年份是它们的并集
     const shownYearly = computed(() =>
       shownKeys.value.flatMap(key => {
         const code = resourceCodeOfKey(key);
@@ -904,10 +904,6 @@ export const CurrentMapLayerPanel = defineComponent({
     const shownYears = computed(() =>
       [...new Set(shownYearly.value.flatMap(item => item.years))].toSorted((a, b) => b - a)
     );
-    const shownYear = computed(() => {
-      const years = new Set(shownYearly.value.map(item => item.year));
-      return years.size === 1 ? [...years][0] : undefined;
-    });
     // 有这一年的切过去，其他不变
     const setShownYear = (year: number) => {
       for (const item of shownYearly.value) {
@@ -921,32 +917,36 @@ export const CurrentMapLayerPanel = defineComponent({
       const { all, some } = shownVisibility.value;
       return (
         <div class={styles.batchBar} data-layer-batch>
-          <ElCheckbox
-            class={styles.batchCheck}
-            modelValue={all}
-            indeterminate={some && !all}
-            aria-label={all ? '全部隐藏' : '全部显示'}
-            onUpdate:modelValue={() => setShownVisible(!all)}
-          />
-          <span class={styles.batchTitle}>图层</span>
+          <ElTooltip {...MAP_TOOLTIP_PROPS} content={all ? '全部隐藏' : '全部显示'} placement="top">
+            <button
+              type="button"
+              class={[styles.batchVisible, all && styles.batchAll]}
+              aria-label={all ? '全部隐藏' : '全部显示'}
+              onClick={() => setShownVisible(!all)}
+            >
+              <SvgIcon name={some ? 'layers-shown' : 'layers-hidden'} size={18} />
+            </button>
+          </ElTooltip>
+          <span class={styles.batchFill} />
           {shownYears.value.length > 0 && (
             <ElSelect
-              class={styles.batchYear}
+              class={[styles.batchYear, 'select-no-arrow', 'select-compact']}
               size="small"
-              modelValue={shownYear.value}
+              // 始终空着：选了就切过去，再选同一年也生效（用户 2026-12-13）
+              modelValue={undefined}
               placeholder="年份"
               aria-label="批量设置年份"
               onUpdate:modelValue={(year: number) => setShownYear(year)}
             >
               {shownYears.value.map(year => (
-                <ElOption key={year} label={`${year} 年`} value={year} />
+                <ElOption key={year} label={String(year)} value={year} />
               ))}
             </ElSelect>
           )}
           <ElTooltip {...MAP_TOOLTIP_PROPS} content="清空图层" placement="top">
             <button
               type="button"
-              class={styles.batchIcon}
+              class={styles.batchClear}
               aria-label="清空图层"
               onClick={() => removeKeys(shownKeys.value)}
             >

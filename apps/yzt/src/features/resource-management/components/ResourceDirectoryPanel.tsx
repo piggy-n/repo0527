@@ -10,12 +10,13 @@ import {
   ElMessage,
   ElMessageBox,
   ElTree,
-  type FilterNodeMethodFunction,
   type TreeInstance
 } from 'element-plus';
-import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, reactive, ref, watch } from 'vue';
+import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
+import { matchesNameOrAncestor } from '@/shared/tree/match-name';
+import { useTreeExpansion } from '@/shared/tree/useTreeExpansion';
 import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { ResourceDirectory } from '../api';
 import { DIRECTORY_NAME_MAX_LENGTH, useDirectoryEditor } from '../composables/useDirectoryEditor';
@@ -25,20 +26,6 @@ import { directoryIds, findAddedDirectory, findDirectory, isResourceNode } from 
 import { type DirectorySettingsAction, DirectorySettingsDialog } from './DirectorySettingsDialog';
 import { ResourceTransferDialog } from './ResourceTransferDialog';
 import styles from './ResourceManagement.module.scss';
-
-// 目录搜索：名称包含关键词的节点和它下面的都留下，上级由 Element 留下并展开（用户 2026-12-11）
-const matches: FilterNodeMethodFunction = (value, _data, node) => {
-  if (typeof value !== 'string' || value === '') {
-    return true;
-  }
-  for (let current: typeof node | null = node; current !== null && current.level > 0; current = current.parent) {
-    const { name } = current.data as { name?: unknown };
-    if (typeof name === 'string' && name.includes(value)) {
-      return true;
-    }
-  }
-  return false;
-};
 
 /**
  * 资源目录面板：多级目录树，行尾的"设置"打开目录设置（改名、调入资源、新增下级、删除、资源的排序和改名），
@@ -72,39 +59,17 @@ export const ResourceDirectoryPanel = defineComponent({
     // 写入中（含调入资源）、编辑查询配置或导入期间不能维护；还有进行中的维护（删除前查资源条数、等确认）时也不能再开一次
     const entriesDisabled = () =>
       editor.pending.value || transfer.pending.value || props.maintenanceDisabled || editor.target.value !== null;
-    // 写入会换一份树的数据、重建节点；收起的目录节点记在这里，重建后不再展开，新增的默认展开
-    const collapsed = reactive(new Set<string>());
-    const expandedKeys = computed(() => {
-      const ids: string[] = [];
-      const visit = (nodes: ResourceDirectory[]) => {
-        for (const node of nodes) {
-          if (!isResourceNode(node) && !collapsed.has(node.id)) {
-            ids.push(node.id);
-          }
-          visit(node.children ?? []);
-        }
-      };
-      visit(props.nodes);
-      return ids;
-    });
-    // 搜索词：实时过滤目录树；清空后按记下的收起状态恢复展开
+    // 实时过滤目录树
     const keyword = ref('');
-    const applyFilter = () => {
-      const term = keyword.value.trim();
-      tree.value?.filter(term);
-      if (term === '') {
-        for (const id of expandedKeys.value) {
-          tree.value?.getNode(id)?.expand();
-        }
-        for (const id of collapsed) {
-          tree.value?.getNode(id)?.collapse();
-        }
-      }
-    };
-    const setKeyword = (value: string) => {
-      keyword.value = value;
-      applyFilter();
-    };
+    // 默认只展开选中节点所在的路径；写入会换一份数据、重建节点，展开照旧
+    const expansion = useTreeExpansion<ResourceDirectory>({
+      tree,
+      nodes: () => props.nodes,
+      keyOf: node => node.id,
+      childrenOf: node => (isResourceNode(node) ? undefined : (node.children ?? [])),
+      isChosen: node => node.id === props.selected,
+      keyword: () => keyword.value.trim()
+    });
 
     const dialogTitle = computed(() => (editor.target.value?.id === null ? '新增目录' : '新增下级目录'));
 
@@ -131,14 +96,6 @@ export const ResourceDirectoryPanel = defineComponent({
       () => {
         void nextTick(() => {
           tree.value?.setCurrentKey(props.selected, false);
-          // 换数据时 Element 会展开当前节点的上级，又不发 node-expand：按记下的收起状态收回去；在搜索时重新过滤
-          if (keyword.value.trim() === '') {
-            for (const id of collapsed) {
-              tree.value?.getNode(id)?.collapse();
-            }
-          } else {
-            applyFilter();
-          }
         });
       }
     );
@@ -148,9 +105,9 @@ export const ResourceDirectoryPanel = defineComponent({
     watch(
       () => props.selected,
       selected => {
-        // 选中节点的上级会被展开（不发 node-expand），从收起的记录里去掉
+        // 选中节点的上级会被 Element 展开（不发 node-expand），一起记下
         if (selected !== undefined) {
-          findDirectory(props.nodes, selected)?.ancestors.forEach(node => collapsed.delete(node.id));
+          expansion.reveal(findDirectory(props.nodes, selected)?.ancestors.map(node => node.id) ?? []);
         }
         void nextTick(() => {
           tree.value?.setCurrentKey(props.selected);
@@ -295,7 +252,7 @@ export const ResourceDirectoryPanel = defineComponent({
       const location =
         target?.kind === 'add' && existingIds ? findAddedDirectory(props.nodes, target.id, name, existingIds) : undefined;
       if (location) {
-        location.ancestors.forEach(node => collapsed.delete(node.id));
+        expansion.reveal(location.ancestors.map(node => node.id));
         // 窄屏时抽屉保持打开，用户接着在目录里操作
         await selectNode(location.node, false);
       }
@@ -333,7 +290,7 @@ export const ResourceDirectoryPanel = defineComponent({
     async function transferred(id: string) {
       const location = findDirectory(props.nodes, id);
       if (location) {
-        location.ancestors.forEach(node => collapsed.delete(node.id));
+        expansion.reveal(location.ancestors.map(node => node.id));
         await selectNode(location.node, false);
       }
     }
@@ -381,25 +338,16 @@ export const ResourceDirectoryPanel = defineComponent({
           data={props.nodes}
           props={{ label: 'name', children: 'children' }}
           nodeKey="id"
-          defaultExpandedKeys={expandedKeys.value}
+          defaultExpandedKeys={expansion.keys.value}
           // 展开列表变化时只展开列出的节点，不顺带展开上级：否则收起一个节点时，它下面展开着的目录节点会把它又撑开
           autoExpandParent={false}
           highlightCurrent
           currentNodeKey={props.selected}
-          filterNodeMethod={matches}
+          filterNodeMethod={matchesNameOrAncestor}
           emptyText={keyword.value.trim() ? '没有匹配的目录' : '暂无数据'}
           onNode-click={(node: ResourceDirectory) => void selectNode(node)}
-          // 搜索时的展开、收起不记下，清空搜索后回到原来的样子
-          onNode-collapse={(node: ResourceDirectory) => {
-            if (keyword.value.trim() === '') {
-              collapsed.add(node.id);
-            }
-          }}
-          onNode-expand={(node: ResourceDirectory) => {
-            if (keyword.value.trim() === '') {
-              collapsed.delete(node.id);
-            }
-          }}
+          onNode-collapse={expansion.onCollapse}
+          onNode-expand={expansion.onExpand}
         >
           {{ default: renderNode }}
         </ElTree>
@@ -479,7 +427,7 @@ export const ResourceDirectoryPanel = defineComponent({
     }
 
     return () => (
-      <MxPanel headerTone="muted" title="资源目录">
+      <MxPanel class={styles.directoryPanel} headerTone="muted" title="资源目录">
         {{
           actions: () => (
             <ElButton
@@ -496,7 +444,7 @@ export const ResourceDirectoryPanel = defineComponent({
               key="search"
               class={styles.directorySearch}
               modelValue={keyword.value}
-              onUpdate:modelValue={setKeyword}
+              onUpdate:modelValue={(value: string) => (keyword.value = value)}
               placeholder="搜索目录"
               aria-label="搜索目录"
               prefixIcon={Search}

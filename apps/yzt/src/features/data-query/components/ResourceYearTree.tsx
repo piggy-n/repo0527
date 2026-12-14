@@ -1,7 +1,8 @@
 import { ElCheckbox, ElTree, type TreeNodeData } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { computed, defineComponent, type PropType, ref } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import type { CatalogCategory, Resource, ResourceCatalog, ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import { useTreeExpansion } from '@/shared/tree/useTreeExpansion';
 import type { QueryLayers } from '../composables/useQueryLayers';
 import { notifyLayerToggle } from './query-messages';
 import styles from './ResourceYearTree.module.scss';
@@ -39,11 +40,6 @@ function categoryNode(category: CatalogCategory, catalog: ResourceCatalog): Tree
 
 const descending = (years: readonly number[]) => years.toSorted((a, b) => b - a);
 
-// 进来时图层是空的，同现状底图展开全部分类（ADR 0094）
-function categoryKeys(list: readonly TreeNode[]): string[] {
-  return list.flatMap(node => (node.children ? [node.key, ...categoryKeys(node.children)] : []));
-}
-
 // 名称包含搜索的文字；分类下面有匹配的资源时 ElTree 自己留着分类并展开
 function matches(value: string, data: TreeNodeData): boolean {
   return value === '' || (typeof data.label === 'string' && data.label.includes(value));
@@ -52,7 +48,7 @@ function matches(value: string, data: TreeNodeData): boolean {
 /**
  * 数据查询的资源目录（ADR 0176 第 3 节）：资源一行是几何图标、名称和行尾的三态复选框（同现状底图的资源树，用户 2026-11-30），
  * 下一行是它全部年份的标签（新的在前）。点标签加入或移出这一年；点资源这一行（复选框只是图形）没全选时全选、全选时全不选。
- * 加入了没有只看复选框和标签，没有底色。分类默认全部展开，搜索时只留匹配的
+ * 加入了没有只看复选框和标签，没有底色。默认只展开已加入的资源所在的分类，搜索时只留匹配的
  */
 export const ResourceYearTree = defineComponent({
   name: 'ResourceYearTree',
@@ -70,20 +66,14 @@ export const ResourceYearTree = defineComponent({
         return node ? [node] : [];
       })
     );
-    const expanded = computed(() => categoryKeys(nodes.value));
-
-    let filtered = false;
-    watch(
-      () => [tree.value, props.search.trim(), nodes.value] as const,
-      ([instance, value]) => {
-        if (!instance || (value === '' && !filtered)) {
-          return;
-        }
-        filtered = value !== '';
-        instance.filter(value);
-      },
-      { flush: 'post' }
-    );
+    const expansion = useTreeExpansion<TreeNode>({
+      tree,
+      nodes: () => nodes.value,
+      keyOf: node => node.key,
+      childrenOf: node => node.children,
+      isChosen: node => node.resource !== undefined && props.layers.selectionOf(node.resource) !== 'none',
+      keyword: () => props.search.trim()
+    });
 
     // 点资源这一行：全选或全不选（行尾的复选框不接指针，点在框上也是点在行上）；分类由 ElTree 展开、收起
     const onNodeClick = (data: TreeNodeData) => {
@@ -148,10 +138,13 @@ export const ResourceYearTree = defineComponent({
         data={nodes.value}
         nodeKey="key"
         props={TREE_PROPS}
-        defaultExpandedKeys={expanded.value}
+        defaultExpandedKeys={expansion.keys.value}
+        autoExpandParent={false}
         filterNodeMethod={matches}
         emptyText="没有匹配的资源"
         onNode-click={onNodeClick}
+        onNode-expand={expansion.onExpand}
+        onNode-collapse={expansion.onCollapse}
       >
         {{
           default: ({ data }: { data: TreeNode }) =>

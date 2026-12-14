@@ -103,7 +103,7 @@ describe('resourceCatalogNodes', () => {
     expect(resourceCatalogNodes(INITIAL, '没有这个')).toStrictEqual([]);
   });
 
-  it('默认展开含有已加入资源的分类；一个也没有加入时展开全部（ADR 0094）', () => {
+  it('默认展开含有已加入资源的分类；一个也没有加入时展开第一条路径', () => {
     const nodes = resourceCatalogNodes(INITIAL);
     const labels = (keys: ReadonlySet<string>) =>
       [...keys].map(key => {
@@ -120,10 +120,7 @@ describe('resourceCatalogNodes', () => {
     };
     expect(labels(expandedByDefault(resourceCatalogNodes(none)))).toStrictEqual([
       '基础库',
-      '土地资源',
-      '水资源',
-      '公共库',
-      '三区三线'
+      '土地资源'
     ]);
   });
 });

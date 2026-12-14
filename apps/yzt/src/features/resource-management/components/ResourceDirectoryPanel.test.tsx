@@ -162,7 +162,14 @@ const content = (name: string) =>
     `节点${name}`
   );
 
+async function toggle(name: string) {
+  content(name).click();
+  await flushPromises();
+}
+
 const node = (name: string) => required(content(name).parentElement, `节点${name}的外层`);
+
+const expanded = () => ['基础库', '土地资源'].map(name => node(name).classList.contains('is-expanded'));
 
 const button = (label: string) =>
   required(document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), `按钮${label}`);
@@ -202,10 +209,28 @@ async function closeSettings() {
 const rowIcon = (name: string) => content(name).querySelector('[class*="_row_"] > svg');
 
 describe('资源目录面板', () => {
+  it('默认只展开选中节点所在的路径；换选中时展开它的上级，用户收起的在换数据后照旧', async () => {
+    backend();
+    const { selected, nodes } = mountPanel();
+    await flushPromises();
+    expect(expanded()).toEqual([true, false]);
+
+    selected.value = 'change';
+    await flushPromises();
+    expect(expanded()).toEqual([true, true]);
+
+    await toggle('土地资源');
+    nodes.value = tree();
+    await flushPromises();
+    expect(expanded()).toEqual([true, false]);
+    expect(current()).toBe('变更调查');
+  });
+
   it('第三级的资源节点能选中，高亮跟着外面的选中走；点目录节点不选中，高亮留在原处', async () => {
     backend();
     const { selections } = mountPanel();
     await flushPromises();
+    await toggle('土地资源');
     expect(current()).toBe('海洋资源');
 
     content('城市细化监测').click();
@@ -234,8 +259,6 @@ describe('资源目录面板', () => {
     await flushPromises();
     const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索目录"]'), '搜索框');
     const shown = (name: string) => node(name).style.display !== 'none';
-    content('土地资源').click();
-    await flushPromises();
     expect(node('土地资源').classList.contains('is-expanded')).toBe(false);
 
     input.value = '城市';
@@ -268,6 +291,7 @@ describe('资源目录面板', () => {
     backend();
     mountPanel();
     await flushPromises();
+    await toggle('土地资源');
     const names = ['基础库', '土地资源', '变更调查', '城市细化监测', '海洋资源', '三区三线'];
     expect(names.map(rowIcon)).toEqual(names.map(() => null));
     for (const name of ['基础库', '变更调查', '三区三线']) {
@@ -281,6 +305,7 @@ describe('资源目录面板', () => {
     api.totals.set('three', 5);
     mountPanel();
     await flushPromises();
+    await toggle('土地资源');
 
     await openSettings('基础库');
     expect(settingsActions()).toEqual({ 调入资源: false, 新增下级: true, 删除: false });
@@ -353,6 +378,7 @@ describe('资源目录面板', () => {
     const api = backend();
     mountPanel();
     await flushPromises();
+    await toggle('土地资源');
     await openSettings('变更调查');
     await vi.waitFor(() => expect(api.requested).toContain('change'));
     const counted = api.requested.length;
@@ -463,6 +489,7 @@ describe('资源目录面板', () => {
     const api = backend();
     mountPanel({ sample: true });
     await flushPromises();
+    await toggle('土地资源');
     await openSettings('变更调查');
     await flushPromises();
     expect(settingsActions()).toEqual({ 调入资源: true, 新增下级: true, 删除: true });

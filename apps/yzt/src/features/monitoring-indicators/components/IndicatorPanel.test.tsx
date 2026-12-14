@@ -36,7 +36,8 @@ const TREE: IndicatorTreeNode[] = [
       leaf('A-33', '社区中学步行15分钟覆盖率（%）'),
       leaf('A-34', '高等学校数量（所）', { disabled: true })
     ]
-  }
+  },
+  { kind: 'group', code: 'B', name: '医疗便利性', children: [leaf('B-01', '医院覆盖率（%）')] }
 ];
 
 const GUARD: SessionGuard = { capture: () => 'session', isCurrent: () => true, assertCurrent: () => undefined };
@@ -130,12 +131,32 @@ describe('IndicatorPanel', () => {
     );
     await all.get('input').setValue(true);
 
-    expect([...calculationTree.checked.value]).toEqual(['A-32', 'A-33']);
+    expect([...calculationTree.checked.value]).toEqual(['A-32', 'A-33', 'B-01']);
     const disabled = required(
       wrapper.findAll('.el-checkbox').find(item => item.text() === '高等学校数量（所）'),
       '禁用的指标'
     );
     expect(disabled.classes()).toContain('is-disabled');
+  });
+
+  it('分类默认只展开第一个；展开收起在刷新后保留，搜索时全部展开', async () => {
+    const { wrapper, calculationTree } = mountPanel();
+    await flushPromises();
+    const groups = () =>
+      wrapper
+        .findAll('button[aria-expanded]')
+        .filter(item => item.isVisible() && /便利性/.test(item.text()))
+        .map(item => [item.text(), item.attributes('aria-expanded')]);
+    expect(groups()).toEqual([['教育便利性', 'true'], ['医疗便利性', 'false']]);
+
+    const shownGroups = wrapper.findAll('button[aria-expanded]').filter(item => item.isVisible() && /便利性/.test(item.text()));
+    await Promise.all(shownGroups.map(item => item.trigger('click')));
+    calculationTree.refresh();
+    await flushPromises();
+    expect(groups()).toEqual([['教育便利性', 'false'], ['医疗便利性', 'true']]);
+
+    await wrapper.get('input[placeholder="搜索指标"]').setValue('覆盖率');
+    expect(groups()).toEqual([['教育便利性', 'true'], ['医疗便利性', 'true']]);
   });
 
   it('按名称搜索指标，没有命中时提示', async () => {

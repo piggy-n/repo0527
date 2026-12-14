@@ -13,6 +13,7 @@ import {
 } from 'element-plus';
 import { defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { useTreeExpansion } from '@/shared/tree/useTreeExpansion';
 import type { useResourceTransfer } from '../composables/useResourceTransfer';
 import { descendantCodes, type PickerNode } from '../transfer-tree';
 import styles from './ResourceTransferDialog.module.scss';
@@ -37,6 +38,13 @@ export const ResourceTransferDialog = defineComponent({
   setup(props, { emit }) {
     const tree = ref<TreeInstance>();
     const keyword = ref('');
+    const expansion = useTreeExpansion<PickerNode>({
+      tree,
+      nodes: () => props.owner.tree.value ?? [],
+      keyOf: node => node.key,
+      childrenOf: node => node.children,
+      keyword: () => keyword.value.trim()
+    });
     const showLoading = useDelayedFlag(() => props.owner.query.isLoading.value);
     const showSaving = useDelayedFlag(() => props.owner.pending.value);
 
@@ -45,31 +53,22 @@ export const ResourceTransferDialog = defineComponent({
       tree.value?.setCheckedKeys(props.owner.selected.value, true);
     }
 
-    // 读到（或重新读到）一份树：恢复勾选和筛选
+    // 读到（或重新读到）一份树：恢复勾选；筛选和展开由 expansion 恢复
     watch(
       () => props.owner.tree.value,
-      () => {
-        void nextTick(() => {
-          syncChecked();
-          tree.value?.filter(keyword.value.trim());
-        });
-      }
+      () => void nextTick(syncChecked)
     );
 
-    // 每次打开从空的筛选开始
+    // 每次打开从空的筛选、默认的展开开始
     watch(
       () => props.owner.target.value,
       target => {
         if (target) {
           keyword.value = '';
+          expansion.reset();
         }
       }
     );
-
-    function setKeyword(value: string) {
-      keyword.value = value;
-      tree.value?.filter(value.trim());
-    }
 
     // 点击资源或父级目录复选框时，目录在有筛选词时仅收集可见匹配的子资源 code；按该集合是否全选决定勾上或取消
     function toggle(data: PickerNode) {
@@ -116,10 +115,13 @@ export const ResourceTransferDialog = defineComponent({
           nodeKey="key"
           props={{ label: 'name', children: 'children' }}
           showCheckbox
-          defaultExpandAll
+          defaultExpandedKeys={expansion.keys.value}
+          autoExpandParent={false}
           filterNodeMethod={matches}
           emptyText={keyword.value.trim() ? '没有匹配的资源' : '暂无可调入的资源'}
           onCheck={(data: PickerNode) => toggle(data)}
+          onNode-expand={expansion.onExpand}
+          onNode-collapse={expansion.onCollapse}
         >
           {{
             // 名称放不下时省略，悬停看全称
@@ -149,7 +151,7 @@ export const ResourceTransferDialog = defineComponent({
             <div class={styles.picker}>
               <ElInput
                 modelValue={keyword.value}
-                onUpdate:modelValue={setKeyword}
+                onUpdate:modelValue={(value: string) => (keyword.value = value)}
                 placeholder="资源名称"
                 aria-label="筛选资源"
                 prefixIcon={Search}

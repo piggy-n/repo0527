@@ -1,8 +1,10 @@
+import { Search } from '@element-plus/icons-vue';
 import { MxSection, MxTitle } from '@mx/ui';
 import {
   ElAlert,
   ElButton,
   ElDialog,
+  ElInput,
   ElMessage,
   ElRadio,
   ElTable,
@@ -17,6 +19,8 @@ import { useDictionaryItemsQuery, useDictionaryTreeQuery } from '@/shared/dictio
 import { findDictionary } from '@/shared/dictionary/tree';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
+import { matchesNameOrAncestor } from '@/shared/tree/match-name';
+import { useTreeExpansion } from '@/shared/tree/useTreeExpansion';
 import type { useQueryConfig } from '../composables/useQueryConfig';
 import styles from './DictionaryPickDialog.module.scss';
 
@@ -63,6 +67,16 @@ export const DictionaryPickDialog = defineComponent({
         }))
       }))
     );
+    const keyword = ref('');
+    // 默认展开当前关联的字典所在的分类，没有关联时展开第一个
+    const expansion = useTreeExpansion<PickNode>({
+      tree,
+      nodes: () => nodes.value,
+      keyOf: node => node.id,
+      childrenOf: node => node.children,
+      isChosen: node => node.id === chosen.value,
+      keyword: () => keyword.value.trim()
+    });
     const preview = computed(() => (chosen.value ? findDictionary(categories.value, chosen.value)?.dictionary : undefined));
     const previewItems = computed(() =>
       itemsQuery.data.value?.categoryId === chosen.value ? itemsQuery.data.value.items : []
@@ -71,12 +85,14 @@ export const DictionaryPickDialog = defineComponent({
     const previewRows = computed(() => dictionaryItemTree(previewItems.value));
     const title = computed(() => `${row.value?.name || row.value?.code || ''}关联字典`);
 
-    // 打开时预选当前关联的字典
+    // 打开时预选当前关联的字典，从空的搜索、默认的展开开始
     watch(
       () => props.owner.linking.value,
       linking => {
         if (linking !== null) {
           chosen.value = row.value?.dictionaryId ?? null;
+          keyword.value = '';
+          expansion.reset();
         }
       }
     );
@@ -148,6 +164,16 @@ export const DictionaryPickDialog = defineComponent({
                 </ElButton>
               </ElAlert>
             )}
+            <ElInput
+              key="search"
+              class={styles.search}
+              modelValue={keyword.value}
+              onUpdate:modelValue={(value: string) => (keyword.value = value)}
+              placeholder="搜索分类、字典"
+              aria-label="搜索分类、字典"
+              prefixIcon={Search}
+              clearable
+            />
             <ElTree
               key="tree"
               ref={tree}
@@ -155,8 +181,13 @@ export const DictionaryPickDialog = defineComponent({
               data={nodes.value}
               props={{ label: 'name', children: 'children' }}
               nodeKey="id"
-              defaultExpandAll
+              defaultExpandedKeys={expansion.keys.value}
+              autoExpandParent={false}
+              filterNodeMethod={matchesNameOrAncestor}
+              emptyText="没有匹配的字典"
               onNode-click={choose}
+              onNode-expand={expansion.onExpand}
+              onNode-collapse={expansion.onCollapse}
             >
               {{ default: renderNode }}
             </ElTree>

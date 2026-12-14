@@ -51,7 +51,7 @@ apps/yzt/src/
 ├─ app/        应用装配：入口、路由、Pinia、全局插件、布局、字体声明
 ├─ pages/      路由页面，只负责组合 features
 ├─ features/   按业务域划分：api.ts、queries.ts、store.ts、components/、composables/
-└─ shared/     应用内通用：HTTP 客户端、鉴权、存储、通用 composables、查询表单、表格加载状态与类型、加载耗时的标记（perf）、项目级的公共地图能力（map）、城市体检指标的目录与取值（city-indicators）、驾驶舱公共能力（dashboard）、资源目录（resource-catalog，现状底图和数据查询共用）、对话头像（chat-avatar）、只供测试的辅助（testing）
+└─ shared/     应用内通用：HTTP 客户端、鉴权、存储、通用 composables、查询表单、表格加载状态与类型、加载耗时的标记（perf）、项目级的公共地图能力（map）、城市体检指标的目录与取值（city-indicators）、驾驶舱公共能力（dashboard）、资源目录（resource-catalog，现状底图和数据查询共用）、对话头像（chat-avatar）、树的默认展开（tree）、只供测试的辅助（testing）
 
 packages/      workspace 内部包，导出 TS 源码，不构建；统一用 @mx/<name> 导入（ADR 0143）
 ├─ utils/       @mx/utils       纯 TS 工具，不依赖框架（目前是 Worker 通信层）

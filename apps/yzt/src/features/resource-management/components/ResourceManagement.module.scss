@@ -3,9 +3,14 @@
   flex: none;
 }
 
-// 资源目录的搜索框：标题栏下面、目录树上面，不随树滚动
+// 资源目录的搜索框：标题栏下面、目录树上面，不随树滚动；上 12、下 8（用户 2026-12-13）
 .directorySearch {
-  margin-bottom: var(--space-sm);
+  margin-top: var(--space-md);
+}
+
+// 写两遍是为了盖过 MxPanel 浅灰标题下内容区的上内边距
+.directoryPanel.directoryPanel > :last-child:not(header) {
+  padding-top: var(--space-sm);
 }
 
 // 新增目录弹窗的上级路径，只读

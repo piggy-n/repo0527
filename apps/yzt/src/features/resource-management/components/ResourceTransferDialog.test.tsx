@@ -154,6 +154,10 @@ describe('调入资源弹窗', () => {
     const api = backend();
     vi.spyOn(ElMessage, 'success').mockReturnValue({ close: () => undefined });
     await openDialog();
+    // 默认只展开第一条路径
+    expect(['基础库', '水资源', '湿地资源'].map(name => treeItem(name).classList.contains('is-expanded'))).toEqual([true, true, false]);
+    row('湿地资源').click();
+    await flushPromises();
 
     // 勾选单个资源：父级与顶层进入半选态
     row('河流').click();

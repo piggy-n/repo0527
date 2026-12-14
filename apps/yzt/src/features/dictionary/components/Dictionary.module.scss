@@ -71,11 +71,57 @@
   gap: var(--space-md);
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
 }
 
+// 标题、搜索和层级筛选、操作按钮在一行
 .itemsHead {
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
   min-height: 32px;
+}
+
+.itemsTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.itemsFilter {
+  display: flex;
+  flex: none;
+  gap: var(--space-sm);
+  width: 320px;
+
+  :global(.el-input) {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.levelSelect {
+  flex: none;
+  width: 112px;
+}
+
+.itemsActions {
+  display: flex;
+  flex: none;
+  gap: var(--space-sm);
+
+  :global(.el-button + .el-button) {
+    margin-left: 0;
+  }
+}
+
+// 一行放不下时搜索和筛选另起一行
+@container (max-width: 680px) {
+  .itemsFilter {
+    order: 1;
+    width: 100%;
+  }
 }
 
 // 单栏时只有加号的新增字典项：32 × 32
@@ -99,6 +145,13 @@
 // 三级（末级）的名称用辅助文字色，和二级分开；设计图是灰色斜体，中文字体没有斜体，只取颜色
 .lastLevelName {
   color: var(--color-text-secondary);
+}
+
+// 筛选时不符合条件、只为了看出层级留着的上级
+.contextRow,
+.contextRow .rootName,
+.contextRow .lastLevelName {
+  color: var(--color-text-placeholder);
 }
 
 // 添加子项时表单里的上级路径（只读）

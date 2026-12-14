@@ -22,6 +22,7 @@ import { findDictionary } from '@/shared/dictionary/tree';
 import { EXCEL_ACCEPT } from '@/shared/file-transfer/excel';
 import { ApiError } from '@/shared/http/errors';
 import { revealInScroll } from '@/shared/map/layer-panel/scroll';
+import { defaultExpandedKeys } from '@/shared/tree/default-expanded';
 import { TreeAction, TreeRow } from '@/shared/tree-row/TreeRow';
 import type { useDictionaryEditor } from '../composables/useDictionaryEditor';
 import { useDictionaryImport } from '../composables/useDictionaryImport';
@@ -148,11 +149,35 @@ export const DictionaryNav = defineComponent({
     });
     const searching = computed(() => searchKeyword.value !== '');
     const searchQuery = useDictionaryTreeQuery(searchKeyword, searching);
-    // 收起的分类：不搜索时一份；搜索时另记一份，换关键字或清空时丢掉，清空后恢复搜索前的展开
-    const collapsed = reactive(new Set<string>());
+    // 不搜索时记展开的分类，默认只有选中的字典所在的（没有选中时是第一个有字典的）；
+    // 搜索时全部展开、另记收起的，换关键字或清空时丢掉，清空后恢复搜索前的展开
+    const opened = reactive(new Set<string>());
+    let initialized = false;
+    watch(
+      [() => props.categories, () => props.selected],
+      ([categories, selected], [, previous]) => {
+        if (!initialized && categories.length > 0) {
+          initialized = true;
+          defaultExpandedKeys<DictionaryCategory | DictionaryCategory['dictionaries'][number]>(
+            categories,
+            { keyOf: node => node.id, childrenOf: node => ('dictionaries' in node ? node.dictionaries : undefined) },
+            node => node.id === selected
+          ).forEach(id => opened.add(id));
+        } else if (selected && selected !== previous) {
+          // 换了选中（删除后改选、地址里带来的）：露出它所在的分类
+          const location = findDictionary(categories, selected);
+          if (location) {
+            opened.add(location.category.id);
+          }
+        }
+      },
+      { immediate: true }
+    );
     const searchCollapsed = reactive(new Set<string>());
     watch(searchKeyword, () => searchCollapsed.clear());
 
+    // 搜索结果到了才算；请求中显示的还是全量树，展开照旧
+    const showingResult = computed(() => searching.value && searchQuery.data.value !== undefined);
     const activeCategories = computed(() => {
       if (!searching.value) {
         return props.categories;
@@ -177,9 +202,18 @@ export const DictionaryNav = defineComponent({
     );
     const expandedKeys = computed(() =>
       nodes.value
-        .filter(node => (searching.value ? !searchCollapsed.has(node.id) : !collapsed.has(node.id)))
+        .filter(node => (showingResult.value ? !searchCollapsed.has(node.id) : opened.has(node.id)))
         .map(node => node.id)
     );
+    function setOpen(id: string, open: boolean) {
+      // 搜索时记的是收起的，平时记的是展开的
+      const [set, add] = showingResult.value ? [searchCollapsed, !open] : [opened, open];
+      if (add) {
+        set.add(id);
+      } else {
+        set.delete(id);
+      }
+    }
     const visible = (id: string) => nodes.value.some(node => node.children?.some(child => child.id === id));
 
     // 每次增删改、搜索都会换一份数据重建节点：重建后按记下的状态展开、收起，高亮只跟外面的选中走
@@ -206,7 +240,7 @@ export const DictionaryNav = defineComponent({
     async function show(id: string) {
       const location = findDictionary(props.categories, id);
       if (location) {
-        collapsed.delete(location.category.id);
+        opened.add(location.category.id);
         searchCollapsed.delete(location.category.id);
       }
       await nextTick();
@@ -298,7 +332,7 @@ export const DictionaryNav = defineComponent({
         if (unmounted || !sessionGuard.isCurrent(token)) {
           return;
         }
-        collapsed.delete(id);
+        opened.delete(id);
         ElMessage.success('分类已删除');
         if (next) {
           void focusRow(next.id);
@@ -389,7 +423,7 @@ export const DictionaryNav = defineComponent({
       const result = await importer.start(categoryId, file);
       if (result?.kind === 'done') {
         // 展开这个分类，导入的字典露出来
-        collapsed.delete(categoryId);
+        opened.add(categoryId);
         searchCollapsed.delete(categoryId);
         ElMessage.success('导入成功');
       } else if (result?.kind === 'error') {
@@ -532,8 +566,8 @@ export const DictionaryNav = defineComponent({
               autoExpandParent={false}
               highlightCurrent
               onNode-click={selectNode}
-              onNode-collapse={(node: NavNode) => (searching.value ? searchCollapsed : collapsed).add(node.id)}
-              onNode-expand={(node: NavNode) => (searching.value ? searchCollapsed : collapsed).delete(node.id)}
+              onNode-collapse={(node: NavNode) => setOpen(node.id, false)}
+              onNode-expand={(node: NavNode) => setOpen(node.id, true)}
             >
               {{ default: renderNode }}
             </ElTree>,

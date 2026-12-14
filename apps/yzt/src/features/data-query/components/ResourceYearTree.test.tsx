@@ -11,8 +11,9 @@ import { ResourceYearTree } from './ResourceYearTree';
 // 测试数据：水域线层有 2023～2025 三年，其余资源各一年；海洋资源、公共库下面没有资源
 const catalog = buildCatalog(resourceTreeData() as unknown as ResourceTreeCategory[], {});
 
-function mountTree(search = '') {
+function mountTree(search = '', added: readonly string[] = []) {
   const layers = useQueryLayers();
+  added.forEach(code => layers.toggleAll(required(catalog.resources.get(code), code)));
   const wrapper = mount(ResourceYearTree, { props: { catalog, layers, search } });
   return { layers, wrapper };
 }
@@ -23,7 +24,21 @@ const yearButtons = (wrapper: ReturnType<typeof mountTree>['wrapper'], code: str
   resourceRow(wrapper, code).findAll('button');
 
 describe('ResourceYearTree', () => {
-  it('分类全部展开；没有资源的分类不显示', () => {
+  it('默认展开第一条路径；已加入资源时展开它们所在的分类，之后的加入不改展开', async () => {
+    const expanded = (wrapper: ReturnType<typeof mountTree>['wrapper']) =>
+      wrapper
+        .findAll('.el-tree-node.is-expanded > .el-tree-node__content')
+        .map(node => node.text());
+    expect(expanded(mountTree().wrapper)).toStrictEqual(['基础库', '土地资源']);
+
+    const { layers, wrapper } = mountTree('', ['szy_kt']);
+    expect(expanded(wrapper)).toStrictEqual(['基础库', '水资源']);
+    layers.toggleYear('bgdc_dltb', 2022);
+    await nextTick();
+    expect(expanded(wrapper)).toStrictEqual(['基础库', '水资源']);
+  });
+
+  it('没有资源的分类不显示', () => {
     const { wrapper } = mountTree();
     const text = wrapper.text();
 
@@ -80,6 +95,7 @@ describe('ResourceYearTree', () => {
 
   it('点资源名、行尾的空白都是全选；点标签不会再触发一次', async () => {
     const { layers, wrapper } = mountTree();
+    await wrapper.get('span[title="水资源"]').trigger('click');
     await resourceRow(wrapper, 'szy_kt').get('span[title="坑塘"]').trigger('click');
     expect(layers.selectionOf(required(catalog.resources.get('szy_kt'), '坑塘'))).toBe('all');
 
