@@ -1,7 +1,7 @@
 import type { CameraState, SceneStatus } from '@mx/map-core';
 import { type MapContext, provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
-import { ElOption, ElSelect } from 'element-plus';
+import { ElCheckbox, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, effectScope, nextTick, shallowRef, watchEffect } from 'vue';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
@@ -857,6 +857,43 @@ describe('CurrentMapLayerPanel', () => {
     expect(owner.state.value.displays.get('bgdc_dltb')?.year).toBe(2024);
   });
 
+  it('图层列表顶部的批量操作（用户 2026-12-11，取代"筛选年份"）：全部显示或隐藏、有这一年的切过去、清空', async () => {
+    const { wrapper, owner } = await mountPanel();
+    expect(wrapper.find('[aria-label="筛选年份"]').exists()).toBe(false);
+    owner.add(['bgdc_cjdcq', 'csxhjctb_hydl']);
+    await nextTick();
+    const bar = wrapper.get('[data-layer-batch]');
+    const check = bar.getComponent(ElCheckbox);
+    expect(check.props('modelValue')).toBe(true);
+
+    owner.setVisible('bgdc_cjdcq', false);
+    await nextTick();
+    expect([check.props('modelValue'), check.props('indeterminate')]).toStrictEqual([false, true]);
+    check.vm.$emit('update:modelValue', true);
+    await nextTick();
+    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.checked)).toStrictEqual([true, true, true]);
+    check.vm.$emit('update:modelValue', false);
+    await nextTick();
+    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.checked)).toStrictEqual([false, false, false]);
+
+    // 年份列图层里多年份资源的年份，回显它们共同的那一年，不一致时空着；选了就切过去（有这一年的，纯逻辑见 setShownYear）
+    const years = bar.getComponent(ElSelect);
+    expect(years.props('modelValue')).toBe(2024);
+    expect(years.findAllComponents(ElOption).map(option => option.props('value'))).toStrictEqual([2024, 2023]);
+    owner.setYear('bgdc_cjdcq', 2023);
+    await nextTick();
+    expect(years.props('modelValue')).toBeUndefined();
+    years.vm.$emit('update:modelValue', 2023);
+    await nextTick();
+    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.year)).toStrictEqual([2023, 2023, 2023]);
+    expect(owner.state.value.displays.get('csxhjctb_lrdl')?.year).toBe(2024);
+    expect(years.props('modelValue')).toBe(2023);
+
+    await bar.get('button[aria-label="清空图层"]').trigger('click');
+    expect(wrapper.text()).toContain('当前地图还没有图层');
+    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.added)).toStrictEqual([false, false, false]);
+  });
+
   it('键盘的 Delete 移除以后焦点到新选中的行；选中的行被筛掉时没有选中，Tab 落到看得见的第一行（2026-11-14 审查发现）', async () => {
     const { wrapper, owner, models, map } = await mountPanel();
     owner.add(['bgdc_cjdcq']);
@@ -1555,7 +1592,7 @@ describe('CurrentMapLayerPanel', () => {
       expect(shownView(wrapper)).toBe('models');
       expect(catalogKeys(wrapper)).toStrictEqual(['model-city:320500', 'model:station', 'model:white']);
       expect(wrapper.find('input[placeholder="搜索模型或城市"]').exists()).toBe(true);
-      // 类型只列清单里有的；"筛选年份"的位置换成类型
+      // 类型只列清单里有的，在搜索框后面
       const kinds = wrapper.getComponent(ModelKindSelect).getComponent(ElSelect);
       expect(kinds.findAllComponents(ElOption).map(option => option.props('label'))).toStrictEqual([
         '全部类型',
@@ -1574,7 +1611,7 @@ describe('CurrentMapLayerPanel', () => {
       expect(catalogKeys(wrapper)).toContain('resource:bgdc_dltb');
       expect(wrapper.find('input[placeholder="搜索资源"]').exists()).toBe(true);
 
-      // 只看资源：只有二维的分类，搜索框、筛选年份照旧
+      // 只看资源：只有二维的分类，搜索框照旧
       await showView(wrapper, 'resources');
       expect(catalogKeys(wrapper).some(key => key?.startsWith('model'))).toBe(false);
       expect(catalogKeys(wrapper)).toContain('resource:bgdc_dltb');

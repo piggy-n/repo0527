@@ -8,7 +8,7 @@ import styles from './ModelKindSelect.module.scss';
 const ALL = 'all';
 
 /**
- * 三维里资源目录"三维模型"页的类型筛选（ADR 0157，用户 2026-11-15 选的方案乙），放在二维资源页"筛选年份"的位置：
+ * 三维里资源目录"三维模型"页的类型筛选（ADR 0157，用户 2026-11-15 选的方案乙），放在搜索框后面：
  * 全部类型或其中一种，只列清单里有的类型；选中的类型由页面持有，不持久化
  */
 export const ModelKindSelect = defineComponent({

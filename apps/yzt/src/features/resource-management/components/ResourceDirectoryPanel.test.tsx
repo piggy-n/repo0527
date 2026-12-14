@@ -228,6 +228,42 @@ describe('资源目录面板', () => {
     expect(selections).toEqual(['urban']);
   });
 
+  it('搜索目录（用户 2026-12-11）：实时过滤，名称匹配的节点连同上级、下级留下并展开；清空后回到搜索前的展开', async () => {
+    backend();
+    mountPanel();
+    await flushPromises();
+    const input = required(document.querySelector<HTMLInputElement>('input[aria-label="搜索目录"]'), '搜索框');
+    const shown = (name: string) => node(name).style.display !== 'none';
+    content('土地资源').click();
+    await flushPromises();
+    expect(node('土地资源').classList.contains('is-expanded')).toBe(false);
+
+    input.value = '城市';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(['基础库', '土地资源', '城市细化监测'].map(shown)).toEqual([true, true, true]);
+    expect(['变更调查', '海洋资源', '三区三线'].map(shown)).toEqual([false, false, false]);
+    expect(node('土地资源').classList.contains('is-expanded')).toBe(true);
+
+    // 匹配的目录下面的都留下
+    input.value = '土地';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(['土地资源', '变更调查', '城市细化监测'].map(shown)).toEqual([true, true, true]);
+    expect(shown('海洋资源')).toBe(false);
+
+    input.value = '没有这个';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(document.querySelector('.el-tree__empty-text')?.textContent).toBe('没有匹配的目录');
+
+    input.value = '';
+    input.dispatchEvent(new Event('input'));
+    await flushPromises();
+    expect(['基础库', '海洋资源', '三区三线'].map(shown)).toEqual([true, true, true]);
+    expect(node('土地资源').classList.contains('is-expanded')).toBe(false);
+  });
+
   it('节点名称前都没有图标；每行行尾只有一个设置', async () => {
     backend();
     mountPanel();

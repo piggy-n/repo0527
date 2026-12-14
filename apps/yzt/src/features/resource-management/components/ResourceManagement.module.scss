@@ -3,6 +3,11 @@
   flex: none;
 }
 
+// 资源目录的搜索框：标题栏下面、目录树上面，不随树滚动
+.directorySearch {
+  margin-bottom: var(--space-sm);
+}
+
 // 新增目录弹窗的上级路径，只读
 .parentPath {
   color: var(--color-text-regular);
