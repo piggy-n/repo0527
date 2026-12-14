@@ -1,3 +1,4 @@
+import type { ViewKind } from '@mx/map-core';
 import { computed, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
@@ -41,6 +42,7 @@ import {
   defaultLabel,
   defaultSymbol,
   defaultSymbolMode,
+  fixedModeOf,
   overlayDefaultSymbol,
   resourceLabel,
   resourceStyle,
@@ -76,7 +78,7 @@ export interface ResourceSymbols {
   readonly preview: Readonly<ShallowRef<SymbolPreview | null>>;
   /** 推导用的覆盖：确认的覆盖再叠加预览 */
   readonly overrideOf: SymbolOverrideOf;
-  /** 按属性配色的资源的样式方式；目录里没有、不按属性配色的资源为 null */
+  /** 按属性配色的资源的样式方式，按维度固定的按当前维度；目录里没有、不按属性配色的资源为 null */
   readonly modeOf: (code: string) => SymbolMode | null;
   /**
    * 确认过的符号（不含预览），编辑器按它显示，取色器拖动中的颜色由取色器自己显示；
@@ -89,7 +91,7 @@ export interface ResourceSymbols {
   readonly previewColor: (target: SymbolTarget, field: ColorField, color: string) => void;
   /** 丢弃这个目标的预览（编辑器卸载、换了目标）；预览已经属于别的目标时不动 */
   readonly clearPreview: (target: SymbolTarget) => void;
-  /** 切换按属性配色的资源的样式方式，两种方式的覆盖都保留；不是按属性配色的资源时抛错 */
+  /** 切换按属性配色的资源的样式方式，两种方式的覆盖都保留；不是按属性配色、样式方式按维度固定的资源时抛错 */
   readonly setMode: (code: string, mode: SymbolMode) => void;
   /** 当前专题；基本专题、没登记专题的资源为 undefined */
   readonly themeOf: (code: string) => string | undefined;
@@ -135,6 +137,8 @@ export interface ResourceSymbolsOptions {
   readonly catalog: MaybeRefOrGetter<ResourceCatalog | undefined>;
   /** 页面提供时按用户保存（ADR 0042）；不提供时不读不写 */
   readonly preferences?: PreferenceScope | null;
+  /** 当前的维度：样式方式按维度固定的资源（classifiedInScene）按它取；默认二维 */
+  readonly dimension?: MaybeRefOrGetter<ViewKind>;
 }
 
 const STROKE_WIDTHS: readonly number[] = POINT_STROKE_WIDTHS;
@@ -390,9 +394,18 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     labelPreview.value = { code, field, color: normalized };
   };
 
+  // 样式方式按维度固定的资源：方式写成当前维度的，只用来推导，不存进覆盖
+  const withFixedMode = (code: string, override: ResourceSymbolOverride | undefined) => {
+    const mode = fixedModeOf(resourceStyle(code), toValue(options.dimension) ?? '2d');
+    return mode ? { ...override, mode } : override;
+  };
+
   // 推导用的覆盖：符号的预览之外，再叠加标注颜色的预览
   const overrideOf: SymbolOverrideOf = code => {
-    const override = effectiveOverride(overrides.value, preview.value, code, defaultModeOf(code));
+    const override = withFixedMode(
+      code,
+      effectiveOverride(overrides.value, preview.value, code, defaultModeOf(code))
+    );
     const previewing = labelPreview.value;
     if (previewing?.code !== code) {
       return override;
@@ -404,6 +417,9 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   const setMode = (code: string, mode: SymbolMode) => {
     if (!resources.value?.has(code) || !resourceStyle(code).color) {
       throw new Error(`资源 ${code} 不在目录里，或者不按属性配色`);
+    }
+    if (resourceStyle(code).classifiedInScene) {
+      throw new Error(`资源 ${code} 的样式方式按维度固定，不能切换`);
     }
     clearPreviewIf(previewing => previewing.code === code);
     replace(code, pruneOverride({ ...overrides.value.get(code), mode }, defaultModeOf(code)));
@@ -427,7 +443,9 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     overrideOf,
     modeOf: code => {
       const style = resourceStyle(code);
-      return resources.value?.has(code) && style.color ? symbolModeOf(style, overrides.value.get(code)) : null;
+      return resources.value?.has(code) && style.color
+        ? symbolModeOf(style, withFixedMode(code, overrides.value.get(code)))
+        : null;
     },
     symbolOf: target => {
       const resolved = resolveTarget(target);

@@ -524,6 +524,21 @@ describe('ResourceLegend', () => {
     expect(entry().find('[data-value="河流"]').exists()).toBe(true);
   });
 
+  it('样式方式按维度固定的资源（城区内房屋建筑面层）：样式设置里没有显示方式，二维改的是统一样式', async () => {
+    const code = 'csxhjctb_cqnfwjza';
+    const children = [layer(code, '房屋建筑', 'Polygon', [2026])];
+    const { wrapper, owner } = mountLegend({ catalog: buildCatalog([{ code: null, name: '测试', children }]) });
+    owner.add([code]);
+    await nextTick();
+    expect(row(wrapper, code).find('button[aria-expanded]').exists()).toBe(false);
+
+    await button(wrapper, '房屋建筑的样式设置').trigger('click');
+
+    const settings = wrapper.get(`[data-legend-settings="${code}"]`);
+    expect(settings.find('[aria-label="图层配色方式"]').exists()).toBe(false);
+    expect(picker(wrapper)).toBeUndefined();
+  });
+
   it('样式设置替换整张列表：标题行是资源名和最右的"返回图例"，下面一行显示方式；单一符号没有显示方式（用户 2026-11-24）', async () => {
     const { wrapper, owner, editingCodes } = mountLegend();
     owner.add(['csxhjctb_hydl', 'bgdc_ccwjq']);

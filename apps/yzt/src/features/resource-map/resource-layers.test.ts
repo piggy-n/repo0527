@@ -34,7 +34,7 @@ import { resourceLabelLayer } from './labels';
 import { POINT_SHAPE_NAMES, shapeImageId } from './point-shapes';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { fromStoredResourceLayers } from './resource-layers-preference';
-import { type ResourceStyle, resourceStyle } from './style-registry';
+import { fixedModeOf, type ResourceStyle, resourceStyle } from './style-registry';
 import { EXTRUDED_CODE } from './test-extrusion';
 import { normalizeColor, paintValueOf } from './test-expression';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
@@ -1235,6 +1235,34 @@ describe('三维拉伸', () => {
     const reasons = validateCatalog(catalog, TILE_BASE, brokenOf(themed)).get(EXTRUDED_CODE) ?? [];
     expect(reasons.some(reason => reason.startsWith('三维：色调：'))).toBe(true);
     expect(reasons.every(reason => reason.startsWith('三维：'))).toBe(true);
+  });
+
+  it('城区内房屋建筑面层：二维是一种颜色的面，三维按高度分档配色并拉伸；两种样子都过校验', () => {
+    const code = 'csxhjctb_cqnfwjza';
+    const buildings = catalogOf(layer(code, 'Polygon', 2026));
+    const groupOf = (dimension: '2d' | '3d') => {
+      const mode = fixedModeOf(resourceStyle(code), dimension);
+      return resourcesGroup({
+        state: checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, buildings)),
+        invalid: new Map(),
+        tileBase: TILE_BASE,
+        overrideOf: () => (mode ? { mode } : undefined),
+        extruded: dimension === '3d'
+      });
+    };
+    const flat = layerOf(groupOf('2d'), code);
+    const solid = layerOf(groupOf('3d'), code);
+    if (flat.type !== 'fill' || solid.type !== 'fill-extrusion') {
+      throw new Error(`图层类型不对：${flat.type}、${solid.type}`);
+    }
+
+    expect(JSON.stringify(flat.paint)).not.toContain('height');
+    const at = (property: 'fill-extrusion-color' | 'fill-extrusion-height', height: number) =>
+      paintValueOf('fill-extrusion', property, solid.paint?.[property], { height }, 16);
+    expect([3, 30].map(height => at('fill-extrusion-height', height))).toStrictEqual([3, 30]);
+    const colors = [3, 6, 12, 24].map(height => JSON.stringify(at('fill-extrusion-color', height)));
+    expect(new Set(colors).size).toBe(4);
+    expect(validateCatalog(buildings, TILE_BASE)).toStrictEqual(new Map());
   });
 
   it('校验：线、点登记了拉伸不按拉伸校验', () => {

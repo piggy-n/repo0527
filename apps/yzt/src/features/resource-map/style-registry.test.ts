@@ -62,6 +62,7 @@ const RULE_CODES = [
   'lcsh_cdtb',
   'lcsh_sdtb',
   'lcsh_hmtb',
+  'csxhjctb_cqnfwjza',
   'csxhjctb_xxa',
   'csxhjctb_xxp',
   'csxhjctb_yljga',

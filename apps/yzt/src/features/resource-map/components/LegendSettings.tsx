@@ -215,7 +215,8 @@ export const LegendSettings = defineComponent({
               </ElButton>
             </div>
           )}
-          {entry.kind !== 'symbol' && (
+          {/* 样式方式按维度固定的资源（二维统一、三维按类别）不能切换 */}
+          {entry.kind !== 'symbol' && !resourceStyle(entry.code).classifiedInScene && (
             <div class={styles.modeRow}>
               <span class={styles.modeLabel}>显示方式</span>
               <ElRadioGroup size="small" aria-label="图层配色方式" modelValue={entry.mode} onUpdate:modelValue={selectMode}>

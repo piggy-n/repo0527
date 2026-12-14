@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { effectScope, shallowRef } from 'vue';
+import type { ViewKind } from '@mx/map-core';
 import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog, type ResourceCatalog } from '@/shared/resource-catalog/catalog';
+import { required } from '@/shared/testing/required';
 import type { ResourceSymbolOverride } from '../resource-symbols';
-import { defaultSymbol } from '../style-registry';
+import { classItems } from '../classification';
+import { defaultSymbol, resourceStyle } from '../style-registry';
 import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
 import { THEMED_CODE } from '../test-themes';
@@ -44,6 +47,9 @@ function layer(code: string, geoType: ResourceTreeLayer['geoType']) {
   return { code, name: code, geoType, yearList: [2022] as [number] };
 }
 
+// 样式方式按维度固定：二维统一、三维按类别
+const FIXED_CODE = 'csxhjctb_cqnfwjza';
+
 // 点、线、面各一个统一符号，水域线层按取值配色；最后一个登记了专题
 const CATALOG = buildCatalog([
   {
@@ -54,10 +60,13 @@ const CATALOG = buildCatalog([
       layer('bgdc_cjdcqjx', 'Line'),
       layer('bgdc_ccwjq', 'Polygon'),
       layer('csxhjctb_hydl', 'Line'),
+      layer(FIXED_CODE, 'Polygon'),
       layer(THEMED_CODE, 'Polygon')
     ]
   }
 ]);
+
+const BUILDING_RULE = required(resourceStyle(FIXED_CODE).color, '房屋建筑面层的配色规则');
 
 function defaultOf(code: string) {
   const resource = CATALOG.resources.get(code);
@@ -86,6 +95,38 @@ function setup(catalog: ResourceCatalog | null = CATALOG) {
   }
   return { symbols, catalog: source, [Symbol.dispose]: () => scope.stop() };
 }
+
+describe('样式方式按维度固定的资源（classifiedInScene）', () => {
+  it('二维统一、三维按类别；在三维改了一类也不影响二维，存下的覆盖不带方式，不能切换', () => {
+    const scope = effectScope();
+    const dimension = shallowRef<ViewKind>('2d');
+    const symbols = scope.run(() => useResourceSymbols({ catalog: CATALOG, dimension }));
+    if (!symbols) {
+      throw new Error('拥有者没有创建');
+    }
+    const modes = () => [symbols.modeOf(FIXED_CODE), symbols.overrideOf(FIXED_CODE)?.mode];
+
+    expect(modes()).toStrictEqual(['uniform', 'uniform']);
+    dimension.value = '3d';
+    expect(modes()).toStrictEqual(['classified', 'classified']);
+
+    const item = classItems(BUILDING_RULE)[0].key;
+    symbols.setSymbol({ code: FIXED_CODE, item }, { fillColor: '#123456' });
+    expect(symbols.overrides.value.get(FIXED_CODE)?.mode).toBeUndefined();
+    expect(symbols.overrideOf(FIXED_CODE)?.items?.[item]).toBeDefined();
+    dimension.value = '2d';
+    expect(modes()).toStrictEqual(['uniform', 'uniform']);
+    // 在二维改统一样式，三维照旧按类别
+    symbols.setSymbol({ code: FIXED_CODE }, { fillColor: '#654321' });
+    dimension.value = '3d';
+    expect(modes()).toStrictEqual(['classified', 'classified']);
+
+    expect(() => symbols.setMode(FIXED_CODE, 'uniform')).toThrow('按维度固定');
+    // 别的资源不受维度影响
+    expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
+    scope.stop();
+  });
+});
 
 describe('useResourceSymbols', () => {
   it('改统一样式：只记和默认不同的字段，颜色规范化；改回默认的字段删掉，都改回时删掉这个资源', () => {

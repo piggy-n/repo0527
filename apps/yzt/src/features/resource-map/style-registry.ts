@@ -1,4 +1,5 @@
 import { createExpression, type StylePropertySpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { ViewKind } from '@mx/map-core';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import {
   BASIN_TYPES,
@@ -122,6 +123,11 @@ export interface ResourceStyle {
   readonly hideOther?: boolean;
   /** 三维里拉伸成立体：面资源的主图层换成同 ID 的 fill-extrusion，高度按登记的字段；不登记叠加项 */
   readonly extrusion?: ResourceExtrusion;
+  /**
+   * 样式方式按维度固定：二维统一样式、三维按类别（用户 2026-12-14，城区内房屋建筑面层），用户不能切换；
+   * 拥有者 useResourceSymbols 按当前维度写进推导用的覆盖
+   */
+  readonly classifiedInScene?: boolean;
 }
 
 /** 资源的一个专题：另一套按属性配色。基本专题是 ResourceStyle.color */
@@ -179,24 +185,20 @@ const INDUSTRY_TWO_STAGES_STYLE = industryStyle(pickEntries(INDUSTRY_STAGES, '�
 // 层数、高度 180 实测全有值，"没有值"的灰只是兜底
 const BUILDING_NO_VALUE = '#BFBFBF';
 const BUILDING_COLORS = ['#E2E8ED', '#B8C7D4', '#879CB0', '#556B80'] as const;
+const BUILDING_HEIGHT_LABEL = '建筑高度';
+const BUILDING_HEIGHT_COLOR = rangeRule(
+  'height',
+  [
+    { label: '6 米以下', color: BUILDING_COLORS[0] },
+    { min: 6, label: '6～12 米', color: BUILDING_COLORS[1] },
+    { min: 12, label: '12～24 米', color: BUILDING_COLORS[2] },
+    { min: 24, label: '24 米及以上', color: BUILDING_COLORS[3] }
+  ],
+  BUILDING_NO_VALUE
+);
 const BUILDING_THEMES: ResourceThemes = {
   label: '地上层数',
-  others: [
-    {
-      id: 'height',
-      label: '建筑高度',
-      color: rangeRule(
-        'height',
-        [
-          { label: '6 米以下', color: BUILDING_COLORS[0] },
-          { min: 6, label: '6～12 米', color: BUILDING_COLORS[1] },
-          { min: 12, label: '12～24 米', color: BUILDING_COLORS[2] },
-          { min: 24, label: '24 米及以上', color: BUILDING_COLORS[3] }
-        ],
-        BUILDING_NO_VALUE
-      )
-    }
-  ]
+  others: [{ id: 'height', label: BUILDING_HEIGHT_LABEL, color: BUILDING_HEIGHT_COLOR }]
 };
 // 三维里按高度拉伸；没有高度时地上层数乘 3.5 米（180 的高度全有值，用不到）
 const BUILDING_STYLE: ResourceStyle = {
@@ -212,6 +214,13 @@ const BUILDING_STYLE: ResourceStyle = {
   ),
   themes: BUILDING_THEMES,
   extrusion: { height: 'height', floors: 'dscs', storey: 3.5 }
+};
+// 城区内房屋建筑面层：没有层数，三维里按单体建筑的高度四档配色、按高度拉伸；二维照旧一种颜色（用户 2026-12-14）
+const URBAN_BUILDING_STYLE: ResourceStyle = {
+  color: BUILDING_HEIGHT_COLOR,
+  themes: { label: BUILDING_HEIGHT_LABEL, others: [] },
+  extrusion: { height: 'height', storey: 3.5 },
+  classifiedInScene: true
 };
 
 // 按属性配色：字段和取值来自探查（ADR 0123），点层比面层少的取值只列实际有的。
@@ -258,6 +267,7 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['spec_cya_wxxw', INDUSTRY_STYLE],
   ['spec_cyp_sqsy', INDUSTRY_STYLE],
   ['spec_cyp_wxxw', INDUSTRY_TWO_STAGES_STYLE],
+  ['csxhjctb_cqnfwjza', URBAN_BUILDING_STYLE],
   ['spec_jza_sq', BUILDING_STYLE],
   ['spec_jza_wx', BUILDING_STYLE],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],
@@ -422,6 +432,14 @@ export function symbolModeOf(style: ResourceStyle, override?: ResourceSymbolOver
     return 'uniform';
   }
   return layerMode(override, defaultSymbolMode(style));
+}
+
+/** 样式方式按维度固定的资源（classifiedInScene）在这个维度的方式；别的资源由用户选，为 null */
+export function fixedModeOf(style: ResourceStyle, dimension: ViewKind): SymbolMode | null {
+  if (!style.classifiedInScene) {
+    return null;
+  }
+  return dimension === '3d' ? 'classified' : 'uniform';
 }
 
 /** 图例上能选的专题：基本专题在前；没登记专题、只给基本专题起名、不按属性配色的资源为空（不出专题标签） */

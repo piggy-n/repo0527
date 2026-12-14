@@ -13,6 +13,7 @@ import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resour
 import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
 import {
   DEFAULT_OPACITY,
+  fixedModeOf,
   overlayStyleLayers,
   pointLooks,
   pointTints,
@@ -441,8 +442,10 @@ export function validateCatalog(
       const dimensions = resource.geometry === 'fill' && style.extrusion ? FLAT_AND_EXTRUDED : FLAT_ONLY;
       const errors = variants.flatMap(({ prefix, override }) =>
         dimensions.flatMap(extruded => {
+          const mode = fixedModeOf(style, extruded ? '3d' : '2d');
+          const drawn = mode ? { ...override, mode } : override;
           // 标注图层二三维一样，只随平面校验一次
-          const entry = resourceEntry(resource, display, tileBase, style, override, overlaysOf, extruded);
+          const entry = resourceEntry(resource, display, tileBase, style, drawn, overlaysOf, extruded);
           const label = extruded ? null : labelTargetOf(resource, display, override, style);
           const all = label ? [...entry.layers, resourceLabelLayer(label)] : [...entry.layers];
           const where = `${extruded ? '三维：' : ''}${prefix}`;

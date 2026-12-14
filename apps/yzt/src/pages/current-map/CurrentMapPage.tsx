@@ -139,7 +139,7 @@ export const CurrentMapPage = defineComponent({
     const basemap = useBasemap({ preferences });
     // 目录由查询加载和缓存，拥有者只管显示状态；还没有目录时重试，查询会回到 pending，不再是失败
     const catalogQuery = useResourceCatalogQuery();
-    const symbols = useResourceSymbols({ catalog: catalogQuery.data, preferences });
+    const symbols = useResourceSymbols({ catalog: catalogQuery.data, preferences, dimension: map.dimension });
     // 编辑时隐藏图例的全局恢复入口，保留当前图例和图层级操作
     const legendEditing = ref(false);
     // 图层面板的图例浮层正在样式设置的资源：右侧图例在设置同一个资源时回到图例（ADR 0157、0175）
