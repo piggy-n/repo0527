@@ -277,11 +277,11 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
 
 ### `pnpm --filter yzt terrain:tiles --input <DEM.gd>`
 
-**作用**：由 ENVI 的 DEM（单波段 int16 小端、经纬度，同名 `.hdr` 是头文件）生成三维地形的 terrarium 瓦片（ADR 0183）：`<输出>/{z}/{x}/{y}.png` 和 `tiles.json`。最后打印各级的块数、大小和 DEM 的负值分布。
+**作用**：由 ENVI 的 DEM（单波段 int16 小端、经纬度，同名 `.hdr` 是头文件）平滑后生成三维地形的 terrarium 瓦片（ADR 0183、0192）：`<输出>/{z}/{x}/{y}.png` 和 `tiles.json`。最后打印各级的块数、大小和 DEM 的负值分布。
 
 **什么时候用**：换了 DEM、改了级别或噪声线（`--floor`）时。现在的数据是 `JS_ALOS_DEM\jiangsu_alos.gd`（ALOS AW3D30，同名的 `.tif` 是彩色渲染图，不能用），格式和核查见 [industry-space.md](modules/industry-space.md)"地形"。
 
-**执行了什么**：Node 运行 `tools/terrain-tiles/cli.ts`，不用 GDAL、Python。按瓦片行一次读几百行 DEM（不把 1 GB 的文件读进内存）；最细一级（默认 12）按每个像素的经纬度双线性取值，像素 i 在瓦片的 i/256 处（和 MapLibre 读 raster-dem 的方式一致），低于 `--floor`（默认 -20 米）的值当噪声改成 0；粗的级别由细一级按 1:2:1 的 3 × 3 加权平均合成（一直到 `--min-zoom`，默认 5），每级只留最近三行。高度取整到米、编码成 terrarium 的 RGB PNG（B 全是 0，每行挑压缩得最好的过滤）。DEM 范围以外的像素是 0 米。`tiles.json` 写 `tiles`（`--url` 加 `/{z}/{x}/{y}.png`，默认 `/terrain/jiangsu-alos`）、级别、`bounds`、`encoding`、`tileSize` 和署名 `© JAXA`。
+**执行了什么**：Node 运行 `tools/terrain-tiles/cli.ts`，不用 GDAL、Python。按瓦片行一次读几百行 DEM（不把 1 GB 的文件读进内存）；最细一级（默认 12）按每个像素的经纬度双线性取值，像素 i 在瓦片的 i/256 处（和 MapLibre 读 raster-dem 的方式一致），低于 `--floor`（默认 -20 米）的值当噪声改成 0。取值之前先平滑（ADR 0192，`tools/terrain-tiles/smooth.ts`）：3 × 3 中值去尖刺；平地上用 7 × 7 的开运算削掉楼、树这类窄的鼓包，按约 900 米内的起伏在 15～40 米之间过渡到只去噪，山区不削山顶；再做 σ 1 像元的高斯平滑；每段多读上下 25 行。`--raw` 不平滑（对比用）；粗的级别由细一级按 1:2:1 的 3 × 3 加权平均合成（一直到 `--min-zoom`，默认 5），每级只留最近三行。高度取整到 1/16 米、编码成 terrarium 的 RGB PNG（小数在 B 里，每行挑压缩得最好的过滤）。全省 5～12 级本机约 10 分钟、361.5 MB（2026-12-14）。DEM 范围以外的像素是 0 米。`tiles.json` 写 `tiles`（`--url` 加 `/{z}/{x}/{y}.png`，默认 `/terrain/jiangsu-alos`）、级别、`bounds`、`encoding`、`tileSize` 和署名 `© JAXA`。
 
 **注意事项**：
 - 默认输出到 `local/terrain/jiangsu-alos`（`YZT_LOCAL_DIR` 生效；worktree 里没设时是它自己的 `local/`，生成后挪到主目录），`--output` 可以改；已有的同名文件直接覆盖，不删目录里别的文件

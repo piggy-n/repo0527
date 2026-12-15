@@ -563,4 +563,36 @@ describe('MapLibreScene 的贴地（ADR 0170）', () => {
     expect(ctx.renderer.calls).toStrictEqual(['attach', 'add station sun', 'remove station', 'add station sun']);
     expect(ctx.renderer.offsets.get('station')).toBe(-30);
   });
+
+  it('关掉、打开地形（ADR 0193）：有地面点的模型按新的表面重新加载，没有地面点的不动', async () => {
+    const ctx = setup(undefined, { surfaceHeight: async () => 28 });
+    ctx.content.set({
+      tilesets: [{ ...tileset(), ground: STATION_GROUND }, { ...tileset(), id: 'plain' }],
+      splats: [splat({ ground: CWS_GROUND })],
+      underground: null
+    });
+    await shown(ctx);
+    await flush();
+    ctx.renderer.calls.length = 0;
+
+    ctx.scene.setTerrainSurface(false);
+    await flush();
+    await flush();
+    const verbs = ctx.renderer.calls.map(call => call.split(' ').slice(0, 3).join(' '));
+    // 先撤下再加回来；两种的加载各自异步，先后不定
+    expect(verbs.slice(0, 2)).toStrictEqual(['remove station', 'remove splat cws']);
+    expect(verbs.slice(2).toSorted()).toStrictEqual(['add splat cws', 'add station sun']);
+    expect(Object.fromEntries(ctx.renderer.offsets)).toStrictEqual({ station: -30, plain: 0, cws: -33.5 });
+
+    ctx.renderer.calls.length = 0;
+    ctx.scene.setTerrainSurface(false);
+    await flush();
+    expect(ctx.renderer.calls).toStrictEqual([]);
+
+    ctx.scene.setTerrainSurface(true);
+    await flush();
+    await flush();
+    expect(ctx.renderer.offsets.get('station')).toBe(-2);
+    expect(ctx.renderer.offsets.get('cws')).toBeCloseTo(-5.5);
+  });
 });

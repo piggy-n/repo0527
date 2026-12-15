@@ -17,6 +17,7 @@ declare global {
     readonly VITE_PREFERENCES_ENABLED?: string;
     readonly VITE_PREFERENCE_BASEMAP?: string;
     readonly VITE_PREFERENCE_BASEMAP_LABELS?: string;
+    readonly VITE_PREFERENCE_BASEMAP_TERRAIN?: string;
     readonly VITE_PREFERENCE_BOUNDARIES?: string;
     readonly VITE_PREFERENCE_RESOURCE_LAYERS?: string;
     readonly VITE_PREFERENCE_RESOURCE_SYMBOLS?: string;
@@ -34,8 +35,6 @@ declare global {
     readonly VITE_MAP_MOUSE_2D?: string;
     readonly VITE_MAP_MOUSE_3D?: string;
     readonly VITE_LAYERS_PER_DIMENSION?: string;
-    readonly VITE_SCENE_GROUND_CLAMP?: string;
-    readonly VITE_SCENE_TERRAIN?: string;
     readonly VITE_SCENE_TERRAIN_URL?: string;
   }
 }

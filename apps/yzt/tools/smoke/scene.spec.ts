@@ -9,7 +9,6 @@ import { SCENE_TIER_SETTINGS } from './scene-tiers.ts';
 const appRoot = fileURLToPath(new URL('../..', import.meta.url));
 const env = loadEnv('intranet', appRoot, 'VITE_');
 const perDimension = env.VITE_LAYERS_PER_DIMENSION === 'true';
-const terrainOn = env.VITE_SCENE_TERRAIN === 'tiles';
 
 // 静态底图陆地的颜色（src/shared/map/basemap/static-palette.ts），同 static-basemap.spec.ts；冒烟不导入应用源码
 const LAND_COLORS = [[0xf3, 0xf1, 0xe9]];
@@ -150,15 +149,11 @@ test('三维：二维稳定后预加载三维模块，切到三维还是同一�
   try {
     await page.getByRole('button', { name: '三维', exact: true }).click();
     await measured(page, 'switch-to-3d:settled', 60_000);
-    // 开着地形时（ADR 0183）三维读部署配置的 TileJSON 和它给的瓦片，关着时一块也不读
-    if (terrainOn) {
-      await expect
-        .poll(() => wasRequested(SMOKE_TERRAIN_TILE), { message: '三维读了地形瓦片', timeout: 30_000 })
-        .toBe(true);
-      expect(wasRequested(new RegExp(`^${env.VITE_SCENE_TERRAIN_URL}$`)), '读了配置的 TileJSON').toBe(true);
-    } else {
-      expect(wasRequested(/^\/terrain\//), '没有地形时不读').toBe(false);
-    }
+    // 地形默认开着（ADR 0183、0193）：三维读部署配置的 TileJSON 和它给的瓦片
+    await expect
+      .poll(() => wasRequested(SMOKE_TERRAIN_TILE), { message: '三维读了地形瓦片', timeout: 30_000 })
+      .toBe(true);
+    expect(wasRequested(new RegExp(`^${env.VITE_SCENE_TERRAIN_URL}$`)), '读了配置的 TileJSON').toBe(true);
     // 三维里资源段照旧有三个标签（ADR 0169）
     await expect(catalog.locator('[data-catalog-view]')).toHaveCount(3);
     await expect(page.locator('[data-map-status]')).toHaveCount(0);

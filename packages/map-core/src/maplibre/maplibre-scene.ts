@@ -50,6 +50,8 @@ export interface MapLibreSceneOptions {
   readonly onContent?: (content: SceneContent) => void;
   /** 贴地的表面高度（ADR 0170）：有地形时是这个经纬度的地形高度（米）；不给时表面是 0 米 */
   readonly surfaceHeight?: SurfaceHeight;
+  /** 地形开着没有（ADR 0193）：关着时表面也是 0 米；不写是开着，之后用 setTerrainSurface 改 */
+  readonly terrainSurface?: boolean;
 }
 
 /** 这个经纬度上引擎表面的高度（米）；signal 中止时以它的原因结束 */
@@ -93,6 +95,8 @@ export class MapLibreScene implements Disposable {
   #before: string | undefined;
   // 不显示三维期间三维内容变了
   #stale = true;
+  // 贴地按地形的表面（ADR 0193）
+  #terrainSurface: boolean;
   #disposed = false;
 
   constructor({
@@ -105,9 +109,11 @@ export class MapLibreScene implements Disposable {
     onModuleChange,
     onContent,
     onActivity,
-    surfaceHeight
+    surfaceHeight,
+    terrainSurface = true
   }: MapLibreSceneOptions) {
     this.#map = map;
+    this.#terrainSurface = terrainSurface;
     this.#onActivity = onActivity;
     this.#surfaceHeight = surfaceHeight;
     this.#content = scene;
@@ -291,6 +297,24 @@ export class MapLibreScene implements Disposable {
     this.#onModuleChange(state);
   }
 
+  /**
+   * 地形打开或关掉（ADR 0193）：贴地的平移在加进引擎时算定，有地面点的模型先撤下、再按新的表面加回来；
+   * 没有地形数据时表面一直是 0 米，什么也不做
+   */
+  setTerrainSurface(on: boolean): void {
+    if (on === this.#terrainSurface) {
+      return;
+    }
+    this.#terrainSurface = on;
+    if (!this.#surfaceHeight) {
+      return;
+    }
+    const content = this.#content.current;
+    this.#sync.apply(content.tilesets.filter(layer => !layer.ground));
+    this.#splats.apply((content.splats ?? []).filter(layer => !layer.ground));
+    this.#onContentChange();
+  }
+
   #onContentChange(): void {
     if (this.#active && this.#renderer) {
       this.#applyContent();
@@ -368,7 +392,7 @@ export class MapLibreScene implements Disposable {
       return 0;
     }
     const surfaceHeight = this.#surfaceHeight;
-    if (!surfaceHeight) {
+    if (!surfaceHeight || !this.#terrainSurface) {
       return -ground.height;
     }
     try {

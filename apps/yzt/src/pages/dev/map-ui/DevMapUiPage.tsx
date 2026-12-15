@@ -30,7 +30,6 @@ import { modelKey } from '@/features/scene-models/layer-panel';
 import { CurrentMapLayerPanel } from '../../current-map/layer-panel/CurrentMapLayerPanel';
 import { useCurrentLayers } from '../../current-map/layer-panel/useCurrentLayers';
 import styles from './DevMapUiPage.module.scss';
-import { FeatureSearchSample } from './FeatureSearchSample';
 import { IndustryStatsSample } from './IndustryStatsSample';
 import { DEFAULT_DETAIL_SAMPLE, DETAIL_SAMPLES, sampleSpecOf } from './sample-details';
 import { samplePick } from './sample-pick';
@@ -246,7 +245,6 @@ const MapUiSamples = defineComponent({
               </p>
             </div>
           </section>
-          <FeatureSearchSample />
           <IndustryStatsSample />
           <section class={[styles.sample, styles.wide]}>
             <MxTitle level="panel">数据加载</MxTitle>

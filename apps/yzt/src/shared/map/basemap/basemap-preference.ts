@@ -21,6 +21,9 @@ export const storedBasemapSchema = z.object({
 /** 存下的标注显隐（ADR 0146）：单独一项，底图偏好关着时也记住 */
 export const storedBasemapLabelsSchema = z.boolean();
 
+/** 三维地形的开关（ADR 0193） */
+export const storedBasemapTerrainSchema = z.boolean();
+
 /**
  * 存下的偏好合并进当前状态：选中的底图当前不可用（换了部署环境，ADR 0031、0032、0133；
  * 这台服务器没有这套服务器底图，ADR 0165）时保留当前的选择

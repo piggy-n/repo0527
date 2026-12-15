@@ -39,7 +39,7 @@ import {
 } from 'vue';
 import type { RegionScope } from '@/shared/map/region/region-scope';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
-import { type FeatureDetail, type FeatureRecord, queryFeaturesAt } from '../api';
+import { type FeatureDetail, queryFeaturesAt } from '../api';
 import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
@@ -185,11 +185,6 @@ export interface FeaturePick {
   readonly tools: Readonly<Record<typeof FEATURE_PICK_TOOL, MapTool>>;
   /** 从候选列表进入详情：记下视角，详情到了以后定位并闪烁；不是当前列表里的候选时抛错 */
   readonly choose: (candidate: PickCandidate) => void;
-  /**
-   * 从别处（如搜索结果）打开一个要素的详情：作废进行中的识别和加载更多，没有可返回的列表，详情到了以后定位并闪烁。
-   * 资源没画在地图上、年份或过滤条件和 target 的不同、被校验拦下，或者记录没有 guid、被当前条件滤掉时抛错，状态不变
-   */
-  readonly open: (target: PickResource, record: Readonly<FeatureRecord>) => void;
   /** 回到候选列表和进入前的视角；没有可返回的列表时什么也不做 */
   readonly back: () => void;
   /** 加载下一页候选；没有更多、正在加载时什么也不做 */
@@ -218,8 +213,8 @@ export interface FeaturePickOptions {
   readonly onIdentifyStart?: () => void;
   /** 三维里画在模型上面的资源（ADR 0161）：点到模型时按鼠标下的地面识别；不传时都按模型脚下（规则甲） */
   readonly overModels?: (code: string) => boolean;
-  /** 三维开了地形：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
-  readonly terrain?: boolean;
+  /** 三维开着地形（ADR 0193 起是页面的开关，每次识别时读）：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
+  readonly terrain?: () => boolean;
 }
 
 /** 后端识别还有没加载的页 */
@@ -329,9 +324,9 @@ export function useFeaturePick(
   let listIds = 0;
   // 拖动框选的手势（ADR 0049 第 1 节）
   const gesture = shallowRef<BoxGesture>(NO_BOX_GESTURE);
-  // 按住 Ctrl（Mac 上 ⌘）临时拖动地图，提示里写同一个键（ADR 0056）
+  // 按住 Ctrl（Mac 上 ⌘）或中键临时拖动地图，提示里写同一个键（ADR 0056、0191）
   const panKey = currentPanKey();
-  const hintLines = pickHintLines(panKey);
+  const hintLines = { '2d': pickHintLines(panKey, '2d'), '3d': pickHintLines(panKey, '3d') };
   const sceneHintLines = scenePickHintLines(panKey);
   // 鼠标旁的提示是否打开：进入点/框选时打开，单击或框选识别过一次后关闭，直到下次进入
   const hintOpen = shallowRef(false);
@@ -585,7 +580,7 @@ export function useFeaturePick(
         target => overModels(target.resource.code),
         target => resources.labelTarget(target.resource.code) !== null,
         target => resources.extrudedInScene(target.resource.code),
-        options.terrain ?? false
+        options.terrain?.() ?? false
       );
       return tasks && { tasks, how };
     });
@@ -611,24 +606,6 @@ export function useFeaturePick(
     pages.abort();
     // 从列表选择是一次新的意图，开始新的相机操作
     showDetail(candidate, { list: current.list, camera: camera.value }, map.beginCameraOperation());
-  };
-
-  const open = (target: PickResource, record: Readonly<FeatureRecord>) => {
-    const { code, name } = target.resource;
-    // 先校验（同 choose），不合法时什么也不作废；isShown 不传属性时还比过滤条件没变
-    if (resources.configErrors.value.has(code) || !isShown(resources.state.value, target)) {
-      throw new Error(`${name}没有画在地图上，不能打开它的要素`);
-    }
-    // 和后端识别的结果同一个筛法（ADR 0173）：没有 guid、被当前条件滤掉的不算
-    const [candidate] = serverCandidates(target, [record]);
-    if (!candidate) {
-      throw new Error('只能打开有 guid、符合当前过滤条件的要素');
-    }
-    identifications.abort();
-    pages.abort();
-    remaining = null;
-    // 打开是一次新的意图，开始新的相机操作；详情到了以后由 watch(detail) 定位、闪烁
-    showDetail(candidate, null, map.beginCameraOperation());
   };
 
   const back = () => {
@@ -869,12 +846,11 @@ export function useFeaturePick(
         return null;
       }
       const unsupported = view.kind === '3d' && !map.sceneCapabilities.identify;
-      return { point, lines: unsupported ? sceneHintLines : hintLines };
+      return { point, lines: unsupported ? sceneHintLines : hintLines[view.kind] };
     }),
     detail,
     tools: { [FEATURE_PICK_TOOL]: pickTool },
     choose,
-    open,
     back,
     loadMore,
     retry,

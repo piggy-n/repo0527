@@ -20,7 +20,9 @@ export const BasemapPanel = defineComponent({
   props: {
     basemap: { type: Object as PropType<Basemap>, required: true },
     /** 浮层不显示时为 false：收起标注和透明度，下次打开又只有切换按钮 */
-    active: { type: Boolean, default: true }
+    active: { type: Boolean, default: true },
+    /** 显示三维地形的开关（ADR 0193）：页面在三维里给 true */
+    terrain: { type: Boolean, default: false }
   },
   emits: {
     /** 点了一张缩略图，包括当前的这张 */
@@ -43,7 +45,8 @@ export const BasemapPanel = defineComponent({
     };
 
     return () => {
-      const { options, thumbnails, selected, opacity, labelsVisible } = props.basemap;
+      const { options, thumbnails, selected, opacity, labelsVisible, terrainVisible } = props.basemap;
+      const adjustName = props.terrain ? '标注、地形和透明度' : '标注和透明度';
       // 地名印在图上：开关显示为开、不能操作，全局的标注值不变，切回影像、静态时照旧（ADR 0165 第 7 节）
       const baked = basemapOption(selected.value).labels === 'baked';
       return (
@@ -68,11 +71,11 @@ export const BasemapPanel = defineComponent({
                   </button>
                   {/* 和缩略图并列，不嵌套：按钮里不能再放按钮；每种底图都有，无底图也能开关标注 */}
                   {on && (
-                    <ElTooltip {...MAP_TOOLTIP_PROPS} content="标注和透明度" placement="top">
+                    <ElTooltip {...MAP_TOOLTIP_PROPS} content={adjustName} placement="top">
                       <button
                         type="button"
                         class={[styles.adjust, adjusting.value && styles.adjusting]}
-                        aria-label="调整标注和透明度"
+                        aria-label={`调整${adjustName}`}
                         aria-pressed={adjusting.value}
                         onClick={() => (adjusting.value = !adjusting.value)}
                       >
@@ -101,6 +104,20 @@ export const BasemapPanel = defineComponent({
                   onUpdate:modelValue={value => props.basemap.setLabelsVisible(value === true)}
                 />
               </div>
+              {props.terrain && (
+                <div class={styles.labels}>
+                  <span class={styles.labelsName} aria-hidden="true">
+                    地形
+                  </span>
+                  <ElSwitch
+                    class={styles.labelsSwitch}
+                    size="small"
+                    aria-label="三维地形"
+                    modelValue={terrainVisible.value}
+                    onUpdate:modelValue={value => props.basemap.setTerrainVisible(value === true)}
+                  />
+                </div>
+              )}
               {/* 无底图没有透明度：一行置灰、写 100%，展开后每种底图一样高（用户 2026-11-24） */}
               <OpacitySlider
                 value={opacity.value ?? 1}

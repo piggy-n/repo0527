@@ -4,16 +4,13 @@ import { MAP_TERRAIN, MapCanvas, type MapViewport, provideMap, usePageActive, us
 import { BoxSelectOverlay, MeasureOverlay, useMeasure } from '@mx/map-tools';
 import { computed, defineComponent, inject, KeepAlive, ref, shallowRef, watch } from 'vue';
 import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
-import { FeatureSearchPanel } from '@/features/resource-map/components/FeatureSearchPanel';
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
-import { useFeatureSearch } from '@/features/resource-map/composables/useFeatureSearch';
 import { useRelatedSummary } from '@/features/resource-map/composables/useRelatedSummary';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
-import type { PickCandidate } from '@/features/resource-map/feature-query';
 import { resourceRequests } from '@/features/resource-map/layer-panel';
 import { printEntries, renderedLegend, resourcePrintBlocks } from '@/features/resource-map/print-legend';
 import { roamPlaceOf } from '@/features/scene-models/catalog';
@@ -71,11 +68,10 @@ import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
 
 // 功能标签、独立详情和底图分开管理，功能与详情同列上下排列（ADR 0070）
-const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate', 'feature-search'] as const;
+const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate'] as const;
 const PANEL_LABELS = {
   'region-locate': '区划定位',
   'coordinate-locate': '坐标定位',
-  'feature-search': '搜索',
   boundaries: '行政区边界',
   legend: '图例',
   basemap: '底图'
@@ -83,11 +79,11 @@ const PANEL_LABELS = {
 
 type FunctionPanel = (typeof FUNCTION_PANELS)[number];
 
-// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）；要素搜索在定位组（用户 2026-12-01）
+// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）
 const TOOLBAR_GROUPS = [
   ['browse', 'feature-pick'],
   ['measure-distance', 'measure-area'],
-  ['region-locate', 'coordinate-locate', 'feature-search'],
+  ['region-locate', 'coordinate-locate'],
   ['boundaries', 'legend'],
   ['print'],
   ['clear']
@@ -137,6 +133,8 @@ export const CurrentMapPage = defineComponent({
     // 记住上次的底图、边界和资源图层（ADR 0042）；没有登录时为 null，不读不写；每一项是否生效看开关（ADR 0140）
     const preferences = usePreferenceScope();
     const basemap = useBasemap({ preferences });
+    // 部署有地形数据（app 注入，ADR 0170）时底图浮层在三维里给出地形开关（ADR 0193）
+    const hasTerrain = inject(MAP_TERRAIN, null) !== null;
     // 目录由查询加载和缓存，拥有者只管显示状态；还没有目录时重试，查询会回到 pending，不再是失败
     const catalogQuery = useResourceCatalogQuery();
     const symbols = useResourceSymbols({ catalog: catalogQuery.data, preferences, dimension: map.dimension });
@@ -162,7 +160,7 @@ export const CurrentMapPage = defineComponent({
     // 三维模型（ADR 0081）：资源目录里列出模型，二维里也能加入（ADR 0157），所以进页面就读清单
     const sceneModelsQuery = useSceneModelsQuery(true);
     // 模型贴地按部署（ADR 0170）
-    const models = useSceneModels(map, sceneModelsQuery.data, { preferences, groundClamp: appConfig.sceneGroundClamp });
+    const models = useSceneModels(map, sceneModelsQuery.data, { preferences, groundClamp: true });
     // 图层里平铺的资源和模型（ADR 0161）：顺序就是叠放，面板显示和操作，地图按它放模型层
     const layerList = useCurrentLayers(resources, models, { preferences });
     // 图层行内提示显示哪几类（用户 2026-11-17，ADR 0167）：部署时在 .env 里配，同时管数据加载的条目和明细
@@ -254,8 +252,8 @@ export const CurrentMapPage = defineComponent({
       scope: () => readyBoundary(region.state.value)?.geometry ?? null,
       // 画在模型上面的资源点到模型时按鼠标下的地面识别（ADR 0161）
       overModels: code => layerList.overModels.value.includes(code),
-      // 三维的地形按部署（ADR 0170）：开着时面、线贴在地形上、被楼挡住，点在楼上先取楼
-      terrain: inject(MAP_TERRAIN, null) !== null,
+      // 三维的地形（ADR 0170）开着时面、线贴在地形上、被楼挡住，点在楼上先取楼；开关在底图浮层里（ADR 0193）
+      terrain: () => hasTerrain && basemap.terrainVisible.value,
       onIdentifyStart: openDetail
     });
     // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份
@@ -266,25 +264,6 @@ export const CurrentMapPage = defineComponent({
       idle => {
         if (idle) {
           detailOpen.value = false;
-        }
-      }
-    );
-    // 要素搜索（用户 2026-12-01）：结果留在功能标签里，点一条先交给点选拥有者打开（作废进行中的识别），再打开详情，
-    // 拥有者抛错时不会打开一个空的详情窗口
-    const search = useFeatureSearch(resources);
-    const openSearchResult = (candidate: PickCandidate) => {
-      pick.open(candidate.target, candidate.properties);
-      openDetail();
-    };
-    // 资源详情里正在看的要素，在搜索结果里标为当前
-    const pickedKey = computed(() => (pick.state.value.kind === 'detail' ? pick.state.value.candidate.key : null));
-    // 关掉搜索标签（标签上的叉、关闭全部、再点入口）时清空关键字和结果，同区划定位关掉以后不留搜索词；
-    // 再点入口走 functions.toggle，不经过外壳的 close 事件，所以看状态
-    watch(
-      () => functions.isOpen('feature-search'),
-      open => {
-        if (!open) {
-          search.clear();
         }
       }
     );
@@ -450,7 +429,6 @@ export const CurrentMapPage = defineComponent({
       clear,
       'region-locate': () => toggleFunction('region-locate'),
       'coordinate-locate': () => toggleFunction('coordinate-locate'),
-      'feature-search': () => toggleFunction('feature-search'),
       boundaries: () => toggleFunction('boundaries'),
       legend: () => toggleFunction('legend'),
       print: () => sides.activate('right')
@@ -470,6 +448,7 @@ export const CurrentMapPage = defineComponent({
           basemap={basemap}
           open={basemapOpen.value}
           visible={sides.right.value}
+          terrain={hasTerrain && map.dimension.value === '3d'}
           onTopChange={changeBasemapTop}
           onUpdate:open={changeBasemapOpen}
         />
@@ -534,6 +513,7 @@ export const CurrentMapPage = defineComponent({
             mapOptions={JIANGSU_MAP_OPTIONS}
             sceneMaxZoom={JIANGSU_SCENE_ZOOM_RANGE.maxZoom}
             scrollZoomRates={SCROLL_ZOOM_RATES}
+            terrain={basemap.terrainVisible.value}
           />
           <MeasureOverlay measure={measure}>{{ removeIcon: () => <SvgIcon name="close" size={12} /> }}</MeasureOverlay>
           <LocationOverlay location={location} />
@@ -593,14 +573,6 @@ export const CurrentMapPage = defineComponent({
                     'region-locate': () => [<RegionLocatePanel region={region} />],
                     'coordinate-locate': ({ active }: PanelSlotProps) => [
                       <CoordinateLocatePanel location={location} active={active} />
-                    ],
-                    'feature-search': ({ active }: PanelSlotProps) => [
-                      <FeatureSearchPanel
-                        search={search}
-                        active={active}
-                        selectedKey={pickedKey.value}
-                        onOpen={openSearchResult}
-                      />
                     ]
                   }}
                 </MapPanelGroup>

@@ -34,14 +34,6 @@ export interface DetailAlert {
   readonly values: readonly string[];
 }
 
-/** 要素搜索的字段：属性名，小写，都要在 fields 里、写了叫法（搜索框的提示用） */
-export interface SearchSpec {
-  /** 名称：按包含查 */
-  readonly name: string;
-  /** 统一社会信用代码：输入是 18 位代码时按它精确查；不写时都按名称查 */
-  readonly code?: string;
-}
-
 /** 挂接汇总的一行 */
 export type RelatedRow =
   /** 挂接的记录有几条，空一格接单位（"12 栋"） */
@@ -80,8 +72,6 @@ export interface DetailSpec {
   readonly hidden?: readonly string[];
   /** 警示条；不写时没有 */
   readonly alert?: DetailAlert;
-  /** 要素搜索（全省，不按区划）；不写时这个资源不能搜 */
-  readonly search?: SearchSpec;
   /** 按编号汇总挂接的资源；不写时没有 */
   readonly related?: RelatedSpec;
 }

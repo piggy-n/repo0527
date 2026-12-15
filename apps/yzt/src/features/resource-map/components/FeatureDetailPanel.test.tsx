@@ -87,7 +87,6 @@ function fakePick(initial: FeaturePickState, initialDetail: FeatureDetailStatus 
     detail: computed(() => detail.value),
     tools: { [FEATURE_PICK_TOOL]: { persistent: true } },
     choose: vi.fn<FeaturePick['choose']>(),
-    open: vi.fn<FeaturePick['open']>(),
     back: vi.fn<FeaturePick['back']>(),
     loadMore: vi.fn<FeaturePick['loadMore']>(),
     retry: vi.fn<FeaturePick['retry']>(),

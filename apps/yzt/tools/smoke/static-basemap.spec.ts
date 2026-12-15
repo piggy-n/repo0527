@@ -20,9 +20,9 @@ async function login(page: Page): Promise<void> {
   await page.getByRole('button', { name: '登录', exact: true }).click();
 }
 
-/** 当前缩略图角上的入口平时隐藏、不接收点击，悬停在缩略图上才出现（ADR 0146） */
+/** 当前缩略图角上的入口平时隐藏、不接收点击，悬停在缩略图上才出现（ADR 0146）；三维里入口的名称带上地形（ADR 0193） */
 async function openAdjustments(page: Page): Promise<void> {
-  const adjust = page.getByRole('button', { name: '调整标注和透明度' });
+  const adjust = page.getByRole('button', { name: /^调整标注(、地形)?和透明度$/ });
   await adjust.locator('..').hover();
   await adjust.click();
 }
@@ -177,6 +177,8 @@ test('静态底图的标注：默认关闭、不下载，打开后二三维都�
 
   await card.click();
   await openAdjustments(page);
+  // 三维里标注下面多一行地形开关，默认开（ADR 0193）
+  await expect(page.getByRole('switch', { name: '三维地形' })).toBeChecked();
   await labels.locator('..').click();
   await page.keyboard.press('Escape');
   await expect(labels).toHaveCount(0);

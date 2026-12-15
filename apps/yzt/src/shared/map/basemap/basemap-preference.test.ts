@@ -246,6 +246,39 @@ describe('标注的偏好（ADR 0146）', () => {
   });
 });
 
+describe('地形开关的偏好（ADR 0193）', () => {
+  const TERRAIN_KEY = 'zhangsan/basemap-terrain';
+
+  it('默认开；恢复存下的值', async () => {
+    using ctx = setup(createMemoryStore({ [TERRAIN_KEY]: { version: 1, value: false } }));
+    expect(ctx.basemap.terrainVisible.value).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(ctx.basemap.terrainVisible.value).toBe(false);
+  });
+
+  it('切换后防抖写入自己的键，不写标注和底图的键', async () => {
+    using ctx = setup();
+    await vi.advanceTimersByTimeAsync(0);
+
+    ctx.basemap.setTerrainVisible(false);
+    await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+
+    expect(ctx.store.entries.get(TERRAIN_KEY)).toStrictEqual({ version: 1, value: false });
+    expect(ctx.store.entries.has('zhangsan/basemap-labels')).toBe(false);
+    expect(ctx.store.entries.has(KEY)).toBe(false);
+  });
+
+  it('存的不是布尔值：当作没有存过', async () => {
+    using ctx = setup(createMemoryStore({ [TERRAIN_KEY]: { version: 1, value: 'off' } }));
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(ctx.basemap.terrainVisible.value).toBe(true);
+  });
+});
+
 describe('restoredBasemapState', () => {
   it('选中的底图可用就恢复它；不可用时保留当前的选择，透明度照样恢复', () => {
     const opacity = { vector: 0.3, imagery: 0.7, static: 0.2, ...SERVER_OPACITY };

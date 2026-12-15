@@ -20,7 +20,7 @@ import type {
 import { MapLibreView } from '@mx/map-core';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, inject, KeepAlive, nextTick, provide, ref, type ShallowRef } from 'vue';
+import { defineComponent, inject, KeepAlive, nextTick, provide, type Ref, ref, type ShallowRef } from 'vue';
 import { INTERNAL_MAP_CONTEXT, type MapContext } from './context';
 import { MapCanvas } from './MapCanvas';
 import { type MapHandle, provideMap } from './provide-map';
@@ -355,6 +355,7 @@ function maplibrePage(
     sceneMaxZoom?: number;
     mouse?: MouseSchemes;
     terrain?: MapTerrain;
+    terrainOn?: Ref<boolean>;
   } = {}
 ) {
   const maps: FakeMap[] = [];
@@ -369,7 +370,13 @@ function maplibrePage(
   let map: MapHandle<'basemap'> | undefined;
   const Page = defineComponent(() => {
     map = provideMap({ groups: ['basemap'], camera: CAMERA, onError: () => undefined });
-    return () => <MapCanvas createMap={createFakeMap(maps)} sceneMaxZoom={options.sceneMaxZoom} />;
+    return () => (
+      <MapCanvas
+        createMap={createFakeMap(maps)}
+        sceneMaxZoom={options.sceneMaxZoom}
+        terrain={options.terrainOn?.value ?? true}
+      />
+    );
   });
   // 引擎和预加载像 app 一样由页面外面的一层提供：provideMap 从上层取三维引擎的能力
   const wrapper = mount(
@@ -998,6 +1005,27 @@ describe('MapCanvas', () => {
       await nextTick();
       plain.map.setDimension('3d');
       expect(plain.maps[0]?.terrain).toBeNull();
+    });
+
+    it('地形开关（ADR 0193）：关着时三维里也不开，打开后开；开关只是页面的状态，不重建地图', async () => {
+      const terrain: MapTerrain = {
+        source: { type: 'raster-dem', tiles: ['test-terrain://{z}/{x}/{y}'], encoding: 'terrarium' },
+        heightAt: async () => 0
+      };
+      const terrainOn = ref(false);
+      const { maps, map } = maplibrePage({ terrain, terrainOn });
+      maps[0]?.fire('style.load');
+      await nextTick();
+      map.setDimension('3d');
+      expect(maps[0]?.terrain).toBeNull();
+
+      terrainOn.value = true;
+      await nextTick();
+      expect(maps[0]?.terrain).toMatchObject({ exaggeration: 1 });
+      terrainOn.value = false;
+      await nextTick();
+      expect(maps[0]?.terrain).toBeNull();
+      expect(maps).toHaveLength(1);
     });
 
     it('没有注入时二三维都是 MapLibre 自带的', async () => {

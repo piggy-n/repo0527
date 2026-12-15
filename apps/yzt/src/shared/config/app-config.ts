@@ -60,18 +60,6 @@ export interface SceneTerrainConfig {
   readonly url: string;
 }
 
-// none 是没有地形；tiles 是静态瓦片，地址写在 VITE_SCENE_TERRAIN_URL，没写时启动就报错
-function sceneTerrain(value: string | undefined, url: string | undefined): SceneTerrainConfig | null {
-  const name = 'VITE_SCENE_TERRAIN';
-  const text = required(name, value);
-  if (text === 'none') {
-    return null;
-  }
-  if (text !== 'tiles') {
-    throw new Error(`环境变量 ${name} 只能是 none 或 tiles，当前是 "${text}"`);
-  }
-  return { url: required('VITE_SCENE_TERRAIN_URL', url) };
-}
 
 // 总开关和分项开关都为 true 才生效；总开关关闭时分项开关照样校验，拼错了不等到打开时才发现（ADR 0140）
 function preferenceSwitches() {
@@ -83,6 +71,7 @@ function preferenceSwitches() {
   return {
     basemap: item('VITE_PREFERENCE_BASEMAP', import.meta.env.VITE_PREFERENCE_BASEMAP),
     'basemap-labels': item('VITE_PREFERENCE_BASEMAP_LABELS', import.meta.env.VITE_PREFERENCE_BASEMAP_LABELS),
+    'basemap-terrain': item('VITE_PREFERENCE_BASEMAP_TERRAIN', import.meta.env.VITE_PREFERENCE_BASEMAP_TERRAIN),
     boundaries: item('VITE_PREFERENCE_BOUNDARIES', import.meta.env.VITE_PREFERENCE_BOUNDARIES),
     'resource-layers': item('VITE_PREFERENCE_RESOURCE_LAYERS', import.meta.env.VITE_PREFERENCE_RESOURCE_LAYERS),
     'resource-symbols': item('VITE_PREFERENCE_RESOURCE_SYMBOLS', import.meta.env.VITE_PREFERENCE_RESOURCE_SYMBOLS),
@@ -143,13 +132,8 @@ export const appConfig = {
   layersPerDimension: flag('VITE_LAYERS_PER_DIMENSION', import.meta.env.VITE_LAYERS_PER_DIMENSION),
   /** 资源的最小显示级别：为 false 时不限制，各级都请求瓦片（ADR 0132） */
   resourceMinZoomEnabled: flag('VITE_RESOURCE_MIN_ZOOM_ENABLED', import.meta.env.VITE_RESOURCE_MIN_ZOOM_ENABLED),
-  /**
-   * 三维模型贴地（ADR 0170）：为 true 时清单写了地面点的模型整体竖直平移，地面落到引擎的表面上（没有地形时是 0 米，
-   * 有地形时是那里的地形高度）；为 false 时按真实高度摆
-   */
-  sceneGroundClamp: flag('VITE_SCENE_GROUND_CLAMP', import.meta.env.VITE_SCENE_GROUND_CLAMP),
-  /** 三维的地形（ADR 0170、0183）：静态瓦片，null 是没有；只在三维、不在漫游时显示 */
-  sceneTerrain: sceneTerrain(import.meta.env.VITE_SCENE_TERRAIN, import.meta.env.VITE_SCENE_TERRAIN_URL)
+  /** 三维的地形（ADR 0170、0183）：静态瓦片的地址，没写时启动就报错；开不开是页面上的开关（ADR 0193） */
+  sceneTerrain: { url: required('VITE_SCENE_TERRAIN_URL', import.meta.env.VITE_SCENE_TERRAIN_URL) } satisfies SceneTerrainConfig
 } as const;
 
 /** 偏好的名称：新增偏好先在 preferenceSwitches 登记开关，否则 usePreference 的 name 通不过类型检查 */

@@ -305,9 +305,9 @@ store.clear();
 **按住修饰键临时拖动（ADR 0056）**：由 `ModifierPan` 负责，和地图一起创建、一起释放。它不认识引擎：视图给出画布容器（在它的捕获阶段截下 `mousedown`）和平移的函数 `pan(from, to)`（客户区坐标）；MapLibre 适配器按 `from - to` 的位移 `panBy`，二三维相同。
 
 - 为什么要自己平移：所装 MapLibre（6.12）的拖动平移只认没按 Ctrl 的左键，左键加 Ctrl 是旋转和俯仰，而且只在按下时判断；打开它的拖动平移也拖不动
-- 开始：视图就绪、当前工具声明了 `panModifier`、左键按下时按着这个键。`ModifierPan` 在画布容器的捕获阶段截下这次按下（`stopPropagation`，不阻止默认行为，画布照常获得焦点）：MapLibre 在同一个元素的冒泡阶段监听按下，收不到它，所以不旋转、不俯仰，也不发出 `mousedown` 地图事件，工具不会开始框选
+- 开始：视图就绪、当前工具声明了 `panModifier`、左键按下时按着这个键，或者按下的是中键（不用按修饰键，ADR 0191；中键还阻止浏览器的自动滚动）。`ModifierPan` 在画布容器的捕获阶段截下这次按下（`stopPropagation`，不阻止默认行为，画布照常获得焦点）：MapLibre 在同一个元素的冒泡阶段监听按下，收不到它，所以不旋转、不俯仰，也不发出 `mousedown` 地图事件，工具不会开始框选
 - 拖动：文档上（捕获阶段）的 `mousemove` 按前后两次的位移调用 `panBy(offset, { animate: false }, { cause: 'user' })`，同步到位，相机事件的来源是 `user`；拖动中阻止默认行为，不选中页面上的文字（MapLibre 的拖动也这样）。地图倾斜时 `panBy` 按画面中心换算，离中心远的地方不完全跟手；没有惯性
-- 结束：左键松开；移动时 `buttons` 里没有左键（在窗口外松开）；窗口失焦；切换工具、视图暂停（`cancel()`）；当前不再能临时拖动（工具没声明、视图不再就绪）。是否临时拖动只在按下时判断：拖动中松开修饰键继续拖，框选中按下修饰键仍是框选
+- 结束：开始拖动的那个键（左键或中键）松开；移动时 `buttons` 里没有这个键（在窗口外松开）；窗口失焦；切换工具、视图暂停（`cancel()`）；当前不再能临时拖动（工具没声明、视图不再就绪）。是否临时拖动只在按下时判断：拖动中松开修饰键继续拖，框选中按下修饰键仍是框选
 - 交给工具的输入：最近一次按下是临时拖动时，`up`、`click`、`dblclick` 不交给工具，到下一次按下为止；`move`、`leave` 照常经过工具模型，上下文的 `pointer` 跟着更新
 - 光标：拖动中 `grabbing`；按住修饰键、没有别的左键按下（如框选中）时 `grab`；否则是工具声明的光标。修饰键从文档的 `keydown` / `keyup` 和指针事件的 `ctrlKey` / `metaKey` 读出（点/框选不抢焦点，按键只能在文档上监听），窗口失焦时当作松开；光标变了才通知视图，视图就绪时写到画布上
 - 监听用一个 `AbortController` 的 `signal` 登记，释放时一起移除；回调里的错误交给视图的 `#guard`
@@ -315,7 +315,7 @@ store.clear();
 **鼠标的操作方式（ADR 0168）**：视图的选项 `mouseSchemes` 给出二维、三维各用哪种，不给时都是 `maplibre`（MapLibre 自带的）。`cesium` 由 `CesiumDrag` 负责，和地图一起创建、一起释放，和 `ModifierPan` 一样不认识引擎。
 
 - 适配器按当前种类：用 `cesium` 的种类关掉 `dragRotate`（MapLibre 6.12 的右键拖、Ctrl + 左键拖旋转和倾斜，按键不能改），换回 `maplibre` 时只打开自己关掉的。在应用工具（进入 ready、切换工具、漫游结束）和切换种类时应用；漫游接管时不动，漫游只恢复自己关掉的手势
-- 截下：视图就绪、当前种类用 `cesium`、漫游没有接管时，`CesiumDrag` 在画布容器的捕获阶段截下右键、中键、Ctrl + 左键的按下（`stopPropagation`，引擎和工具都收不到；中键还阻止浏览器的自动滚动）。当前工具把 Ctrl 用作临时拖动时 Ctrl + 左键让给 `ModifierPan`（`ctrlRotates`），它登记在 `ModifierPan` 之后
+- 截下：视图就绪、当前种类用 `cesium`、漫游没有接管时，`CesiumDrag` 在画布容器的捕获阶段截下右键、中键、Ctrl + 左键的按下（`stopPropagation`，引擎和工具都收不到；中键还阻止浏览器的自动滚动）。当前工具把 Ctrl 用作临时拖动时 Ctrl + 左键让给 `ModifierPan`（`ctrlRotates`），声明了临时拖动（`panModifier`）时中键也让给它（`middleRotates`，ADR 0191：这时三维里没有旋转、倾斜的手势），它登记在 `ModifierPan` 之后
 - 拖动：移动超过 3 像素才算（同 MapLibre 的 `clickTolerance`）。右键往下拖放大、往上拖缩小，每 100 像素一级，适配器用 `easeTo({ zoom, around, duration: 0 })`，`around` 是按下的位置换算的经纬度，缩放时它不动；中键、Ctrl + 左键横向每像素 0.8°、往上拖抬起视角每像素 0.5°（同 MapLibre 的右键拖），用 `easeTo({ bearing, pitch, duration: 0 })`，绕视野中心。相机事件的来源都是 `user`；没有惯性
 - 结束：松开这个键；移动时 `buttons` 里没有它（在窗口外松开）；窗口失焦；不再按 Cesium 式（换了种类、漫游接管）；切换种类、切换工具、视图暂停（`cancel()`）
 - 右键菜单：按 Cesium 式时地图上的 `contextmenu` 都阻止默认行为（MapLibre 的旋转手势开着时也这样），不按时不管
@@ -395,7 +395,7 @@ const tile = await reader.read('/basemap/imagery/', 10, 849, 415, signal);
 ```ts
 // app 的 pageTerrain()：按部署配置建一个，注入视图
 const terrain = createTileTerrain({ url: new URL('/terrain/jiangsu-alos/tiles.json', location.href).href });
-provide(MAP_TERRAIN, terrain); // MapCanvas 交给 MapLibreView 的 terrain
+provide(MAP_TERRAIN, terrain); // MapCanvas 交给 MapLibreView 的 terrain；开不开是 terrainEnabled、setTerrainEnabled（ADR 0193）
 ```
 
 - **数据源**：`{ type: 'raster-dem', url, encoding: 'terrarium' }`，`url` 是 TileJSON 的绝对地址。级别、范围、瓦片地址都写在 TileJSON 里（`tiles`、`minzoom`、`maxzoom`、`bounds`、`tileSize`、`attribution`），MapLibre 自己读；最细一级以上 MapLibre 放大，`bounds` 以外不请求。MapLibre 6.12 不按 TileJSON 的地址解析相对的瓦片地址，所以生成工具把 `tiles` 写成站点上的绝对路径（默认 `/terrain/jiangsu-alos/{z}/{x}/{y}.png`），部署路径变了只要改 TileJSON

@@ -12,9 +12,7 @@ import {
   guidEquals,
   queryFeaturesAt,
   queryRelatedRecords,
-  RELATED_PAGE_SIZE,
-  searchCondition,
-  searchFeatures
+  RELATED_PAGE_SIZE
 } from './api';
 
 const server = setupServer();
@@ -252,76 +250,6 @@ describe('产业统计', () => {
 
     mockQuery(STATS_PATH, { success: false, code: 500, data: null, msg: '系统异常' });
     const failed = await fetchIndustryStats('320102').catch((error: unknown) => error);
-
-    expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
-    expect(onError).not.toHaveBeenCalled();
-  });
-});
-
-// 按名称包含查的条件
-const byName = (words: string) => ({ conditions: `"qymc" LIKE '%${words}%'`, match: words });
-
-describe('要素搜索', () => {
-  const FIRM = { name: 'qymc', code: 'uscc' };
-
-  it('按名称包含查：去掉首尾空白，去掉 % _ \\（按字面查），单引号写两次；关键字是整理过的', () => {
-    expect(searchCondition(FIRM, ' 无锡 ')).toStrictEqual(byName('无锡'));
-    expect(searchCondition(FIRM, "百'合")).toStrictEqual({ conditions: `"qymc" LIKE '%百''合%'`, match: "百'合" });
-    expect(searchCondition(FIRM, '100%_无\\锡')).toStrictEqual(byName('100无锡'));
-    expect(searchCondition(FIRM, ' 鼓楼 % ')).toStrictEqual(byName('鼓楼'));
-  });
-
-  it('整理后没有字时为 null，不查', () => {
-    expect(['%_', '   ', '', '\\', ' % _ '].map(keyword => searchCondition(FIRM, keyword))).toStrictEqual([
-      null,
-      null,
-      null,
-      null,
-      null
-    ]);
-  });
-
-  it('18 位统一社会信用代码（不分大小写）按代码精确查；字符集不对、位数不对、没登记代码字段时按名称', () => {
-    const exact = { conditions: `"uscc" = '12320000MB0000000A'`, match: null };
-    expect(searchCondition(FIRM, '12320000mb0000000a')).toStrictEqual(exact);
-    expect(searchCondition(FIRM, ' 12320000MB0000000A ')).toStrictEqual(exact);
-
-    const named = [
-      ...['I', 'O', 'S', 'V', 'Z'].map(letter => `12320000MB0000000${letter}`),
-      '12320000MB0000000',
-      '12320000MB0000000AB',
-      '12320000MB00000无锡'
-    ];
-    expect(named.map(keyword => searchCondition(FIRM, keyword))).toStrictEqual(named.map(byName));
-    expect(searchCondition({ name: 'qymc' }, '12320000MB0000000A')).toStrictEqual(byName('12320000MB0000000A'));
-  });
-
-  it('按条件查属性：全省、分页，返回没有信封', async () => {
-    const record = { guid: GUID, qymc: '无锡宏达电子有限公司' };
-    const body = { total: 41, list: [record], pageNum: 3, pageSize: 20, pages: 3 };
-    const received = mockQuery('/api/query/attr/page', body);
-    const conditions = `"qymc" LIKE '%宏达%'`;
-
-    const result = await searchFeatures('csxhjctb_test_2026', conditions, { pageNum: 3, pageSize: 20 });
-
-    expect(result).toStrictEqual({ total: 41, list: [record] });
-    expect(Object.fromEntries(received[0] ?? [])).toStrictEqual({
-      layerCode: 'csxhjctb_test_2026',
-      xzqdm: '320000',
-      conditions,
-      pageNum: '3',
-      pageSize: '20'
-    });
-  });
-
-  it('接口返回出错的信封时抛 business 的 ApiError，不弹全局提示', async () => {
-    const onError = vi.fn<(error: ApiError) => void>();
-    configureHttp({ onError });
-    mockQuery('/api/query/attr/page', { success: false, code: 500, data: null, msg: '系统异常' });
-
-    const failed = await searchFeatures('csxhjctb_test_2026', `"qymc" LIKE '%宏达%'`, { pageNum: 1, pageSize: 20 }).catch(
-      (error: unknown) => error
-    );
 
     expect(failed instanceof ApiError && [failed.kind, failed.message]).toStrictEqual(['business', '系统异常']);
     expect(onError).not.toHaveBeenCalled();

@@ -147,6 +147,57 @@ describe('ModifierPan', () => {
     expect(ctx.pans).toStrictEqual([]);
   });
 
+  it('takes over a middle press without the modifier while the tool declares one', () => {
+    using ctx = setup();
+
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1, clientX: 10, clientY: 10 });
+    ctx.canvas.dispatchEvent(down);
+    move(ctx.canvas, 20, 15, { buttons: 4 });
+    // 左键没按着：按的是中键，照样拖动
+    move(document.body, 25, 15, { buttons: 4 });
+    release(document.body, { button: 1 });
+    move(ctx.canvas, 90, 90, { buttons: 0 });
+
+    expect(ctx.engineDowns).toStrictEqual([]);
+    // 不出浏览器的自动滚动
+    expect(down.defaultPrevented).toBe(true);
+    expect(ctx.pans).toStrictEqual([
+      [
+        { x: 10, y: 10 },
+        { x: 20, y: 15 }
+      ],
+      [
+        { x: 20, y: 15 },
+        { x: 25, y: 15 }
+      ]
+    ]);
+    expect(ctx.pan.swallows('up')).toBe(true);
+    expect(ctx.pan.cursor('crosshair')).toBe('crosshair');
+  });
+
+  it('shows grabbing during a middle pan and ends it when the middle button is no longer held', () => {
+    using ctx = setup();
+
+    press(ctx.canvas, { button: 1, clientX: 0, clientY: 0 });
+    expect(ctx.pan.cursor('crosshair')).toBe('grabbing');
+    move(document.body, 5, 5, { buttons: 0 });
+    move(document.body, 9, 9, { buttons: 4 });
+
+    expect(ctx.pans).toStrictEqual([]);
+    expect(ctx.pan.cursor('crosshair')).toBe('crosshair');
+  });
+
+  it('leaves the middle press to the engine when no modifier is declared', () => {
+    using ctx = setup();
+
+    ctx.setModifier(null);
+    press(ctx.canvas, { button: 1 });
+    move(ctx.canvas, 9, 9, { buttons: 4 });
+
+    expect(ctx.engineDowns).toHaveLength(1);
+    expect(ctx.pans).toStrictEqual([]);
+  });
+
   it('uses ⌘ when the modifier is meta', () => {
     using ctx = setup('meta');
 

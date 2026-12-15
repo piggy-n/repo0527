@@ -37,6 +37,8 @@ export const MapCanvas = defineComponent({
     scrollZoomRates: { type: Object as PropType<ScrollZoomRates>, default: undefined },
     /** 三维的缩放上限，只在创建地图时生效；不传时同二维（`mapOptions.maxZoom`） */
     sceneMaxZoom: { type: Number, default: undefined },
+    /** 三维的地形开着没有（ADR 0193）：页面的开关，随时可改；没有注入地形数据时不起作用 */
+    terrain: { type: Boolean, default: true },
     /** 测试时替换成假地图 */
     createMap: { type: Function as PropType<(options: MapLibreMapOptions) => MapLike>, default: undefined }
   },
@@ -66,7 +68,8 @@ export const MapCanvas = defineComponent({
         onError: state.onError,
         loadSceneRenderer: engine.loadRenderer,
         mouseSchemes,
-        ...(terrain ? { terrain } : {})
+        ...(terrain ? { terrain } : {}),
+        terrainEnabled: props.terrain
       });
       // 挂不上（同一个上下文已经有画布）时先释放刚创建的视图，再把错误交给 Vue
       try {
@@ -95,6 +98,10 @@ export const MapCanvas = defineComponent({
     };
 
     onMounted(createView);
+    watch(
+      () => props.terrain,
+      enabled => view?.setTerrainEnabled(enabled)
+    );
 
     // 二维第一次画面稳定以后预加载三维模块（ADR 0091 的做法，ADR 0147 第 2 节）：等待期间切到三维（换了租约）、
     // 画布卸载时作废；切过三维就已经在加载了

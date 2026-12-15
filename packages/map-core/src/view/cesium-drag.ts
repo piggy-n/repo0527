@@ -33,6 +33,8 @@ export interface CesiumDragOptions {
   readonly active: () => boolean;
   /** Ctrl + 左键拖能不能旋转：当前工具把 Ctrl 用作临时拖动（ADR 0056）时让给它 */
   readonly ctrlRotates: () => boolean;
+  /** 中键拖能不能旋转：当前工具声明了临时拖动时中键让给临时拖动（ADR 0191），这时没有办法旋转 */
+  readonly middleRotates: () => boolean;
   /** 缩放 delta 级，around 是按下的位置（客户区坐标），缩放时它不动 */
   readonly zoom: (delta: number, around: ClientPoint) => void;
   /** 旋转、倾斜（度），绕视野中心 */
@@ -158,7 +160,7 @@ export class CesiumDrag implements Disposable {
     if (event.button === RIGHT) {
       return 'zoom';
     }
-    if (event.button === MIDDLE) {
+    if (event.button === MIDDLE && this.#options.middleRotates()) {
       return 'rotate';
     }
     if (event.button === LEFT && event.ctrlKey && this.#options.ctrlRotates()) {
