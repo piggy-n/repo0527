@@ -1,3 +1,4 @@
+import { ENTERPRISE_ABNORMAL } from './class-dictionaries';
 import type { FieldFormat } from './field-format';
 
 // 点选详情的字段：按 code 登记，一个资源一行（标题和分类字段、字段的先后和叫法、必显、格式、附注、隐藏的字段、
@@ -149,6 +150,37 @@ const DISTRICT_POINT: DetailSpec = {
   hidden: DISTRICT_HIDDEN
 };
 
+// 企业点的标签列（后端的列名，docs/modules/industry-enterprise-fields.md"优质企业标签"），两市各有一部分；没有标签的不显示
+const tag = (field: string, label: string): DetailField => ({ field, label });
+const ZJTX = tag('zjtx', '专精特新');
+const GXJSQY = tag('gxjsqy', '高新技术企业');
+const KYXZQY = tag('kyxzqy', '科技型中小企业');
+const DLQY = tag('dlqy', '瞪羚');
+const DDJQ = tag('ddjq', '独角兽');
+const WUXI_TAGS: readonly DetailField[] = [
+  ZJTX,
+  GXJSQY,
+  KYXZQY,
+  DLQY,
+  DDJQ,
+  tag('pddjq', '培育独角兽'),
+  tag('ssgs', '上市公司'),
+  tag('yyqy', '雏鹰'),
+  tag('lsgc', '绿色工厂'),
+  tag('znzzsfgc', '智能制造示范工厂')
+];
+const SUQIAN_TAGS: readonly DetailField[] = [
+  ZJTX,
+  GXJSQY,
+  KYXZQY,
+  DLQY,
+  DDJQ,
+  tag('djgj', '单项冠军'),
+  tag('qyjszx', '企业技术中心'),
+  tag('yfjg', '研发机构')
+];
+const ENTERPRISE_HIDDEN: readonly string[] = ['jyzt', 'djzt_fz'];
+
 // 单体建筑（spec_jza_*）：没有名称；层数、高度、面积在前，加工用的编码和标记不列，套数、保障房这类字段含义待确认，
 // 按接口顺序接在后面；所在产业面的 guid（cya_guid）由产业面详情汇总，楼的详情里不列
 const BUILDING: DetailSpec = {
@@ -186,8 +218,9 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   ['spec_cyp', DISTRICT_POINT],
   ['spec_jza_sq', BUILDING],
   ['spec_jza_wx', BUILDING],
-  // 企业点（180 的 spec_sel_*，2026-12-07 探查）：两个市的字段不同，统一字段定了以后重写（docs/modules/industry-space.md 决定 4）；
-  // 先列名称、行业和常看的几项，地址匹配、来源文件、坐标这类过程字段不列，"是"的标记字段含义待确认，按接口顺序接在后面
+  // 企业点（15.111 2026-12-15 全量）：登记状态、标签两市统一，行业、资本、人数还各是各的写法；登记状态异常时标题下面一条警示，
+  // 取值同过滤的异常一组和地图的置灰。标签是一个标签一列、取值"是"，按后端给的名称列出，没有标签的不显示；
+  // 统一后用不到的原始状态 jyzt、状态分组 djzt_fz 和加工过程的字段不列
   [
     'spec_sel_wx',
     {
@@ -197,16 +230,18 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
         { field: 'qymc', label: '企业名称', always: true },
         { field: 'uscc', label: '统一社会信用代码', always: true },
         { field: 'hylb', label: '行业', always: true },
+        { field: 'djzt', label: '登记状态', always: true },
+        { field: 'zczb', label: '注册资本', always: true },
+        { field: 'cbrs', label: '参保人数', always: true },
+        { field: 'clrq', label: '成立日期', always: true },
+        ...WUXI_TAGS,
         { field: 'qylx', label: '企业类型' },
-        { field: 'jyzt', label: '经营状态' },
-        { field: 'clrq', label: '成立日期' },
-        { field: 'zczb', label: '注册资本' },
         { field: 'sjzb', label: '实缴资本' },
-        { field: 'cbrs', label: '参保人数' },
         { field: 'zcdz', label: '注册地址' },
         { field: 'ssqx', label: '所属区县' }
       ],
-      hidden: ['ppjb', 'ppdz', 'dzly', 'srcfile', 'srcsheet', 'lng_wgs84', 'lat_wgs84', 'xh', 'sssf', 'sscs', 'ddjq']
+      hidden: [...ENTERPRISE_HIDDEN, 'ppjb', 'ppdz', 'dzly', 'srcfile', 'srcsheet', 'lng_wgs84', 'lat_wgs84', 'xh', 'sssf', 'sscs'],
+      alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL }
     }
   ],
   [
@@ -218,17 +253,19 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
         { field: 'qymc', label: '企业名称', always: true },
         { field: 'uscc', label: '统一社会信用代码', always: true },
         { field: 'lx', label: '行业', always: true },
+        { field: 'djzt', label: '登记状态', always: true },
+        { field: 'zczb_wy', label: '注册资本', always: true, format: { kind: 'number', unit: '万元', digits: 2 } },
+        { field: 'clrq', label: '成立日期', always: true },
+        ...SUQIAN_TAGS,
         { field: 'jd', label: '产业阶段' },
         { field: 'kj', label: '空间类型' },
-        { field: 'jyzt', label: '经营状态' },
-        { field: 'clrq', label: '成立日期' },
-        { field: 'zczb_wy', label: '注册资本', format: { kind: 'number', unit: '万元', digits: 2 } },
         { field: 'fddbr_fzr', label: '法定代表人' },
         { field: 'zs_jycss', label: '住所' },
         { field: 'sd', label: '属地' },
         { field: 'jyfw', label: '经营范围' }
       ],
-      hidden: ['jyfwzy']
+      hidden: [...ENTERPRISE_HIDDEN, 'jyfwzy'],
+      alert: { field: 'djzt', values: ENTERPRISE_ABNORMAL }
     }
   ]
 ];

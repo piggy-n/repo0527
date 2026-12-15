@@ -86,6 +86,73 @@ export const INDUSTRY_STAGES: readonly ClassEntry[] = [
   { value: '未来产业', label: '未来产业', color: '#7A4FD0' }
 ];
 
+// 企业点的行业（无锡 hylb、宿迁 lx）：国民经济行业大类，写法同 filter-fields.ts 的 INDUSTRY_KINDS，按大类代码排（代码写在行尾）。
+// 色相按门类分，制造业再按几组分、组内深浅不同；避开灰色（异常置灰）、叠加的红 #D6004A 和选中的红 #F5222D。
+// 33 个按 Demo 时用户 2026-12-01 定的推荐，2026-12-15 按 15.111 的真实取值补了皮革、其他制造业、金属制品修理、航空运输、多式联运
+const industry = (name: string, color: string): ClassEntry => ({ value: name, label: name, color });
+
+export const ENTERPRISE_INDUSTRIES: readonly ClassEntry[] = [
+  // 食品、饮料：黄
+  industry('农副食品加工业', '#DDB000'), // 13
+  industry('食品制造业', '#F8D865'), // 14
+  industry('酒、饮料和精制茶制造业', '#9E8200'), // 15
+  // 纺织、服装、皮革：橙
+  industry('纺织业', '#F28E2B'), // 17
+  industry('纺织服装、服饰业', '#FFC58F'), // 18
+  industry('皮革、毛皮、羽毛及其制品和制鞋业', '#E8A33D'), // 19
+  // 木材、家具、造纸、印刷：棕；文教用品：深橙
+  industry('木材加工和木、竹、藤、棕、草制品业', '#8C5A2E'), // 20
+  industry('家具制造业', '#B9875A'), // 21
+  industry('造纸和纸制品业', '#DDC29C'), // 22
+  industry('印刷和记录媒介复制业', '#5B3A1E'), // 23
+  industry('文教、工美、体育和娱乐用品制造业', '#C4621C'), // 24
+  // 化工、医药、化纤、橡塑：紫
+  industry('化学原料和化学制品制造业', '#7A3BA6'), // 26
+  industry('医药制造业', '#A86BD0'), // 27
+  industry('化学纤维制造业', '#4B2470'), // 28
+  industry('橡胶和塑料制品业', '#D2B0EC'), // 29
+  // 非金属矿物、金属：青绿
+  industry('非金属矿物制品业', '#3BB39C'), // 30
+  industry('黑色金属冶炼和压延加工业', '#165049'), // 31
+  industry('有色金属冶炼和压延加工业', '#8FD6C8'), // 32
+  industry('金属制品业', '#23806F'), // 33
+  // 设备：蓝
+  industry('通用设备制造业', '#1C4FA8'), // 34
+  industry('专用设备制造业', '#6FA3EA'), // 35
+  industry('汽车制造业', '#0B2A66'), // 36
+  industry('铁路、船舶、航空航天和其他运输设备制造业', '#AFCBF5'), // 37
+  industry('电气机械和器材制造业', '#3A78D8'), // 38
+  // 电子、仪器：天蓝
+  industry('计算机、通信和其他电子设备制造业', '#0FA3D1'), // 39
+  industry('仪器仪表制造业', '#7FD6F2'), // 40
+  // 其他制造业：赭
+  industry('其他制造业', '#A0522D'), // 41
+  // 废弃资源、设备修理：绿
+  industry('废弃资源综合利用业', '#2F8F3F'), // 42
+  industry('金属制品、机械和设备修理业', '#6BBF59'), // 43
+  // 交通运输、仓储（门类 G）：橄榄绿
+  industry('道路运输业', '#5E7020'), // 54
+  industry('航空运输业', '#C8D77A'), // 56
+  industry('多式联运和运输代理业', '#7F9A2A'), // 58
+  industry('装卸搬运和仓储业', '#A2B536'), // 59
+  // 软件和信息技术服务（门类 I）：蓝紫
+  industry('软件和信息技术服务业', '#6A5ACD'), // 65
+  // 科学研究和技术服务（门类 M）：粉
+  industry('研究和试验发展', '#D068BE'), // 73
+  industry('专业技术服务业', '#F0ACDD'), // 74
+  industry('科技推广和应用服务业', '#9C3A8A'), // 75
+  // 修理（门类 O）：浅绿
+  industry('机动车、电子产品和日用产品修理业', '#9AD48A') // 81
+];
+
+// 企业点的行业对不上字典时的颜色（宿迁的 lx 写法乱，约一半对不上）：浅米色，和异常置灰的 #9AA0A6 分得开
+export const ENTERPRISE_INDUSTRY_FALLBACK = '#E6DCC8';
+
+// 企业点的登记状态（djzt，两市统一，docs/modules/industry-enterprise-fields.md）：存续算正常，其余四项算异常；
+// 过滤的分组、详情的警示条、地图的置灰都用这一组
+export const ENTERPRISE_NORMAL = '存续';
+export const ENTERPRISE_ABNORMAL: readonly string[] = ['经营异常', '迁出', '注销', '吊销'];
+
 // 水域类别（ccn）：蓝色系，水域线层只有河流、水渠
 export const WATER_TYPES: readonly ClassEntry[] = [
   { value: '河流', label: '河流', color: '#1E88E5' },

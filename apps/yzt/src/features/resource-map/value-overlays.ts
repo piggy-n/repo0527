@@ -1,6 +1,7 @@
 import { type ExpressionSpecification, featureFilter } from '@maplibre/maplibre-gl-style-spec';
 import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import { ENTERPRISE_ABNORMAL } from './class-dictionaries';
 import type { PointReachStop } from './labels';
 import { containsCondition, matchExpression } from './match-expression';
 import {
@@ -114,9 +115,24 @@ const INDUSTRY_STATUS: readonly ValueOverlay[] = [
   }
 ];
 
+// 企业点：登记状态异常的只把填充换成中灰，形状、大小、描边不变（Demo 时用户 2026-12-01 按推荐定）；优质企业的小标先不做
+const ENTERPRISE_STATUS: readonly ValueOverlay[] = [
+  {
+    id: 'abnormal',
+    label: '异常',
+    property: 'djzt',
+    values: ENTERPRISE_ABNORMAL,
+    outline: null,
+    badge: null,
+    tint: { color: '#9AA0A6' }
+  }
+];
+
 const VALUE_OVERLAYS = new Map<string, readonly ValueOverlay[]>([
   ['csxhjctb_cya', INDUSTRY_STATUS],
-  ['spec_cya', INDUSTRY_STATUS]
+  ['spec_cya', INDUSTRY_STATUS],
+  ['spec_sel_sq', ENTERPRISE_STATUS],
+  ['spec_sel_wx', ENTERPRISE_STATUS]
 ]);
 
 const NONE: readonly ValueOverlay[] = [];

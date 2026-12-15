@@ -9,6 +9,8 @@ import {
   CULTIVATED_LANDUSE,
   CULTURE_VENUE_TYPES,
   DEVELOPMENT_ZONE_TYPES,
+  ENTERPRISE_INDUSTRIES,
+  ENTERPRISE_INDUSTRY_FALLBACK,
   FARMLAND_GRADES,
   FOREST_TYPES,
   FUNERAL_TYPES,
@@ -179,6 +181,80 @@ function industryStyle(stages: readonly ClassEntry[]): ResourceStyle {
 }
 const INDUSTRY_STYLE = industryStyle(INDUSTRY_STAGES);
 
+// 企业点的行业：只列各市实际有的（15.111 2026-12-15 全量）
+const WUXI_INDUSTRIES = pickEntries(
+  ENTERPRISE_INDUSTRIES,
+  '农副食品加工业',
+  '食品制造业',
+  '酒、饮料和精制茶制造业',
+  '纺织业',
+  '纺织服装、服饰业',
+  '皮革、毛皮、羽毛及其制品和制鞋业',
+  '木材加工和木、竹、藤、棕、草制品业',
+  '家具制造业',
+  '造纸和纸制品业',
+  '印刷和记录媒介复制业',
+  '文教、工美、体育和娱乐用品制造业',
+  '化学原料和化学制品制造业',
+  '医药制造业',
+  '化学纤维制造业',
+  '橡胶和塑料制品业',
+  '非金属矿物制品业',
+  '黑色金属冶炼和压延加工业',
+  '有色金属冶炼和压延加工业',
+  '金属制品业',
+  '通用设备制造业',
+  '专用设备制造业',
+  '汽车制造业',
+  '铁路、船舶、航空航天和其他运输设备制造业',
+  '电气机械和器材制造业',
+  '计算机、通信和其他电子设备制造业',
+  '仪器仪表制造业',
+  '其他制造业',
+  '金属制品、机械和设备修理业',
+  '道路运输业',
+  '航空运输业',
+  '多式联运和运输代理业',
+  '装卸搬运和仓储业',
+  '研究和试验发展'
+);
+const SUQIAN_INDUSTRIES = pickEntries(
+  ENTERPRISE_INDUSTRIES,
+  '农副食品加工业',
+  '食品制造业',
+  '酒、饮料和精制茶制造业',
+  '纺织业',
+  '纺织服装、服饰业',
+  '皮革、毛皮、羽毛及其制品和制鞋业',
+  '木材加工和木、竹、藤、棕、草制品业',
+  '家具制造业',
+  '造纸和纸制品业',
+  '印刷和记录媒介复制业',
+  '文教、工美、体育和娱乐用品制造业',
+  '化学原料和化学制品制造业',
+  '医药制造业',
+  '化学纤维制造业',
+  '橡胶和塑料制品业',
+  '非金属矿物制品业',
+  '黑色金属冶炼和压延加工业',
+  '有色金属冶炼和压延加工业',
+  '金属制品业',
+  '通用设备制造业',
+  '专用设备制造业',
+  '汽车制造业',
+  '电气机械和器材制造业',
+  '计算机、通信和其他电子设备制造业',
+  '仪器仪表制造业',
+  '其他制造业',
+  '废弃资源综合利用业',
+  '金属制品、机械和设备修理业',
+  '道路运输业',
+  '装卸搬运和仓储业',
+  '软件和信息技术服务业',
+  '专业技术服务业',
+  '科技推广和应用服务业'
+);
+
 // 单体建筑（docs/modules/industry-space.md 决定 2、3）：地上层数四档照《产业空间与单体建筑配色》，高度专题四档用同一组冷灰蓝；
 // 层数、高度 180 实测全有值，"没有值"的灰只是兜底
 const BUILDING_NO_VALUE = '#BFBFBF';
@@ -259,10 +335,28 @@ const RESOURCE_STYLES = new Map<string, ResourceStyle>([
   ['csxhjctb_czzza', { color: valueRule('cc', HOUSING_TYPES) }],
   ['csxhjctb_cya', INDUSTRY_STYLE],
   ['csxhjctb_cyp', INDUSTRY_STYLE],
-  // 产业空间（试点）的产业面、产业点（2026-12-15 由分区县的合成）和单体建筑；企业点两个市的字段不同，统一字段发布以后再配色
+  // 产业空间（试点）的产业面、产业点（2026-12-15 由分区县的合成）和单体建筑
   ['spec_cya', INDUSTRY_STYLE],
   ['spec_cyp', INDUSTRY_STYLE],
   ['csxhjctb_cqnfwjza', URBAN_BUILDING_STYLE],
+  // 企业点按行业配色（15.111 2026-12-15 全量）：两市的行业还不在同一列，无锡按 hylb（全部对得上），宿迁按 lx（整个取值对得上的
+  // 627 / 1,133 家，多个行业用"/"连的和写法不同的算其他）；摘要取企业多、色相不同的三个行业
+  [
+    'spec_sel_wx',
+    {
+      color: valueRule('hylb', WUXI_INDUSTRIES, ENTERPRISE_INDUSTRY_FALLBACK),
+      themes: { label: '行业', others: [] },
+      summary: ['通用设备制造业', '计算机、通信和其他电子设备制造业', '研究和试验发展']
+    }
+  ],
+  [
+    'spec_sel_sq',
+    {
+      color: valueRule('lx', SUQIAN_INDUSTRIES, ENTERPRISE_INDUSTRY_FALLBACK),
+      themes: { label: '行业', others: [] },
+      summary: ['金属制品业', '计算机、通信和其他电子设备制造业', '橡胶和塑料制品业']
+    }
+  ],
   ['spec_jza_sq', BUILDING_STYLE],
   ['spec_jza_wx', BUILDING_STYLE],
   ['csxhjctb_xzcsgxgzyda', { color: valueRule('type', URBAN_RENEWAL_TYPES) }],

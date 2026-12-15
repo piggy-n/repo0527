@@ -1,3 +1,4 @@
+import { ENTERPRISE_ABNORMAL, ENTERPRISE_NORMAL } from './class-dictionaries';
 import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { LANDUSE_GROUPS } from './landuse';
 import { bandKeysOf, NO_VALUE_LABEL, type RangeBand, type RangeBandKey } from './range-bands';
@@ -180,6 +181,18 @@ function industryFields(
     { property: 'type', label: '产业类型', separator: '/', values: kinds }
   ];
 }
+
+// 企业点的登记状态（两市统一）
+const ENTERPRISE_STATUS: RegisteredField = {
+  property: 'djzt',
+  label: '登记状态',
+  values: [ENTERPRISE_NORMAL, ...ENTERPRISE_ABNORMAL],
+  groups: [
+    { name: '正常', keys: [ENTERPRISE_NORMAL] },
+    { name: '异常', keys: ENTERPRISE_ABNORMAL }
+  ],
+  initial: [ENTERPRISE_NORMAL]
+};
 
 // 用户 2026-11-24 确认先登记学校的 type（"只展示小学、大学"），叫"办学类型"：叫"类型"时和分类字段的"分类"分不清（同日用户选定）；
 // 别的字段确认叫法后再加（docs/backlog.md）；人数、金额这类数值字段登记成分档（RangeField）
@@ -418,6 +431,25 @@ const REGISTERED_FIELDS = new Map<string, readonly (RegisteredField | RangeField
         '科技推广和应用服务业'
       )
     )
+  ],
+  // 企业点：登记状态正常、异常两组，第一次加入时只勾正常的（存续），登记状态空的兜底一项也不勾（决定 4）；
+  // 宿迁的注册资本 zczb_wy 是万元的数值，按 Demo 时定的四档分；无锡的资本、人数是"100万(元)""12人"这样的文字，分不了档
+  ['spec_sel_wx', [ENTERPRISE_STATUS]],
+  [
+    'spec_sel_sq',
+    [
+      ENTERPRISE_STATUS,
+      {
+        property: 'zczb_wy',
+        label: '注册资本',
+        ranges: [
+          { label: '100 万以下' },
+          { min: 100, label: '100～499 万' },
+          { min: 500, label: '500～999 万' },
+          { min: 1000, label: '1000 万以上' }
+        ]
+      }
+    ]
   ]
 ]);
 
