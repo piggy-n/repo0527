@@ -1,8 +1,10 @@
 import type { PanModifier } from '../tool/tool-model';
 import type { MapPointerEvent } from './view-input';
 
-// MouseEvent.buttons 里左键的位
-const LEFT_BUTTON_FLAG = 1;
+// MouseEvent.button 的左键、中键，和它们在 MouseEvent.buttons 里的位
+const LEFT = 0;
+const MIDDLE = 1;
+const BUTTON_FLAGS: Readonly<Record<number, number>> = { [LEFT]: 1, [MIDDLE]: 4 };
 
 /** 客户区坐标（MouseEvent 的 clientX、clientY） */
 export interface ClientPoint {
@@ -17,13 +19,15 @@ export interface ModifierPanOptions {
   readonly pan: (from: ClientPoint, to: ClientPoint) => void;
   /** 现在按哪个键临时拖动：视图就绪、当前工具声明了修饰键时才有 */
   readonly modifier: () => PanModifier | null;
+  /** 中键现在空着：当前种类的鼠标方式没把中键拿去旋转（ADR 0168）；空着时声明了修饰键的工具按住中键也临时拖动 */
+  readonly middlePans: () => boolean;
   /** 临时拖动的光标可能变了 */
   readonly onCursorChange: () => void;
   /** DOM 事件回调里的错误交给它，不抛出 */
   readonly guard: (callback: () => void) => void;
 }
 
-/** 按住修饰键临时拖动地图（ADR 0056 第 2 节、ADR 0080 第 4 节）：截下这次按下、自己平移，并给出临时的光标 */
+/** 按住修饰键或中键临时拖动地图（ADR 0056 第 2 节、ADR 0080 第 4 节）：截下这次按下、自己平移，并给出临时的光标 */
 export class ModifierPan implements Disposable {
   readonly #options: ModifierPanOptions;
   readonly #listeners = new AbortController();
@@ -32,8 +36,9 @@ export class ModifierPan implements Disposable {
   #meta = false;
   // 别的左键按下（如框选）还没松开时不显示手型
   #leftDown = false;
-  // 正在临时拖动时是上一次指针的位置（客户区坐标）
+  // 正在临时拖动时是上一次指针的位置（客户区坐标）和按着的键
   #last: ClientPoint | null = null;
+  #button = LEFT;
   // 最近一次按下是临时拖动：它的松开和派生的单击不交给工具，到下一次按下为止
   #swallowing = false;
   #cursor: 'grab' | 'grabbing' | null = null;
@@ -84,10 +89,17 @@ export class ModifierPan implements Disposable {
       return;
     }
     const modifier = this.#options.modifier();
-    if (event.button === 0 && modifier !== null && this.#held(modifier)) {
-      // 引擎的手势和地图事件都收不到：不旋转、不俯仰，工具也不开始框选；不阻止默认行为，画布照常获得焦点
+    const byModifier = event.button === LEFT && modifier !== null && this.#held(modifier);
+    const byMiddle = event.button === MIDDLE && modifier !== null && this.#options.middlePans();
+    if (byModifier || byMiddle) {
+      // 引擎的手势和地图事件都收不到：不旋转、不俯仰，工具也不开始框选；左键不阻止默认行为，画布照常获得焦点，
+      // 中键阻止：不出浏览器的自动滚动
       event.stopPropagation();
+      if (byMiddle) {
+        event.preventDefault();
+      }
       this.#swallowing = true;
+      this.#button = event.button;
       this.#last = { x: event.clientX, y: event.clientY };
     } else {
       this.#swallowing = false;
@@ -99,11 +111,11 @@ export class ModifierPan implements Disposable {
   #onMouseMove = this.#guarded((event: MouseEvent) => {
     this.#readKeys(event);
     // 在窗口外松开时收不到 mouseup，按 buttons 判断
-    const leftPressed = (event.buttons & LEFT_BUTTON_FLAG) !== 0;
+    const leftPressed = this.#pressed(event, LEFT);
     this.#leftDown &&= leftPressed;
     const last = this.#last;
     if (last !== null) {
-      if (!leftPressed || this.#options.modifier() === null) {
+      if (!this.#pressed(event, this.#button) || this.#options.modifier() === null) {
         this.#last = null;
       } else {
         // 和引擎自己的拖动一样，拖动中不选中页面上的文字
@@ -119,8 +131,10 @@ export class ModifierPan implements Disposable {
 
   #onMouseUp = this.#guarded((event: MouseEvent) => {
     this.#readKeys(event);
-    if (event.button === 0) {
+    if (event.button === LEFT) {
       this.#leftDown = false;
+    }
+    if (event.button === this.#button) {
       this.#last = null;
     }
     this.#notify();
@@ -143,6 +157,10 @@ export class ModifierPan implements Disposable {
   #readKeys({ ctrlKey, metaKey }: MouseEvent | KeyboardEvent): void {
     this.#ctrl = ctrlKey;
     this.#meta = metaKey;
+  }
+
+  #pressed({ buttons }: MouseEvent, button: number): boolean {
+    return (buttons & (BUTTON_FLAGS[button] ?? 0)) !== 0;
   }
 
   #held(modifier: PanModifier): boolean {

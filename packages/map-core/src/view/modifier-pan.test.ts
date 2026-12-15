@@ -5,6 +5,7 @@ import type { MapPointerEvent } from './view-input';
 
 // 画布在画布容器里，挂到文档上：指针事件冒泡到文档，和真实页面一样
 function setup(initial: PanModifier | null = 'ctrl') {
+  let middleFree = true;
   const container = document.createElement('div');
   const canvas = document.createElement('canvas');
   container.append(canvas);
@@ -26,6 +27,7 @@ function setup(initial: PanModifier | null = 'ctrl') {
       pans.push([from, to]);
     },
     modifier: () => modifier,
+    middlePans: () => middleFree,
     onCursorChange: () => cursorChanges++,
     guard: callback => {
       try {
@@ -46,6 +48,9 @@ function setup(initial: PanModifier | null = 'ctrl') {
     },
     setModifier(value: PanModifier | null) {
       modifier = value;
+    },
+    setMiddleFree(value: boolean) {
+      middleFree = value;
     },
     failPanWith(error: Error) {
       panFailure = error;
@@ -144,6 +149,62 @@ describe('ModifierPan', () => {
     move(ctx.canvas, 50, 50, { ctrlKey: true });
 
     expect(ctx.engineDowns).toHaveLength(4);
+    expect(ctx.pans).toStrictEqual([]);
+  });
+
+  it('takes over a middle press without the modifier while the tool declares one and the middle button is free', () => {
+    using ctx = setup();
+
+    const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1, clientX: 10, clientY: 10 });
+    ctx.canvas.dispatchEvent(down);
+    move(ctx.canvas, 20, 15, { buttons: 4 });
+    // 左键没按着：按的是中键，照样拖动
+    move(document.body, 25, 15, { buttons: 4 });
+    release(document.body, { button: 1 });
+    move(ctx.canvas, 90, 90, { buttons: 0 });
+
+    expect(ctx.engineDowns).toStrictEqual([]);
+    // 不出浏览器的自动滚动
+    expect(down.defaultPrevented).toBe(true);
+    expect(ctx.pans).toStrictEqual([
+      [
+        { x: 10, y: 10 },
+        { x: 20, y: 15 }
+      ],
+      [
+        { x: 20, y: 15 },
+        { x: 25, y: 15 }
+      ]
+    ]);
+    expect(ctx.pan.swallows('up')).toBe(true);
+    expect(ctx.pan.cursor('crosshair')).toBe('crosshair');
+  });
+
+  it('shows grabbing during a middle pan and ends it when the middle button is no longer held', () => {
+    using ctx = setup();
+
+    press(ctx.canvas, { button: 1, clientX: 0, clientY: 0 });
+    expect(ctx.pan.cursor('crosshair')).toBe('grabbing');
+    move(document.body, 5, 5, { buttons: 0 });
+    move(document.body, 9, 9, { buttons: 4 });
+
+    expect(ctx.pans).toStrictEqual([]);
+    expect(ctx.pan.cursor('crosshair')).toBe('crosshair');
+  });
+
+  it('leaves the middle press to the engine when no modifier is declared or the middle button is taken', () => {
+    using ctx = setup();
+
+    ctx.setMiddleFree(false);
+    press(ctx.canvas, { button: 1 });
+    move(ctx.canvas, 5, 5, { buttons: 4 });
+    release(ctx.canvas, { button: 1 });
+    ctx.setMiddleFree(true);
+    ctx.setModifier(null);
+    press(ctx.canvas, { button: 1 });
+    move(ctx.canvas, 9, 9, { buttons: 4 });
+
+    expect(ctx.engineDowns).toHaveLength(2);
     expect(ctx.pans).toStrictEqual([]);
   });
 

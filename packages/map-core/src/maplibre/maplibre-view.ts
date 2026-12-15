@@ -359,6 +359,8 @@ export class MapLibreView<const G extends string> implements MapView {
         // 地图内容跟着指针走，视野反向移动
         pan: (from, to) => map.panBy([from.x - to.x, from.y - to.y], { animate: false }, { cause: 'user' }),
         modifier: () => (this.state === 'ready' ? (this.#session.tool.activeTool.panModifier ?? null) : null),
+        // Cesium 式把中键拿去旋转（ADR 0168），那时中键不临时拖动
+        middlePans: () => this.#mouse[this.#kind] !== 'cesium',
         // 没有就绪时不应用光标，进入 ready 时按当前工具应用
         onCursorChange: () => {
           if (this.#state === 'ready') {
