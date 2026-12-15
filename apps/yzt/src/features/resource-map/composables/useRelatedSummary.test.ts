@@ -3,14 +3,14 @@ import { mount } from '@vue/test-utils';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { defineComponent, nextTick, shallowRef } from 'vue';
+import { computed, defineComponent, nextTick, shallowRef } from 'vue';
 import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import type { FeatureRecord } from '../api';
 import type { DetailSpec, DetailSpecOf } from '../detail-fields';
 import { NO_FILTER } from '../feature-filter';
 import type { PickCandidate, PickResource } from '../feature-query';
-import type { FeaturePickState } from './useFeaturePick';
+import type { FeatureDetailStatus, FeaturePickState } from './useFeaturePick';
 import { type RelatedSummary, useRelatedSummary } from './useRelatedSummary';
 
 const server = setupServer();
@@ -36,7 +36,10 @@ const tree: ResourceTreeCategory[] = [
       { code: 'test_parent', name: '父要素', geoType: 'Polygon', yearList: [2025, 2026] },
       { code: 'test_child', name: '子要素', geoType: 'Polygon', yearList: [2023, 2026] },
       { code: 'test_orphan', name: '孤儿', geoType: 'Polygon', yearList: [2026] },
-      { code: 'test_plain', name: '没有挂接', geoType: 'Polygon', yearList: [2026] }
+      { code: 'test_plain', name: '没有挂接', geoType: 'Polygon', yearList: [2026] },
+      { code: 'test_city', name: '分市', geoType: 'Polygon', yearList: [2026] },
+      { code: 'test_child_a', name: '甲市子要素', geoType: 'Polygon', yearList: [2026] },
+      { code: 'test_child_b', name: '乙市子要素', geoType: 'Polygon', yearList: [2026] }
     ]
   }
 ];
@@ -51,13 +54,33 @@ const relatedSpec = (code: string): DetailSpec => ({
 const SPECS: Readonly<Record<string, DetailSpec>> = {
   test_parent: relatedSpec('test_child'),
   test_orphan: relatedSpec('test_missing'),
-  test_plain: { title: [], category: [], fields: [] }
+  test_plain: { title: [], category: [], fields: [] },
+  test_city: {
+    ...relatedSpec('test_child_a'),
+    related: {
+      code: {
+        field: 'city',
+        codes: [
+          { prefix: '01', code: 'test_child_a' },
+          { prefix: '02', code: 'test_child_b' }
+        ]
+      },
+      key: 'parent_guid',
+      after: 'land',
+      rows: [{ kind: 'count', label: '数量', unit: '个' }]
+    }
+  }
 };
 const specOf: DetailSpecOf = code => SPECS[code] ?? null;
 
 const guid = (digit: string) => digit.repeat(32);
 
-function candidateOf(code: string, year: number, digit: string): PickCandidate {
+function candidateOf(
+  code: string,
+  year: number,
+  digit: string,
+  properties: Readonly<FeatureRecord> = {}
+): PickCandidate {
   const resource = CATALOG.resources.get(code);
   if (!resource) {
     throw new Error(`测试目录里没有 ${code}`);
@@ -71,7 +94,7 @@ function candidateOf(code: string, year: number, digit: string): PickCandidate {
   };
   const id = guid(digit);
   const key = `${target.sourceId}:${id}`;
-  return { key, target, guid: id, properties: { guid: id }, origin: 'rendered', distance: 0 };
+  return { key, target, guid: id, properties: { guid: id, ...properties }, origin: 'rendered', distance: 0 };
 }
 
 const detailOf = (candidate: PickCandidate): FeaturePickState => ({ kind: 'detail', candidate, back: null });
@@ -106,12 +129,13 @@ function mockRelated({ held = [], failing = [] }: { held?: string[]; failing?: s
 const recordsOf = (parent: string): FeatureRecord[] =>
   ['1', '2'].map(digit => ({ guid: guid(digit), parent_guid: parent }));
 
-function setup(initial: FeaturePickState) {
+function setup(initial: FeaturePickState, initialDetail: FeatureDetailStatus | null = null) {
   const state = shallowRef(initial);
+  const detail = shallowRef(initialDetail);
   let summary: RelatedSummary | undefined;
   const Host = defineComponent({
     setup() {
-      summary = useRelatedSummary({ state }, () => CATALOG, specOf);
+      summary = useRelatedSummary({ state, detail: computed(() => detail.value) }, () => CATALOG, specOf);
       return () => null;
     }
   });
@@ -120,8 +144,14 @@ function setup(initial: FeaturePickState) {
   if (!summary) {
     throw new Error('没有创建拥有者');
   }
-  return { state, summary };
+  return { state, detail, summary };
 }
+
+// 详情到了，属性里只有分市的字段
+const ready = (city: string): FeatureDetailStatus => ({
+  kind: 'ready',
+  detail: { properties: { city }, fields: [], geometry: { type: 'Point', coordinates: [0, 0] } }
+});
 
 // 让请求有机会发出去
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -154,6 +184,29 @@ describe('useRelatedSummary', () => {
       expect(summary.status.value).toBeNull();
     }
     expect(requests).toStrictEqual([]);
+  });
+
+  it('按字段选挂接的资源：先看详情的属性，详情没到时看点选时的；详情加载中、字段没有值时等详情，对不上前缀时为 null', async () => {
+    const requests = mockRelated();
+    const { state, detail, summary } = setup(detailOf(candidateOf('test_city', 2026, 'a')), { kind: 'loading' });
+
+    expect(summary.status.value).toStrictEqual({ kind: 'loading', name: '' });
+    await settle();
+    expect(requests).toStrictEqual([]);
+
+    detail.value = ready(' 020101 ');
+    await vi.waitFor(() => expect(summary.status.value).toMatchObject({ kind: 'ready', name: '乙市子要素' }));
+    expect(requests).toStrictEqual([{ layerCode: 'test_child_b_2026', conditions: `"parent_guid" = '${guid('a')}'` }]);
+
+    state.value = detailOf(candidateOf('test_city', 2026, 'b', { city: '010101' }));
+    detail.value = { kind: 'loading' };
+    await vi.waitFor(() => expect(summary.status.value).toMatchObject({ kind: 'ready', name: '甲市子要素' }));
+
+    detail.value = ready('990101');
+    expect(summary.status.value).toBeNull();
+    detail.value = { kind: 'fallback' };
+    state.value = detailOf(candidateOf('test_city', 2026, 'c'));
+    expect(summary.status.value).toBeNull();
   });
 
   it('换了要素以后，上一个要素的记录不当作这个要素的', async () => {

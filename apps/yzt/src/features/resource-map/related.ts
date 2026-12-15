@@ -62,6 +62,20 @@ export function relatedValue(
   return formatFieldValue(format, total / base);
 }
 
+/**
+ * 这个要素挂接哪个资源：登记的是一个资源时就是它；按字段选时取字段的值（去掉首尾空格）按顺序对前缀，
+ * 字段没有值、都对不上时为 null
+ */
+export function relatedCodeOf(spec: RelatedSpec, properties: Readonly<FeatureRecord>): string | null {
+  const { code } = spec;
+  if (typeof code === 'string') {
+    return code;
+  }
+  const value = valueOf(properties, code.field);
+  const text = typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+  return text === '' ? null : (code.codes.find(({ prefix }) => text.startsWith(prefix))?.code ?? null);
+}
+
 /** 汇总的第 index 行在详情里的键：和属性名分得开 */
 export const relatedRowKey = (index: number) => `related:${index}`;
 

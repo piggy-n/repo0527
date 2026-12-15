@@ -49,10 +49,20 @@ export type RelatedRow =
       readonly digits?: number;
     };
 
+/**
+ * 按本要素一个字段的前缀选挂接的资源：一个资源里几个市的要素挂各自的资源时用。字段的值去掉首尾空格后，
+ * 按顺序取第一个对得上的前缀
+ */
+export interface RelatedChoice {
+  /** 本要素上的字段，小写 */
+  readonly field: string;
+  readonly codes: readonly { readonly prefix: string; readonly code: string }[];
+}
+
 /** 按编号汇总挂接的资源：另一个资源的记录里 key 字段写着本要素的 guid，详情里汇总成几行 */
 export interface RelatedSpec {
-  /** 挂接的资源 */
-  readonly code: string;
+  /** 挂接的资源；按本要素的字段选时是 RelatedChoice */
+  readonly code: string | RelatedChoice;
   /** 挂接资源上写着本要素 guid 的字段，小写 */
   readonly key: string;
   /** 这几行插在本资源哪个字段后面，要在 fields 里 */
@@ -76,6 +86,11 @@ export interface DetailSpec {
   readonly related?: RelatedSpec;
 }
 
+/** 挂接汇总可能查的全部资源：登记检查按它逐个查 */
+export function relatedCodes(spec: RelatedSpec): readonly string[] {
+  return typeof spec.code === 'string' ? [spec.code] : spec.code.codes.map(({ code }) => code);
+}
+
 /** 资源的详情字段，按 code：登记表的是 detailSpecOf，开发页的样例可以换成自己的登记 */
 export type DetailSpecOf = (code: string) => DetailSpec | null;
 
@@ -89,6 +104,8 @@ const INDUSTRY_FIELDS: readonly DetailField[] = [
 ];
 const INDUSTRY_TAIL: readonly DetailField[] = [{ field: 'dlmc' }, { field: 'dlbm' }, { field: 'sjnf' }];
 const INDUSTRY_HIDDEN: readonly string[] = ['cc', 'changetype'];
+// 产业空间（试点）的产业面、产业点：区县代码只用来选挂接的资源，不列
+const DISTRICT_HIDDEN: readonly string[] = [...INDUSTRY_HIDDEN, 'xzqdm'];
 
 // 分区县的产业面、产业点（180 的 spec_*）：字段同上，多了地块名称 name（全有值），作标题；
 // 宿豫区的面另有图纸、核实意见这类加工字段，含义待确认，按接口顺序接在后面
@@ -101,14 +118,21 @@ const DISTRICT_PARCEL: DetailSpec = {
     { field: 'farea', label: '占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
     ...INDUSTRY_TAIL
   ],
-  hidden: INDUSTRY_HIDDEN
+  hidden: DISTRICT_HIDDEN
 };
-// 无锡的产业面挂接无锡的单体建筑（楼上的 cya_guid 是所在产业面的 guid，2026-12-08 后端加上），接在占地面积后面；
-// 建筑密度是楼的基底占地面积合计除以地块的占地面积；没有楼时建筑总面积写"-"。宿迁的楼还没有 cya_guid
-const WUXI_PARCEL: DetailSpec = {
+// 产业面（2026-12-15 由宿豫、滨湖、新吴三个区县的合成）挂接所在市的单体建筑：楼上的 cya_guid 是所在产业面的 guid，
+// 按区县代码 xzqdm 的前 4 位选宿迁、无锡的楼；接在占地面积后面，建筑密度是楼的基底占地面积合计除以地块的占地面积，
+// 没有楼时建筑总面积写"-"
+const PARCEL: DetailSpec = {
   ...DISTRICT_PARCEL,
   related: {
-    code: 'spec_jza_wx',
+    code: {
+      field: 'xzqdm',
+      codes: [
+        { prefix: '3213', code: 'spec_jza_sq' },
+        { prefix: '3202', code: 'spec_jza_wx' }
+      ]
+    },
     key: 'cya_guid',
     after: 'farea',
     rows: [
@@ -122,11 +146,11 @@ const DISTRICT_POINT: DetailSpec = {
   title: ['name', 'type', 'ccn'],
   category: ['ccn'],
   fields: [{ field: 'name', label: '名称', always: true }, ...INDUSTRY_FIELDS, ...INDUSTRY_TAIL],
-  hidden: INDUSTRY_HIDDEN
+  hidden: DISTRICT_HIDDEN
 };
 
-// 单体建筑（180 的 spec_jza_*）：没有名称；层数、高度、面积在前，加工用的编码和标记不列，套数、保障房这类字段含义待确认，
-// 按接口顺序接在后面
+// 单体建筑（spec_jza_*）：没有名称；层数、高度、面积在前，加工用的编码和标记不列，套数、保障房这类字段含义待确认，
+// 按接口顺序接在后面；所在产业面的 guid（cya_guid）由产业面详情汇总，楼的详情里不列
 const BUILDING: DetailSpec = {
   title: [],
   category: [],
@@ -136,10 +160,8 @@ const BUILDING: DetailSpec = {
     { field: 'gbarea', label: '建筑总面积', always: true, format: { kind: 'area', zeroIsEmpty: true } },
     { field: 'farea', label: '基底占地面积', always: true, format: { kind: 'area', zeroIsEmpty: true } }
   ],
-  hidden: ['cc', 'changetype', 'objectid', 'prctag']
+  hidden: ['cc', 'changetype', 'objectid', 'prctag', 'cya_guid']
 };
-// 无锡的楼多了所在产业面的 guid（cya_guid），产业面详情按它汇总，楼的详情里不列
-const WUXI_BUILDING: DetailSpec = { ...BUILDING, hidden: [...(BUILDING.hidden ?? []), 'cya_guid'] };
 
 const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
   [
@@ -160,13 +182,10 @@ const ROWS: readonly (readonly [code: string, spec: DetailSpec])[] = [
     'csxhjctb_cyp',
     { title: ['type', 'ccn'], category: ['ccn'], fields: [...INDUSTRY_FIELDS, ...INDUSTRY_TAIL], hidden: INDUSTRY_HIDDEN }
   ],
-  ['spec_cya_sqsy', DISTRICT_PARCEL],
-  ['spec_cya_wxbh', WUXI_PARCEL],
-  ['spec_cya_wxxw', WUXI_PARCEL],
-  ['spec_cyp_sqsy', DISTRICT_POINT],
-  ['spec_cyp_wxxw', DISTRICT_POINT],
+  ['spec_cya', PARCEL],
+  ['spec_cyp', DISTRICT_POINT],
   ['spec_jza_sq', BUILDING],
-  ['spec_jza_wx', WUXI_BUILDING],
+  ['spec_jza_wx', BUILDING],
   // 企业点（180 的 spec_sel_*，2026-12-07 探查）：两个市的字段不同，统一字段定了以后重写（docs/modules/industry-space.md 决定 4）；
   // 先列名称、行业和常看的几项，地址匹配、来源文件、坐标这类过程字段不列，"是"的标记字段含义待确认，按接口顺序接在后面
   [

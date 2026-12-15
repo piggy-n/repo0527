@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
-import { detailCodes, detailSpecOf, type DetailSpec, type DetailSpecOf, type RelatedSpec } from './detail-fields';
+import {
+  detailCodes,
+  detailSpecOf,
+  type DetailSpec,
+  type DetailSpecOf,
+  relatedCodes,
+  type RelatedSpec
+} from './detail-fields';
 import type { FieldFormat } from './field-format';
 import {
   type FilterField,
@@ -31,8 +38,8 @@ const INDUSTRY_PROPERTIES = [
   'ccn',
   'status'
 ];
-// 180 的分区县资源（2026-12-07 探查，属性和瓦片的字段合起来）
-const DISTRICT_INDUSTRY_PROPERTIES = [...INDUSTRY_PROPERTIES, 'ifcona', 'name'];
+// 产业空间（试点）的资源（15.111 2026-12-15 探查，属性和瓦片的字段合起来）
+const DISTRICT_INDUSTRY_PROPERTIES = [...INDUSTRY_PROPERTIES, 'ifcona', 'name', 'xzqdm'];
 const BUILDING_PROPERTIES = [
   'cc',
   'sets_spzf',
@@ -55,12 +62,22 @@ const BUILDING_PROPERTIES = [
 const PROBED: Readonly<Record<string, readonly string[]>> = {
   csxhjctb_cya: INDUSTRY_PROPERTIES,
   csxhjctb_cyp: INDUSTRY_PROPERTIES,
-  spec_cya_sqsy: [...DISTRICT_INDUSTRY_PROPERTIES, 'yy', 'wy', 'e', 'tz', 'n', 'gxb', 'ccld', 'sm2', 'sm', 'gjb'],
-  spec_cya_wxbh: DISTRICT_INDUSTRY_PROPERTIES,
-  spec_cya_wxxw: DISTRICT_INDUSTRY_PROPERTIES,
-  spec_cyp_sqsy: [...DISTRICT_INDUSTRY_PROPERTIES, 'name_center'],
-  spec_cyp_wxxw: DISTRICT_INDUSTRY_PROPERTIES,
-  spec_jza_sq: [...BUILDING_PROPERTIES, 'bz'],
+  // 宿迁来的产业面多了几个加工用的字段
+  spec_cya: [
+    ...DISTRICT_INDUSTRY_PROPERTIES,
+    'tuzhi',
+    'gongxinbu',
+    'waiye',
+    'chancangliandong',
+    'yy',
+    'shuoming',
+    'shuoming2',
+    'e',
+    'n',
+    'kejiju'
+  ],
+  spec_cyp: [...DISTRICT_INDUSTRY_PROPERTIES, 'name_center'],
+  spec_jza_sq: [...BUILDING_PROPERTIES, 'bz', 'cya_guid'],
   spec_jza_wx: [...BUILDING_PROPERTIES, 'csc', 'cya_guid'],
   spec_sel_sq: [
     'fddbr_fzr',
@@ -207,15 +224,30 @@ function formatProblems(name: string, format: FieldFormat | undefined): string[]
 // 写进查询条件双引号里的字段只能是小写的属性名
 const PROPERTY_NAME = /^[a-z][a-z0-9_]*$/;
 
-// 挂接汇总：挂接的字段是小写的属性名，插在本资源登记的字段后面；挂接的资源登记了详情，合计、比例的字段在它的字段里，
-// 比例的分母是本资源登记的字段；每行有叫法、不和别的行和字段的叫法重复，单位、格式同详情的字段
+// 挂接汇总：挂接的字段是小写的属性名，插在本资源登记的字段后面；挂接的资源（按字段选时每一个）登记了详情，合计、比例的
+// 字段在它的字段里，比例的分母是本资源登记的字段；按字段选时字段是小写的属性名、至少一个资源、前缀不重复；
+// 每行有叫法、不和别的行和字段的叫法重复，单位、格式同详情的字段
 function relatedProblems(code: string, spec: DetailSpec, specOf: DetailSpecOf = detailSpecOf): string[] {
   const { related } = spec;
   if (!related) {
     return [];
   }
-  const name = `${code} 挂接的 ${related.code}`;
+  const codes = relatedCodes(related);
+  const name = `${code} 挂接的 ${codes.join('、')}`;
   const problems: string[] = [];
+  if (typeof related.code !== 'string') {
+    const { field, codes: choices } = related.code;
+    if (!PROPERTY_NAME.test(field)) {
+      problems.push(`${name}：选资源的字段 ${field} 不是小写的属性名`);
+    }
+    if (choices.length === 0) {
+      problems.push(`${name}：按字段选资源，但没有资源`);
+    }
+    const prefixes = choices.map(({ prefix }) => prefix);
+    if (prefixes.some(prefix => prefix.trim() !== prefix || prefix === '') || new Set(prefixes).size < prefixes.length) {
+      problems.push(`${name}：前缀为空、前后有空白或重复`);
+    }
+  }
   const own = new Set(spec.fields.map(({ field }) => field));
   if (!PROPERTY_NAME.test(related.key)) {
     problems.push(`${name}：挂接的字段 ${related.key} 不是小写的属性名`);
@@ -226,11 +258,12 @@ function relatedProblems(code: string, spec: DetailSpec, specOf: DetailSpecOf = 
   if (related.rows.length === 0) {
     problems.push(`${name}：没有汇总的行`);
   }
-  const linked = specOf(related.code);
-  if (!linked) {
-    problems.push(`${name}：挂接的资源没有登记详情字段`);
+  const linked = codes.map(item => ({ code: item, spec: specOf(item) }));
+  for (const { code: item, spec: registered } of linked) {
+    if (!registered) {
+      problems.push(`${name}：挂接的资源 ${item} 没有登记详情字段`);
+    }
   }
-  const theirs = new Set(linked?.fields.map(({ field }) => field));
   const labels = spec.fields.flatMap(({ label }) => label ?? []);
   for (const row of related.rows) {
     const where = `${name}.${row.label}`;
@@ -244,8 +277,10 @@ function relatedProblems(code: string, spec: DetailSpec, specOf: DetailSpecOf = 
       problems.push(...formatProblems(where, { kind: 'number', unit: row.unit }));
       continue;
     }
-    if (linked && !theirs.has(row.field)) {
-      problems.push(`${where}：${row.field} 不在挂接资源的字段里`);
+    for (const { code: item, spec: registered } of linked) {
+      if (registered && !registered.fields.some(({ field }) => field === row.field)) {
+        problems.push(`${where}：${row.field} 不在挂接资源 ${item} 的字段里`);
+      }
     }
     if (row.kind === 'sum') {
       problems.push(...formatProblems(where, row.format));
@@ -288,7 +323,7 @@ function alertFieldProblems(
     : [`${code}.${field}：警示条只认整个取值，不能登记在多值字段上`];
 }
 
-// 挂接字段不是挂接的资源探查到的属性：挂接的资源在 probed 里时才查
+// 挂接字段不是挂接的资源探查到的属性、选资源的字段不是本资源探查到的属性：资源在 probed 里时才查
 function unprobedRelatedKeys(
   codes: readonly string[],
   specOf: DetailSpecOf,
@@ -296,8 +331,17 @@ function unprobedRelatedKeys(
 ): string[] {
   return codes.flatMap(code => {
     const related = specOf(code)?.related;
-    const known = related && probed[related.code];
-    return related && known && !known.includes(related.key) ? [`${code} → ${related.code}.${related.key}`] : [];
+    if (!related) {
+      return [];
+    }
+    const own = probed[code];
+    const choice = typeof related.code === 'string' ? null : related.code.field;
+    const unknownChoice = choice !== null && own && !own.includes(choice) ? [`${code}.${choice}`] : [];
+    const unknownKeys = relatedCodes(related).flatMap(item => {
+      const known = probed[item];
+      return known && !known.includes(related.key) ? [`${code} → ${item}.${related.key}`] : [];
+    });
+    return [...unknownChoice, ...unknownKeys];
   });
 }
 
@@ -440,7 +484,7 @@ describe('detailSpecOf', () => {
       'test_parent 挂接的 test_child：插在 remark 后面，它不在字段里',
       'test_parent 挂接的 test_child.用地 的叫法重复',
       'test_parent 挂接的 test_child.用地 的单位" 个"为空或前后有空白',
-      'test_parent 挂接的 test_child.合计：height 不在挂接资源的字段里',
+      'test_parent 挂接的 test_child.合计：height 不在挂接资源 test_child 的字段里',
       'test_parent 挂接的 test_child.合计 的小数位 21 不是 0 到 20 的整数',
       'test_parent 挂接的 test_child.合计 的叫法重复',
       'test_parent 挂接的 test_child.合计：分母 area 不在字段里',
@@ -450,7 +494,33 @@ describe('detailSpecOf', () => {
     const unregistered = parent({ ...linked, code: 'test_none', rows: [] });
     expect(relatedProblems('test_parent', unregistered, specOf)).toStrictEqual([
       'test_parent 挂接的 test_none：没有汇总的行',
-      'test_parent 挂接的 test_none：挂接的资源没有登记详情字段'
+      'test_parent 挂接的 test_none：挂接的资源 test_none 没有登记详情字段'
+    ]);
+  });
+
+  it('按字段选挂接资源时，检查选资源的字段、前缀和每一个挂接的资源', () => {
+    const child: DetailSpec = { title: [], category: [], fields: [{ field: 'size' }] };
+    const specOf: DetailSpecOf = code => (code === 'test_child' ? child : null);
+    const rows: RelatedSpec['rows'] = [{ kind: 'sum', label: '合计', field: 'size', format: { kind: 'number', unit: '个' } }];
+    const chosen = (field: string, codes: { prefix: string; code: string }[]) =>
+      parent({ code: { field, codes }, key: 'parent_guid', after: 'land', rows });
+
+    const fine = chosen('city', [
+      { prefix: '32', code: 'test_child' },
+      { prefix: '33', code: 'test_child' }
+    ]);
+    expect(relatedProblems('test_parent', fine, specOf)).toStrictEqual([]);
+    const wrong = chosen('City', [
+      { prefix: '32', code: 'test_child' },
+      { prefix: '32', code: 'test_other' }
+    ]);
+    expect(relatedProblems('test_parent', wrong, specOf)).toStrictEqual([
+      'test_parent 挂接的 test_child、test_other：选资源的字段 City 不是小写的属性名',
+      'test_parent 挂接的 test_child、test_other：前缀为空、前后有空白或重复',
+      'test_parent 挂接的 test_child、test_other：挂接的资源 test_other 没有登记详情字段'
+    ]);
+    expect(relatedProblems('test_parent', chosen('city', []), specOf)).toStrictEqual([
+      'test_parent 挂接的 ：按字段选资源，但没有资源'
     ]);
   });
 
@@ -532,5 +602,17 @@ describe('detailSpecOf', () => {
     ]);
     expect(unprobedRelatedKeys(codes, specOf, { test_child: ['guid', 'parent_gid'] })).toStrictEqual([]);
     expect(unprobedRelatedKeys(codes, specOf, {})).toStrictEqual([]);
+
+    const chosen = parent({
+      code: { field: 'city', codes: [{ prefix: '32', code: 'test_child' }] },
+      key: 'parent_guid',
+      after: 'land',
+      rows: [{ kind: 'count', label: '数量', unit: '个' }]
+    });
+    const chosenOf: DetailSpecOf = code => (code === 'test_parent' ? chosen : null);
+    expect(unprobedRelatedKeys(codes, chosenOf, { test_parent: ['guid'], test_child: ['guid'] })).toStrictEqual([
+      'test_parent.city',
+      'test_parent → test_child.parent_guid'
+    ]);
   });
 });

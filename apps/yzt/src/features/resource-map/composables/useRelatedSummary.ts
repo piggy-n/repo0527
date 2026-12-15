@@ -2,7 +2,7 @@ import { computed, type Ref } from 'vue';
 import type { ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
 import { type RelatedKey, useRelatedRecordsQuery } from '../queries';
-import { relatedYear, type RelatedStatus } from '../related';
+import { relatedCodeOf, relatedYear, type RelatedStatus } from '../related';
 import { tilesetOf } from '../style-registry';
 import type { FeaturePick } from './useFeaturePick';
 
@@ -14,21 +14,19 @@ export interface RelatedSummary {
   readonly retry: () => void;
 }
 
-// 要查的挂接记录和挂接资源的名称
-interface RelatedTarget {
-  readonly name: string;
-  readonly key: RelatedKey;
-}
+// 要查的挂接记录和挂接资源的名称；按字段选资源、详情还没到、点选时的属性里又没有这个字段时还不知道查哪个（pending）
+type RelatedTarget = { readonly name: string; readonly key: RelatedKey } | { readonly pending: true };
 
 const sameKey = (a: RelatedKey, b: RelatedKey) =>
   a.layerCode === b.layerCode && a.field === b.field && a.guid === b.guid;
 
 /**
  * 详情里按编号汇总挂接的资源（拥有者）：跟着点选详情里正在看的要素，按登记的 related 查挂接资源里写着它 guid 的记录，
- * 年份取挂接资源里不晚于这个要素的最近一年。换了要素后查询要到下一轮调度才换过来，期间的结果属于上一个要素，不当成这个的
+ * 年份取挂接资源里不晚于这个要素的最近一年。按要素的字段选挂接的资源时，字段先看详情接口的属性，详情还没到时看点选时的；
+ * 换了要素后查询要到下一轮调度才换过来，期间的结果属于上一个要素，不当成这个的
  */
 export function useRelatedSummary(
-  pick: Pick<FeaturePick, 'state'>,
+  pick: Pick<FeaturePick, 'state' | 'detail'>,
   catalog: () => ResourceCatalog | null,
   specOf: DetailSpecOf = detailSpecOf
 ): RelatedSummary {
@@ -39,18 +37,32 @@ export function useRelatedSummary(
     }
     const { target: feature, guid } = state.candidate;
     const related = specOf(feature.resource.code)?.related;
-    const resource = related ? catalog()?.resources.get(related.code) : undefined;
-    const year = resource ? relatedYear(resource.years, feature.year) : null;
-    if (!related || !resource || year === null) {
+    if (!related) {
       return null;
     }
-    return { name: resource.name, key: { layerCode: tilesetOf(related.code, year), field: related.key, guid } };
+    const detail = pick.detail.value;
+    const code = relatedCodeOf(related, detail?.kind === 'ready' ? detail.detail.properties : state.candidate.properties);
+    if (code === null) {
+      return detail?.kind === 'loading' ? { pending: true } : null;
+    }
+    const resource = catalog()?.resources.get(code);
+    const year = resource ? relatedYear(resource.years, feature.year) : null;
+    if (!resource || year === null) {
+      return null;
+    }
+    return { name: resource.name, key: { layerCode: tilesetOf(code, year), field: related.key, guid } };
   });
-  const query = useRelatedRecordsQuery(() => target.value?.key ?? null);
+  const query = useRelatedRecordsQuery(() => {
+    const current = target.value;
+    return current && 'key' in current ? current.key : null;
+  });
   const status = computed((): RelatedStatus | null => {
     const current = target.value;
     if (!current) {
       return null;
+    }
+    if (!('key' in current)) {
+      return { kind: 'loading', name: '' };
     }
     const { name, key } = current;
     const entry = query.data.value;

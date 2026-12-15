@@ -127,11 +127,8 @@ const ROWS: readonly (readonly [code: string, fields: readonly FieldRow[]])[] = 
   ['lcsh_hmtb', ['dlmc']],
   ['lcsh_sdtb', ['dlmc', 'zldwmc', 'tbbh']],
   ['lcsh_sltb', ['dlmc', 'zldwmc', 'tbbh']],
-  ['spec_cya_sqsy', ['name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
-  ['spec_cya_wxbh', ['name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
-  ['spec_cya_wxxw', ['name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
-  ['spec_cyp_sqsy', ['name_center', 'name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
-  ['spec_cyp_wxxw', ['name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
+  ['spec_cya', ['name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
+  ['spec_cyp', ['name_center', 'name', ['type', '产业类型'], ['ccn', '空间类型'], 'dlmc']],
   // 企业点两个市的字段不同：无锡的行业是 hylb，宿迁的是 lx（宿迁的 hylb 是另一种分类、只有 13% 有值）
   ['spec_sel_sq', ['qymc', 'lx', ['jd', '产业阶段']]],
   ['spec_sel_wx', ['qymc', ['hylb', '行业'], 'qylx']],
