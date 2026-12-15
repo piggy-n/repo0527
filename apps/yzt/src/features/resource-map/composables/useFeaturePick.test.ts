@@ -980,7 +980,7 @@ describe('useFeaturePick：框选', () => {
       mapPointer.value = { x: 1, y: 1 };
 
       expect(pick.panModifier).toBe('meta');
-      expect(owner.hint.value?.lines[1]).toBe('按住 ⌘ 拖动地图，Esc 取消或清除结果');
+      expect(owner.hint.value?.lines[1]).toBe('按住 ⌘ 或鼠标中键拖动地图，Esc 取消或清除结果');
     } finally {
       userAgent.mockRestore();
     }
@@ -994,7 +994,7 @@ describe('useFeaturePick：框选', () => {
     pick.activate?.();
     expect(owner.hint.value).toStrictEqual({
       point: { x: 50, y: 60 },
-      lines: ['单击查看要素，拖动框选', '按住 Ctrl 拖动地图，Esc 取消或清除结果']
+      lines: ['单击查看要素，拖动框选', '按住 Ctrl 或鼠标中键拖动地图，Esc 取消或清除结果']
     });
 
     mapPointer.value = null;
@@ -1030,11 +1030,11 @@ describe('useFeaturePick：框选', () => {
 
     expect(owner.hint.value).toStrictEqual({
       point: { x: 50, y: 60 },
-      lines: ['三维模式暂不支持点/框选', '切换到二维后使用，按住 Ctrl 拖动地图']
+      lines: ['三维模式暂不支持点/框选', '切换到二维后使用，按住 Ctrl 或鼠标中键拖动地图']
     });
   });
 
-  it('三维里的提示和二维一样（ADR 0157）', () => {
+  it('三维里的提示比二维多一行：点/框选时不能调整视角（ADR 0157、0191）', () => {
     const flat = setup(15);
     flat.mapPointer.value = { x: 50, y: 60 };
     flat.pick.activate?.();
@@ -1043,8 +1043,11 @@ describe('useFeaturePick：框选', () => {
     mapPointer.value = { x: 50, y: 60 };
     pick.activate?.();
 
-    expect(owner.hint.value).toStrictEqual(flat.owner.hint.value);
-    expect(owner.hint.value?.lines).toStrictEqual(['单击查看要素，拖动框选', '按住 Ctrl 拖动地图，Esc 取消或清除结果']);
+    expect(owner.hint.value?.point).toStrictEqual(flat.owner.hint.value?.point);
+    expect(owner.hint.value?.lines).toStrictEqual([
+      ...(flat.owner.hint.value?.lines ?? []),
+      '点/框选时暂不支持调整视角'
+    ]);
   });
 
   it('第一次单击识别后关闭提示，直到下次进入；临时拖动、Esc 不算用过', () => {

@@ -2045,7 +2045,7 @@ describe('CurrentMapPage', () => {
     map.mouse('mousemove', 30, 40);
     await new Promise(resolve => requestAnimationFrame(resolve));
     await nextTick();
-    expect(hint().text()).toBe('单击查看要素，拖动框选按住 Ctrl 拖动地图，Esc 取消或清除结果');
+    expect(hint().text()).toBe('单击查看要素，拖动框选按住 Ctrl 或鼠标中键拖动地图，Esc 取消或清除结果');
 
     map.mouse('click', 30, 40);
     await nextTick();

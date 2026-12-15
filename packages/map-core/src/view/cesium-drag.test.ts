@@ -22,11 +22,13 @@ function setup() {
   const errors: unknown[] = [];
   let active = true;
   let ctrlRotates = true;
+  let middleRotates = true;
   let zoomFailure: Error | null = null;
   const drag = new CesiumDrag({
     container,
     active: () => active,
     ctrlRotates: () => ctrlRotates,
+    middleRotates: () => middleRotates,
     zoom: (delta, around) => {
       if (zoomFailure !== null) {
         throw zoomFailure;
@@ -54,6 +56,9 @@ function setup() {
     },
     setCtrlRotates(value: boolean) {
       ctrlRotates = value;
+    },
+    setMiddleRotates(value: boolean) {
+      middleRotates = value;
     },
     failZoomWith(error: Error | null) {
       zoomFailure = error;
@@ -157,6 +162,16 @@ describe('CesiumDrag（ADR 0168）', () => {
     press(env.canvas, LEFT, { ctrlKey: true });
     move(LEFT, 120, 120, { ctrlKey: true });
     expect(env.engineDowns).toHaveLength(3);
+    expect(env.rotations).toStrictEqual([]);
+  });
+
+  it('当前工具声明了临时拖动时中键也交给它（ADR 0191）', () => {
+    using env = setup();
+    env.setMiddleRotates(false);
+    const down = press(env.canvas, MIDDLE);
+    move(MIDDLE, 120, 120);
+    expect(env.engineDowns).toStrictEqual([down]);
+    expect(down.defaultPrevented).toBe(false);
     expect(env.rotations).toStrictEqual([]);
   });
 

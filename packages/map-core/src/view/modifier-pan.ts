@@ -19,15 +19,13 @@ export interface ModifierPanOptions {
   readonly pan: (from: ClientPoint, to: ClientPoint) => void;
   /** 现在按哪个键临时拖动：视图就绪、当前工具声明了修饰键时才有 */
   readonly modifier: () => PanModifier | null;
-  /** 中键现在空着：当前种类的鼠标方式没把中键拿去旋转（ADR 0168）；空着时声明了修饰键的工具按住中键也临时拖动 */
-  readonly middlePans: () => boolean;
   /** 临时拖动的光标可能变了 */
   readonly onCursorChange: () => void;
   /** DOM 事件回调里的错误交给它，不抛出 */
   readonly guard: (callback: () => void) => void;
 }
 
-/** 按住修饰键或中键临时拖动地图（ADR 0056 第 2 节、ADR 0080 第 4 节）：截下这次按下、自己平移，并给出临时的光标 */
+/** 按住修饰键或中键临时拖动地图（ADR 0056 第 2 节、ADR 0080 第 4 节、ADR 0191）：截下这次按下、自己平移，并给出临时的光标 */
 export class ModifierPan implements Disposable {
   readonly #options: ModifierPanOptions;
   readonly #listeners = new AbortController();
@@ -90,7 +88,7 @@ export class ModifierPan implements Disposable {
     }
     const modifier = this.#options.modifier();
     const byModifier = event.button === LEFT && modifier !== null && this.#held(modifier);
-    const byMiddle = event.button === MIDDLE && modifier !== null && this.#options.middlePans();
+    const byMiddle = event.button === MIDDLE && modifier !== null;
     if (byModifier || byMiddle) {
       // 引擎的手势和地图事件都收不到：不旋转、不俯仰，工具也不开始框选；左键不阻止默认行为，画布照常获得焦点，
       // 中键阻止：不出浏览器的自动滚动

@@ -324,9 +324,9 @@ export function useFeaturePick(
   let listIds = 0;
   // 拖动框选的手势（ADR 0049 第 1 节）
   const gesture = shallowRef<BoxGesture>(NO_BOX_GESTURE);
-  // 按住 Ctrl（Mac 上 ⌘）临时拖动地图，提示里写同一个键（ADR 0056）
+  // 按住 Ctrl（Mac 上 ⌘）或中键临时拖动地图，提示里写同一个键（ADR 0056、0191）
   const panKey = currentPanKey();
-  const hintLines = pickHintLines(panKey);
+  const hintLines = { '2d': pickHintLines(panKey, '2d'), '3d': pickHintLines(panKey, '3d') };
   const sceneHintLines = scenePickHintLines(panKey);
   // 鼠标旁的提示是否打开：进入点/框选时打开，单击或框选识别过一次后关闭，直到下次进入
   const hintOpen = shallowRef(false);
@@ -846,7 +846,7 @@ export function useFeaturePick(
         return null;
       }
       const unsupported = view.kind === '3d' && !map.sceneCapabilities.identify;
-      return { point, lines: unsupported ? sceneHintLines : hintLines };
+      return { point, lines: unsupported ? sceneHintLines : hintLines[view.kind] };
     }),
     detail,
     tools: { [FEATURE_PICK_TOOL]: pickTool },

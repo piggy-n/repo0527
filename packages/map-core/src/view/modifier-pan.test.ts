@@ -5,7 +5,6 @@ import type { MapPointerEvent } from './view-input';
 
 // 画布在画布容器里，挂到文档上：指针事件冒泡到文档，和真实页面一样
 function setup(initial: PanModifier | null = 'ctrl') {
-  let middleFree = true;
   const container = document.createElement('div');
   const canvas = document.createElement('canvas');
   container.append(canvas);
@@ -27,7 +26,6 @@ function setup(initial: PanModifier | null = 'ctrl') {
       pans.push([from, to]);
     },
     modifier: () => modifier,
-    middlePans: () => middleFree,
     onCursorChange: () => cursorChanges++,
     guard: callback => {
       try {
@@ -48,9 +46,6 @@ function setup(initial: PanModifier | null = 'ctrl') {
     },
     setModifier(value: PanModifier | null) {
       modifier = value;
-    },
-    setMiddleFree(value: boolean) {
-      middleFree = value;
     },
     failPanWith(error: Error) {
       panFailure = error;
@@ -152,7 +147,7 @@ describe('ModifierPan', () => {
     expect(ctx.pans).toStrictEqual([]);
   });
 
-  it('takes over a middle press without the modifier while the tool declares one and the middle button is free', () => {
+  it('takes over a middle press without the modifier while the tool declares one', () => {
     using ctx = setup();
 
     const down = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 1, clientX: 10, clientY: 10 });
@@ -192,19 +187,14 @@ describe('ModifierPan', () => {
     expect(ctx.pan.cursor('crosshair')).toBe('crosshair');
   });
 
-  it('leaves the middle press to the engine when no modifier is declared or the middle button is taken', () => {
+  it('leaves the middle press to the engine when no modifier is declared', () => {
     using ctx = setup();
 
-    ctx.setMiddleFree(false);
-    press(ctx.canvas, { button: 1 });
-    move(ctx.canvas, 5, 5, { buttons: 4 });
-    release(ctx.canvas, { button: 1 });
-    ctx.setMiddleFree(true);
     ctx.setModifier(null);
     press(ctx.canvas, { button: 1 });
     move(ctx.canvas, 9, 9, { buttons: 4 });
 
-    expect(ctx.engineDowns).toHaveLength(2);
+    expect(ctx.engineDowns).toHaveLength(1);
     expect(ctx.pans).toStrictEqual([]);
   });
 
