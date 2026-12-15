@@ -76,6 +76,8 @@ export interface MapLibreViewOptions<G extends string> {
   readonly mouseSchemes?: MouseSchemes;
   /** 三维的地形（ADR 0170）：只在显示三维、不在漫游时打开，贴地按它的高度；不给时没有地形，表面是 0 米 */
   readonly terrain?: MapTerrain;
+  /** 地形开着没有（ADR 0193）：关着时三维里也不打开，贴地按 0 米；不写是开着，之后用 setTerrainEnabled 改 */
+  readonly terrainEnabled?: boolean;
 }
 
 /** 滚轮缩放的速率（ADR 0053 第 3 节）：wheel 是普通鼠标的滚轮，trackpad 是触控板，数值越小越慢 */
@@ -233,6 +235,7 @@ export class MapLibreView<const G extends string> implements MapView {
   readonly #mouse: MouseSchemes;
   readonly #cesiumDrag: CesiumDrag | undefined;
   readonly #terrain: MapTerrain | undefined;
+  #terrainEnabled: boolean;
   // 用 Cesium 式时关掉了 MapLibre 的旋转手势：换回 MapLibre 自带的时只打开自己关掉的
   #rotateOff = false;
   readonly #onError: (error: unknown) => void;
@@ -300,12 +303,14 @@ export class MapLibreView<const G extends string> implements MapView {
     loadSceneRenderer,
     loadJson = fetchJson,
     mouseSchemes = MAPLIBRE_MOUSE,
-    terrain
+    terrain,
+    terrainEnabled = true
   }: MapLibreViewOptions<G>) {
     this.#session = session;
     this.#active = active;
     this.#mouse = mouseSchemes;
     this.#terrain = loadSceneRenderer ? terrain : undefined;
+    this.#terrainEnabled = terrainEnabled;
     this.kinds = loadSceneRenderer ? ['2d', '3d'] : ['2d'];
     this.#maxPitch2d = mapOptions?.maxPitch ?? DEFAULT_MAX_PITCH;
     this.#maxZoom2d = mapOptions?.maxZoom ?? DEFAULT_MAX_ZOOM;
@@ -420,6 +425,7 @@ export class MapLibreView<const G extends string> implements MapView {
             loadRenderer: loadSceneRenderer,
             loadJson,
             ...(terrain ? { surfaceHeight: (lngLat, signal) => terrain.heightAt(lngLat, signal) } : {}),
+            terrainSurface: terrainEnabled,
             onError: this.#onError,
             onStatus: status => this.#onSceneStatus(status),
             onModuleChange: state => this.#onModuleChange(state),
@@ -521,6 +527,19 @@ export class MapLibreView<const G extends string> implements MapView {
    * 换成另一种种类（ADR 0147 第 2 节）：由上下文在切换维度时调用，画布不变；投影、俯角和缩放上限跟着换，相机按会话同步过来。
    * 第一次切到三维时加载三维模块，加上模型层、追上积下的三维内容；切回二维时撤下模型层。不支持的种类抛错
    */
+  /** 打开、关掉三维的地形（ADR 0193）：贴地的模型按新的表面重新加载；没有地形数据时只记下 */
+  setTerrainEnabled(enabled: boolean): void {
+    if (enabled === this.#terrainEnabled) {
+      return;
+    }
+    this.#terrainEnabled = enabled;
+    this.#scene?.setTerrainSurface(enabled);
+    const map = this.#map;
+    if (map) {
+      this.#applyTerrain(map);
+    }
+  }
+
   setKind(kind: ViewKind): void {
     this.#assertAlive();
     if (!this.kinds.includes(kind)) {
@@ -1305,14 +1324,14 @@ export class MapLibreView<const G extends string> implements MapView {
     }
   }
 
-  // 地形（ADR 0170）只在显示三维、样式已加载、不在漫游时打开：漫游的视点在墓里、站里，MapLibre 会把相机推到地形上面，
+  // 地形（ADR 0170）只在开着（ADR 0193）、显示三维、样式已加载、不在漫游时打开：漫游的视点在墓里、站里，MapLibre 会把相机推到地形上面，
   // 抬高、隔离期间二维本来就隐藏着。数据源留在地图上，切回三维不用重新请求；整体重建的样式没有它，加载完成时再加
   #applyTerrain(map: MapLike): void {
     const terrain = this.#terrain;
     if (!terrain || this.#mapStyle.status !== 'loaded') {
       return;
     }
-    const wanted = this.#kind === '3d' && !this.#roam?.engaged;
+    const wanted = this.#terrainEnabled && this.#kind === '3d' && !this.#roam?.engaged;
     if (wanted && map.getSource(TERRAIN_SOURCE_ID) === undefined) {
       map.addSource(TERRAIN_SOURCE_ID, terrain.source);
     }

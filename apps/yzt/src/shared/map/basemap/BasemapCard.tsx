@@ -16,7 +16,9 @@ export const BasemapCard = defineComponent({
     basemap: { type: Object as PropType<Basemap>, required: true },
     open: { type: Boolean, default: false },
     /** 窄屏让给另一边、地图不在看时为 false：浮层不显示，卡片不显示为按下 */
-    visible: { type: Boolean, default: true }
+    visible: { type: Boolean, default: true },
+    /** 浮层里显示三维地形的开关（ADR 0193）：页面在三维里给 true */
+    terrain: { type: Boolean, default: false }
   },
   emits: {
     'update:open': (open: boolean) => typeof open === 'boolean',
@@ -42,7 +44,7 @@ export const BasemapCard = defineComponent({
               </MapCard>
             ],
             default: ({ active, close }: MapOptionsContext) => [
-              <BasemapPanel basemap={basemap} active={active} onPicked={close} />
+              <BasemapPanel basemap={basemap} active={active} terrain={props.terrain} onPicked={close} />
             ]
           }}
         </MapOptionsPopover>

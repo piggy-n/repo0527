@@ -568,6 +568,7 @@ function setup(
       | 'loadJson'
       | 'mouseSchemes'
       | 'terrain'
+      | 'terrainEnabled'
     >
   > = {},
   camera = NANJING
@@ -3649,6 +3650,54 @@ describe('MapLibreView 的地形（ADR 0170）', () => {
     await nextTask();
 
     expect(offsets).toStrictEqual([-2]);
+  });
+
+  it('关掉地形（ADR 0193）：三维里也不打开，贴地的模型按 0 米重新加载；打开后恢复', async () => {
+    const offsets: (number | undefined)[] = [];
+    using ctx = terrainSetup(() => ({
+      ...fakeRenderer(),
+      addTileset: async (_id, _tileset, _options, _signal, offset) => {
+        offsets.push(offset);
+        return { center: [118.8, 32.05], height: 0, radius: 50 };
+      }
+    }));
+    ctx.map.fire('style.load');
+    ctx.view.setKind('3d');
+    await nextTask();
+    ctx.session.scene.set({
+      tilesets: [{ ...STATION, attempt: 0, ground: { lng: 118.8, lat: 32.05, height: 30 } }],
+      underground: null
+    });
+    await nextTask();
+    await nextTask();
+
+    ctx.view.setTerrainEnabled(false);
+    await nextTask();
+    await nextTask();
+    expect(ctx.map.terrain).toBeNull();
+    expect(offsets).toStrictEqual([-2, -30]);
+
+    ctx.view.setKind('2d');
+    ctx.view.setKind('3d');
+    expect(ctx.map.terrain).toBeNull();
+
+    ctx.view.setTerrainEnabled(true);
+    await nextTask();
+    await nextTask();
+    expect(ctx.map.terrain).toStrictEqual({ source: TERRAIN_SOURCE_ID, exaggeration: 1 });
+    expect(offsets).toStrictEqual([-2, -30, -2]);
+  });
+
+  it('创建时就关着（ADR 0193）：切到三维不打开地形', () => {
+    using ctx = setup({
+      loadSceneRenderer: async () => fakeRenderer,
+      loadJson: async () => STATION_JSON,
+      terrain: TERRAIN,
+      terrainEnabled: false
+    });
+    ctx.map.fire('style.load');
+    ctx.view.setKind('3d');
+    expect(terrainCalls(ctx.map.calls)).toStrictEqual([]);
   });
 });
 

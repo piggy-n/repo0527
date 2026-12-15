@@ -213,8 +213,8 @@ export interface FeaturePickOptions {
   readonly onIdentifyStart?: () => void;
   /** 三维里画在模型上面的资源（ADR 0161）：点到模型时按鼠标下的地面识别；不传时都按模型脚下（规则甲） */
   readonly overModels?: (code: string) => boolean;
-  /** 三维开了地形：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
-  readonly terrain?: boolean;
+  /** 三维开着地形（ADR 0193 起是页面的开关，每次识别时读）：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
+  readonly terrain?: () => boolean;
 }
 
 /** 后端识别还有没加载的页 */
@@ -580,7 +580,7 @@ export function useFeaturePick(
         target => overModels(target.resource.code),
         target => resources.labelTarget(target.resource.code) !== null,
         target => resources.extrudedInScene(target.resource.code),
-        options.terrain ?? false
+        options.terrain?.() ?? false
       );
       return tasks && { tasks, how };
     });

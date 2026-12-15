@@ -59,36 +59,12 @@ describe('appConfig', () => {
     await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_LAYERS_PER_DIMENSION');
   });
 
-  it('三维模型贴地跟随开关；开关只能是 true 或 false，不能漏写（ADR 0170）', async () => {
-    vi.stubEnv('VITE_SCENE_GROUND_CLAMP', 'true');
-    expect((await loadAppConfig()).sceneGroundClamp).toBe(true);
-
-    vi.stubEnv('VITE_SCENE_GROUND_CLAMP', 'false');
-    expect((await loadAppConfig()).sceneGroundClamp).toBe(false);
-
-    vi.stubEnv('VITE_SCENE_GROUND_CLAMP', '1');
-    await expect(loadAppConfig()).rejects.toThrow('VITE_SCENE_GROUND_CLAMP 只能是 true 或 false');
-
-    vi.stubEnv('VITE_SCENE_GROUND_CLAMP', '');
-    await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_SCENE_GROUND_CLAMP');
-  });
-
-  it('三维的地形：none 或 tiles，tiles 要写瓦片的地址（ADR 0183）', async () => {
-    vi.stubEnv('VITE_SCENE_TERRAIN', 'tiles');
+  it('三维地形瓦片的地址不能漏写；地形开不开是页面上的开关，不在 .env（ADR 0183、0193）', async () => {
     vi.stubEnv('VITE_SCENE_TERRAIN_URL', '/terrain/jiangsu-alos/tiles.json');
     expect((await loadAppConfig()).sceneTerrain).toEqual({ url: '/terrain/jiangsu-alos/tiles.json' });
 
     vi.stubEnv('VITE_SCENE_TERRAIN_URL', '');
     await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_SCENE_TERRAIN_URL');
-
-    vi.stubEnv('VITE_SCENE_TERRAIN', 'none');
-    expect((await loadAppConfig()).sceneTerrain).toBeNull();
-
-    vi.stubEnv('VITE_SCENE_TERRAIN', 'tianditu');
-    await expect(loadAppConfig()).rejects.toThrow('VITE_SCENE_TERRAIN 只能是 none 或 tiles');
-
-    vi.stubEnv('VITE_SCENE_TERRAIN', '');
-    await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_SCENE_TERRAIN');
   });
 
   it('资源的最小显示级别跟随开关；开关只能是 true 或 false（ADR 0132）', async () => {
@@ -109,6 +85,7 @@ describe('appConfig', () => {
     const ITEMS = [
       ['basemap', 'VITE_PREFERENCE_BASEMAP'],
       ['basemap-labels', 'VITE_PREFERENCE_BASEMAP_LABELS'],
+    ['basemap-terrain', 'VITE_PREFERENCE_BASEMAP_TERRAIN'],
       ['boundaries', 'VITE_PREFERENCE_BOUNDARIES'],
       ['resource-layers', 'VITE_PREFERENCE_RESOURCE_LAYERS'],
       ['resource-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],

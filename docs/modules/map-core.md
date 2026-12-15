@@ -395,7 +395,7 @@ const tile = await reader.read('/basemap/imagery/', 10, 849, 415, signal);
 ```ts
 // app 的 pageTerrain()：按部署配置建一个，注入视图
 const terrain = createTileTerrain({ url: new URL('/terrain/jiangsu-alos/tiles.json', location.href).href });
-provide(MAP_TERRAIN, terrain); // MapCanvas 交给 MapLibreView 的 terrain
+provide(MAP_TERRAIN, terrain); // MapCanvas 交给 MapLibreView 的 terrain；开不开是 terrainEnabled、setTerrainEnabled（ADR 0193）
 ```
 
 - **数据源**：`{ type: 'raster-dem', url, encoding: 'terrarium' }`，`url` 是 TileJSON 的绝对地址。级别、范围、瓦片地址都写在 TileJSON 里（`tiles`、`minzoom`、`maxzoom`、`bounds`、`tileSize`、`attribution`），MapLibre 自己读；最细一级以上 MapLibre 放大，`bounds` 以外不请求。MapLibre 6.12 不按 TileJSON 的地址解析相对的瓦片地址，所以生成工具把 `tiles` 写成站点上的绝对路径（默认 `/terrain/jiangsu-alos/{z}/{x}/{y}.png`），部署路径变了只要改 TileJSON

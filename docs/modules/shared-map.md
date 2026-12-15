@@ -27,7 +27,7 @@
 | `basemap/static-palette.ts` | 静态底图的配色，地图样式和缩略图共用 |
 | `basemap/data/jiangsu-labels.json`、`basemap/images/static-thumbnail.svg` | 静态底图的地名点和缩略图，由 `pnpm basemap:generate` 生成，不手改 |
 | `basemap/useBasemap.ts` | 底图的拥有者：持有选择、透明度和标注的显隐，提供操作和两个推导函数 |
-| `basemap/BasemapPanel.tsx` | 底图的切换：缩略图只写类型，三列（公网三张；内网两到六张，按探测结果，ADR 0165），点了告诉使用方；当前缩略图角上的入口点开标注和透明度（ADR 0146），地名印在底图上时标注开关置灰、旁边写 `BAKED_LABELS_HINT` |
+| `basemap/BasemapPanel.tsx` | 底图的切换：缩略图只写类型，三列（公网三张；内网两到六张，按探测结果，ADR 0165），点了告诉使用方；当前缩略图角上的入口点开标注和透明度（ADR 0146），三维里（`terrain` 属性）多一行地形开关（ADR 0193），地名印在底图上时标注开关置灰、旁边写 `BAKED_LABELS_HINT` |
 | `basemap/BasemapCard.tsx` | 底图入口：当前底图的缩略图卡片，点开是左侧的底图浮层，选了底图就关闭；开关由页面持有，现状底图、数据查询、指标、AI 对话、指标 AI 计算共用（ADR 0111） |
 | `popover/MapOptionsPopover.tsx` | 底图、行政区边界、地图打印的左侧箭头 Popover：入口切换、关闭与定位避让，定位后报告顶部，开关由页面持有；内容通过插槽参数拿到 `close`、`hold`（内容打开了盖住整页的一层时交给它的关闭函数，如打印的大图：开着时点哪里都不关浮层，Esc 只关那一层，照样在捕获阶段截住，页面上别的 Esc 监听收不到）；`flush` 时外壳不留内边距，内容自己带 `MxPanel` 标题栏（ADR 0070、0146、0174） |
 | `popover/useLightDismiss.ts` | 浮层的轻量关闭：单击外部（拖动不算）、按 Esc（ADR 0146） |

@@ -118,6 +118,7 @@ export default defineConfig(({ mode }) => {
         VITE_PREFERENCES_ENABLED: 'true',
         VITE_PREFERENCE_BASEMAP: 'true',
         VITE_PREFERENCE_BASEMAP_LABELS: 'true',
+        VITE_PREFERENCE_BASEMAP_TERRAIN: 'true',
         VITE_PREFERENCE_BOUNDARIES: 'true',
         VITE_PREFERENCE_RESOURCE_LAYERS: 'true',
         VITE_PREFERENCE_RESOURCE_SYMBOLS: 'true',
@@ -134,9 +135,8 @@ export default defineConfig(({ mode }) => {
         VITE_MAP_MOUSE_2D: 'maplibre',
         VITE_MAP_MOUSE_3D: 'cesium',
         VITE_LAYERS_PER_DIMENSION: 'false',
-        // 测试不读地形瓦片：一律没有地形（ADR 0170、0183）
-        VITE_SCENE_GROUND_CLAMP: 'true',
-        VITE_SCENE_TERRAIN: 'none'
+        // 测试不读地形瓦片：地形数据只经 app 注入，页面和组件的测试不注入（ADR 0170、0183）
+        VITE_SCENE_TERRAIN_URL: '/terrain/jiangsu-alos/tiles.json'
       },
       // 两个项目继承上面的插件、别名和 Sass 配置（ADR 0040）
       projects: [

@@ -41,6 +41,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `VITE_PREFERENCES_ENABLED` | `true` | `appConfig.preferences`、`usePreference` | 偏好（IndexedDB）的总开关（ADR 0140）。`false` 时下面各项都不读不写，存下的数据保留，重新打开后还能恢复 |
 | `VITE_PREFERENCE_BASEMAP` | `false` | 同上 | 底图和透明度（`basemap`）。`false` 时每次进入都是默认底图 |
 | `VITE_PREFERENCE_BASEMAP_LABELS` | `true` | 同上 | 底图标注的显隐（`basemap-labels`，ADR 0146）。和底图、透明度分开，上一项关着也记住 |
+| `VITE_PREFERENCE_BASEMAP_TERRAIN` | `true` | 同上 | 三维地形的开关（`basemap-terrain`，ADR 0193） |
 | `VITE_PREFERENCE_BOUNDARIES` | `true` | 同上 | 行政区边界的级别和透明度（`boundaries`） |
 | `VITE_PREFERENCE_RESOURCE_LAYERS` | `false` | 同上 | 资源图层的加入、勾选（显隐）、透明度、顺序、年份、标注的显隐和要素过滤的条件（`resource-layers`；没有 `added` 的老偏好按勾选算、没有 `labeled` 的不显示标注、没有 `filter` 的不过滤，版本不变，ADR 0157、0160、0173）。和下面的三维模型、图层顺序一起关着：刷新、重新登录后恢复默认，切换页面靠页面缓存保留（ADR 0189） |
 | `VITE_PREFERENCE_RESOURCE_SYMBOLS` | `true` | 同上 | 资源图层的符号样式和标注的样式（`resource-symbols`）。关闭时用户看到的是发布的默认符号和标注（ADR 0154、0160），调的样式不保存 |
@@ -57,9 +58,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `VITE_MAP_MOUSE_2D` | `maplibre` | `appConfig.mapMouse`、`MAP_MOUSE_SCHEMES` | 二维的鼠标操作方式（ADR 0168）：`maplibre` 是 MapLibre 自带的（左键拖平移，右键拖、Ctrl + 左键拖旋转和倾斜）；`cesium` 是 Cesium 式（左键拖平移，右键拖缩放，中键拖、Ctrl + 左键拖旋转和倾斜）。两种都是滚轮朝鼠标缩放。只管经 `withMapRuntime` 的地图页，写错时启动就报错 |
 | `VITE_MAP_MOUSE_3D` | `cesium` | 同上 | 三维的鼠标操作方式，取值同上；`cesium` 是旧系统三维的手感（用户 2026-11-17） |
 | `VITE_LAYERS_PER_DIMENSION` | `true` | `appConfig.layersPerDimension`，现状底图交给 `useResourceLayers` 的 `perDimension` | 现状底图的二维、三维各自维护已添加的资源（ADR 0169，用户 2026-11-22）。`true` 时互相隔离：各有自己的加入、顺序、显隐、透明度、年份、标注开关和批量年份，二维的资源目录不列出三维模型、没有"全部、二维资源、三维模型"的标签；`false` 时二三维共用一套（ADR 0157、0161），二维里模型行变淡。符号和标注的样式两种都共用。从 `true` 改回 `false` 时共用的是二维那一套加上三维模型，三维那一套留在偏好里，再打开时还在。只由部署方配置，内网继承，写错时启动就报错 |
-| `VITE_SCENE_GROUND_CLAMP` | `true` | `appConfig.sceneGroundClamp`，现状底图交给 `useSceneModels` 的 `groundClamp` | 三维模型贴地（ADR 0170，用户 2026-11-23）。`true` 时清单写了地面点 `ground` 的倾斜摄影、白膜、高斯泼溅整体竖直平移，地面点落到地图的表面上：没有地形时是 0 米，有地形时是那里的地形高度；只改画面上的位置，拾取、漫游、导航网格仍按真实高度。没写地面点的、室内和地下的模型不动。`false` 时都按真实高度摆（徐州的模型悬在底图上方三四十米）。地面点怎么估见 [3dt-manifest](3dt-manifest.md)"贴地的参照"。内网继承，写错时启动就报错 |
-| `VITE_SCENE_TERRAIN` | `tiles` | `appConfig.sceneTerrain`（`{ url }`，没有地形时为 null），`app/map-terrain.ts` 建地形，经 map-vue 的 `MAP_TERRAIN` 交给画布 | 三维的地形（ADR 0170、0183）：`none` 没有地形；`tiles` 读 `VITE_SCENE_TERRAIN_URL` 的静态 terrarium 瓦片，只在三维、不在漫游时显示，贴地按它的高度。公网、内网都开（用户 2026-12-06），内网继承。瓦片由 `pnpm --filter yzt terrain:tiles` 生成，服务器上先放好瓦片再发布前端，没有瓦片时三维里报数据源错误、贴地按 0 米（[deployment.md](../deployment.md)"地形瓦片单独部署"）；本机开发放在 `local/terrain/`。写错时启动就报错 |
-| `VITE_SCENE_TERRAIN_URL` | `/terrain/jiangsu-alos/tiles.json` | 同上 | 地形瓦片的 TileJSON 地址，可以写站点上的路径（按页面解析）；级别、范围、瓦片地址都在 TileJSON 里。`VITE_SCENE_TERRAIN=tiles` 时必填 |
+| `VITE_SCENE_TERRAIN_URL` | `/terrain/jiangsu-alos/tiles.json` | `appConfig.sceneTerrain`（`{ url }`），`app/map-terrain.ts` 建地形，经 map-vue 的 `MAP_TERRAIN` 交给画布 | 三维地形瓦片（ADR 0170、0183）的 TileJSON 地址，可以写站点上的路径（按页面解析）；级别、范围、瓦片地址都在 TileJSON 里。必填，内网继承。地形开不开是底图浮层里的开关，默认开（ADR 0193，2026-12-14 起去掉了 `VITE_SCENE_TERRAIN` 和贴地的开关 `VITE_SCENE_GROUND_CLAMP`，清单写了地面点的模型始终贴地）。瓦片由 `pnpm --filter yzt terrain:tiles` 生成，服务器上先放好瓦片再发布前端（[deployment.md](../deployment.md)"地形瓦片单独部署"）；本机开发放在 `local/terrain/` |
 | `VITE_RESOURCE_MIN_ZOOM_ENABLED` | `false` | `appConfig.resourceMinZoomEnabled`、`fetchResourceMinZooms`、`builtInMinZooms` | 资源的最小显示级别（ADR 0132、0137）。`true` 时按发布目录的 `resource-min-zooms.json` 限制（读不到时用构建带上的那份），没到层级不请求瓦片、提示放大到几级；`false` 时不读文件、不限制，各级都请求瓦片，低级别的瓦片可能有十几 MB。**现在暂时关着：** 用户 2026-11-04 确定先不打开（`88c4a99` 改成 `false`），层级表和部署的文件都不生效；层级表和实测的瓦片大小也还对不上（水域面层不在表里，永久基本农田图斑的 8 级偏低）。打开前按 [backlog](../backlog.md)"最小显示级别"两条重测层级，再在真实后端上换一次文件确认 |
 
 三维引擎不再用变量选择：Cesium 引擎已移除，`VITE_MAP_3D_ENGINE` 跟着删掉，三维只有 MapLibre + Three.js（ADR 0153）。三维里显示资源图层、点/框选识别，由 app 注入的能力决定，没有开关（ADR 0157）。

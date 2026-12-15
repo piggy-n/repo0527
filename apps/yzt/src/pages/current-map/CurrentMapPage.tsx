@@ -133,6 +133,8 @@ export const CurrentMapPage = defineComponent({
     // 记住上次的底图、边界和资源图层（ADR 0042）；没有登录时为 null，不读不写；每一项是否生效看开关（ADR 0140）
     const preferences = usePreferenceScope();
     const basemap = useBasemap({ preferences });
+    // 部署有地形数据（app 注入，ADR 0170）时底图浮层在三维里给出地形开关（ADR 0193）
+    const hasTerrain = inject(MAP_TERRAIN, null) !== null;
     // 目录由查询加载和缓存，拥有者只管显示状态；还没有目录时重试，查询会回到 pending，不再是失败
     const catalogQuery = useResourceCatalogQuery();
     const symbols = useResourceSymbols({ catalog: catalogQuery.data, preferences, dimension: map.dimension });
@@ -158,7 +160,7 @@ export const CurrentMapPage = defineComponent({
     // 三维模型（ADR 0081）：资源目录里列出模型，二维里也能加入（ADR 0157），所以进页面就读清单
     const sceneModelsQuery = useSceneModelsQuery(true);
     // 模型贴地按部署（ADR 0170）
-    const models = useSceneModels(map, sceneModelsQuery.data, { preferences, groundClamp: appConfig.sceneGroundClamp });
+    const models = useSceneModels(map, sceneModelsQuery.data, { preferences, groundClamp: true });
     // 图层里平铺的资源和模型（ADR 0161）：顺序就是叠放，面板显示和操作，地图按它放模型层
     const layerList = useCurrentLayers(resources, models, { preferences });
     // 图层行内提示显示哪几类（用户 2026-11-17，ADR 0167）：部署时在 .env 里配，同时管数据加载的条目和明细
@@ -250,8 +252,8 @@ export const CurrentMapPage = defineComponent({
       scope: () => readyBoundary(region.state.value)?.geometry ?? null,
       // 画在模型上面的资源点到模型时按鼠标下的地面识别（ADR 0161）
       overModels: code => layerList.overModels.value.includes(code),
-      // 三维的地形按部署（ADR 0170）：开着时面、线贴在地形上、被楼挡住，点在楼上先取楼
-      terrain: inject(MAP_TERRAIN, null) !== null,
+      // 三维的地形（ADR 0170）开着时面、线贴在地形上、被楼挡住，点在楼上先取楼；开关在底图浮层里（ADR 0193）
+      terrain: () => hasTerrain && basemap.terrainVisible.value,
       onIdentifyStart: openDetail
     });
     // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份
@@ -446,6 +448,7 @@ export const CurrentMapPage = defineComponent({
           basemap={basemap}
           open={basemapOpen.value}
           visible={sides.right.value}
+          terrain={hasTerrain && map.dimension.value === '3d'}
           onTopChange={changeBasemapTop}
           onUpdate:open={changeBasemapOpen}
         />
@@ -510,6 +513,7 @@ export const CurrentMapPage = defineComponent({
             mapOptions={JIANGSU_MAP_OPTIONS}
             sceneMaxZoom={JIANGSU_SCENE_ZOOM_RANGE.maxZoom}
             scrollZoomRates={SCROLL_ZOOM_RATES}
+            terrain={basemap.terrainVisible.value}
           />
           <MeasureOverlay measure={measure}>{{ removeIcon: () => <SvgIcon name="close" size={12} /> }}</MeasureOverlay>
           <LocationOverlay location={location} />

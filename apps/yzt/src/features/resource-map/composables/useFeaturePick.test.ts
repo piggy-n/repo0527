@@ -240,8 +240,8 @@ function setup(
   sceneCapabilities: SceneCapabilities = { styleLayers: true, identify: true, splats: true },
   // 画在模型上面的资源（ADR 0161）：不给时不传这个选项
   overModels?: (code: string) => boolean,
-  // 三维开了地形：不给时不传这个选项
-  terrain = false
+  // 三维开了地形（ADR 0193 起是页面的开关，点击时读）：不给时不传这个选项
+  terrain: boolean | (() => boolean) = false
 ) {
   const fake = fakeCamera(zoom);
   // 区划裁剪的范围，可以由用例中途改变
@@ -277,7 +277,7 @@ function setup(
         scope: () => scope.value,
         onIdentifyStart,
         ...(overModels ? { overModels } : {}),
-        ...(terrain ? { terrain } : {})
+        ...(terrain ? { terrain: typeof terrain === 'function' ? terrain : () => terrain } : {})
       });
       return () => null;
     }
@@ -2006,6 +2006,16 @@ describe('useFeaturePick：三维里拉伸的面', () => {
 
     expect(pickWith(true)).toBe(guid(1));
     expect(pickWith(false)).toBe(guid(7));
+
+    // 地形开关是页面的状态：每次点击时读当前的值（ADR 0193）
+    const terrainOn = shallowRef(true);
+    const { owner, send, resources } = setup(16, STACKED, new Map(), null, vi.fn(), undefined, undefined, () => terrainOn.value);
+    resources.extrudedInScene.mockImplementation(code => code === 'bgdc_cjdcq');
+    send(click(), features, '3d');
+    expect(selectedGuid(owner)).toBe(guid(1));
+    terrainOn.value = false;
+    send(click(), features, '3d');
+    expect(selectedGuid(owner)).toBe(guid(7));
   });
 
   it('有区划时框选：楼身在框里、足迹在框的地面以外（区划里）的楼照样选中；拥有者不认可时按框和区划的交集', () => {

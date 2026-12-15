@@ -169,6 +169,31 @@ describe('BasemapPanel', () => {
     expect(basemap.deriveLabelsGroup().layers).toStrictEqual([]);
   });
 
+  it('三维里多一个地形开关（ADR 0193）：入口写上地形，显示拥有者的状态，切换时交给拥有者；二维里没有', async () => {
+    const flat = mountPanel();
+    await adjust(flat.wrapper).trigger('click');
+    expect(flat.wrapper.find('[aria-label="三维地形"]').exists()).toBe(false);
+
+    const basemap = useBasemap({ tianditu: TIANDITU, servers: NO_SERVER_BASEMAPS });
+    const wrapper = mount(BasemapPanel, { props: { basemap, terrain: true } });
+    const entry = wrapper.find('button[aria-label="调整标注、地形和透明度"]');
+    await entry.trigger('click');
+    // 标注在上、地形在下
+    const toggle = wrapper.findAllComponents(ElSwitch).at(1);
+    expect(wrapper.find('[aria-label="三维地形"]').exists()).toBe(true);
+    if (!toggle) {
+      throw new Error('没有地形开关');
+    }
+
+    expect(toggle.props('modelValue')).toBe(true);
+    toggle.vm.$emit('update:modelValue', false);
+    await wrapper.vm.$nextTick();
+
+    expect(basemap.terrainVisible.value).toBe(false);
+    expect(toggle.props('modelValue')).toBe(false);
+    expect(basemap.labelsVisible.value).toBe(true);
+  });
+
   it('缩略图叠着注记和底图两张瓦片；无底图没有图片', () => {
     const { wrapper, basemap } = mountPanel();
     const image = (label: string) => option(wrapper, label).find('[aria-hidden="true"]').attributes('style') ?? '';

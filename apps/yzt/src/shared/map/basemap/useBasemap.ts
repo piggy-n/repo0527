@@ -3,7 +3,12 @@ import { computed, type ComputedRef, hasInjectionContext, inject, shallowRef } f
 import { appConfig, type TiandituConfig } from '../../config/app-config';
 import type { PreferenceScope } from '../../storage/preference-scope';
 import { usePreference } from '../../storage/use-preference';
-import { restoredBasemapState, storedBasemapLabelsSchema, storedBasemapSchema } from './basemap-preference';
+import {
+  restoredBasemapState,
+  storedBasemapLabelsSchema,
+  storedBasemapSchema,
+  storedBasemapTerrainSchema
+} from './basemap-preference';
 import {
   type BasemapId,
   type BasemapOption,
@@ -23,7 +28,7 @@ export interface UseBasemapOptions {
   readonly tianditu?: TiandituConfig | null;
   /** 这台服务器有的服务器底图（ADR 0165）：默认注入地图页加载时探测的结果，没有注入时（测试、开发页）没有 */
   readonly servers?: ServerBasemaps;
-  /** 页面提供时记住上次的底图、透明度和标注（ADR 0042、0146），各有开关；不提供时不读不写 */
+  /** 页面提供时记住上次的底图、透明度、标注和地形（ADR 0042、0146、0193），各有开关；不提供时不读不写 */
   readonly preferences?: PreferenceScope | null;
 }
 
@@ -48,6 +53,9 @@ export interface Basemap {
   /** 标注是否显示：所有底图共用一个，切换底图、二三维时沿用（ADR 0146）；无底图也叠静态底图的地名 */
   readonly labelsVisible: ComputedRef<boolean>;
   readonly setLabelsVisible: (visible: boolean) => void;
+  /** 三维的地形开着没有（ADR 0193）：默认开，只在三维里起作用；页面交给画布和点选 */
+  readonly terrainVisible: ComputedRef<boolean>;
+  readonly setTerrainVisible: (visible: boolean) => void;
   /** 绑定到 basemap 分组 */
   readonly deriveGroup: () => StyleGroup;
   /** 绑定到 basemap-labels 分组 */
@@ -72,6 +80,7 @@ export function useBasemap({
   const chosen = shallowRef<BasemapId>(state.value.selected);
   // 和底图的状态分开：两项偏好各读各的，一项恢复时不能让另一项以为用户已经操作过
   const labels = shallowRef(initialLabelsVisible(tianditu));
+  const terrain = shallowRef(true);
 
   if (preferences) {
     usePreference(preferences, {
@@ -95,6 +104,17 @@ export function useBasemap({
       restore: stored => {
         if (stored !== null) {
           labels.value = stored;
+        }
+      }
+    });
+    usePreference(preferences, {
+      name: 'basemap-terrain',
+      version: 1,
+      schema: storedBasemapTerrainSchema,
+      snapshot: () => terrain.value,
+      restore: stored => {
+        if (stored !== null) {
+          terrain.value = stored;
         }
       }
     });
@@ -153,6 +173,10 @@ export function useBasemap({
     labelsVisible: computed(() => labels.value),
     setLabelsVisible: visible => {
       labels.value = visible;
+    },
+    terrainVisible: computed(() => terrain.value),
+    setTerrainVisible: visible => {
+      terrain.value = visible;
     },
     deriveGroup: () => styles.basemapGroup(state.value),
     deriveLabelsGroup: () => styles.labelsGroup(state.value, labels.value)
