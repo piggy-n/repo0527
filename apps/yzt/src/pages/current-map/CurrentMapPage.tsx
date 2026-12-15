@@ -4,16 +4,13 @@ import { MAP_TERRAIN, MapCanvas, type MapViewport, provideMap, usePageActive, us
 import { BoxSelectOverlay, MeasureOverlay, useMeasure } from '@mx/map-tools';
 import { computed, defineComponent, inject, KeepAlive, ref, shallowRef, watch } from 'vue';
 import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
-import { FeatureSearchPanel } from '@/features/resource-map/components/FeatureSearchPanel';
 import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
-import { useFeatureSearch } from '@/features/resource-map/composables/useFeatureSearch';
 import { useRelatedSummary } from '@/features/resource-map/composables/useRelatedSummary';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
-import type { PickCandidate } from '@/features/resource-map/feature-query';
 import { resourceRequests } from '@/features/resource-map/layer-panel';
 import { printEntries, renderedLegend, resourcePrintBlocks } from '@/features/resource-map/print-legend';
 import { roamPlaceOf } from '@/features/scene-models/catalog';
@@ -71,11 +68,10 @@ import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
 
 // 功能标签、独立详情和底图分开管理，功能与详情同列上下排列（ADR 0070）
-const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate', 'feature-search'] as const;
+const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate'] as const;
 const PANEL_LABELS = {
   'region-locate': '区划定位',
   'coordinate-locate': '坐标定位',
-  'feature-search': '搜索',
   boundaries: '行政区边界',
   legend: '图例',
   basemap: '底图'
@@ -83,11 +79,11 @@ const PANEL_LABELS = {
 
 type FunctionPanel = (typeof FUNCTION_PANELS)[number];
 
-// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）；要素搜索在定位组（用户 2026-12-01）
+// 地图操作、测量、定位、显示辅助、输出、清理分组；打印单独一组（ADR 0174）
 const TOOLBAR_GROUPS = [
   ['browse', 'feature-pick'],
   ['measure-distance', 'measure-area'],
-  ['region-locate', 'coordinate-locate', 'feature-search'],
+  ['region-locate', 'coordinate-locate'],
   ['boundaries', 'legend'],
   ['print'],
   ['clear']
@@ -269,25 +265,6 @@ export const CurrentMapPage = defineComponent({
         }
       }
     );
-    // 要素搜索（用户 2026-12-01）：结果留在功能标签里，点一条先交给点选拥有者打开（作废进行中的识别），再打开详情，
-    // 拥有者抛错时不会打开一个空的详情窗口
-    const search = useFeatureSearch(resources);
-    const openSearchResult = (candidate: PickCandidate) => {
-      pick.open(candidate.target, candidate.properties);
-      openDetail();
-    };
-    // 资源详情里正在看的要素，在搜索结果里标为当前
-    const pickedKey = computed(() => (pick.state.value.kind === 'detail' ? pick.state.value.candidate.key : null));
-    // 关掉搜索标签（标签上的叉、关闭全部、再点入口）时清空关键字和结果，同区划定位关掉以后不留搜索词；
-    // 再点入口走 functions.toggle，不经过外壳的 close 事件，所以看状态
-    watch(
-      () => functions.isOpen('feature-search'),
-      open => {
-        if (!open) {
-          search.clear();
-        }
-      }
-    );
 
     map.registerTools(measure.tools);
     map.registerTools(location.tools);
@@ -450,7 +427,6 @@ export const CurrentMapPage = defineComponent({
       clear,
       'region-locate': () => toggleFunction('region-locate'),
       'coordinate-locate': () => toggleFunction('coordinate-locate'),
-      'feature-search': () => toggleFunction('feature-search'),
       boundaries: () => toggleFunction('boundaries'),
       legend: () => toggleFunction('legend'),
       print: () => sides.activate('right')
@@ -593,14 +569,6 @@ export const CurrentMapPage = defineComponent({
                     'region-locate': () => [<RegionLocatePanel region={region} />],
                     'coordinate-locate': ({ active }: PanelSlotProps) => [
                       <CoordinateLocatePanel location={location} active={active} />
-                    ],
-                    'feature-search': ({ active }: PanelSlotProps) => [
-                      <FeatureSearchPanel
-                        search={search}
-                        active={active}
-                        selectedKey={pickedKey.value}
-                        onOpen={openSearchResult}
-                      />
                     ]
                   }}
                 </MapPanelGroup>

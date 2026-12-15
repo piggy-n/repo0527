@@ -185,7 +185,7 @@ function problemsOf(code: string, spec: DetailSpec): string[] {
     }
   }
   const formats = spec.fields.flatMap(({ field, format }) => formatProblems(`${code}.${field}`, format));
-  return [...problems, ...formats, ...searchProblems(code, spec), ...relatedProblems(code, spec)];
+  return [...problems, ...formats, ...relatedProblems(code, spec)];
 }
 
 // 数值和百分比的格式：小数位交给 Intl.NumberFormat，要是 0 到 20 的整数；单位前面空一格，不能为空、前后不能有空白
@@ -204,32 +204,8 @@ function formatProblems(name: string, format: FieldFormat | undefined): string[]
   return problems;
 }
 
-// 搜索的字段写进条件的双引号里，只能是小写的属性名
+// 写进查询条件双引号里的字段只能是小写的属性名
 const PROPERTY_NAME = /^[a-z][a-z0-9_]*$/;
-
-// 搜索的字段：小写的属性名、在字段里、写了叫法（搜索框的提示用），名称和代码不是同一个
-function searchProblems(code: string, spec: DetailSpec): string[] {
-  if (!spec.search) {
-    return [];
-  }
-  const { name, code: codeField } = spec.search;
-  const problems: string[] = [];
-  for (const field of codeField === undefined ? [name] : [name, codeField]) {
-    const registered = spec.fields.find(item => item.field === field);
-    if (!PROPERTY_NAME.test(field)) {
-      problems.push(`${code}.${field} 是搜索的字段，不是小写的属性名`);
-    }
-    if (!registered) {
-      problems.push(`${code}.${field} 是搜索的字段，不在字段里`);
-    } else if (!registered.label) {
-      problems.push(`${code}.${field} 是搜索的字段，没写叫法`);
-    }
-  }
-  if (name === codeField) {
-    problems.push(`${code} 搜索的名称和代码是同一个字段`);
-  }
-  return problems;
-}
 
 // 挂接汇总：挂接的字段是小写的属性名，插在本资源登记的字段后面；挂接的资源登记了详情，合计、比例的字段在它的字段里，
 // 比例的分母是本资源登记的字段；每行有叫法、不和别的行和字段的叫法重复，单位、格式同详情的字段
@@ -429,28 +405,6 @@ describe('detailSpecOf', () => {
       'test_wrong.depth 的单位" 米"为空或前后有空白',
       'test_wrong.share 的小数位 21 不是 0 到 20 的整数',
       'test_wrong.ratio 的小数位 -1 不是 0 到 20 的整数'
-    ]);
-  });
-
-  // 真实登记里还没有搜索时，上面的用例跑不到这几条
-  it('自洽的检查能查出写错的搜索', () => {
-    const wrong: DetailSpec = {
-      title: [],
-      category: [],
-      fields: [{ field: 'name' }, { field: 'code', label: '代码' }],
-      search: { name: 'name', code: 'Code' }
-    };
-    const same: DetailSpec = { ...wrong, search: { name: 'code', code: 'code' } };
-
-    expect(problemsOf('test_wrong', wrong)).toStrictEqual([
-      'test_wrong.name 是搜索的字段，没写叫法',
-      'test_wrong.Code 是搜索的字段，不是小写的属性名',
-      'test_wrong.Code 是搜索的字段，不在字段里'
-    ]);
-    expect(problemsOf('test_wrong', same)).toStrictEqual(['test_wrong 搜索的名称和代码是同一个字段']);
-    expect(problemsOf('test_wrong', { ...wrong, search: { name: "na'me" } })).toStrictEqual([
-      "test_wrong.na'me 是搜索的字段，不是小写的属性名",
-      "test_wrong.na'me 是搜索的字段，不在字段里"
     ]);
   });
 

@@ -178,7 +178,6 @@ packages/icons/
 | `map-clear` | `eraser` | 清除 |
 | `map-region-locate` | `map-search` | 区划定位 |
 | `map-coordinate-locate` | `map-pin` | 坐标定位 |
-| `map-feature-search` | `search` | 业务组定位组的要素搜索（现状底图功能组的"搜索"标签）：只有放大镜，和区划定位的 `map-search`（折叠的地图加放大镜）、图例的 `list-details` 分得开 |
 | `map-zoom-in` | `plus` | 放大 |
 | `map-zoom-out` | `minus` | 缩小 |
 | `map-default-view` | `home` | 默认视角 |

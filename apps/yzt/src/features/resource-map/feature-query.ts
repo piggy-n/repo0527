@@ -20,7 +20,7 @@ import {
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { type FeatureField, type FeatureRecord, isFeatureGuid } from './api';
-import { type DetailField, type DetailNote, type DetailSpec, type DetailSpecOf, detailSpecOf } from './detail-fields';
+import { type DetailField, type DetailNote, type DetailSpec, detailSpecOf } from './detail-fields';
 import { type FeatureFilter, filterMatcher } from './feature-filter';
 import { formatFieldValue, plainText } from './field-format';
 import { isLabelLayer } from './labels';
@@ -772,37 +772,6 @@ export function featureLabel(
 // 登记的字段的叫法：用登记的，没写时同没登记叫法的字段（查三调的字段名表），再查不到用属性名
 function registeredLabel(spec: DetailSpec, field: string): string {
   return spec.fields.find(item => item.field === field)?.label ?? LANDUSE_FIELD_LABELS[field.toUpperCase()] ?? field;
-}
-
-/** 能搜索的资源，从上到下：画在地图上、没被校验拦下、登记了搜索的；不看当前级别（全省搜，用户 2026-12-01） */
-export function searchTargets(
-  state: ResourceLayersState,
-  invalid: ReadonlyMap<string, unknown>,
-  specOf: DetailSpecOf = detailSpecOf
-): PickResource[] {
-  return state.order.flatMap(code => {
-    const target = specOf(code)?.search ? drawnResource(state, invalid, code) : null;
-    return target ? [target] : [];
-  });
-}
-
-/** 搜索字段的叫法 */
-export interface SearchLabels {
-  readonly name: string;
-  /** 没登记代码字段时为 null */
-  readonly code: string | null;
-}
-
-/** 登记的搜索字段的叫法（搜索框的提示用）；没登记搜索时为 null */
-export function searchLabels(code: string, spec: DetailSpec | null = detailSpecOf(code)): SearchLabels | null {
-  const search = spec?.search;
-  if (!spec || !search) {
-    return null;
-  }
-  return {
-    name: registeredLabel(spec, search.name),
-    code: search.code === undefined ? null : registeredLabel(spec, search.code)
-  };
 }
 
 // 主键和几何不在详情里列出

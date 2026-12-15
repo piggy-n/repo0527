@@ -28,7 +28,6 @@ export function samplePick(initial: DetailSample): {
     detail: computed(() => detail.value),
     tools: { [FEATURE_PICK_TOOL]: { persistent: true } },
     choose: ignore,
-    open: ignore,
     back: ignore,
     loadMore: ignore,
     retry: ignore,
