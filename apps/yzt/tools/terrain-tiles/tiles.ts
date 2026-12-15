@@ -35,7 +35,7 @@ export interface TileRow {
 /** 读 DEM 的连续若干行 */
 export interface DemSource {
   readonly header: EnviHeader;
-  readLines(first: number, count: number): Int16Array;
+  readLines(first: number, count: number): ArrayLike<number>;
 }
 
 // 墨卡托的 y（0～1，北为 0）换成纬度，反过来同理
@@ -198,16 +198,18 @@ export function tileOf(row: TileRow, column: number): Float32Array {
 }
 
 /**
- * 高度编码成 terrarium 的 RGB：(R × 256 + G + B / 256) − 32768 米。高度取整到米，B 全是 0、压缩得好；
- * 没有数据的当 0 米
+ * 高度编码成 terrarium 的 RGB：(R × 256 + G + B / 256) − 32768 米。平滑后的高度取整到 1/16 米，去掉整米的台阶，
+ * B 只有 16 种值、还压缩得好（ADR 0192）；没有数据的当 0 米
  */
 export function terrariumRgb(heights: Float32Array): Uint8Array {
   const rgb = new Uint8Array(heights.length * 3);
   for (let i = 0; i < heights.length; i++) {
-    const height = Number.isNaN(heights[i]) ? 0 : Math.round(heights[i]);
-    const value = Math.min(Math.max(height + 32768, 0), 65535);
-    rgb[i * 3] = value >> 8;
-    rgb[i * 3 + 1] = value & 0xff;
+    const height = Number.isNaN(heights[i]) ? 0 : Math.round(heights[i] * 16) / 16;
+    const value = Math.min(Math.max(height + 32768, 0), 65535 + 15 / 16);
+    const whole = Math.floor(value);
+    rgb[i * 3] = whole >> 8;
+    rgb[i * 3 + 1] = whole & 0xff;
+    rgb[i * 3 + 2] = (value - whole) * 256;
   }
   return rgb;
 }

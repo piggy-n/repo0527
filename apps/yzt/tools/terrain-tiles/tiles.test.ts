@@ -201,9 +201,9 @@ describe('buildLevels', () => {
 });
 
 describe('terrariumRgb', () => {
-  it('高度取整到米编码，没有数据的当 0 米', () => {
-    expect([...terrariumRgb(new Float32Array([0, -1, 356.4, Number.NaN]))]).toEqual([
-      128, 0, 0, 127, 255, 0, 129, 100, 0, 128, 0, 0
+  it('高度取整到 1/16 米编码，小数部分在 B 里；没有数据的当 0 米', () => {
+    expect([...terrariumRgb(new Float32Array([0, -1, 356.4, Number.NaN, -0.53]))]).toEqual([
+      128, 0, 0, 127, 255, 0, 129, 100, 96, 128, 0, 0, 127, 255, 128
     ]);
   });
 });
