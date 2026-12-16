@@ -67,7 +67,7 @@ export function targetOf(catalog: ResourceCatalog, code: string): PickResource {
   if (!resource || year === undefined) {
     throw new Error(`样例目录里没有 ${code}`);
   }
-  return { resource, year, sourceId: resourceSourceId(code), layerCode: tilesetOf(code, year), filter: NO_FILTER };
+  return { resource, year, sourceId: resourceSourceId(code, year), layerCode: tilesetOf(code, year), filter: NO_FILTER };
 }
 
 // 一种详情：guid 按序号造，候选和详情的属性相同；loading 时详情还没到

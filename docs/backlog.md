@@ -23,6 +23,7 @@
 - 资源管理调入资源的全量入口（用户 2026-12-01 的方案一：顶部按钮，先勾资源再选目标）：`select/tree` 不带 id 报"请求参数缺失:id"，要后端让 id 可选（不带时返回全量）；现状底图的 `/resource-map/base/tree` 形状相同、是全量，但停用的图层会不会被过滤没确认，确认不过滤也可以用它。见 [resource-management](modules/resource-management.md)"行尾按规则隐藏"
 - 资源管理：启停、导入 Excel、调入资源（`select/resource` 的表单正文）的写契约只在本地固定数据验证；下载申请 `/api/apply/create` 的返回、可申请图层的正式目录、处室 `jsdxzx` 的含义；地图服务和数据接口的前端内存实现是否保留；自助取数没有提交接口，清单见 [resource-management](modules/resource-management.md)"待确认事项""待联调与未做"
 - 文件管理：真实后端和业务文档恢复后验收上传响应与部分成功、下载文件名、失败体、权限；真实 DOCX、其他图片编码、部署浏览器的 PDF，清单见 [file-management](modules/file-management.md)"后续验收"
+- 多时相对比（ADR 0195）：15.111 上地类图斑 2021 年 14 级的瓦片是空的（同一处 12 级有、2025 年 14 级有），叠加、卷帘时放大以后 2021 年就看不到；后端补齐后在 `/current-map` 复查
 - 最小显示级别：`.env` 的 `VITE_RESOURCE_MIN_ZOOM_ENABLED` 现在是 `false`（用户 2026-11-04 确定暂时不改），层级和部署文件都没生效；打开后在真实后端上换一次文件确认，并看 6 MB 的压力（[迁移记录](archive/migration.md)"最小显示级别的实测"）
 - 瓦片的缓存多久失效：能预先生成或基本不失效时，再放开第一次请求慢的 3 个资源（ADR 0136）
 - 瓦片是否按用户、权限过滤（[迁移记录](archive/migration.md)"现状底图：接口实测"）

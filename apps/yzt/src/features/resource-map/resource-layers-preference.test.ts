@@ -53,7 +53,9 @@ function setup(store: KeyValueStore, catalog: ResourceCatalog | null = CATALOG, 
   return { owner, source, dimension, [Symbol.dispose]: () => effect.stop() };
 }
 
-const layerIds = (owner: ReturnType<typeof useResourceLayers>) => owner.deriveGroup().layers.map(({ id }) => id);
+// 画出的资源：只看是哪几个资源，年份另外断言
+const layerIds = (owner: ReturnType<typeof useResourceLayers>) =>
+  owner.deriveGroup().layers.map(({ id }) => id.replace(/@\d+$/, ''));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -127,7 +129,7 @@ describe('资源图层的偏好', () => {
       added: true,
       checked: true,
       opacity: 0.5,
-      year: 2023,
+      years: [{ year: 2023, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -165,7 +167,7 @@ describe('资源图层的偏好', () => {
 
     const { displays, order } = ctx.owner.state.value;
     expect(displays.has('gone')).toBe(false);
-    expect(displays.get('csxhjctb_hydl')?.year).toBe(2025);
+    expect(displays.get('csxhjctb_hydl')?.years).toStrictEqual([{ year: 2025, checked: true }]);
     expect(displays.get('bgdc_dltb')).toMatchObject({ added: true, checked: true });
     // 新出现的资源按目录的顺序排在最后，已有的不按目录树整理（ADR 0157）
     expect(order).toStrictEqual(['csxhjctb_hydl', 'bgdc_dltb', 'bgdc_cjdcq']);
@@ -208,36 +210,46 @@ describe('资源图层的偏好', () => {
     expect(ctx.owner.state.value.displays.get('bgdc_dltb')?.checked).toBe(false);
   });
 
-  it('批量设置的年份写入，没勾选的资源也写，并记下批量设置的年份；重新打开时还原（ADR 0116）', async () => {
+  it('选中的年份写进 years（ADR 0195），不再写 year、batchYear；重新打开时还原', async () => {
     const store = createMemoryStore();
     {
       using ctx = setup(store);
       await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
-      ctx.owner.setYearForAll(2023);
+      ctx.owner.addYear('csxhjctb_hydl', 2023);
+      ctx.owner.setYearChecked('csxhjctb_hydl', 2025, false);
       await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     }
-    expect(store.entries.get(KEY)).toMatchObject({
-      value: {
-        displays: { bgdc_cjdcq: { checked: false, year: 2023 }, csxhjctb_hydl: { year: 2023 } },
-        batchYear: 2023
+    const value = storedValue(store);
+    expect(value).toMatchObject({
+      displays: {
+        csxhjctb_hydl: {
+          years: [
+            { year: 2025, checked: false },
+            { year: 2023, checked: true }
+          ]
+        }
       }
     });
+    expect(value).not.toHaveProperty('batchYear');
+    expect(value).not.toHaveProperty(['displays', 'csxhjctb_hydl', 'year']);
 
     using reopened = setup(store);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(reopened.owner.state.value.displays.get('bgdc_cjdcq')?.year).toBe(2023);
-    expect(reopened.owner.state.value.displays.get('csxhjctb_hydl')?.year).toBe(2023);
-    expect(reopened.owner.batchYear.value).toBe(2023);
+    expect(reopened.owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([
+      { year: 2025, checked: false },
+      { year: 2023, checked: true }
+    ]);
   });
 
-  it('以前存下的没有批量设置的年份：照常还原，按没有批量设置过', async () => {
-    const store = createMemoryStore(stored({ bgdc_dltb: HIDDEN }, ['bgdc_dltb']));
+  it('以前存下的只有 year、带着批量设置的年份：读成只选这一年，批量年份不用', async () => {
+    const store = createMemoryStore({
+      [KEY]: { version: 1, value: { displays: { bgdc_cjdcq: { ...HIDDEN, year: 2023 } }, order: ['bgdc_cjdcq'], batchYear: 2023 } }
+    });
     using ctx = setup(store);
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(ctx.owner.state.value.displays.get('bgdc_dltb')?.opacity).toBe(0.9);
-    expect(ctx.owner.batchYear.value).toBeNull();
+    expect(ctx.owner.state.value.displays.get('bgdc_cjdcq')).toMatchObject({ opacity: 0.9, years: [{ year: 2023, checked: true }] });
   });
 
   it('标注的显隐（ADR 0160）：随显示状态写入、还原；2026-11-16 之前存下的没有这一项，不显示标注，版本不变', async () => {
@@ -278,12 +290,11 @@ describe('资源图层的偏好', () => {
       version: 1,
       value: {
         displays: {
-          bgdc_dltb: { added: true, checked: false, opacity: 1, year: 2022, labeled: false, filter: {} },
-          bgdc_cjdcq: { added: false, checked: false, opacity: 1, year: 2024, labeled: false, filter: {} },
-          csxhjctb_hydl: { added: true, checked: true, opacity: 0.4, year: 2025, labeled: false, filter: {} }
+          bgdc_dltb: { added: true, checked: false, opacity: 1, years: [{ year: 2022, checked: true }], labeled: false, filter: {} },
+          bgdc_cjdcq: { added: false, checked: false, opacity: 1, years: [{ year: 2024, checked: true }], labeled: false, filter: {} },
+          csxhjctb_hydl: { added: true, checked: true, opacity: 0.4, years: [{ year: 2025, checked: true }], labeled: false, filter: {} }
         },
-        order: ['bgdc_dltb', 'csxhjctb_hydl', 'bgdc_cjdcq'],
-        batchYear: null
+        order: ['bgdc_dltb', 'csxhjctb_hydl', 'bgdc_cjdcq']
       }
     });
   });
@@ -306,7 +317,6 @@ describe('资源图层的偏好：二维、三维各一套（ADR 0169）', () =>
     expect(layerIds(ctx.owner)).toStrictEqual(['resources-csxhjctb_hydl']);
     ctx.dimension.value = '3d';
     expect(ctx.owner.state.value.displays.get('csxhjctb_hydl')).toMatchObject({ added: true, opacity: 0.5 });
-    expect(ctx.owner.batchYear.value).toBe(2023);
 
     ctx.owner.add(['bgdc_dltb']);
     ctx.owner.setOpacity('csxhjctb_hydl', 0.8);
@@ -317,17 +327,15 @@ describe('资源图层的偏好：二维、三维各一套（ADR 0169）', () =>
       value: {
         displays: { csxhjctb_hydl: { opacity: 0.5 }, bgdc_dltb: { added: false } },
         order: ORDER,
-        batchYear: 2023,
         scene: {
           displays: { csxhjctb_hydl: { opacity: 0.8 }, bgdc_dltb: { added: true } },
-          order: ['bgdc_dltb', 'csxhjctb_hydl', 'bgdc_cjdcq'],
-          batchYear: 2023
+          order: ['bgdc_dltb', 'csxhjctb_hydl', 'bgdc_cjdcq']
         }
       }
     });
   });
 
-  it('存下的有 scene：三维按它还原，批量年份也按套；二维的顶层不受影响', async () => {
+  it('存下的有 scene：三维按它还原；二维的顶层不受影响', async () => {
     const scene = {
       displays: {
         ...SHARED,
@@ -344,11 +352,9 @@ describe('资源图层的偏好：二维、三维各一套（ADR 0169）', () =>
     await vi.advanceTimersByTimeAsync(0);
 
     expect(layerIds(ctx.owner)).toStrictEqual(['resources-csxhjctb_hydl']);
-    expect(ctx.owner.batchYear.value).toBeNull();
     ctx.dimension.value = '3d';
     expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_cjdcq']);
-    expect(ctx.owner.state.value.displays.get('bgdc_cjdcq')).toMatchObject({ opacity: 0.2, year: 2023 });
-    expect(ctx.owner.batchYear.value).toBe(2024);
+    expect(ctx.owner.state.value.displays.get('bgdc_cjdcq')).toMatchObject({ opacity: 0.2, years: [{ year: 2023, checked: true }] });
   });
 
   it('新用户（没有存过）：二三维都按默认加入地类图斑', async () => {
@@ -379,7 +385,7 @@ describe('资源图层的偏好：二维、三维各一套（ADR 0169）', () =>
     await vi.advanceTimersByTimeAsync(0);
     ctx.owner.add(['bgdc_cjdcq']);
     await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
-    expect(Object.keys(storedValue(fresh))).toStrictEqual(['displays', 'order', 'batchYear']);
+    expect(Object.keys(storedValue(fresh))).toStrictEqual(['displays', 'order']);
   });
 });
 

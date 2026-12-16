@@ -27,7 +27,7 @@ import { isLabelLayer } from './labels';
 import { LANDUSE_FIELD_LABELS } from './landuse';
 import { markDistance } from './point-shapes';
 import {
-  isDrawn,
+  drawnYears,
   isResourceBodyLayer,
   overlayIdOfLayer,
   type ResourceLayersState,
@@ -87,31 +87,44 @@ export interface PickResource {
   readonly filter: FeatureFilter;
 }
 
-/** 画在地图上的一个资源（已加入并显示、在目录里、没被校验拦下），不看当前级别；不是时为 null */
-export function drawnResource(
+/**
+ * 一个资源画在地图上的各个年份（已加入并显示、在目录里、没被校验拦下），新的在前，不看当前级别；每年各自识别（ADR 0195）。
+ * 卷帘时只留 visible 给出的、点击位置那一侧画着的年份
+ */
+export function drawnTargets(
   state: ResourceLayersState,
   invalid: ReadonlyMap<string, unknown>,
-  code: string
-): PickResource | null {
+  code: string,
+  visible: (year: number) => boolean = () => true
+): PickResource[] {
   const resource = state.catalog?.resources.get(code);
   const display = state.displays.get(code);
-  if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
-    return null;
+  if (!resource || !display || invalid.has(code)) {
+    return [];
   }
-  const layerCode = tilesetOf(code, display.year);
-  return { resource, year: display.year, sourceId: resourceSourceId(code), layerCode, filter: display.filter };
+  return drawnYears(display)
+    .filter(visible)
+    .map(year => ({
+      resource,
+      year,
+      sourceId: resourceSourceId(code, year),
+      layerCode: tilesetOf(code, year),
+      filter: display.filter
+    }));
 }
 
 /** 参与识别的资源，从上到下：画在地图上（已加入并显示）、当前级别显示、没被校验拦下的 */
 export function pickResources(
   state: ResourceLayersState,
   invalid: ReadonlyMap<string, unknown>,
-  zoom: number
+  zoom: number,
+  visible?: (code: string, year: number) => boolean
 ): PickResource[] {
-  return state.order.flatMap(code => {
-    const target = drawnResource(state, invalid, code);
-    return target && zoom >= (target.resource.minzoom ?? 0) ? [target] : [];
-  });
+  return state.order.flatMap(code =>
+    drawnTargets(state, invalid, code, visible && (year => visible(code, year))).filter(
+      target => zoom >= (target.resource.minzoom ?? 0)
+    )
+  );
 }
 
 /** 一个候选要素：属性来自渲染要素（瓦片）或后端的范围查询 */

@@ -1,15 +1,18 @@
 // @vitest-environment node
 import { featureFilter, type LayerSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import type { StyleGroup } from '@mx/map-core';
+import { type StyleGroup, SWIPE_METADATA_KEY } from '@mx/map-core';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
+import { required } from '@/shared/testing/required';
 import { OTHER_ITEM } from './classification';
 import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
-  batchYearOptions,
+  autoStyledYears,
+  defaultSwipeSide,
+  drawnYears,
   EMPTY_RESOURCE_LAYERS,
   isDrawn,
   mergeDisplayState,
@@ -17,6 +20,7 @@ import {
   labelTargetOf,
   lowestLayerOf,
   overlayIdOfLayer,
+  parseResourceLayerId,
   type ResourceDisplay,
   type ResourceLayersState,
   resourceLabelsGroup,
@@ -27,7 +31,9 @@ import {
   withAdded,
   withMoved,
   withRemoved,
-  withYearForAll
+  withYearAdded,
+  withYearChecked,
+  withYearRemoved
 } from './resource-layers';
 import { BLANK_PATTERN_IMAGE_ID, patternImageId, patternImages } from './fill-patterns';
 import { resourceLabelLayer } from './labels';
@@ -69,9 +75,23 @@ vi.mock('./style-registry', async importOriginal => {
   return { ...actual, resourceStyle: (code: string) => testExtrudedStyle(code) ?? actual.resourceStyle(code) };
 });
 
+// 各资源最新的一年：默认画的就是它，图层 ID 带年份（ADR 0195）
+const LATEST = new Map<string, number>();
+
+function idOf(code: string, year = LATEST.get(code)): string {
+  if (year === undefined) {
+    throw new Error(`没有资源 ${code}`);
+  }
+  return resourceSourceId(code, year);
+}
+
 const TILE_BASE = 'http://localhost:5173/backend/api/tiles/';
 
 function layer(code: string, geoType: ResourceTreeLayer['geoType'], ...yearList: [number, ...number[]]) {
+  // 用例里换了年份的同名资源不改：ID 按模块顶上的那份
+  if (!LATEST.has(code)) {
+    LATEST.set(code, Math.max(...yearList));
+  }
   return { code, name: code, geoType, yearList };
 }
 
@@ -136,8 +156,8 @@ function drawnBy(group: StyleGroup, type: 'Polygon' | 'MultiPolygon' | 'LineStri
     .map(({ id }) => id);
 }
 
-function layerOf(group: StyleGroup, code: string): LayerSpecification {
-  const found = group.layers.find(({ id }) => id === resourceSourceId(code));
+function layerOf(group: StyleGroup, code: string, year?: number): LayerSpecification {
+  const found = group.layers.find(({ id }) => id === idOf(code, year));
   if (!found) {
     throw new Error(`分组里没有 ${code} 的图层`);
   }
@@ -146,7 +166,7 @@ function layerOf(group: StyleGroup, code: string): LayerSpecification {
 
 describe('ID 与地址', () => {
   it('数据源和图层的 ID 以分组名为前缀', () => {
-    expect(resourceSourceId('bgdc_dltb')).toBe('resources-bgdc_dltb');
+    expect(resourceSourceId('bgdc_dltb', 2022)).toBe('resources-bgdc_dltb@2022');
   });
 
   it('瓦片的基础地址是绝对地址', () => {
@@ -164,7 +184,7 @@ describe('mergeDisplayState', () => {
       added: true,
       checked: true,
       opacity: 1,
-      year: 2022,
+      years: [{ year: 2022, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -172,7 +192,7 @@ describe('mergeDisplayState', () => {
       added: false,
       checked: false,
       opacity: 1,
-      year: 2025,
+      years: [{ year: 2025, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -197,7 +217,7 @@ describe('mergeDisplayState', () => {
       added: true,
       checked: true,
       opacity: 0.4,
-      year: 2025,
+      years: [{ year: 2025, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -216,21 +236,29 @@ describe('mergeDisplayState', () => {
       added: false,
       checked: false,
       opacity: 1,
-      year: 2024,
+      years: [{ year: 2024, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
   });
 
-  it('年份：仍在资源的年份里就保留，否则改用最新的一年', () => {
+  it('年份（ADR 0195）：只留资源还有的年份，一个都不剩时改用最新的一年；都还有时不换对象', () => {
     let state = mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG);
-    state = withDisplay(state, 'csxhjctb_hydl', { year: 2023 });
-    state = withDisplay(state, 'bgdc_cjdcq', { year: 2023 });
+    state = withDisplay(state, 'csxhjctb_hydl', {
+      years: [
+        { year: 2024, checked: false },
+        { year: 2023, checked: true }
+      ]
+    });
+    state = withDisplay(state, 'bgdc_cjdcq', { years: [{ year: 2023, checked: true }] });
+    const kept = state.displays.get('csxhjctb_hydl');
+    const catalog = catalogOf(DLTB, layer('bgdc_cjdcq', 'Polygon', 2024, 2025), layer('csxhjctb_hydl', 'Line', 2023, 2025));
 
-    const next = mergeDisplayState(state, catalogOf(DLTB, layer('bgdc_cjdcq', 'Polygon', 2024, 2025), HYDL));
+    const next = mergeDisplayState(state, catalog);
 
-    expect(next.displays.get('csxhjctb_hydl')?.year).toBe(2023);
-    expect(next.displays.get('bgdc_cjdcq')?.year).toBe(2025);
+    expect(next.displays.get('csxhjctb_hydl')?.years).toStrictEqual([{ year: 2023, checked: true }]);
+    expect(next.displays.get('bgdc_cjdcq')?.years).toStrictEqual([{ year: 2025, checked: true }]);
+    expect(mergeDisplayState(state, catalogOf(DLTB, CJDCQ, HYDL)).displays.get('csxhjctb_hydl')).toBe(kept);
   });
 });
 
@@ -240,7 +268,7 @@ const statusFilterOf = (state: ResourceLayersState) => state.displays.get(STATUS
 // 存下的一套只有 test_status：filter 不给时是登记默认勾选以前存下的
 const storedStatus = (filter?: Record<string, readonly string[]>) =>
   fromStoredResourceLayers({
-    displays: { [STATUS_CODE]: { added: true, checked: true, opacity: 1, year: 2026, ...(filter ? { filter } : {}) } },
+    displays: { [STATUS_CODE]: { added: true, checked: true, opacity: 1, years: [{ year: 2026, checked: true }], ...(filter ? { filter } : {}) } },
     order: [STATUS_CODE]
   });
 
@@ -257,7 +285,7 @@ describe('mergeDisplayState：过滤字段登记了默认勾选时', () => {
       added: false,
       checked: false,
       opacity: 1,
-      year: 2026,
+      years: [{ year: 2026, checked: true }],
       labeled: false,
       filter: { state: ['正常'] }
     });
@@ -293,7 +321,7 @@ describe('当前地图：加入、移出、挪动（ADR 0157）', () => {
 
   it('画在地图上要已加入并且显示', () => {
     expect(isDrawn(undefined)).toBe(false);
-    const display = { added: true, checked: true, opacity: 1, year: 2022, labeled: false, filter: NO_FILTER };
+    const display = { added: true, checked: true, opacity: 1, years: [{ year: 2022, checked: true }], labeled: false, filter: NO_FILTER };
     expect(isDrawn(display)).toBe(true);
     expect(isDrawn({ ...display, checked: false })).toBe(false);
     expect(isDrawn({ ...display, added: false })).toBe(false);
@@ -334,7 +362,7 @@ describe('当前地图：加入、移出、挪动（ADR 0157）', () => {
       added: false,
       checked: false,
       opacity: 0.5,
-      year: 2022,
+      years: [{ year: 2022, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -345,7 +373,7 @@ describe('当前地图：加入、移出、挪动（ADR 0157）', () => {
       added: true,
       checked: true,
       opacity: 0.5,
-      year: 2022,
+      years: [{ year: 2022, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -397,29 +425,29 @@ describe('resourcesGroup', () => {
 
     const group = derive(state, new Map([['bgdc_dltb', ['配置错误']]]));
 
-    expect(group.layers.map(({ id }) => id)).toStrictEqual(['resources-csxhjctb_hydl', 'resources-csxhjctb_gyssp']);
-    expect(Object.keys(group.sources)).toStrictEqual(['resources-csxhjctb_hydl', 'resources-csxhjctb_gyssp']);
+    expect(group.layers.map(({ id }) => id)).toStrictEqual(['resources-csxhjctb_hydl@2025', 'resources-csxhjctb_gyssp@2025']);
+    expect(Object.keys(group.sources)).toStrictEqual(['resources-csxhjctb_hydl@2025', 'resources-csxhjctb_gyssp@2025']);
   });
 
   it('数据源：瓦片地址按选中的年份，最大级别 15；有最小显示级别的资源，数据源和图层用同一个级别', () => {
     let state = checkAll(initial);
-    state = withDisplay(state, 'csxhjctb_hydl', { year: 2023 });
+    state = withDisplay(state, 'csxhjctb_hydl', { years: [{ year: 2023, checked: true }] });
 
     const group = derive(state);
 
-    expect(group.sources['resources-csxhjctb_hydl']).toStrictEqual({
+    expect(group.sources['resources-csxhjctb_hydl@2023']).toStrictEqual({
       type: 'vector',
       tiles: [`${TILE_BASE}csxhjctb_hydl_2023/{z}/{x}/{y}.pbf`],
       maxzoom: 15
     });
-    expect(layerOf(group, 'csxhjctb_hydl')).toMatchObject({ 'source-layer': 'csxhjctb_hydl_2023' });
-    expect(layerOf(group, 'csxhjctb_hydl').minzoom).toBeUndefined();
+    expect(layerOf(group, 'csxhjctb_hydl', 2023)).toMatchObject({ 'source-layer': 'csxhjctb_hydl_2023' });
+    expect(layerOf(group, 'csxhjctb_hydl', 2023).minzoom).toBeUndefined();
   });
 
   it('有最小显示级别的资源，数据源和图层用同一个级别', () => {
     const group = derive(checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(LRDL))));
 
-    expect(group.sources['resources-csxhjctb_lrdl']).toMatchObject({ minzoom: 9, maxzoom: 15 });
+    expect(group.sources['resources-csxhjctb_lrdl@2026']).toMatchObject({ minzoom: 9, maxzoom: 15 });
     expect(layerOf(group, 'csxhjctb_lrdl').minzoom).toBe(9);
   });
 
@@ -429,10 +457,10 @@ describe('resourcesGroup', () => {
 
     const group = derive(checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog)));
 
-    expect(group.sources['resources-csxhjctb_lrdl']).toMatchObject({ minzoom: 12 });
+    expect(group.sources['resources-csxhjctb_lrdl@2026']).toMatchObject({ minzoom: 12 });
     expect(layerOf(group, 'csxhjctb_lrdl').minzoom).toBe(12);
-    expect(group.sources['resources-bgdc_yjjbnttb']).toMatchObject({ maxzoom: 15 });
-    expect(group.sources['resources-bgdc_yjjbnttb']).not.toHaveProperty('minzoom');
+    expect(group.sources['resources-bgdc_yjjbnttb@2025']).toMatchObject({ maxzoom: 15 });
+    expect(group.sources['resources-bgdc_yjjbnttb@2025']).not.toHaveProperty('minzoom');
     expect(layerOf(group, 'bgdc_yjjbnttb')).not.toHaveProperty('minzoom');
   });
 
@@ -441,8 +469,8 @@ describe('resourcesGroup', () => {
 
     const group = derive(state);
 
-    expect(group.sources['resources-bgdc_dltb']).toMatchObject({ promoteId: 'bsm' });
-    expect(group.sources['resources-bgdc_czcdyd']).not.toHaveProperty('promoteId');
+    expect(group.sources['resources-bgdc_dltb@2022']).toMatchObject({ promoteId: 'bsm' });
+    expect(group.sources['resources-bgdc_czcdyd@2022']).not.toHaveProperty('promoteId');
     expect(layerOf(group, 'bgdc_czcdyd')['source-layer' as keyof LayerSpecification]).toBe('bgdc_czcdyd_2022');
   });
 
@@ -479,17 +507,17 @@ describe('resourcesGroup', () => {
       [code]: { mode: 'uniform', uniform: { fillStyle: 'cross', outlineWidth: 'L' } }
     };
     const group = resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf: item => overrides[item] });
-    const parts = group.layers.filter(({ id }) => id === `resources-${code}` || id.startsWith(`resources-${code}-`));
+    const parts = group.layers.filter(({ id }) => id === idOf(code) || id.startsWith(`${idOf(code)}-`));
 
     expect(parts.map(({ id }) => id)).toStrictEqual([
-      `resources-${code}`,
-      `resources-${code}-pattern`,
-      `resources-${code}-outline`
+      idOf(code),
+      `${idOf(code)}-pattern`,
+      `${idOf(code)}-outline`
     ]);
     const main = layerOf(group, code);
     for (const part of parts) {
       expect(part).toMatchObject({
-        source: `resources-${code}`,
+        source: idOf(code),
         filter: 'filter' in main ? main.filter : undefined,
         minzoom: 8
       });
@@ -516,44 +544,44 @@ describe('resourcesGroup', () => {
       overrideOf: code => overrides[code]
     });
     const layersOf = (code: string) => {
-      const id = resourceSourceId(code);
+      const id = idOf(code);
       return group.layers.map(item => item.id).filter(layerId => layerId === id || layerId.startsWith(`${id}-`));
     };
     const bodyOf = (code: string) => layersOf(code).filter(id => isResourceBodyLayer(code, id));
 
-    expect(layersOf('bgdc_dltb')).toContain('resources-bgdc_dltb-outline-dotted');
-    expect(bodyOf('bgdc_dltb')).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layersOf('bgdc_dltb')).toContain('resources-bgdc_dltb@2022-outline-dotted');
+    expect(bodyOf('bgdc_dltb')).toStrictEqual(['resources-bgdc_dltb@2022']);
     expect(layersOf('bgdc_cjdcq')).toStrictEqual([
-      'resources-bgdc_cjdcq',
-      'resources-bgdc_cjdcq-pattern',
-      'resources-bgdc_cjdcq-outline'
+      'resources-bgdc_cjdcq@2024',
+      'resources-bgdc_cjdcq@2024-pattern',
+      'resources-bgdc_cjdcq@2024-outline'
     ]);
-    expect(bodyOf('bgdc_cjdcq')).toStrictEqual(['resources-bgdc_cjdcq']);
+    expect(bodyOf('bgdc_cjdcq')).toStrictEqual(['resources-bgdc_cjdcq@2024']);
     expect(bodyOf('csxhjctb_hydl')).toStrictEqual(layersOf('csxhjctb_hydl'));
     expect(bodyOf('csxhjctb_hydl')).toHaveLength(3);
-    expect(bodyOf('csxhjctb_gyssp')).toStrictEqual(['resources-csxhjctb_gyssp']);
-    expect(isResourceBodyLayer('bgdc_dltb', 'resources-bgdc_dltb_czc')).toBe(false);
-    expect(isResourceBodyLayer('bgdc_dltb', 'resources-bgdc_cjdcq')).toBe(false);
+    expect(bodyOf('csxhjctb_gyssp')).toStrictEqual(['resources-csxhjctb_gyssp@2025']);
+    expect(isResourceBodyLayer('bgdc_dltb', 'resources-bgdc_dltb_czc@2022')).toBe(false);
+    expect(isResourceBodyLayer('bgdc_dltb', 'resources-bgdc_cjdcq@2024')).toBe(false);
   });
 
   it('按线型拆层（ADR 0046）：其他线型的图层 ID 加后缀，在几何过滤之外按要素的线型过滤，共用数据源，透明度乘在每个图层上', () => {
     const state = withDisplay(checkAll(initial), 'csxhjctb_hydl', { opacity: 0.6 });
     const overrides: Record<string, ResourceSymbolOverride> = { csxhjctb_hydl: { items: { 水渠: { dash: 'dashed' } } } };
     const group = resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf: code => overrides[code] });
-    const parts = group.layers.filter(({ id }) => id.startsWith('resources-csxhjctb_hydl'));
+    const parts = group.layers.filter(({ id }) => id.startsWith('resources-csxhjctb_hydl@2025'));
     const drawn = (type: 'LineString' | 'Polygon', properties: Record<string, string>) =>
       parts
         .filter(item => 'filter' in item && featureFilter(item.filter, item.id).filter({ zoom: 12 }, { type, properties }))
         .map(({ id }) => id);
 
-    expect(parts.map(({ id }) => id)).toStrictEqual(['resources-csxhjctb_hydl', 'resources-csxhjctb_hydl-dashed']);
-    expect(drawn('LineString', { ccn: '河流' })).toStrictEqual(['resources-csxhjctb_hydl']);
-    expect(drawn('LineString', { ccn: '水渠' })).toStrictEqual(['resources-csxhjctb_hydl-dashed']);
+    expect(parts.map(({ id }) => id)).toStrictEqual(['resources-csxhjctb_hydl@2025', 'resources-csxhjctb_hydl@2025-dashed']);
+    expect(drawn('LineString', { ccn: '河流' })).toStrictEqual(['resources-csxhjctb_hydl@2025']);
+    expect(drawn('LineString', { ccn: '水渠' })).toStrictEqual(['resources-csxhjctb_hydl@2025-dashed']);
     // 几何类型的过滤仍然生效
     expect(drawn('Polygon', { ccn: '水渠' })).toStrictEqual([]);
     expect(parts).toMatchObject([
-      { source: 'resources-csxhjctb_hydl', paint: { 'line-opacity': 0.6 } },
-      { source: 'resources-csxhjctb_hydl', paint: { 'line-opacity': 0.6, 'line-dasharray': [3, 2] } }
+      { source: 'resources-csxhjctb_hydl@2025', paint: { 'line-opacity': 0.6 } },
+      { source: 'resources-csxhjctb_hydl@2025', paint: { 'line-opacity': 0.6, 'line-dasharray': [3, 2] } }
     ]);
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: group.layers.slice() })).toStrictEqual([]);
   });
@@ -597,9 +625,9 @@ describe('resourcesGroup', () => {
     const group = derive(checkAll(initial));
 
     expect(drawnBy(group, 'MultiPolygon')).toStrictEqual(drawnBy(group, 'Polygon'));
-    expect(drawnBy(group, 'Polygon')).toStrictEqual(['resources-bgdc_cjdcq', 'resources-bgdc_dltb']);
-    expect(drawnBy(group, 'LineString')).toStrictEqual(['resources-csxhjctb_hydl', 'resources-bgdc_cjdcqjx']);
-    expect(drawnBy(group, 'Point')).toStrictEqual(['resources-csxhjctb_gyssp']);
+    expect(drawnBy(group, 'Polygon')).toStrictEqual(['resources-bgdc_cjdcq@2024', 'resources-bgdc_dltb@2022']);
+    expect(drawnBy(group, 'LineString')).toStrictEqual(['resources-csxhjctb_hydl@2025', 'resources-bgdc_cjdcqjx@2022']);
+    expect(drawnBy(group, 'Point')).toStrictEqual(['resources-csxhjctb_gyssp@2025']);
   });
 
   it('全部勾选时的分组能通过 MapLibre 的校验', () => {
@@ -621,7 +649,7 @@ describe('lowestLayerOf（ADR 0161 的插槽）', () => {
   const group = resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf });
   // 分组里这个资源最下面的一层
   const firstLayerOf = (code: string) =>
-    group.layers.find(item => 'source' in item && item.source === resourceSourceId(code))?.id;
+    group.layers.find(item => 'source' in item && item.source === idOf(code))?.id;
 
   it('给出的资源里画在地图上的、最下面那个资源的最下面一层，同 resourcesGroup', () => {
     expect(lowestLayerOf(state, new Map(), ['csxhjctb_gyssp', 'csxhjctb_hydl'], overrideOf)).toBe(
@@ -635,7 +663,7 @@ describe('lowestLayerOf（ADR 0161 的插槽）', () => {
   it('隐藏的、校验没通过的跳过，往上找；都没画时为 undefined', () => {
     const hidden = withDisplay(state, 'csxhjctb_hydl', { checked: false });
     expect(lowestLayerOf(hidden, new Map(), ['csxhjctb_gyssp', 'csxhjctb_hydl'], overrideOf)).toBe(
-      'resources-csxhjctb_gyssp'
+      'resources-csxhjctb_gyssp@2025'
     );
     const invalid = new Map([['csxhjctb_gyssp', ['配置错误']]]);
     expect(lowestLayerOf(hidden, invalid, ['csxhjctb_gyssp', 'csxhjctb_hydl'], overrideOf)).toBeUndefined();
@@ -702,7 +730,7 @@ describe('resourceLabelsGroup（ADR 0160）', () => {
     expect(group.sources).toStrictEqual({});
     expect(group.layers.flatMap(item => ('source' in item ? [item.source] : [])).toSorted()).toStrictEqual(
       Object.keys(resources.sources)
-        .filter(id => id !== 'resources-bgdc_cjdcqjx')
+        .filter(id => id !== 'resources-bgdc_cjdcqjx@2022')
         .toSorted()
     );
   });
@@ -735,7 +763,7 @@ describe('resourceLabelsGroup（ADR 0160）', () => {
     if (!points || !lines) {
       throw new Error('目录里没有公用设施点或水域线');
     }
-    const display: ResourceDisplay = { added: true, checked: true, opacity: 1, year: 2025, labeled: true, filter: NO_FILTER };
+    const display: ResourceDisplay = { added: true, checked: true, opacity: 1, years: [{ year: 2025, checked: true }], labeled: true, filter: NO_FILTER };
     // 16 级（曲线的最后一个断点）往上让开多少
     const upAt16 = (override?: ResourceSymbolOverride) => labelTargetOf(points, display, override)?.reach?.at(-1)?.up;
 
@@ -772,53 +800,104 @@ describe('resourceLabelsGroup（ADR 0160）', () => {
   });
 });
 
-describe('批量设置年份（ADR 0052 第 2 节）', () => {
-  const initial = mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG);
+describe('多个年份（ADR 0195）', () => {
+  const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG));
+  const hydl = required(initial.displays.get('csxhjctb_hydl'), '水域线层的显示状态');
+  const hydlResource = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
 
-  it('可选的年份：多年份资源的年份并集加上固定的 2020、2021（ADR 0094），新的在前；只出现在单年份资源里的其他年份不列出；目录还没加载时没有', () => {
-    // 2022 只有地类图斑、村级调查区界线（单年份），不列出；2025 有水域线层（多年份）
-    expect(batchYearOptions(CATALOG)).toStrictEqual([2025, 2024, 2023, 2021, 2020]);
-    expect(batchYearOptions(catalogOf(DLTB, GYSSP))).toStrictEqual([2021, 2020]);
-    expect(batchYearOptions(null)).toStrictEqual([]);
+  it('选上一年：新的在前，显示；已经选了的不换对象；不是这个资源的年份时抛错', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
+
+    expect(two.years).toStrictEqual([
+      { year: 2025, checked: true },
+      { year: 2023, checked: true }
+    ]);
+    expect(withYearAdded(two, hydlResource, 2024).years.map(({ year }) => year)).toStrictEqual([2025, 2024, 2023]);
+    expect(withYearAdded(two, hydlResource, 2023)).toBe(two);
+    expect(() => withYearAdded(hydl, hydlResource, 2020)).toThrow('没有 2020 年的数据');
   });
 
-  it('有这一年的资源不论是否加入都切过去，没有的不变；加入、勾选、透明度、顺序不变', () => {
-    const state = withDisplay(initial, 'csxhjctb_hydl', { added: true, checked: true, opacity: 0.4 });
+  it('去掉一年：没选的不换对象，只剩一年时抛错', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
 
-    const next = withYearForAll(state, 2023);
-
-    expect(next.displays.get('csxhjctb_hydl')).toStrictEqual({
-      added: true,
-      checked: true,
-      opacity: 0.4,
-      year: 2023,
-      labeled: false,
-      filter: NO_FILTER
-    });
-    expect(next.displays.get('bgdc_cjdcq')).toStrictEqual({
-      added: false,
-      checked: false,
-      opacity: 1,
-      year: 2023,
-      labeled: false,
-      filter: NO_FILTER
-    });
-    expect(next.displays.get('bgdc_dltb')).toBe(state.displays.get('bgdc_dltb'));
-    expect(next.displays.get('csxhjctb_gyssp')).toBe(state.displays.get('csxhjctb_gyssp'));
-    expect(next.order).toBe(state.order);
-    expect(next.catalog).toBe(state.catalog);
+    expect(withYearRemoved(two, 2025).years).toStrictEqual([{ year: 2023, checked: true }]);
+    expect(withYearRemoved(two, 2024)).toBe(two);
+    expect(() => withYearRemoved(hydl, 2025)).toThrow('至少要选一个年份');
   });
 
-  it('没有资源要改时返回原来的状态，没有任何资源有这一年、目录还没加载时也是（ADR 0094）；年份不是整数时抛错', () => {
-    // 2022 只有地类图斑和村级调查区界线有，它们本来就是 2022
-    expect(withYearForAll(initial, 2022)).toBe(initial);
-    const at2024 = withYearForAll(initial, 2024);
-    expect(at2024).not.toBe(initial);
-    expect(withYearForAll(at2024, 2024)).toBe(at2024);
+  it('一年的显隐：值没变时不换对象，没选这一年时抛错；都隐藏时资源不算画着', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
+    const hidden = withYearChecked(two, 2025, false);
 
-    expect(withYearForAll(initial, 2021)).toBe(initial);
-    expect(withYearForAll(EMPTY_RESOURCE_LAYERS, 2024)).toBe(EMPTY_RESOURCE_LAYERS);
-    expect(() => withYearForAll(initial, 2023.5)).toThrow('年份应是整数，收到 2023.5');
+    expect(hidden.years).toStrictEqual([
+      { year: 2025, checked: false },
+      { year: 2023, checked: true }
+    ]);
+    expect(withYearChecked(hidden, 2025, false)).toBe(hidden);
+    expect(() => withYearChecked(two, 2024, true)).toThrow('没有选 2024 年');
+    expect(drawnYears(hidden)).toStrictEqual([2023]);
+    expect(drawnYears(withYearChecked(hidden, 2023, false))).toStrictEqual([]);
+    expect(drawnYears({ ...two, checked: false })).toStrictEqual([]);
+  });
+
+  it('每个画着的年份一个数据源，同一资源新的年份画在上面；图层 ID 解析出资源、年份和后缀', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
+    const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', two]]) };
+
+    const group = derive(state);
+    const ids = group.layers.map(({ id }) => id).filter(id => id.includes('csxhjctb_hydl'));
+
+    expect(Object.keys(group.sources).filter(id => id.includes('csxhjctb_hydl'))).toStrictEqual([
+      'resources-csxhjctb_hydl@2023',
+      'resources-csxhjctb_hydl@2025'
+    ]);
+    expect(ids.indexOf('resources-csxhjctb_hydl@2023')).toBeLessThan(ids.indexOf('resources-csxhjctb_hydl@2025'));
+    expect(parseResourceLayerId('resources-csxhjctb_hydl@2023-dashed')).toStrictEqual({
+      code: 'csxhjctb_hydl',
+      year: 2023,
+      suffix: 'dashed'
+    });
+    expect(parseResourceLayerId('resources-csxhjctb_hydl@2023')?.suffix).toBeNull();
+    expect(parseResourceLayerId('region-clip')).toBeNull();
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: group.layers.slice() })).toStrictEqual([]);
+  });
+
+  it('同时画几年时，除最早的一年都用年份色：线是虚线', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
+    const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', two]]) };
+
+    const group = derive(state);
+    const paintById = (id: string) => group.layers.find(item => item.id === id)?.paint;
+
+    expect(autoStyledYears(two)).toStrictEqual(new Set([2025]));
+    expect(paintById('resources-csxhjctb_hydl@2025')).toMatchObject({ 'line-dasharray': [3, 2] });
+    expect(paintById('resources-csxhjctb_hydl@2023')).not.toHaveProperty('line-dasharray');
+  });
+
+  it('卷帘：默认最新的在右、其余在左，只画一年的两侧都有；只在一侧的图层带标记，面不完全不透明', () => {
+    const cjdcq = required(initial.displays.get('bgdc_cjdcq'), '村级调查区的显示状态');
+    const cjdcqResource = required(CATALOG.resources.get('bgdc_cjdcq'), '村级调查区');
+    const two = withYearAdded(cjdcq, cjdcqResource, 2023);
+    const state = { ...initial, displays: new Map([...initial.displays, ['bgdc_cjdcq', two]]) };
+
+    expect(defaultSwipeSide(two, 2024)).toBe('right');
+    expect(defaultSwipeSide(two, 2023)).toBe('left');
+    expect(defaultSwipeSide(cjdcq, 2024)).toBe('both');
+
+    const group = resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      sideOf: (code, year) => defaultSwipeSide(state.displays.get(code), year)
+    });
+    const layerById = (id: string) => required(group.layers.find(item => item.id === id), id);
+
+    expect(layerById('resources-bgdc_cjdcq@2024').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'right' });
+    expect(layerById('resources-bgdc_cjdcq@2023').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'left' });
+    expect(layerById('resources-bgdc_cjdcq@2023').paint).toMatchObject({ 'fill-opacity': 0.999 });
+    expect(layerById('resources-bgdc_dltb@2022').metadata).toBeUndefined();
+    // 两侧各只有一年：都按资源的样式
+    expect(autoStyledYears(two, year => defaultSwipeSide(two, year)).size).toBe(0);
   });
 });
 
@@ -837,11 +916,11 @@ describe('要素过滤（ADR 0173）', () => {
     const group = derive(state);
 
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
-    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb');
-    expect(drawing(group, 'Polygon', { dlbm: '0102' })).not.toContain('resources-bgdc_dltb');
+    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb@2022');
+    expect(drawing(group, 'Polygon', { dlbm: '0102' })).not.toContain('resources-bgdc_dltb@2022');
     // 线不因为条件画到面的图层上，别的资源照常
-    expect(drawing(group, 'LineString', { dlbm: '0101' })).not.toContain('resources-bgdc_dltb');
-    expect(drawing(group, 'Polygon', { dlbm: '0102' })).toContain('resources-bgdc_cjdcq');
+    expect(drawing(group, 'LineString', { dlbm: '0101' })).not.toContain('resources-bgdc_dltb@2022');
+    expect(drawing(group, 'Polygon', { dlbm: '0102' })).toContain('resources-bgdc_cjdcq@2024');
   });
 
   it('标注图层按同一个条件：过滤掉的要素不写标注', () => {
@@ -855,7 +934,7 @@ describe('要素过滤（ADR 0173）', () => {
 
   it('多值字段按包含过滤：样式合法，组合取值里有一项勾着就画，一项是另一项的一部分时不误中；和单值字段同时满足；点选按同一个表达式', () => {
     const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
-    const id = resourceSourceId(TAGS.code);
+    const id = idOf(TAGS.code);
     const filter = { status: ['在用'], tags: ['制造业', '汽车制造业'] };
     const group = derive(withDisplay(tagged, TAGS.code, { filter }));
 
@@ -872,7 +951,7 @@ describe('要素过滤（ADR 0173）', () => {
     expect(drawn).toStrictEqual([true, true, false, false, false, false]);
     expect(features.map(properties => featurePasses(TAGS.code, filter, properties))).toStrictEqual(drawn);
     // 别的资源照常
-    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb');
+    expect(drawing(group, 'Polygon', { dlbm: '0101' })).toContain('resources-bgdc_dltb@2022');
 
     // 一项都没勾时这一层不画，样式同样合法
     const none = derive(withDisplay(tagged, TAGS.code, { filter: { tags: [] } }));
@@ -882,7 +961,7 @@ describe('要素过滤（ADR 0173）', () => {
 
   it('数值分档：样式合法（let、step）；数字、数字串按档画，空、null、没有属性、带单位的不画，勾上"没有值"时画；点选按同一个表达式', () => {
     const tagged = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, layer(TAGS.code, 'Polygon', 2026))));
-    const id = resourceSourceId(TAGS.code);
+    const id = idOf(TAGS.code);
     // 按条件画出的样式合法，逐个要素画不画，和点选的求值一致
     const drawnWith = (filter: FeatureFilter, items: readonly Record<string, unknown>[]) => {
       const group = derive(withDisplay(tagged, TAGS.code, { filter }));
@@ -931,7 +1010,7 @@ describe('叠加项', () => {
   const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TAGGED));
   const overlaid = (state: ResourceLayersState, overrideOf: SymbolOverrideOf = () => undefined) =>
     resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overrideOf, overlaysOf });
-  const dltb = resourceSourceId('bgdc_dltb');
+  const dltb = idOf('bgdc_dltb');
   const ids = [`${dltb}-overlay-vacant-casing`, `${dltb}-overlay-vacant`, `${dltb}-overlay-vacant-badge`];
 
   it('接在资源自己的图层后面：衬底、描边、徽标，共用数据源和瓦片图层名；点只有登记了的小标，线不叠加', () => {
@@ -945,12 +1024,12 @@ describe('叠加项', () => {
       expect(found && 'source-layer' in found && found['source-layer']).toBe('bgdc_dltb_2022');
     }
     // 点上的空置画登记的小标，在点自己的矢量数据源上；线没有叠加图层
-    const gyssp = resourceSourceId('csxhjctb_gyssp');
+    const gyssp = idOf('csxhjctb_gyssp');
     expect(idsOf(group).filter(id => id.includes('overlay') && !id.startsWith(dltb))).toStrictEqual([
       `${gyssp}-overlay-vacant-badge`,
-      `${resourceSourceId(TAGS.code)}-overlay-vacant-casing`,
-      `${resourceSourceId(TAGS.code)}-overlay-vacant`,
-      `${resourceSourceId(TAGS.code)}-overlay-vacant-badge`
+      `${idOf(TAGS.code)}-overlay-vacant-casing`,
+      `${idOf(TAGS.code)}-overlay-vacant`,
+      `${idOf(TAGS.code)}-overlay-vacant-badge`
     ]);
     const star = group.layers.find(item => item.id === `${gyssp}-overlay-vacant-badge`);
     expect(star && 'source' in star && star.source).toBe(gyssp);
@@ -965,7 +1044,7 @@ describe('叠加项', () => {
     expect(drawing(group, 'Polygon', { status: '在用' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
     expect(drawing(group, 'LineString', { status: '空置' }).filter(id => id.includes('overlay'))).toStrictEqual([]);
 
-    const tags = resourceSourceId(TAGS.code);
+    const tags = idOf(TAGS.code);
     const filtered = overlaid(withDisplay(initial, TAGS.code, { filter: { status: ['在用'] } }));
     expect(drawing(filtered, 'Polygon', { status: '空置' }).filter(id => id.startsWith(`${tags}-overlay`))).toStrictEqual(
       []
@@ -980,7 +1059,7 @@ describe('叠加项', () => {
     expect(paintOf(half, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.5, 'text-opacity': 0.5 });
     const faint = overlaid(withDisplay(initial, 'bgdc_dltb', { opacity: 0.05 }));
     expect(paintOf(faint, ids[2] ?? '')).toMatchObject({ 'icon-opacity': 0.1, 'text-opacity': 0.1 });
-    expect(Object.keys(paintOf(half, resourceSourceId('csxhjctb_gyssp')) ?? {})).not.toContain('text-opacity');
+    expect(Object.keys(paintOf(half, idOf('csxhjctb_gyssp')) ?? {})).not.toContain('text-opacity');
   });
 
   it('统一配色、按类别配色都有叠加项；用户覆盖改描边：实线不设线型，无描边时只剩徽标', () => {
@@ -1029,7 +1108,7 @@ describe('点的改色', () => {
   const tinted = testOverlaysOf({ csxhjctb_gyssp: [GREYED], bgdc_dltb: [GREYED] });
   const TINTED = catalogOf(DLTB, GYSSP);
   const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, TINTED));
-  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const gyssp = idOf('csxhjctb_gyssp');
   const group = (
     state: ResourceLayersState = initial,
     overrideOf: SymbolOverrideOf = () => undefined,
@@ -1079,7 +1158,7 @@ describe('点的改色', () => {
     });
     expect(paintOf(group(half), gyssp)).toMatchObject({ 'icon-opacity': 0.5 });
 
-    const dltb = resourceSourceId('bgdc_dltb');
+    const dltb = idOf('bgdc_dltb');
     const onFill = group().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`));
     expect(onFill).toStrictEqual(plain().layers.filter(({ id }) => id === dltb || id.startsWith(`${dltb}-`)));
   });
@@ -1097,7 +1176,7 @@ function vectorPointsDrawn(group: StyleGroup, code: string, properties: Record<s
     .filter(
       item =>
         'source' in item &&
-        item.source === resourceSourceId(code) &&
+        item.source === idOf(code) &&
         'filter' in item &&
         featureFilter(item.filter, item.id).filter({ zoom: 12 }, { type: 'Point', properties })
     )
@@ -1107,7 +1186,7 @@ function vectorPointsDrawn(group: StyleGroup, code: string, properties: Record<s
 describe('点的小标', () => {
   const starred = testOverlaysOf({ csxhjctb_gyssp: [STARRED] });
   const initial = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalogOf(DLTB, GYSSP)));
-  const gyssp = resourceSourceId('csxhjctb_gyssp');
+  const gyssp = idOf('csxhjctb_gyssp');
   const star = `${gyssp}-overlay-starred-badge`;
   const group = (state: ResourceLayersState = initial) =>
     resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, overlaysOf: starred });
@@ -1166,7 +1245,7 @@ describe('三维拉伸', () => {
   const catalog = catalogOf(DLTB, EXTRUDED, HYDL);
   const shown = checkAll(mergeDisplayState(EMPTY_RESOURCE_LAYERS, catalog));
   const state = withDisplay(shown, EXTRUDED_CODE, { opacity: 0.6, filter: { [CLASS_FIELD]: ['a'] } });
-  const main = resourceSourceId(EXTRUDED_CODE);
+  const main = idOf(EXTRUDED_CODE);
   const group = (extruded?: boolean, overrideOf?: SymbolOverrideOf) =>
     resourcesGroup({
       state,

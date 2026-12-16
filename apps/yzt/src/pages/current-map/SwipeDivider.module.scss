@@ -1,0 +1,50 @@
+// 分隔条：线画在中间，两边各留出好按的宽度
+.divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 16px;
+  margin-left: -8px;
+  cursor: ew-resize;
+  touch-action: none;
+
+  &::before {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 7px;
+    width: 2px;
+    background: var(--color-bg-container);
+    box-shadow: var(--shadow-sm);
+    content: '';
+  }
+
+  &:focus-visible {
+    outline: none;
+
+    .handle {
+      outline: 2px solid var(--color-primary);
+    }
+  }
+}
+
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--color-primary);
+  background: var(--color-bg-container);
+  box-shadow: var(--shadow-md);
+  transform: translate(-50%, -50%);
+}
+
+.dragging .handle {
+  color: var(--color-bg-container);
+  background: var(--color-primary);
+}

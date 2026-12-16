@@ -1,0 +1,15 @@
+// 年份框（ADR 0195）：多选的下拉只写一项文字，宽、高同行尾的框
+.years :global(.el-select__selection) {
+  flex-wrap: nowrap;
+}
+
+.years :global(.el-select__selected-item) {
+  max-width: 100%;
+}
+
+.yearsText {
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -1,13 +1,14 @@
 import type { CameraState, SceneStatus } from '@mx/map-core';
 import { type MapContext, provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
-import { ElOption, ElSelect } from 'element-plus';
+import { ElCheckbox, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, effectScope, nextTick, shallowRef, watchEffect } from 'vue';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
 import { type ResourceLayers, useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
+import { type YearCompare, useYearCompare } from '@/features/resource-map/composables/useYearCompare';
 import { type ResourceSymbols, useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
 import { VACANT } from '@/features/resource-map/test-overlays';
 import type { ValueOverlay } from '@/features/resource-map/value-overlays';
@@ -88,15 +89,18 @@ async function mountPanel({
   status = 'ready',
   catalogReady = true,
   hints = new Set(LAYER_HINTS),
-  perDimension = false
+  perDimension = false,
+  compareBlocked = shallowRef(false)
 }: {
   modelsStatus?: 'ready' | 'failed';
   status?: 'ready' | 'loading' | 'failed';
   catalogReady?: boolean;
   hints?: ReadonlySet<LayerHint>;
   perDimension?: boolean;
+  compareBlocked?: { readonly value: boolean };
 } = {}) {
   let owner: ResourceLayers | undefined;
+  let compare: YearCompare | undefined;
   let resourceSymbols: ResourceSymbols | undefined;
   let models: SceneModels | undefined;
   let current: CurrentLayers | undefined;
@@ -123,7 +127,15 @@ async function mountPanel({
   const Page = defineComponent(() => {
     const map = provideMap({ groups: ['resources'], camera: CAMERA });
     const symbols = useResourceSymbols({ catalog });
-    const layers = useResourceLayers(map, { catalog, symbols, tileBase: 'http://localhost/tiles/', perDimension });
+    const yearCompare = useYearCompare({ state: () => layers.state.value, blocked: () => compareBlocked.value });
+    const layers = useResourceLayers(map, {
+      catalog,
+      symbols,
+      tileBase: 'http://localhost/tiles/',
+      perDimension,
+      swipeSideOf: yearCompare.swipeSideOf
+    });
+    compare = yearCompare;
     const layout = useResourcePanelLayout();
     const sceneModels = useSceneModels({ ...map, sceneStatus }, MODELS);
     const list = useCurrentLayers(layers, sceneModels);
@@ -135,6 +147,7 @@ async function mountPanel({
     return () => (
       <CurrentMapLayerPanel
         resources={layers}
+        compare={yearCompare}
         current={list}
         symbols={symbols}
         layout={layout}
@@ -153,12 +166,13 @@ async function mountPanel({
   });
   const wrapper = mount(Page, { attachTo: document.body });
   await nextTick();
-  if (!owner || !resourceSymbols || !models || !current || !context) {
+  if (!owner || !resourceSymbols || !models || !current || !context || !compare) {
     throw new Error('页面没有创建拥有者');
   }
   return {
     wrapper,
     owner,
+    compare,
     symbols: resourceSymbols,
     models,
     current,
@@ -879,22 +893,55 @@ describe('CurrentMapLayerPanel', () => {
     expect(spinning()).toBe(false);
   });
 
-  it('行尾的年份（ADR 0052）：多年份的是不带箭头的小下拉，新的在前，只改这一个资源', async () => {
+  it('行尾的年份（ADR 0195）：多年份的是不带箭头的多选小下拉，新的在前，只改这一个资源；选了两年时写"2 年"、下面每年一个子行', async () => {
     const { wrapper, owner } = await mountPanel();
     owner.add(['csxhjctb_hydl']);
     await nextTick();
     const select = row(wrapper, 'csxhjctb_hydl').getComponent(ElSelect);
+    const subRows = () => wrapper.findAll('[data-sub-row]').map(item => item.attributes('data-sub-row'));
 
     expect(select.classes()).toEqual(expect.arrayContaining(['select-no-arrow', 'select-compact']));
-    expect(select.props('modelValue')).toBe(2024);
+    expect(select.props('multiple')).toBe(true);
+    expect(select.props('modelValue')).toStrictEqual([2024]);
     expect(select.findAllComponents(ElOption).map(option => option.props('value'))).toStrictEqual([2024, 2023]);
-    select.vm.$emit('update:modelValue', 2023);
+    expect(subRows()).toStrictEqual([]);
+
+    select.vm.$emit('update:modelValue', [2024, 2023]);
     await nextTick();
-    expect(owner.state.value.displays.get('csxhjctb_hydl')?.year).toBe(2023);
-    expect(owner.state.value.displays.get('bgdc_dltb')?.year).toBe(2024);
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([
+      { year: 2024, checked: true },
+      { year: 2023, checked: true }
+    ]);
+    expect(owner.state.value.displays.get('bgdc_dltb')?.years).toStrictEqual([{ year: 2024, checked: true }]);
+    expect(row(wrapper, 'csxhjctb_hydl').get('[data-row-years]').text()).toBe('2 年');
+    expect(subRows()).toStrictEqual(['resource:csxhjctb_hydl@2024', 'resource:csxhjctb_hydl@2023']);
+
+    // 子行的复选框只管这一年；最后一年在下拉里去不掉
+    wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2024"]').getComponent(ElCheckbox).vm.$emit('update:modelValue', false);
+    await nextTick();
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years[0]).toStrictEqual({ year: 2024, checked: false });
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('button[aria-label="移除：水域线层 2023"]').trigger('click');
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([{ year: 2024, checked: false }]);
+    expect(subRows()).toStrictEqual([]);
+    select.vm.$emit('update:modelValue', []);
+    await nextTick();
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toHaveLength(1);
   });
 
-  it('图层列表顶部的批量操作（用户 2026-12-11，取代"筛选年份"）：全部显示或隐藏、有这一年的切过去、清空', async () => {
+  it('点年份子行选中这一年：图例浮层是这一年的', async () => {
+    const { wrapper, owner } = await mountPanel();
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('[data-row-symbol]').trigger('click');
+    await nextTick();
+
+    expect(wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').attributes('aria-selected')).toBe('true');
+    expect(document.body.querySelector('[data-layer-popover]')?.textContent).toContain('2023');
+  });
+
+  it('图层列表顶部的批量操作（用户 2026-12-11，取代"筛选年份"；ADR 0195 去掉批量年份）：全部显示或隐藏、清空', async () => {
     const { wrapper, owner } = await mountPanel();
     expect(wrapper.find('[aria-label="筛选年份"]').exists()).toBe(false);
     owner.add(['bgdc_cjdcq', 'csxhjctb_hydl']);
@@ -912,22 +959,36 @@ describe('CurrentMapLayerPanel', () => {
     await toggle().trigger('click');
     expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.checked)).toStrictEqual([false, false, false]);
 
-    // 年份列图层里多年份资源的年份，始终空着、显示占位；选了就切过去（有这一年的，纯逻辑见 setShownYear）
-    const years = bar.getComponent(ElSelect);
-    expect(years.props('modelValue')).toBeUndefined();
-    expect(years.findAllComponents(ElOption).map(option => option.props('value'))).toStrictEqual([2024, 2023]);
-    owner.setYear('bgdc_cjdcq', 2023);
-    await nextTick();
-    years.vm.$emit('update:modelValue', 2023);
-    await nextTick();
-    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.year)).toStrictEqual([2023, 2023, 2023]);
-    expect(owner.state.value.displays.get('csxhjctb_lrdl')?.year).toBe(2024);
-    expect(years.props('modelValue')).toBeUndefined();
-    expect(bar.text()).toContain('年份');
+    expect(bar.findComponent(ElSelect).exists()).toBe(false);
 
     await bar.get('button[aria-label="清空图层"]').trigger('click');
     expect(wrapper.text()).toContain('当前地图还没有图层');
     expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.added)).toStrictEqual([false, false, false]);
+  });
+
+  it('批量栏的叠加、卷帘（ADR 0195）：卷帘时年份子行有一侧，点一下换到下一侧；三维开着地形时卷帘灰着、按叠加', async () => {
+    const compareBlocked = shallowRef(false);
+    const { wrapper, owner, compare } = await mountPanel({ compareBlocked });
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    const mode = (name: string) => wrapper.get(`[data-compare-mode="${name}"]`);
+    const sides = () => wrapper.findAll('[data-row-side]').map(item => item.attributes('data-row-side'));
+    expect(mode('overlay').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual([]);
+
+    await mode('swipe').trigger('click');
+    expect(compare.mode.value).toBe('swipe');
+    expect(mode('swipe').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual(['right', 'left']);
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('[data-row-side]').trigger('click');
+    expect(sides()).toStrictEqual(['right', 'right']);
+
+    compareBlocked.value = true;
+    await nextTick();
+    expect(mode('swipe').attributes('disabled')).toBeDefined();
+    expect(mode('overlay').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual([]);
   });
 
   it('键盘的 Delete 移除以后焦点到新选中的行；选中的行被筛掉时没有选中，Tab 落到看得见的第一行（2026-11-14 审查发现）', async () => {

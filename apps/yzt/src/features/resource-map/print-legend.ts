@@ -6,10 +6,17 @@ import { screenBoxPolygon } from '@mx/map-tools';
 import type { PrintLegendBlock, PrintLegendRow } from '@/shared/map/print/print-legend';
 import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/region/region-scope';
 import { type PickResource, pickResources } from './feature-query';
-import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch } from './legend';
+import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch, type YearLegendOptions } from './legend';
 import { drawLegendSwatch } from './legend-canvas';
-import { isResourceBodyLayer, overlayIdOfLayer, type ResourceLayersState } from './resource-layers';
-import type { SymbolOverrideOf } from './resource-symbols';
+import {
+  autoStyledYears,
+  isResourceBodyLayer,
+  noYearOverride,
+  overlayIdOfLayer,
+  type ResourceLayersState,
+  yearSymbolOverride
+} from './resource-layers';
+import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { classKeyOf, type ClassKeyOf } from './style-registry';
 import { drawsTint, overlayMatcher, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
 
@@ -28,12 +35,12 @@ export function printedResources(
 }
 
 /**
- * 画面里画出来的资源和取值：键是资源的 code，值是画出的要素的取值键；统一符号的资源是空集合，
+ * 画面里画出来的资源和取值：键是资源这一年的数据源（ADR 0195，几年各自一项），值是画出的要素的取值键；统一符号的资源是空集合，
  * 没画出要素（或者只画出改色的点）的资源不在里面
  */
 export type RenderedClasses = ReadonlyMap<string, ReadonlySet<string>>;
 
-/** 画面里画出来的叠加项：键是资源的 code，值是画出了图层的叠加项 id；没画出叠加项的资源不在里面 */
+/** 画面里画出来的叠加项：键是资源这一年的数据源，值是画出了图层的叠加项 id；没画出叠加项的资源不在里面 */
 export type RenderedOverlays = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** 整屏查一次得到的：画出来的取值和叠加项 */
@@ -49,6 +56,19 @@ export interface PrintLegendInput {
   readonly zoom: number;
   /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
   readonly overlaysOf?: ValueOverlaysOf;
+  /** 按年份区分的样式（ADR 0195），同地图和右侧图例；不传时没有按年份的样式、叠加时的年份色照样有 */
+  readonly yearOptions?: YearLegendOptions;
+}
+
+// 识别目标那一年画出来的覆盖：同地图（ADR 0195 第 3 节）
+function targetOverride(
+  { state, overrideOf, yearOptions = {} }: PrintLegendInput,
+  { resource, year }: PickResource
+): ResourceSymbolOverride | undefined {
+  const { sideOf, yearOverrideOf = noYearOverride } = yearOptions;
+  const display = state.displays.get(resource.code);
+  const styled = autoStyledYears(display, sideOf && (item => sideOf(resource.code, item))).has(year);
+  return yearSymbolOverride(resource, year, styled, overrideOf, yearOverrideOf);
 }
 
 export interface RenderedClassesInput extends PrintLegendInput {
@@ -160,17 +180,8 @@ function drawnOf(
  * 已经有了的取值不再求交，统一符号的资源找到一个范围里的要素就停（三维里拉伸的面和整个区划求交，同框选）。点的改色按命中条件认，
  * 命中的点不算它的取值
  */
-export function renderedLegend({
-  view,
-  state,
-  invalid,
-  overrideOf,
-  zoom,
-  size,
-  scope,
-  extruded = () => false,
-  overlaysOf = valueOverlaysOf
-}: RenderedClassesInput): RenderedLegend {
+export function renderedLegend(input: RenderedClassesInput): RenderedLegend {
+  const { view, state, invalid, zoom, size, scope, extruded = () => false, overlaysOf = valueOverlaysOf } = input;
   const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
   const queried = printedResources(state, invalid, zoom).map(target => ({
     target,
@@ -189,13 +200,13 @@ export function renderedLegend({
     const tints = overlaysOf(resource.code)
       .filter(overlay => drawsTint(resource.geometry, overlay))
       .map(overlay => ({ id: overlay.id, matches: overlayMatcher(overlay) }));
-    const keyOf = classKeyOf(resource, zoom, overrideOf(resource.code));
+    const keyOf = classKeyOf(resource, zoom, targetOverride(input, target));
     const { keys, overlays: drawnOverlays } = drawnOf(resource.code, features, inside, keyOf, tints);
     if (drawnOverlays.size > 0) {
-      overlays.set(resource.code, drawnOverlays);
+      overlays.set(target.sourceId, drawnOverlays);
     }
     if (keys) {
-      classes.set(resource.code, keys);
+      classes.set(target.sourceId, keys);
     }
   }
   return { classes, overlays };
@@ -241,13 +252,15 @@ const UNIFORM_ITEM = '$uniform';
  * 叠加项只列画面里画出来的；画面里只有改色的点时只列叠加项
  */
 export function printEntries(
-  { state, invalid, overrideOf, zoom, overlaysOf = valueOverlaysOf }: PrintLegendInput,
+  input: PrintLegendInput,
   rendered: RenderedClasses,
   renderedOverlays: RenderedOverlays = NO_RENDERED_OVERLAYS
 ): PrintEntry[] {
-  return printedResources(state, invalid, zoom).flatMap(({ resource, year, filter }): PrintEntry[] => {
-    const present = rendered.get(resource.code);
-    const drawnOverlays = renderedOverlays.get(resource.code);
+  const { state, invalid, zoom, overlaysOf = valueOverlaysOf } = input;
+  return printedResources(state, invalid, zoom).flatMap((target): PrintEntry[] => {
+    const { resource, year, filter, sourceId } = target;
+    const present = rendered.get(sourceId);
+    const drawnOverlays = renderedOverlays.get(sourceId);
     if (!present && !drawnOverlays) {
       return [];
     }
@@ -255,7 +268,7 @@ export function printEntries(
     const opacity = state.displays.get(code)?.opacity ?? 1;
     const title = `${name}（${year}）`;
     const continued = `${name}（${year}，续）`;
-    const entry = legendEntry(resource, year, overrideOf(code), filter, overlaysOf);
+    const entry = legendEntry(resource, year, targetOverride(input, target), filter, overlaysOf);
     const overlays: PrintItem[] = (entry.overlays ?? [])
       .filter(({ id, excluded }) => !excluded && drawnOverlays?.has(id) === true)
       .map(({ id, label, swatch }) => ({ key: id, label, swatch }));

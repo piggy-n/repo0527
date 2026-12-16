@@ -46,6 +46,7 @@ import type {
 import { MapLibreScene, type SceneModuleState } from './maplibre-scene';
 import { MapLibreRoam } from './roam/maplibre-roam';
 import type { SceneRendererLoader } from './scene-renderer';
+import { swipeSideOf, SwipeClip } from './swipe-clip';
 import { type MapTerrain, TERRAIN_SOURCE_ID } from './terrain';
 import { CesiumDrag, MAPLIBRE_MOUSE, type MouseSchemes } from '../view/cesium-drag';
 import { type ClientPoint, ModifierPan } from '../view/modifier-pan';
@@ -236,6 +237,8 @@ export class MapLibreView<const G extends string> implements MapView {
   readonly #cesiumDrag: CesiumDrag | undefined;
   readonly #terrain: MapTerrain | undefined;
   #terrainEnabled: boolean;
+  // 卷帘的裁剪（ADR 0195）；和地图一起创建
+  readonly #swipe: SwipeClip | undefined;
   // 用 Cesium 式时关掉了 MapLibre 的旋转手势：换回 MapLibre 自带的时只打开自己关掉的
   #rotateOff = false;
   readonly #onError: (error: unknown) => void;
@@ -358,6 +361,7 @@ export class MapLibreView<const G extends string> implements MapView {
     }
     this.#map = map;
     stack.defer(() => map.remove());
+    this.#swipe = new SwipeClip(map);
     this.#pan = stack.use(
       new ModifierPan({
         container: map.getCanvasContainer(),
@@ -537,6 +541,17 @@ export class MapLibreView<const G extends string> implements MapView {
     const map = this.#map;
     if (map) {
       this.#applyTerrain(map);
+    }
+  }
+
+  /**
+   * 卷帘的分隔条（ADR 0195）：position 是在宽度上的比例，null 是不卷帘。标了一侧（metadata 的 mx:swipe）的图层只画在那一边；
+   * 带地形时不裁，两侧都画
+   */
+  setSwipe(position: number | null): void {
+    const map = this.#map;
+    if (this.#swipe?.setPosition(position) === true && map) {
+      this.#guard(() => this.#syncSwipe(map));
     }
   }
 
@@ -991,6 +1006,7 @@ export class MapLibreView<const G extends string> implements MapView {
       if (this.#layersHidden) {
         this.#setLayersVisible(map, false);
       }
+      this.#syncSwipe(map);
     } else if (this.#active) {
       // 首次加载、失败后恢复，或者恢复显示时因整体重建而中断的激活
       this.#activate(map);
@@ -1131,6 +1147,7 @@ export class MapLibreView<const G extends string> implements MapView {
       if (this.#layersHidden) {
         this.#setLayersVisible(map, false);
       }
+      this.#syncSwipe(map);
     } else {
       // 地图和记录可能已经不一致
       this.#rebuild(map);
@@ -1163,6 +1180,7 @@ export class MapLibreView<const G extends string> implements MapView {
     this.#mapStyle = { status: 'loading', revision, style: current, images, sceneBefore };
     // 整体加载会去掉三维模型层，加载完成后再加上
     this.#syncScene();
+    this.#swipe?.forget();
     // 所有数据源重新创建，错误、瓦片请求会重新出现
     this.#forgetSourceErrors();
     this.#activity.forget();
@@ -1244,6 +1262,20 @@ export class MapLibreView<const G extends string> implements MapView {
       this.#mapStyle.status === 'loaded',
       this.#mapStyle.sceneBefore
     );
+    const map = this.#map;
+    if (map) {
+      this.#syncSwipe(map);
+    }
+  }
+
+  // 卷帘的裁剪图层按已应用的快照和地图上的顺序插（模型层夹在中间时分段）；样式没加载完、带地形时不裁
+  #syncSwipe(map: MapLike): void {
+    const { status, style } = this.#mapStyle;
+    if (!this.#swipe || status !== 'loaded') {
+      return;
+    }
+    const sides = new Map(style.layers.map(layer => [layer.id, swipeSideOf(layer)]));
+    this.#swipe.sync(map.getTerrain() === null, id => sides.get(id) ?? null);
   }
 
   // 已经就绪时换种类：先按会话的相机跳过去（中心不变，俯角、缩放放进新的上限，不做动画），再改上限和投影，
@@ -1341,6 +1373,7 @@ export class MapLibreView<const G extends string> implements MapView {
     } else if (!wanted && on) {
       map.setTerrain(null);
     }
+    this.#syncSwipe(map);
   }
 
   #onModuleChange(state: SceneModuleState): void {

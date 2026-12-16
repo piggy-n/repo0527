@@ -21,7 +21,7 @@ import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
   canShowAllFields,
-  drawnResource,
+  drawnTargets,
   featureAlert,
   featureBounds,
   featureLabel,
@@ -81,7 +81,7 @@ const display = (year: number, checked = true): ResourceDisplay => ({
   added: true,
   checked,
   opacity: 1,
-  year,
+  years: [{ year, checked: true }],
   labeled: false,
   filter: NO_FILTER
 });
@@ -104,7 +104,7 @@ function targetOf(code: string, year: number): PickResource {
   if (!resource) {
     throw new Error(`测试目录里没有 ${code}`);
   }
-  return { resource, year, sourceId: `resources-${code}`, layerCode: `${code}_${year}`, filter: NO_FILTER };
+  return { resource, year, sourceId: `resources-${code}@${year}`, layerCode: `${code}_${year}`, filter: NO_FILTER };
 }
 
 const DLTB = targetOf('bgdc_dltb', 2022);
@@ -209,35 +209,49 @@ describe('pickResources', () => {
   });
 });
 
-describe('drawnResource', () => {
-  it('画在地图上的：图层编码带所选的年份，数据源，当前的过滤；不看级别', () => {
+describe('drawnTargets', () => {
+  it('画在地图上的各个年份，新的在前：图层编码带年份，数据源，当前的过滤；不看级别；卷帘时只留给出的一侧', () => {
     const filter = { [CLASS_FIELD]: ['0101'] };
     const displays = new Map([...STATE.displays, ['bgdc_dltb', { ...display(2022), filter }]]);
     const state = { ...STATE, displays };
 
-    expect(drawnResource(state, new Map(), 'bgdc_dltb')).toStrictEqual({ ...DLTB, filter });
-    expect(drawnResource(state, new Map(), 'bgdc_dltb')?.filter).toBe(filter);
-    expect(drawnResource(STATE, new Map(), 'bgdc_cjdcq')?.layerCode).toBe('bgdc_cjdcq_2023');
+    expect(drawnTargets(state, new Map(), 'bgdc_dltb')).toStrictEqual([{ ...DLTB, filter }]);
+    expect(drawnTargets(state, new Map(), 'bgdc_dltb')[0]?.filter).toBe(filter);
+    expect(drawnTargets(STATE, new Map(), 'bgdc_cjdcq').map(target => target.layerCode)).toStrictEqual(['bgdc_cjdcq_2023']);
     // 9 级起显示的资源照样给出
     const lrdl = { ...STATE, displays: new Map([...STATE.displays, ['csxhjctb_lrdl', display(2025)]]) };
-    expect(drawnResource(lrdl, new Map(), 'csxhjctb_lrdl')).toStrictEqual(targetOf('csxhjctb_lrdl', 2025));
+    expect(drawnTargets(lrdl, new Map(), 'csxhjctb_lrdl')).toStrictEqual([targetOf('csxhjctb_lrdl', 2025)]);
+    // 两年：各自一个目标，隐藏的一年不算
+    const years = [
+      { year: 2025, checked: true },
+      { year: 2024, checked: false },
+      { year: 2023, checked: true }
+    ];
+    const hydl = { ...STATE, displays: new Map([...STATE.displays, ['csxhjctb_hydl', { ...display(2025), years }]]) };
+    expect(drawnTargets(hydl, new Map(), 'csxhjctb_hydl')).toStrictEqual([
+      targetOf('csxhjctb_hydl', 2025),
+      targetOf('csxhjctb_hydl', 2023)
+    ]);
+    expect(drawnTargets(hydl, new Map(), 'csxhjctb_hydl', year => year === 2023)).toStrictEqual([
+      targetOf('csxhjctb_hydl', 2023)
+    ]);
   });
 
-  it('没加入、没勾选、不在目录、被校验拦下、目录没加载时为 null', () => {
+  it('没加入、没勾选、不在目录、被校验拦下、目录没加载时没有', () => {
     const removed = { ...display(2022), added: false };
     const displays = new Map([...STATE.displays, ['bgdc_dltb', removed], ['bgdc_xzq', display(2022)]]);
     const state = { ...STATE, displays };
 
     expect(
       [
-        drawnResource(state, new Map(), 'bgdc_dltb'),
-        drawnResource(STATE, new Map(), 'szy_kt'),
-        drawnResource(state, new Map(), 'bgdc_xzq'),
-        drawnResource(STATE, new Map(), 'csxhjctb_lvll'),
-        drawnResource(STATE, new Map([['bgdc_dltb', '图层不合法']]), 'bgdc_dltb'),
-        drawnResource({ ...STATE, catalog: null }, new Map(), 'bgdc_dltb')
+        drawnTargets(state, new Map(), 'bgdc_dltb'),
+        drawnTargets(STATE, new Map(), 'szy_kt'),
+        drawnTargets(state, new Map(), 'bgdc_xzq'),
+        drawnTargets(STATE, new Map(), 'csxhjctb_lvll'),
+        drawnTargets(STATE, new Map([['bgdc_dltb', '图层不合法']]), 'bgdc_dltb'),
+        drawnTargets({ ...STATE, catalog: null }, new Map(), 'bgdc_dltb')
       ]
-    ).toStrictEqual([null, null, null, null, null, null]);
+    ).toStrictEqual([[], [], [], [], [], []]);
   });
 });
 
@@ -545,14 +559,14 @@ describe('planIdentify', () => {
   });
 
   it('点在叠加项的徽标、描边上也选中这个图斑（徽标伸出了小图斑也算），和填充按 guid 去重', () => {
-    const badge = 'resources-bgdc_dltb-overlay-vacant-badge';
+    const badge = 'resources-bgdc_dltb@2022-overlay-vacant-badge';
     const badgeOnly = [{ ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: badge }];
     const [task] = planIdentify([DLTB], ORIGIN, 15, fakeView(badgeOnly).view) ?? [];
     expect(candidateSummary(task).map(([id]) => id)).toStrictEqual(['c']);
 
     const both = [
       ...badgeOnly,
-      { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb-overlay-vacant' },
+      { ...rendered(DLTB.sourceId, { guid: guid('c') }, 0), layerId: 'resources-bgdc_dltb@2022-overlay-vacant' },
       rendered(DLTB.sourceId, { guid: guid('c') }, 0)
     ];
     const [deduped] = planIdentify([DLTB], ORIGIN, 15, fakeView(both).view) ?? [];
@@ -561,7 +575,7 @@ describe('planIdentify', () => {
 
   it('点在点的小标上也选中这个点：和主图层同一个 guid 只出一个候选；画出的东西离得超出容差时小标也不算', () => {
     // 小标图层和点在同一个数据源上，要素带着点的几何
-    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const badge = 'resources-csxhjctb_gyssp@2025-overlay-starred-badge';
     const near: Point = { type: 'Point', coordinates: [6, 0] };
     const view = fakeView([
       onPointLayer(badge, 'a', near),
@@ -575,7 +589,7 @@ describe('planIdentify', () => {
   });
 
   it('小标图层上的要素按到小标的距离算：点改大以后小标离点远了，点在小标上照样选中这个点', () => {
-    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const badge = 'resources-csxhjctb_gyssp@2025-overlay-starred-badge';
     const at: Point = { type: 'Point', coordinates: [0, 0] };
     const view = fakeView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]).view;
     const pick = (x: number, y: number) =>
@@ -877,8 +891,8 @@ describe('planBox', () => {
   it('只用渲染要素时不算叠加项的图层：框外的图斑的徽标、描边伸进框里，不是候选、不算数', () => {
     const features = [
       rendered(SZY.sourceId, { guid: guid('a') }, 0),
-      { ...rendered(SZY.sourceId, { guid: guid('b') }, 0), layerId: 'resources-szy_kt-overlay-vacant-badge' },
-      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt-overlay-vacant-casing' }
+      { ...rendered(SZY.sourceId, { guid: guid('b') }, 0), layerId: 'resources-szy_kt@2025-overlay-vacant-badge' },
+      { ...rendered(SZY.sourceId, { guid: guid('c') }, 0), layerId: 'resources-szy_kt@2025-overlay-vacant-casing' }
     ];
 
     const [task] = planBox([SZY], BOX, 15, fakeView(features).view);
@@ -1017,7 +1031,7 @@ describe('weightedEstimate', () => {
     const body = [onLayer(DLTB, null, { guid: guid('a') }), onLayer(DLTB, null, { bsm: '2' })];
     const overlays: RenderedFeature[] = ['casing', 'badge'].map(piece => ({
       sourceId: DLTB.sourceId,
-      layerId: `resources-bgdc_dltb-overlay-vacant-${piece}`,
+      layerId: `resources-bgdc_dltb@2022-overlay-vacant-${piece}`,
       properties: { bsm: '9' }
     }));
 
@@ -1695,7 +1709,7 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
   });
 
   it('点只看点本身在不在区划里：画出的点、小标伸出了容差框照样选中；点在区划外时，点在伸进区划的部分上不算', () => {
-    const badge = 'resources-csxhjctb_gyssp-overlay-starred-badge';
+    const badge = 'resources-csxhjctb_gyssp@2025-overlay-starred-badge';
     const at: Point = { type: 'Point', coordinates: [0.5, 0.5] };
     const { view } = scopedView([onPointLayer(badge, 'a', at), onPointLayer(POINTS.sourceId, 'a', at)]);
     const pick = (mark: PointMarkOf, x: number, y: number) =>

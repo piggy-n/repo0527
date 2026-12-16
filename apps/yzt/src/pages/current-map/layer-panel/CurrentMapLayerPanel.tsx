@@ -1,12 +1,14 @@
 import { Search } from '@element-plus/icons-vue';
 import { useMap } from '@mx/map-vue';
-import { ElButton, ElInput, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { ElButton, ElInput, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onScopeDispose, type PropType, ref, type VNode, watch } from 'vue';
 import { FeatureFilter } from '@/features/resource-map/components/FeatureFilter';
 import { LabelEditor } from '@/features/resource-map/components/LabelEditor';
 import { hasLegendItems, LayerLegend } from '@/features/resource-map/components/LayerLegend';
 import { LegendPreview } from '@/features/resource-map/components/LegendPreview';
 import { ResourceLayerRow } from '@/features/resource-map/components/ResourceLayerRow';
+import { ResourceYearRow } from '@/features/resource-map/components/ResourceYearRow';
+import type { YearCompare } from '@/features/resource-map/composables/useYearCompare';
 import type { ResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import type { ResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import type { ResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
@@ -14,12 +16,15 @@ import {
   currentLayers,
   resourceCatalogNodes,
   resourceCodeOfKey,
-  resourceKey
+  resourceKey,
+  resourceYearKey,
+  resourceYearOfKey
 } from '@/features/resource-map/layer-panel';
+import { shownYear, type SwipeSide } from '@/features/resource-map/resource-layers';
 import { filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { resourceLabelTarget } from '@/features/resource-map/label-target';
-import { fillOpacityOf, legendEntry } from '@/features/resource-map/legend';
+import { fillOpacityOf } from '@/features/resource-map/legend';
 import { MODEL_KIND_LABELS } from '@/features/scene-models/catalog';
 import { ModelKindSelect } from '@/features/scene-models/components/ModelKindSelect';
 import { ModelLayerRow } from '@/features/scene-models/components/ModelLayerRow';
@@ -129,6 +134,8 @@ export const CurrentMapLayerPanel = defineComponent({
   name: 'CurrentMapLayerPanel',
   props: {
     resources: { type: Object as PropType<ResourceLayers>, required: true },
+    /** 多时相对比（ADR 0195）：不给时批量栏没有叠加、卷帘 */
+    compare: { type: Object as PropType<YearCompare>, default: undefined },
     /** 平铺的图层（ADR 0161）：页面创建，地图按它放模型层 */
     current: { type: Object as PropType<CurrentLayers>, required: true },
     symbols: { type: Object as PropType<ResourceSymbols>, required: true },
@@ -276,6 +283,16 @@ export const CurrentMapLayerPanel = defineComponent({
         : []
     );
     const selected = ref<string | null>(null);
+    // 选中的年份子行（ADR 0195）：selected 是它的资源那一行，图例浮层是这一年的；选了别的行、这一年不再是子行时不算
+    const pickedYear = ref<{ readonly key: string; readonly year: number } | null>(null);
+    const selectedYear = computed(() => {
+      const picked = pickedYear.value;
+      const code = selected.value === null ? null : resourceCodeOfKey(selected.value);
+      const years = code === null ? undefined : state.value.displays.get(code)?.years;
+      return picked && picked.key === selected.value && years && years.length > 1 && years.some(({ year }) => year === picked.year)
+        ? picked.year
+        : undefined;
+    });
     const selectedCode = computed(() => (selected.value === null ? null : resourceCodeOfKey(selected.value)));
     const popover = ref<{ readonly kind: PopoverKind; readonly configuring: boolean } | null>(null);
     const menu = ref<PanelMenuState | null>(null);
@@ -361,6 +378,20 @@ export const CurrentMapLayerPanel = defineComponent({
     // ---------- 操作
     const choose = (key: string | null) => {
       selected.value = key;
+      pickedYear.value = null;
+    };
+
+    // 选中年份子行：列表的点选、子行的符号都走这里
+    const chooseYear = (code: string, year: number) => {
+      selected.value = resourceKey(code);
+      pickedYear.value = { key: resourceKey(code), year };
+    };
+
+    // 资源选了两年以上时下面的年份子行（ADR 0195），新的在上
+    const subKeysOf = (key: string): string[] => {
+      const code = resourceCodeOfKey(key);
+      const years = code === null ? [] : (state.value.displays.get(code)?.years ?? []);
+      return code !== null && years.length > 1 ? years.map(({ year }) => resourceYearKey(code, year)) : [];
     };
 
     // 加入（ADR 0167）：后加入的不论模型还是资源都放在最上面；列表里最上面的新行被选中、滚到它，新行滑入。
@@ -495,9 +526,7 @@ export const CurrentMapLayerPanel = defineComponent({
     // 打开图例浮层：单一符号、统一配色没有子图例，一打开就是样式设置、按钮按下（用户 2026-11-24）；按类别配色先看子图例
     const legendPopover = (code: string | null) => {
       const resource = code === null ? undefined : state.value.catalog?.resources.get(code);
-      const display = code === null ? undefined : state.value.displays.get(code);
-      const entry =
-        resource && display ? legendEntry(resource, display.year, props.symbols.overrideOf(resource.code), display.filter) : null;
+      const entry = resource ? props.resources.legendOf(resource.code, selectedYear.value) : null;
       return { kind: 'legend', configuring: entry !== null && !hasLegendItems(entry) } as const;
     };
 
@@ -531,7 +560,14 @@ export const CurrentMapLayerPanel = defineComponent({
     const setVisible = (key: string, visible: boolean) => {
       const id = modelIdOfKey(key);
       const code = resourceCodeOfKey(key);
-      if (id !== null) {
+      const yearRow = resourceYearOfKey(key);
+      if (yearRow) {
+        // 资源隐藏着时勾上一年，资源也显示出来
+        props.resources.setYearChecked(yearRow.code, yearRow.year, visible);
+        if (visible) {
+          props.resources.setVisible(yearRow.code, true);
+        }
+      } else if (id !== null) {
         props.models.setVisible(id, visible);
       } else if (code !== null) {
         props.resources.setVisible(code, visible);
@@ -540,6 +576,11 @@ export const CurrentMapLayerPanel = defineComponent({
 
     const visibleOf = (key: string) => {
       const id = modelIdOfKey(key);
+      const yearRow = resourceYearOfKey(key);
+      if (yearRow) {
+        const display = state.value.displays.get(yearRow.code);
+        return display?.checked === true && display.years.some(({ year, checked }) => year === yearRow.year && checked);
+      }
       return id === null
         ? (layers.value.find(layer => resourceKey(layer.code) === key)?.visible ?? false)
         : !props.models.hidden.value.has(id);
@@ -561,8 +602,8 @@ export const CurrentMapLayerPanel = defineComponent({
       ) {
         return false;
       }
-      const entry = legendEntry(resource, display.year, props.symbols.overrideOf(code), display.filter);
-      return display.opacity * fillOpacityOf(entry) >= COVER_OPACITY;
+      const entry = props.resources.legendOf(code);
+      return entry !== null && display.opacity * fillOpacityOf(entry) >= COVER_OPACITY;
     };
 
     // 模型行尾的漫游、失败后的重新加载能不能用：同行内的按钮
@@ -827,7 +868,11 @@ export const CurrentMapLayerPanel = defineComponent({
     };
 
     // ---------- 渲染
-    const nameOf = (key: string) => {
+    const nameOf = (key: string): string => {
+      const yearRow = resourceYearOfKey(key);
+      if (yearRow) {
+        return `${nameOf(resourceKey(yearRow.code))} ${yearRow.year}`;
+      }
       const id = modelIdOfKey(key);
       return id === null
         ? (layers.value.find(layer => resourceKey(layer.code) === key)?.name ?? key)
@@ -861,8 +906,8 @@ export const CurrentMapLayerPanel = defineComponent({
               symbols={props.symbols}
               code={code}
               level={level.value}
-              loading={props.requests?.loadingKeys.value.has(key) ?? false}
-              tileFailed={props.requests?.failedKeys.value.has(key) ?? false}
+              loading={[key, ...subKeysOf(key)].some(item => props.requests?.loadingKeys.value.has(item))}
+              tileFailed={[key, ...subKeysOf(key)].some(item => props.requests?.failedKeys.value.has(item))}
               statusKinds={statusKinds.value}
               covering={hintShown('covering') && coveringOf(code)}
               onLegend={() => {
@@ -880,9 +925,38 @@ export const CurrentMapLayerPanel = defineComponent({
           ];
     };
 
-    // 列表的：选中、方向键换行、显隐、定位、移除、右键
+    const renderYearRow = (key: string) => {
+      const yearRow = resourceYearOfKey(key);
+      if (!yearRow) {
+        return [];
+      }
+      const { code, year } = yearRow;
+      return [
+        <ResourceYearRow
+          layers={props.resources}
+          code={code}
+          year={year}
+          side={props.compare?.swiping.value ? props.compare.sideOf(code, year) : undefined}
+          onSide={(side: SwipeSide) => props.compare?.setSide(code, year, side)}
+          onLegend={() => {
+            const open = popover.value?.kind === 'legend' && selectedYear.value === year && selectedCode.value === code;
+            chooseYear(code, year);
+            popover.value = open ? null : legendPopover(code);
+          }}
+        />
+      ];
+    };
+
+    // 列表的：选中（子行选中它的年份）、方向键换行、显隐、定位、移除、右键
     const listHandlers = {
-      onSelect: choose,
+      onSelect: (key: string) => {
+        const yearRow = resourceYearOfKey(key);
+        if (yearRow) {
+          chooseYear(yearRow.code, yearRow.year);
+        } else {
+          choose(key);
+        }
+      },
       onStep: (key: string, delta: number) => {
         const next = steppedKey(shownKeys.value, key, delta);
         choose(next);
@@ -909,30 +983,38 @@ export const CurrentMapLayerPanel = defineComponent({
         setVisible(key, visible);
       }
     };
-    // 看得见的资源里有几个年份的：年份是它们的并集
-    const shownYearly = computed(() =>
-      shownKeys.value.flatMap(key => {
-        const code = resourceCodeOfKey(key);
-        if (code === null) {
-          return [];
-        }
-        const resource = state.value.catalog?.resources.get(code);
-        const display = state.value.displays.get(code);
-        return resource && display && resource.years.length > 1 ? [{ code, years: resource.years, year: display.year }] : [];
-      })
-    );
-    const shownYears = computed(() =>
-      [...new Set(shownYearly.value.flatMap(item => item.years))].toSorted((a, b) => b - a)
-    );
-    // 有这一年的切过去，其他不变
-    const setShownYear = (year: number) => {
-      for (const item of shownYearly.value) {
-        if (item.years.includes(year) && item.year !== year) {
-          props.resources.setYear(item.code, year);
-        }
-      }
+    // 几年一起看的方式（ADR 0195）：叠加、卷帘；三维开着地形时卷帘灰着
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- 和别的 render 放在一起，读同一份 styles
+    const renderCompareModes = (compare: YearCompare): VNode => {
+      const modes = [
+        { mode: 'overlay', name: '叠加', icon: 'compare-overlay' },
+        { mode: 'swipe', name: '卷帘', icon: 'compare-swipe' }
+      ] as const;
+      const current = compare.swiping.value ? 'swipe' : 'overlay';
+      return (
+        <span class={styles.compareModes} role="radiogroup" aria-label="对比" data-compare-modes>
+          {modes.map(({ mode, name, icon }) => {
+            const disabled = mode === 'swipe' && compare.blocked.value;
+            return (
+              <ElTooltip key={mode} {...MAP_TOOLTIP_PROPS} content={name} placement="top">
+                <button
+                  type="button"
+                  role="radio"
+                  class={[styles.batchVisible, current === mode && styles.batchAll]}
+                  aria-label={name}
+                  aria-checked={current === mode}
+                  disabled={disabled}
+                  data-compare-mode={mode}
+                  onClick={() => compare.setMode(mode)}
+                >
+                  <SvgIcon name={icon} size={16} />
+                </button>
+              </ElTooltip>
+            );
+          })}
+        </span>
+      );
     };
-
     const renderBatchBar = (): VNode => {
       const { all, some } = shownVisibility.value;
       return (
@@ -948,21 +1030,7 @@ export const CurrentMapLayerPanel = defineComponent({
             </button>
           </ElTooltip>
           <span class={styles.batchFill} />
-          {shownYears.value.length > 0 && (
-            <ElSelect
-              class={[styles.batchYear, 'select-no-arrow', 'select-compact']}
-              size="small"
-              // 始终空着：选了就切过去，再选同一年也生效（用户 2026-12-13）
-              modelValue={undefined}
-              placeholder="年份"
-              aria-label="批量设置年份"
-              onUpdate:modelValue={(year: number) => setShownYear(year)}
-            >
-              {shownYears.value.map(year => (
-                <ElOption key={year} label={String(year)} value={year} />
-              ))}
-            </ElSelect>
-          )}
+          {props.compare && renderCompareModes(props.compare)}
           <ElTooltip {...MAP_TOOLTIP_PROPS} content="清空图层" placement="top">
             <button
               type="button"
@@ -994,7 +1062,8 @@ export const CurrentMapLayerPanel = defineComponent({
         <CurrentLayerList
           label="图层"
           keys={shownKeys.value}
-          selected={selected.value}
+          selected={selectedYear.value === undefined || selected.value === null ? selected.value : resourceYearKey(resourceCodeOfKey(selected.value) ?? '', selectedYear.value)}
+          subKeysOf={subKeysOf}
           tabbable={tabbable}
           visibleOf={visibleOf}
           nameOf={nameOf}
@@ -1004,7 +1073,10 @@ export const CurrentMapLayerPanel = defineComponent({
           dragTip="拖动调整叠放顺序（上层优先显示）"
           {...listHandlers}
         >
-          {{ row: ({ key }: { key: string }) => renderRow(key) }}
+          {{
+            row: ({ key }: { key: string }) => renderRow(key),
+            subRow: ({ key }: { key: string }) => renderYearRow(key)
+          }}
         </CurrentLayerList>
       ];
     };
@@ -1136,7 +1208,8 @@ export const CurrentMapLayerPanel = defineComponent({
       if (!current || code === null || !resource || !display) {
         return null;
       }
-      const entry = legendEntry(resource, display.year, props.symbols.overrideOf(code), display.filter);
+      const year = selectedYear.value ?? shownYear(display);
+      const entry = props.resources.legendOf(code, year);
       const legend = current.kind === 'legend';
       return (
         <LayerPopover
@@ -1152,11 +1225,11 @@ export const CurrentMapLayerPanel = defineComponent({
         >
           {{
             header: () => [
-              <LegendPreview entry={entry} />,
+              entry && <LegendPreview entry={entry} />,
               <span class={styles.popName} title={resource.name}>
                 {resource.name}
               </span>,
-              <span class={styles.popYear}>{display.year}</span>,
+              <span class={styles.popYear}>{display.years.length > 1 && selectedYear.value === undefined ? `${display.years.length} 年` : year}</span>,
               // 样式设置：三种图例都有，显示方式只在设置里切换（用户 2026-11-24 去掉了快捷切换）
               ...(legend
                 ? [
