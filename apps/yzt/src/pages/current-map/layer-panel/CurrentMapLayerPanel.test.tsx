@@ -8,6 +8,7 @@ import { OTHER_ITEM } from '@/features/resource-map/classification';
 import { CLASS_FIELD } from '@/features/resource-map/filter-fields';
 import { type ResourceLayers, useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
+import { type YearCompare, useYearCompare } from '@/features/resource-map/composables/useYearCompare';
 import { type ResourceSymbols, useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
 import { VACANT } from '@/features/resource-map/test-overlays';
 import type { ValueOverlay } from '@/features/resource-map/value-overlays';
@@ -88,15 +89,18 @@ async function mountPanel({
   status = 'ready',
   catalogReady = true,
   hints = new Set(LAYER_HINTS),
-  perDimension = false
+  perDimension = false,
+  compareBlocked = shallowRef(false)
 }: {
   modelsStatus?: 'ready' | 'failed';
   status?: 'ready' | 'loading' | 'failed';
   catalogReady?: boolean;
   hints?: ReadonlySet<LayerHint>;
   perDimension?: boolean;
+  compareBlocked?: { readonly value: boolean };
 } = {}) {
   let owner: ResourceLayers | undefined;
+  let compare: YearCompare | undefined;
   let resourceSymbols: ResourceSymbols | undefined;
   let models: SceneModels | undefined;
   let current: CurrentLayers | undefined;
@@ -123,7 +127,15 @@ async function mountPanel({
   const Page = defineComponent(() => {
     const map = provideMap({ groups: ['resources'], camera: CAMERA });
     const symbols = useResourceSymbols({ catalog });
-    const layers = useResourceLayers(map, { catalog, symbols, tileBase: 'http://localhost/tiles/', perDimension });
+    const yearCompare = useYearCompare({ state: () => layers.state.value, blocked: () => compareBlocked.value });
+    const layers = useResourceLayers(map, {
+      catalog,
+      symbols,
+      tileBase: 'http://localhost/tiles/',
+      perDimension,
+      swipeSideOf: yearCompare.swipeSideOf
+    });
+    compare = yearCompare;
     const layout = useResourcePanelLayout();
     const sceneModels = useSceneModels({ ...map, sceneStatus }, MODELS);
     const list = useCurrentLayers(layers, sceneModels);
@@ -135,6 +147,7 @@ async function mountPanel({
     return () => (
       <CurrentMapLayerPanel
         resources={layers}
+        compare={yearCompare}
         current={list}
         symbols={symbols}
         layout={layout}
@@ -153,12 +166,13 @@ async function mountPanel({
   });
   const wrapper = mount(Page, { attachTo: document.body });
   await nextTick();
-  if (!owner || !resourceSymbols || !models || !current || !context) {
+  if (!owner || !resourceSymbols || !models || !current || !context || !compare) {
     throw new Error('页面没有创建拥有者');
   }
   return {
     wrapper,
     owner,
+    compare,
     symbols: resourceSymbols,
     models,
     current,
@@ -950,6 +964,31 @@ describe('CurrentMapLayerPanel', () => {
     await bar.get('button[aria-label="清空图层"]').trigger('click');
     expect(wrapper.text()).toContain('当前地图还没有图层');
     expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.added)).toStrictEqual([false, false, false]);
+  });
+
+  it('批量栏的叠加、卷帘（ADR 0195）：卷帘时年份子行有一侧，点一下换到下一侧；三维开着地形时卷帘灰着、按叠加', async () => {
+    const compareBlocked = shallowRef(false);
+    const { wrapper, owner, compare } = await mountPanel({ compareBlocked });
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    const mode = (name: string) => wrapper.get(`[data-compare-mode="${name}"]`);
+    const sides = () => wrapper.findAll('[data-row-side]').map(item => item.attributes('data-row-side'));
+    expect(mode('overlay').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual([]);
+
+    await mode('swipe').trigger('click');
+    expect(compare.mode.value).toBe('swipe');
+    expect(mode('swipe').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual(['right', 'left']);
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('[data-row-side]').trigger('click');
+    expect(sides()).toStrictEqual(['right', 'right']);
+
+    compareBlocked.value = true;
+    await nextTick();
+    expect(mode('swipe').attributes('disabled')).toBeDefined();
+    expect(mode('overlay').attributes('aria-checked')).toBe('true');
+    expect(sides()).toStrictEqual([]);
   });
 
   it('键盘的 Delete 移除以后焦点到新选中的行；选中的行被筛掉时没有选中，Tab 落到看得见的第一行（2026-11-14 审查发现）', async () => {

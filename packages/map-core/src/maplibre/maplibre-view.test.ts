@@ -3990,3 +3990,54 @@ describe('MapLibreView 的截图（ADR 0174）', () => {
     expect(ctx.view.sceneStatus.get('station')?.state).toBe('loading');
   });
 });
+
+// 加上、撤下的裁剪图层的 ID；假地图的图层顺序按分组的图层
+const swipeCalls = (calls: readonly unknown[][]) =>
+  calls.flatMap(([name, arg]) => {
+    if (name === 'addLayer' && typeof arg === 'object' && arg !== null && 'id' in arg) {
+      return [`+${String(arg.id)}`];
+    }
+    return name === 'removeLayer' && typeof arg === 'string' ? [`-${arg}`] : [];
+  });
+describe('MapLibreView 的卷帘（ADR 0195）', () => {
+  const SIDED: StyleGroup = {
+    sources: { years: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+    layers: [
+      { id: 'y2023', type: 'line', source: 'years', metadata: { 'mx:swipe': 'left' } },
+      { id: 'y2024', type: 'line', source: 'years', metadata: { 'mx:swipe': 'right' } }
+    ]
+  };
+
+  it('卷帘时标了一侧的图层前后插裁剪图层，不卷帘时撤下', async () => {
+    const ctx = await readySetup();
+    using _ = ctx;
+    ctx.map.getLayersOrder = () => ['y2023', 'y2024'];
+    ctx.session.style.setGroups({ business: SIDED });
+    await nextMicrotask();
+    expect(swipeCalls(ctx.map.calls).filter(id => id.includes('mx-swipe'))).toStrictEqual([]);
+
+    ctx.map.calls.length = 0;
+    ctx.view.setSwipe(0.4);
+    expect(swipeCalls(ctx.map.calls)).toStrictEqual([
+      '+mx-swipe-0-begin',
+      '+mx-swipe-0-end',
+      '+mx-swipe-1-begin',
+      '+mx-swipe-1-end'
+    ]);
+
+    // 挪分隔条只重画
+    ctx.map.calls.length = 0;
+    const order = ['mx-swipe-0-begin', 'y2023', 'mx-swipe-0-end', 'mx-swipe-1-begin', 'y2024', 'mx-swipe-1-end'];
+    ctx.map.getLayersOrder = () => order;
+    ctx.view.setSwipe(0.6);
+    expect(swipeCalls(ctx.map.calls)).toStrictEqual([]);
+
+    ctx.view.setSwipe(null);
+    expect(swipeCalls(ctx.map.calls)).toStrictEqual([
+      '-mx-swipe-0-begin',
+      '-mx-swipe-0-end',
+      '-mx-swipe-1-begin',
+      '-mx-swipe-1-end'
+    ]);
+  });
+});
