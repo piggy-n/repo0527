@@ -166,14 +166,17 @@ export const QueryResultPanel = defineComponent({
       );
     };
 
+    // 分页栏和表格底线隔开，上下留白相同，分页垂直居中（用户 2026-12-15）
     const renderPagination = () => (
-      <ElPagination
-        layout="total, prev, pager, next, jumper"
-        total={props.result.total.value}
-        pageSize={RESULT_PAGE_SIZE}
-        currentPage={props.result.pageNum.value}
-        onUpdate:current-page={(page: number) => props.result.setPage(page)}
-      />
+      <div class={styles.pagination}>
+        <ElPagination
+          layout="total, prev, pager, next, jumper"
+          total={props.result.total.value}
+          pageSize={RESULT_PAGE_SIZE}
+          currentPage={props.result.pageNum.value}
+          onUpdate:current-page={(page: number) => props.result.setPage(page)}
+        />
+      </div>
     );
 
     // 查询时的范围和条件写成一句（之后改了表单也不变）；对象在标题里，这里从范围写起

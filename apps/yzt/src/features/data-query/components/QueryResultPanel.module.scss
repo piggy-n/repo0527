@@ -84,6 +84,13 @@
   min-height: 0;
 }
 
+// 分页在面板的底栏里：底栏只有下内边距，这里补上同样的上内边距，分页和表格底线隔开、在底栏里垂直居中
+.pagination {
+  display: flex;
+  align-items: center;
+  padding-top: var(--space-lg);
+}
+
 .disabledAction {
   display: inline-flex;
 }
