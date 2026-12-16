@@ -74,9 +74,20 @@ describe('记下的三维模型：格式和合并（ADR 0167）', () => {
         effects: new Map([
           ['white', 'window'],
           ['gone', 'plain']
+        ]),
+        unlabeled: new Set(['city', 'gone']),
+        labels: new Map([
+          ['white', { size: 18 }],
+          ['gone', { size: 10 }]
         ])
       })
-    ).toStrictEqual({ added: ['white', 'city'], hidden: ['city'], effects: { white: 'window' } });
+    ).toStrictEqual({
+      added: ['white', 'city'],
+      hidden: ['city'],
+      effects: { white: 'window' },
+      unlabeled: ['city'],
+      labels: { white: { size: 18 } }
+    });
   });
 
   it('清单里没有了的丢掉；效果只留白膜、清单里还有的', () => {
@@ -84,16 +95,46 @@ describe('记下的三维模型：格式和合并（ADR 0167）', () => {
       { added: ['gone', 'white', 'city'], hidden: ['gone', 'city'], effects: { white: 'missing', city: 'plain' } },
       CATALOG
     );
-    expect(record).toStrictEqual({ added: ['white', 'city'], hidden: new Set(['city']), effects: new Map() });
+    expect(record).toStrictEqual({
+      added: ['white', 'city'],
+      hidden: new Set(['city']),
+      effects: new Map(),
+      unlabeled: new Set(),
+      labels: new Map()
+    });
     expect(restoredSceneModels({ added: ['white'], hidden: [], effects: { white: 'window' } }, CATALOG).effects).toStrictEqual(
       new Map([['white', 'window']])
     );
+  });
+
+  it('名称（ADR 0194）是后加的可选项：没有的旧数据照样能读；关掉的、改过外观的按清单留下，和默认相同的项不留', () => {
+    expect(storedSceneModelsSchema.safeParse({ added: ['white'], hidden: [], effects: {} }).success).toBe(true);
+    const record = restoredSceneModels(
+      {
+        added: ['white', 'city'],
+        hidden: [],
+        effects: {},
+        unlabeled: ['city'],
+        labels: { white: { size: 18, font: 'semibold' }, city: { size: 14 } }
+      },
+      CATALOG
+    );
+    expect(record.unlabeled).toStrictEqual(new Set(['city']));
+    expect(record.labels).toStrictEqual(new Map([['white', { size: 18 }]]));
+    expect(
+      storedSceneModelsSchema.safeParse({ added: ['white'], hidden: [], effects: {}, labels: { white: { size: 13 } } })
+        .success
+    ).toBe(false);
   });
 
   it('不自洽的当作没有存过：加入的重复，隐藏的、换过效果的没有加入', () => {
     expect(storedSceneModelsSchema.safeParse({ added: ['white', 'white'], hidden: [], effects: {} }).success).toBe(false);
     expect(storedSceneModelsSchema.safeParse({ added: ['white'], hidden: ['city'], effects: {} }).success).toBe(false);
     expect(storedSceneModelsSchema.safeParse({ added: [], hidden: [], effects: { city: 'plain' } }).success).toBe(false);
+    expect(storedSceneModelsSchema.safeParse({ added: [], hidden: [], effects: {}, unlabeled: ['city'] }).success).toBe(false);
+    expect(storedSceneModelsSchema.safeParse({ added: [], hidden: [], effects: {}, labels: { city: {} } }).success).toBe(
+      false
+    );
   });
 });
 
@@ -122,7 +163,7 @@ describe('三维模型的拥有者：按账号记住（ADR 0167）', () => {
     await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     expect(ctx.store.entries.get(KEY)).toStrictEqual({
       version: 1,
-      value: { added: ['white', 'city'], hidden: ['city'], effects: { white: 'window' } }
+      value: { added: ['white', 'city'], hidden: ['city'], effects: { white: 'window' }, unlabeled: [], labels: {} }
     });
   });
 
@@ -154,7 +195,7 @@ describe('三维模型的拥有者：按账号记住（ADR 0167）', () => {
     await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     expect(ctx.store.entries.get(KEY)).toStrictEqual({
       version: 1,
-      value: { added: ['white', 'city'], hidden: ['city'], effects: { white: 'window' } }
+      value: { added: ['white', 'city'], hidden: ['city'], effects: { white: 'window' }, unlabeled: [], labels: {} }
     });
 
     ctx.owner.remove(['white']);
@@ -163,7 +204,7 @@ describe('三维模型的拥有者：按账号记住（ADR 0167）', () => {
     await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     expect(ctx.store.entries.get(KEY)).toStrictEqual({
       version: 1,
-      value: { added: ['white', 'city'], hidden: ['city'], effects: {} }
+      value: { added: ['white', 'city'], hidden: ['city'], effects: {}, unlabeled: [], labels: {} }
     });
   });
 

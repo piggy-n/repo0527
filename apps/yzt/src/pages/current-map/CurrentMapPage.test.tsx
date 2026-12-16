@@ -2327,11 +2327,13 @@ describe('CurrentMapPage', () => {
       await addModel(wrapper, 'sz-station');
       const scene = sceneOf(page);
       await scene.ready('sz-station');
-      // 区划遮罩一直画在模型上面（ADR 0161）：没有资源画在模型上面、没有选中时，模型层就在底图的注记下面，遮罩在注记上面
+      // 区划遮罩一直画在模型上面（ADR 0161）：没有资源画在模型上面、没有选中时，模型层就在模型的名称（ADR 0194）下面，
+      // 遮罩在底图的注记上面
       const layerIds = () => scene.session.style.current.layers.map(({ id }) => id);
       const masked = () => layerIds().includes('region-clip-mask');
       await vi.waitFor(() => expect(masked()).toBe(true));
-      expect(scene.session.style.sceneBefore).toBe('basemap-labels-imagery');
+      expect(scene.session.style.sceneBefore).toBe('model-labels-sz-station');
+      expect(layerIds().indexOf('model-labels-sz-station')).toBeLessThan(layerIds().indexOf('basemap-labels-imagery'));
       expect(layerIds().indexOf('region-clip-mask')).toBeGreaterThan(layerIds().indexOf('basemap-labels-imagery'));
       await button(wrapper, '测距').trigger('click');
       expect(scene.session.tool.active).toBe('measure-distance');

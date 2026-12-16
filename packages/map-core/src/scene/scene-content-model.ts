@@ -1,5 +1,6 @@
 import type { CameraState } from '../camera/camera-model';
 import type { Unsubscribe } from '../events';
+import type { LngLat } from '../view/view-input';
 import { ModelEvents } from '../model-events';
 import type { Navigation } from './nav/nav-build';
 import type { NavPoint } from './nav/nav-grid';
@@ -194,10 +195,16 @@ export interface WalkRoamStatus {
 
 export type RoamStatus = RouteRoamStatus | WalkRoamStatus;
 
-/** 视图报告的瓦片集（或高斯泼溅）状态；就绪后带上让整个模型进入画布的相机 */
+/** 加好的模型：让整个模型进入画布的相机，包围球心的经纬度（模型的名称标在这里） */
+export interface ModelFraming {
+  readonly camera: CameraState;
+  readonly center: LngLat;
+}
+
+/** 视图报告的瓦片集（或高斯泼溅）状态；就绪后带上让整个模型进入画布的相机和包围球心 */
 export type TilesetStatus =
   | { readonly state: 'loading' }
-  | { readonly state: 'ready'; readonly camera: CameraState }
+  | ({ readonly state: 'ready' } & ModelFraming)
   | { readonly state: 'failed'; readonly error: unknown };
 
 /** 按瓦片集、高斯泼溅的 ID 的状态；每次变化换一个新的 Map */

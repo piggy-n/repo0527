@@ -4,7 +4,7 @@ import { MAP_TERRAIN, MapCanvas, type MapViewport, provideMap, usePageActive, us
 import { BoxSelectOverlay, MeasureOverlay, useMeasure } from '@mx/map-tools';
 import { computed, defineComponent, inject, KeepAlive, ref, shallowRef, watch } from 'vue';
 import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureDetailWindow';
-import { ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
+import { type LegendModel, ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
 import { useRelatedSummary } from '@/features/resource-map/composables/useRelatedSummary';
@@ -13,7 +13,7 @@ import { useResourcePanelLayout } from '@/features/resource-map/composables/useR
 import { useResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
 import { resourceRequests } from '@/features/resource-map/layer-panel';
 import { printEntries, renderedLegend, resourcePrintBlocks } from '@/features/resource-map/print-legend';
-import { roamPlaceOf } from '@/features/scene-models/catalog';
+import { MODEL_KIND_LABELS, roamPlaceOf } from '@/features/scene-models/catalog';
 import { modelPrintBlock, printedModels } from '@/features/scene-models/print-legend';
 import { IndoorMapDialog } from '@/features/scene-models/components/IndoorMapDialog';
 import { IndoorMinimap } from '@/features/scene-models/components/IndoorMinimap';
@@ -104,13 +104,15 @@ export const CurrentMapPage = defineComponent({
     // （ADR 0051，注记移到遮罩下面见 docs/design/current-map-reference.md）；区划高亮在边界之上，测量在最上面。
     // MapLibre 引擎的三维模型层在资源里：图层列表里排在最上面那个模型上面的资源画在模型上面，其余被模型挡住；高亮、资源的标注、
     // 区划遮罩及以上永远画在模型上面（ADR 0161，取代 ADR 0147 第 2 节的静态位置）。资源的标注在选中高亮之上、区划遮罩之下
-    // （区划外的标注被盖住），查询详情里那个要素的加强标注紧挨着压在上面（ADR 0160）
+    // （区划外的标注被盖住），查询详情里那个要素的加强标注紧挨着压在上面（ADR 0160）。三维模型的名称在资源的标注上面、
+    // 加强标注下面：先于资源的标注占位置（ADR 0194）
     const map = provideMap({
       groups: [
         'basemap',
         'resources',
         'selection',
         'resource-labels',
+        'model-labels',
         'selection-labels',
         'basemap-labels',
         'region-clip',
@@ -279,6 +281,7 @@ export const CurrentMapPage = defineComponent({
       // 加强标注的要素原来的标注滤掉，两组读同一份状态、同一轮提交（ADR 0160）；打印浮层开着时撤掉加强，
       // 这个要素显示普通标注，同没有选中时的地图（ADR 0174）
       'resource-labels': () => resources.deriveLabelsGroup(printOpen.value ? null : pick.labelEmphasis.value),
+      'model-labels': models.deriveLabelsGroup,
       'selection-labels': () => (printOpen.value ? EMPTY_GROUP : pick.deriveLabelsGroup()),
       // 选中市或区县、边界加载好后裁剪（ADR 0051 第 1 节）。遮罩一直画在模型上面，漫游时区划不适用、撤掉遮罩，
       // 不盖住漫游的画面；区划的选择不变，退出后原样回来（ADR 0161 第 7 节）
@@ -380,6 +383,15 @@ export const CurrentMapPage = defineComponent({
     // 地图打印（ADR 0174）：当前视角原样截图加图例导出 PNG，入口上的浮层同底图；图例只列画面里画出来的资源和取值，
     // 三维加上显示着的模型，最后是打开的行政区边界（用户 2026-11-24）
     const camera = map.useCamera();
+    // 图例和导出图片里的三维模型（ADR 0174、0194）：只在三维里列，二维里不画模型
+    const shownModels = computed(() =>
+      map.dimension.value === '3d'
+        ? printedModels(models.models.value, models.added.value, models.hidden.value, models.stateOf)
+        : []
+    );
+    const legendModels = computed((): LegendModel[] =>
+      shownModels.value.map(({ id, name, kind }) => ({ id, name, kind: MODEL_KIND_LABELS[kind] }))
+    );
     const printLegend = (view: MapViewport, size: { readonly width: number; readonly height: number }) => {
       const input = {
         state: resources.state.value,
@@ -397,14 +409,10 @@ export const CurrentMapPage = defineComponent({
             scope: readyBoundary(region.state.value)?.geometry ?? null,
             extruded: resources.extrudedInScene
           });
-      const shownModels =
-        map.dimension.value === '3d'
-          ? printedModels(models.models.value, models.added.value, models.hidden.value, models.stateOf)
-          : [];
       const boundaryState = { visible: boundaries.visible.value, opacity: boundaries.opacity.value };
       return [
         ...resourcePrintBlocks(printEntries(input, rendered.classes, rendered.overlays)),
-        modelPrintBlock(shownModels),
+        modelPrintBlock(shownModels.value),
         boundaryPrintBlock(boundaryState)
       ].filter((block): block is PrintLegendBlock => block !== null);
     };
@@ -561,6 +569,7 @@ export const CurrentMapPage = defineComponent({
                         active={active}
                         scene={resourcesHidden}
                         yieldCode={legendCode.value}
+                        models={legendModels.value}
                         onEditingChange={value => (legendEditing.value = value)}
                         onEditingCode={code => (legendEditingCode.value = code)}
                       />

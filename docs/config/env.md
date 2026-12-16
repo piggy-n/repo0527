@@ -46,7 +46,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `VITE_PREFERENCE_RESOURCE_LAYERS` | `false` | 同上 | 资源图层的加入、勾选（显隐）、透明度、顺序、年份、标注的显隐和要素过滤的条件（`resource-layers`；没有 `added` 的老偏好按勾选算、没有 `labeled` 的不显示标注、没有 `filter` 的不过滤，版本不变，ADR 0157、0160、0173）。和下面的三维模型、图层顺序一起关着：刷新、重新登录后恢复默认，切换页面靠页面缓存保留（ADR 0189） |
 | `VITE_PREFERENCE_RESOURCE_SYMBOLS` | `true` | 同上 | 资源图层的符号样式和标注的样式（`resource-symbols`）。关闭时用户看到的是发布的默认符号和标注（ADR 0154、0160），调的样式不保存 |
 | `VITE_PREFERENCE_RESOURCE_PANEL` | `true` | 同上 | 资源图层面板的收起和高度比例（`resource-panel`） |
-| `VITE_PREFERENCE_SCENE_MODELS` | `false` | 同上 | 图层里的三维模型：加入、显隐、白膜的效果（`scene-models`，ADR 0167） |
+| `VITE_PREFERENCE_SCENE_MODELS` | `false` | 同上 | 图层里的三维模型：加入、显隐、白膜的效果、名称的开关和外观（`scene-models`，ADR 0167、0194） |
 | `VITE_PREFERENCE_CURRENT_LAYERS` | `false` | 同上 | 图层列表的顺序：资源和模型怎样穿插（`current-layers`，ADR 0167） |
 | `VITE_LAYER_HINTS_ENABLED` | `true` | `appConfig.layerHints` | 图层行内提示的总开关（ADR 0167）。`false` 时下面六类都不显示；只由部署方配置，界面上没有开关、不按账号记 |
 | `VITE_LAYER_HINT_LOADING` | `true` | 同上 | 加载中：名称后转圈，数据加载的"加载中"一组和状态栏前按钮的转圈、百分比。关掉时还在加载、已有失败的项不算失败，还有在加载的项时也不说已加载完成 |

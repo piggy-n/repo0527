@@ -1,12 +1,6 @@
 import { z } from 'zod';
-import {
-  LABEL_FONT_NAMES,
-  LABEL_HALO_WIDTHS,
-  LABEL_PLACEMENT_NAMES,
-  LABEL_SIZES,
-  LABEL_ZOOM_RANGE,
-  type LabelOverride
-} from './labels';
+import { labelStyleOverrideShape } from '@/shared/map/label-style';
+import { LABEL_PLACEMENT_NAMES, type LabelOverride } from './labels';
 import { POINT_SHAPE_NAMES } from './point-shapes';
 import {
   type ColorField,
@@ -291,21 +285,12 @@ const overrideSchema = z.object({
   outlineDash: z.enum(LINE_DASH_NAMES).optional()
 });
 
-const labelZoomSchema = z.number().int().min(LABEL_ZOOM_RANGE.min).max(LABEL_ZOOM_RANGE.max);
-
 // 标注（ADR 0160）是后加的可选字段，版本号不变；字体、放置方式的取值以后只能增加，不能改名或删除。
 // 字段名不在这里校验：登记改了时推导退回默认字段（labels.ts 的 resolveLabel）
 const labelSchema = z.object({
+  ...labelStyleOverrideShape,
   field: z.string().optional(),
-  font: z.enum(LABEL_FONT_NAMES).optional(),
-  size: z.literal(LABEL_SIZES).optional(),
-  color: colorSchema.optional(),
-  haloColor: colorSchema.optional(),
-  haloWidth: z.literal(LABEL_HALO_WIDTHS).optional(),
-  placement: z.enum(LABEL_PLACEMENT_NAMES).optional(),
-  minzoom: labelZoomSchema.optional(),
-  maxzoom: labelZoomSchema.optional(),
-  overlap: z.boolean().optional()
+  placement: z.enum(LABEL_PLACEMENT_NAMES).optional()
 });
 
 // 专题是后加的可选字段，版本号不变；专题的 id 不在这里校验，登记里没有了的专题保留、不生效

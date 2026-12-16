@@ -7,13 +7,13 @@ import {
   type VectorSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import { describe, expect, it } from 'vitest';
+import { LABEL_FONT_NAMES } from '@/shared/map/label-style';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { labeledCodes, labelFieldsOf } from './label-fields';
 import {
   codeDefaultLabel,
   emphasisLabelLayer,
   isLabelLayer,
-  LABEL_FONT_NAMES,
   LABEL_PLACEHOLDER,
   labelsGroupOf,
   type LabelTarget,

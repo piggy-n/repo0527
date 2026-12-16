@@ -1,9 +1,9 @@
-import type { CameraState } from '../camera/camera-model';
 import type { Unsubscribe } from '../events';
 import type { LoadJson, PreparedTileset } from '../scene/prepare-tileset';
 import { NO_SCENE_ACTIVITY, type SceneActivities } from '../scene/scene-activity';
 import {
   type GroundPoint,
+  type ModelFraming,
   NO_SCENE_STATUS,
   type SceneContent,
   type SceneContentModel,
@@ -354,14 +354,14 @@ export class MapLibreScene implements Disposable {
     options: TilesetOptions,
     signal: AbortSignal,
     ground: GroundPoint | undefined
-  ): Promise<CameraState> {
+  ): Promise<ModelFraming> {
     // 只在渲染器建好以后应用三维内容
     this.#requireRenderer();
     const offset = await this.#offsetFor(ground, signal);
     signal.throwIfAborted();
     const sphere = await this.#requireRenderer().addTileset(id, tileset, options, signal, offset);
     signal.throwIfAborted();
-    return this.#cameraFor(sphere, ground);
+    return this.#framingFor(sphere, ground);
   }
 
   async #addSplat(
@@ -370,13 +370,13 @@ export class MapLibreScene implements Disposable {
     options: SplatOptions,
     signal: AbortSignal,
     ground: GroundPoint | undefined
-  ): Promise<CameraState> {
+  ): Promise<ModelFraming> {
     this.#requireRenderer();
     const offset = await this.#offsetFor(ground, signal);
     signal.throwIfAborted();
     const sphere = await this.#requireRenderer().addSplat(id, source, options, signal, offset);
     signal.throwIfAborted();
-    return this.#cameraFor(sphere, ground);
+    return this.#framingFor(sphere, ground);
   }
 
   #requireRenderer(): SceneRenderer {
@@ -405,9 +405,12 @@ export class MapLibreScene implements Disposable {
   }
 
   // 建议的相机按画面上的位置：贴地时球心离表面的高度是它离参照点的高度（有地形时相机的中心也在地形上）
-  #cameraFor(sphere: TilesetSphere, ground: GroundPoint | undefined): CameraState {
+  #framingFor(sphere: TilesetSphere, ground: GroundPoint | undefined): ModelFraming {
     const height = ground ? sphere.height - ground.height : sphere.height;
-    return tilesetCamera({ ...sphere, height }, this.#map.getCanvas().clientHeight);
+    return {
+      camera: tilesetCamera({ ...sphere, height }, this.#map.getCanvas().clientHeight),
+      center: sphere.center
+    };
   }
 
   #publishStatus(): void {

@@ -1,16 +1,18 @@
 import type { ViewKind } from '@mx/map-core';
 import { computed, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
+import {
+  LABEL_FONT_NAMES,
+  LABEL_HALO_WIDTHS,
+  LABEL_SIZES,
+  LABEL_ZOOM_RANGE,
+  type LabelColorField
+} from '@/shared/map/label-style';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
 import { classItems } from '../classification';
 import { labelFieldsOf } from '../label-fields';
 import {
-  LABEL_FONT_NAMES,
-  LABEL_HALO_WIDTHS,
-  LABEL_SIZES,
-  LABEL_ZOOM_RANGE,
-  type LabelColorField,
   type LabelOverride,
   nextLabelOverride,
   PLACEMENTS_OF,

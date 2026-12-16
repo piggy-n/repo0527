@@ -70,6 +70,8 @@ const MAPLIBRE: SceneCapabilities = { styleLayers: true, identify: true, splats:
 const NO_SPLATS: SceneCapabilities = { ...MAPLIBRE, splats: false };
 
 const CAMERA: CameraState = { center: [120.66, 31.31], zoom: 16, bearing: 0, pitch: 55 };
+// 包围球心：在相机中心的南边（相机斜着看，中心沿视线往前挪）
+const CENTER: readonly [number, number] = [120.66, 31.3];
 const AVATAR_URL = 'https://maps.test/roam/Cesium_Man.glb';
 
 // 拥有者只把导航网格原样交给会话：一块空网格就够
@@ -158,7 +160,7 @@ function setup(catalog = CATALOG, sceneCapabilities = MAPLIBRE) {
     throw new Error('作用域没有运行');
   }
   const ready = (...ids: string[]) => {
-    sceneStatus.value = new Map(ids.map(id => [id, { state: 'ready', camera: CAMERA }]));
+    sceneStatus.value = new Map(ids.map(id => [id, { state: 'ready', camera: CAMERA, center: CENTER }]));
   };
   const dispose = () => scope.stop();
   return {
@@ -1003,5 +1005,79 @@ describe('useSceneModels 高斯泼溅的漫游（ADR 0156）', () => {
     expect(ctx.owner.indoorMap.value?.grid).toBe(NAVIGATION.grid);
     expect(ctx.owner.routeTrack.value?.points).toHaveLength(2);
     expect(ctx.owner.roamPlayer.value).toMatchObject({ target: null });
+  });
+});
+
+const labelLayers = (ctx: ReturnType<typeof setup>) => ctx.owner.deriveLabelsGroup().layers.map(layer => layer.id);
+
+describe('useSceneModels：模型的名称（ADR 0194）', () => {
+  it('三维里加入、显示着、就绪、开着名称的模型各标一条，在包围球心；次序同图层，上面的画在上面', () => {
+    using ctx = setup();
+    ctx.owner.add(['city']);
+    ctx.owner.add(['station']);
+    expect(labelLayers(ctx)).toStrictEqual([]);
+
+    ctx.ready('station', 'city');
+    const group = ctx.owner.deriveLabelsGroup();
+    expect(group.layers.map(layer => layer.id)).toStrictEqual(['model-labels-city', 'model-labels-station']);
+    expect(group.sources['model-labels']).toMatchObject({
+      data: {
+        features: [
+          { properties: { id: 'station', name: '车站' }, geometry: { coordinates: [...CENTER] } },
+          { properties: { id: 'city', name: '倾斜' }, geometry: { coordinates: [...CENTER] } }
+        ]
+      }
+    });
+
+    ctx.owner.setVisible('city', false);
+    expect(labelLayers(ctx)).toStrictEqual(['model-labels-station']);
+    ctx.owner.setLabeled('station', false);
+    expect(ctx.owner.labeledOf('station')).toBe(false);
+    expect(labelLayers(ctx)).toStrictEqual([]);
+    ctx.owner.setLabeled('station', true);
+    ctx.dimension.value = '2d';
+    expect(labelLayers(ctx)).toStrictEqual([]);
+  });
+
+  it('漫游时不标', () => {
+    using ctx = setup();
+    ctx.owner.add(['station']);
+    ctx.ready('station');
+    expect(labelLayers(ctx)).toStrictEqual(['model-labels-station']);
+
+    ctx.owner.startRoute('station', 'enter');
+    expect(labelLayers(ctx)).toStrictEqual([]);
+  });
+
+  it('外观：改过的只记和默认不同的项；颜色先预览、确认才写入，回到确认的颜色就是没有预览；恢复默认、移出时忘掉', () => {
+    using ctx = setup();
+    ctx.owner.add(['city']);
+    ctx.ready('city');
+
+    ctx.owner.setLabel('city', { size: 18, font: 'semibold' });
+    expect(ctx.owner.hasLabelOverride('city')).toBe(true);
+    expect(ctx.owner.labelOf('city')).toMatchObject({ size: 18, font: 'semibold' });
+
+    ctx.owner.previewLabelColor('city', 'color', '#D9433F');
+    expect(ctx.owner.deriveLabelsGroup().layers[0]).toMatchObject({ paint: { 'text-color': '#D9433F' } });
+    expect(ctx.owner.labelOf('city').color).toBe('#1F2937');
+    ctx.owner.previewLabelColor('city', 'color', '#1F2937');
+    expect(ctx.owner.deriveLabelsGroup().layers[0]).toMatchObject({ paint: { 'text-color': '#1F2937' } });
+
+    ctx.owner.resetLabel('city');
+    expect(ctx.owner.hasLabelOverride('city')).toBe(false);
+
+    ctx.owner.setLabel('city', { size: 18 });
+    ctx.owner.setLabeled('city', false);
+    ctx.owner.remove(['city']);
+    ctx.owner.add(['city']);
+    expect(ctx.owner.hasLabelOverride('city')).toBe(false);
+    expect(ctx.owner.labeledOf('city')).toBe(true);
+  });
+
+  it('没加入的模型不能改名称', () => {
+    using ctx = setup();
+    expect(() => ctx.owner.setLabeled('city', false)).toThrow('没有加入');
+    expect(() => ctx.owner.setLabel('city', { size: 18 })).toThrow('没有加入');
   });
 });

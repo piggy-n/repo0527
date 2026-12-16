@@ -6,6 +6,7 @@ import type { ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { type ResourceLayers, useResourceLayers } from '../composables/useResourceLayers';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
+import { resourceLabelTarget } from '../label-target';
 import { LabelEditor, zoomRangeText } from './LabelEditor';
 
 function layer(code: string, name: string, geoType: ResourceTreeLayer['geoType']) {
@@ -37,7 +38,7 @@ function mountEditor(code = 'csxhjctb_xxp') {
     layers.add([code]);
     symbolsOwner = symbols;
     layersOwner = layers;
-    return () => <LabelEditor layers={layers} symbols={symbols} code={code} />;
+    return () => <LabelEditor target={resourceLabelTarget(layers, symbols, code)} />;
   });
   const wrapper = mount(Page);
   if (!symbolsOwner || !layersOwner) {
@@ -189,6 +190,6 @@ describe('LabelEditor（ADR 0160）', () => {
   it('没有登记标注字段的资源说明没有字段', () => {
     const { wrapper } = mountEditor('bgdc_ccwjq');
 
-    expect(wrapper.text()).toBe('这个资源没有可标注的字段');
+    expect(wrapper.text()).toBe('没有可标注的字段');
   });
 });

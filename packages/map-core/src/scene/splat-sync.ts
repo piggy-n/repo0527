@@ -1,6 +1,6 @@
-import type { CameraState } from '../camera/camera-model';
 import {
   type GroundPoint,
+  type ModelFraming,
   NO_SCENE_STATUS,
   sameGround,
   type SceneStatus,
@@ -27,7 +27,7 @@ export interface SplatOptions {
  */
 export interface SplatHost {
   /**
-   * 读索引、加进场景，给出让整个模型进入画布的相机；有贴地参照时整份竖直平移到引擎表面上（ADR 0170）。
+   * 读索引、加进场景，给出让整个模型进入画布的相机和包围球心；有贴地参照时整份竖直平移到引擎表面上（ADR 0170）。
    * signal 中止时释放建好的、以中止的原因结束
    */
   addSplat(
@@ -36,7 +36,7 @@ export interface SplatHost {
     options: SplatOptions,
     signal: AbortSignal,
     ground?: GroundPoint
-  ): Promise<CameraState>;
+  ): Promise<ModelFraming>;
   updateSplat(id: string, options: SplatOptions): void;
   removeSplat(id: string): void;
 }
@@ -151,7 +151,7 @@ export class SceneSplatSync implements Disposable {
     const { signal } = entry.controller;
     const { id, url, placement, show, ground } = entry.layer;
     try {
-      const camera = await this.#host.addSplat(id, { url, placement }, { show }, signal, ground);
+      const framing = await this.#host.addSplat(id, { url, placement }, { show }, signal, ground);
       signal.throwIfAborted();
       entry.applied = { show };
       if (entry.layer.show !== show) {
@@ -160,7 +160,7 @@ export class SceneSplatSync implements Disposable {
       }
       // 加载中报告过的失败（数据块）不被就绪盖掉
       if (entry.status.state !== 'failed') {
-        entry.status = { state: 'ready', camera };
+        entry.status = { state: 'ready', ...framing };
       }
     } catch (error) {
       if (signal.aborted) {

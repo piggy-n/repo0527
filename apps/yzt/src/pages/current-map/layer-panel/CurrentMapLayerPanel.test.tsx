@@ -453,6 +453,43 @@ describe('CurrentMapLayerPanel', () => {
     expect(popover()?.getAttribute('aria-label')).toBe('水域线层的标注');
   });
 
+  it('三维模型（ADR 0194）：图例只有标题栏（符号、名称、种类），标注是名称的编辑器；菜单直接开关名称，没有透明度和过滤', async () => {
+    const { wrapper, models, owner } = await mountPanel();
+    owner.add(['csxhjctb_hydl']);
+    models.add(['station']);
+    await nextTick();
+    const station = () => wrapper.get('[data-current-row="model:station"]');
+    await station().trigger('click');
+
+    await tool(wrapper, 'legend').trigger('click');
+    expect(popover()?.getAttribute('aria-label')).toBe('苏州站地下空间的图例');
+    expect(legendHeader()).toStrictEqual(['svg', '苏州站地下空间', '室内', '关闭']);
+    expect(popoverBody().childElementCount).toBe(0);
+
+    // 换到资源时浮层跟着换，再换回模型
+    await row(wrapper, 'csxhjctb_hydl').trigger('click');
+    expect(popover()?.getAttribute('aria-label')).toBe('水域线层的图例');
+    await station().trigger('click');
+    expect(popover()?.getAttribute('aria-label')).toBe('苏州站地下空间的图例');
+
+    await tool(wrapper, 'label').trigger('click');
+    expect(popover()?.getAttribute('aria-label')).toBe('苏州站地下空间的标注');
+    const editor = required(popover()?.querySelector('[data-label-editor="station"]'), '名称的编辑器');
+    expect(editor.textContent).toContain('显示标注');
+    expect(editor.textContent).not.toContain('字段');
+    expect(editor.textContent).not.toContain('放置');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await nextTick();
+    await station().trigger('contextmenu');
+    expect(document.querySelector('[data-menu-item="opacity"]')).toBeNull();
+    expect(document.querySelector('[data-menu-item="filter"]')).toBeNull();
+    expect(menuItem('label-visible').textContent).toContain('隐藏标注');
+    menuItem('label-visible').click();
+    await nextTick();
+    expect(models.labeledOf('station')).toBe(false);
+  });
+
   it('过滤（ADR 0173）：工具栏的过滤打开第四种浮层，勾选立即生效；过滤着的行名称后面一个漏斗，点了也打开', async () => {
     const { wrapper, owner } = await mountPanel();
     owner.add(['csxhjctb_hydl']);
@@ -650,7 +687,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(selectedRow(wrapper)).toBe('bgdc_cjdcq');
   });
 
-  it('二维里模型行留在原位、变淡，悬停说明"切换到三维后显示"，不写"仅三维"：不能定位、不能漫游，没有透明度和图例；勾选、移动、移除照常', async () => {
+  it('二维里模型行留在原位、变淡，悬停说明"切换到三维后显示"，不写"仅三维"：不能定位、不能漫游，没有透明度；图例、名称（ADR 0194）、勾选、移动、移除照常', async () => {
     const { wrapper, models, current } = await mountPanel();
     current.add(['model:white', 'model:station']);
     await nextTick();
@@ -667,8 +704,8 @@ describe('CurrentMapLayerPanel', () => {
     expect(station().attributes('aria-selected')).toBe('true');
     expect(locate).not.toHaveBeenCalled();
     expect(tool(wrapper, 'opacity').attributes('aria-disabled')).toBe('true');
-    expect(tool(wrapper, 'legend').attributes('aria-disabled')).toBe('true');
-    expect(tool(wrapper, 'label').attributes('aria-disabled')).toBe('true');
+    expect(tool(wrapper, 'legend').attributes('aria-disabled')).toBe('false');
+    expect(tool(wrapper, 'label').attributes('aria-disabled')).toBe('false');
     expect(wrapper.get('[data-roam="station"]').attributes('aria-disabled')).toBe('true');
 
     await tool(wrapper, 'move-up').trigger('click');

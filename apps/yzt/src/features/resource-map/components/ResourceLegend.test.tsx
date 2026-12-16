@@ -11,7 +11,7 @@ import { required } from '@/shared/testing/required';
 import { type ResourceLayers, useResourceLayers } from '../composables/useResourceLayers';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
 import { CLASS_FIELD } from '../filter-fields';
-import { ResourceLegend } from './ResourceLegend';
+import { type LegendModel, ResourceLegend } from './ResourceLegend';
 import { ResourceLegendReset } from './ResourceLegendReset';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
@@ -54,6 +54,7 @@ const CATALOG = buildCatalog([
 /** active 模拟外壳切到别的 Tab、让给另一边；attach 时挂到 body 上，焦点才能移动 */
 function mountLegend({ attach = false, catalog: initialCatalog = CATALOG } = {}) {
   let owner: ResourceLayers | undefined;
+  const models = ref<readonly LegendModel[]>([]);
   let symbolsOwner: ResourceSymbols | undefined;
   const active = ref(true);
   const scene = ref(false);
@@ -76,6 +77,7 @@ function mountLegend({ attach = false, catalog: initialCatalog = CATALOG } = {})
           active={active.value}
           scene={scene.value}
           yieldCode={yieldCode.value}
+          models={models.value}
           onEditingChange={value => {
             editing.value = value;
           }}
@@ -89,7 +91,7 @@ function mountLegend({ attach = false, catalog: initialCatalog = CATALOG } = {})
   if (!owner || !symbolsOwner) {
     throw new Error('页面没有创建资源图层和符号的拥有者');
   }
-  return { wrapper, owner, symbols: symbolsOwner, active, scene, yieldCode, editingCodes };
+  return { wrapper, owner, symbols: symbolsOwner, active, scene, yieldCode, editingCodes, models };
 }
 
 function button(wrapper: VueWrapper, label: string) {
@@ -841,6 +843,28 @@ describe('ResourceLegend', () => {
     // 编辑器的名称是这一类
     const fills = wrapper.findAllComponents(ElColorPicker).map(colorPicker => colorPicker.props('ariaLabel'));
     expect(fills).toContain('可调整果园的填充色');
+  });
+
+  it('三维模型（ADR 0194）在末尾单独一组：符号、名称，年份那一列写种类，行不能点、没有样式设置；只有模型时也列出', async () => {
+    const { wrapper, owner, models } = mountLegend();
+    models.value = [
+      { id: 'xz-gc', name: '彭城广场', kind: '倾斜摄影' },
+      { id: 'xz-gshm', name: '龟山汉墓', kind: '高斯泼溅' }
+    ];
+    await nextTick();
+    const group = wrapper.get('section[aria-label="三维模型"]');
+    expect(group.get('h3').text()).toBe('三维模型');
+    expect(group.findAll('[data-legend-model]').map(item => item.text())).toStrictEqual([
+      '彭城广场倾斜摄影',
+      '龟山汉墓高斯泼溅'
+    ]);
+    expect(group.findAll('button')).toHaveLength(0);
+    expect(wrapper.findAll('[data-legend]')).not.toHaveLength(0);
+
+    owner.remove(['bgdc_dltb']);
+    await nextTick();
+    expect(wrapper.text()).not.toContain('勾选资源后查看图例');
+    expect(wrapper.findAll('[data-legend-model]')).toHaveLength(2);
   });
 
   it('没有勾选时提示', async () => {

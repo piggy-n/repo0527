@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import type { CameraState } from '../camera/camera-model';
 import {
   type GroundPoint,
+  type ModelFraming,
   NO_SCENE_STATUS,
   type SceneStatus,
   type SplatLayer,
@@ -10,12 +10,12 @@ import {
 } from './scene-content-model';
 import { mergeSceneStatus, SceneSplatSync, type SplatHost, type SplatOptions, type SplatSource } from './splat-sync';
 
-const CAMERA: CameraState = { center: [117.06, 34.27], zoom: 17, bearing: 0, pitch: 55 };
+const FRAMING: ModelFraming = { camera: { center: [117.06, 34.27], zoom: 17, bearing: 0, pitch: 55 }, center: [117.061, 34.269] };
 
 // 引擎一侧：每次加入挂起，测试决定成功还是失败；ignoresAbort 时不理中止，照样等测试交回结果（晚到的结果）
 class FakeHost implements SplatHost {
   readonly calls: string[] = [];
-  readonly pending = new Map<string, { resolve: (camera: CameraState) => void; reject: (error: unknown) => void }>();
+  readonly pending = new Map<string, { resolve: (framing: ModelFraming) => void; reject: (error: unknown) => void }>();
   ignoresAbort = false;
 
   addSplat(
@@ -24,7 +24,7 @@ class FakeHost implements SplatHost {
     options: SplatOptions,
     signal: AbortSignal,
     ground?: GroundPoint
-  ): Promise<CameraState> {
+  ): Promise<ModelFraming> {
     const grounded = ground ? ` ground ${ground.height}` : '';
     this.calls.push(`add ${id} ${source.placement.height} ${options.show ? 'show' : 'hide'}${grounded}`);
     return new Promise((resolve, reject) => {
@@ -70,9 +70,9 @@ describe('SceneSplatSync', () => {
     sync.apply([layer('cws')]);
     expect(states()).toStrictEqual({ cws: 'loading' });
     expect(host.calls).toStrictEqual(['add cws 59.7 show']);
-    host.pending.get('cws')?.resolve(CAMERA);
+    host.pending.get('cws')?.resolve(FRAMING);
     await flush();
-    expect(sync.status.get('cws')).toStrictEqual({ state: 'ready', camera: CAMERA });
+    expect(sync.status.get('cws')).toStrictEqual({ state: 'ready', ...FRAMING });
 
     sync.apply([]);
     expect(host.calls.at(-1)).toBe('remove cws');
@@ -85,7 +85,7 @@ describe('SceneSplatSync', () => {
 
     sync.apply([layer('cws')]);
     sync.apply([layer('cws', { show: false })]);
-    host.pending.get('cws')?.resolve(CAMERA);
+    host.pending.get('cws')?.resolve(FRAMING);
     await flush();
     expect(host.calls).toStrictEqual(['add cws 59.7 show', 'update cws hide']);
 
@@ -98,7 +98,7 @@ describe('SceneSplatSync', () => {
     const { host, sync, states } = setup();
 
     sync.apply([layer('cws')]);
-    host.pending.get('cws')?.resolve(CAMERA);
+    host.pending.get('cws')?.resolve(FRAMING);
     await flush();
     sync.apply([layer('cws', { placement: { lng: 117.06, lat: 34.27, height: 89.3, heading: 0 } })]);
     expect(host.calls).toStrictEqual(['add cws 59.7 show', 'remove cws', 'add cws 89.3 show']);
@@ -108,7 +108,7 @@ describe('SceneSplatSync', () => {
     sync.apply([layer('cws', { placement: { lng: 117.06, lat: 34.27, height: 89.3, heading: 0 }, attempt: 1 })]);
     // 还没加进引擎的不用移除
     expect(host.calls).toStrictEqual(['add cws 59.7 show', 'remove cws', 'add cws 89.3 show', 'add cws 89.3 show']);
-    stale?.resolve(CAMERA);
+    stale?.resolve(FRAMING);
     await flush();
     expect(states()).toStrictEqual({ cws: 'loading' });
   });
@@ -118,7 +118,7 @@ describe('SceneSplatSync', () => {
     const ground = { lng: 117.06, lat: 34.27, height: 33.5 };
 
     sync.apply([layer('cws', { ground })]);
-    host.pending.get('cws')?.resolve(CAMERA);
+    host.pending.get('cws')?.resolve(FRAMING);
     await flush();
     sync.apply([layer('cws', { ground: { ...ground } })]);
     expect(host.calls).toStrictEqual(['add cws 59.7 show ground 33.5']);
@@ -137,7 +137,7 @@ describe('SceneSplatSync', () => {
     const rejected = host.pending.get('cws');
     sync.apply([layer('cws', { attempt: 2 })]);
     const published = statuses.length;
-    resolved?.resolve(CAMERA);
+    resolved?.resolve(FRAMING);
     rejected?.reject(new Error('索引 404'));
     await flush();
 
@@ -154,7 +154,7 @@ describe('SceneSplatSync', () => {
     host.pending.get('a')?.reject(indexError);
     sync.failed('b', new Error('数据块 1'));
     sync.failed('b', new Error('数据块 2'));
-    host.pending.get('b')?.resolve(CAMERA);
+    host.pending.get('b')?.resolve(FRAMING);
     await flush();
 
     expect(sync.status.get('a')).toStrictEqual({ state: 'failed', error: indexError });
@@ -170,7 +170,7 @@ describe('SceneSplatSync', () => {
     sync.apply([layer('cws')]);
     const count = statuses.length;
     sync[Symbol.dispose]();
-    host.pending.get('cws')?.resolve(CAMERA);
+    host.pending.get('cws')?.resolve(FRAMING);
     await flush();
     sync.apply([layer('other')]);
 

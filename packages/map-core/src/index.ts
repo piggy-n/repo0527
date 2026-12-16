@@ -58,6 +58,7 @@ export { NO_SCENE_ACTIVITY, type SceneActivities, type SceneActivity } from './s
 export {
   EMPTY_SCENE_CONTENT,
   type GroundPoint,
+  type ModelFraming,
   NO_SCENE_STATUS,
   type RoamStatus,
   type RouteRoam,
