@@ -39,6 +39,8 @@ export const MapCanvas = defineComponent({
     sceneMaxZoom: { type: Number, default: undefined },
     /** 三维的地形开着没有（ADR 0193）：页面的开关，随时可改；没有注入地形数据时不起作用 */
     terrain: { type: Boolean, default: true },
+    /** 卷帘的分隔条在宽度上的比例（ADR 0195），null 是不卷帘：标了一侧的图层只画在那一边 */
+    swipe: { type: Number as PropType<number | null>, default: null },
     /** 测试时替换成假地图 */
     createMap: { type: Function as PropType<(options: MapLibreMapOptions) => MapLike>, default: undefined }
   },
@@ -79,6 +81,7 @@ export const MapCanvas = defineComponent({
         throw error;
       }
       view = created;
+      created.setSwipe(props.swipe);
     };
 
     const disposeView = () => {
@@ -101,6 +104,10 @@ export const MapCanvas = defineComponent({
     watch(
       () => props.terrain,
       enabled => view?.setTerrainEnabled(enabled)
+    );
+    watch(
+      () => props.swipe,
+      position => view?.setSwipe(position)
     );
 
     // 二维第一次画面稳定以后预加载三维模块（ADR 0091 的做法，ADR 0147 第 2 节）：等待期间切到三维（换了租约）、

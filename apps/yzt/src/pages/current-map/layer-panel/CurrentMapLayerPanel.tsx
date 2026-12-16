@@ -8,6 +8,7 @@ import { hasLegendItems, LayerLegend } from '@/features/resource-map/components/
 import { LegendPreview } from '@/features/resource-map/components/LegendPreview';
 import { ResourceLayerRow } from '@/features/resource-map/components/ResourceLayerRow';
 import { ResourceYearRow } from '@/features/resource-map/components/ResourceYearRow';
+import type { YearCompare } from '@/features/resource-map/composables/useYearCompare';
 import type { ResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import type { ResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
 import type { ResourceSymbols } from '@/features/resource-map/composables/useResourceSymbols';
@@ -19,7 +20,7 @@ import {
   resourceYearKey,
   resourceYearOfKey
 } from '@/features/resource-map/layer-panel';
-import { shownYear } from '@/features/resource-map/resource-layers';
+import { shownYear, type SwipeSide } from '@/features/resource-map/resource-layers';
 import { filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { resourceLabelTarget } from '@/features/resource-map/label-target';
@@ -133,6 +134,8 @@ export const CurrentMapLayerPanel = defineComponent({
   name: 'CurrentMapLayerPanel',
   props: {
     resources: { type: Object as PropType<ResourceLayers>, required: true },
+    /** 多时相对比（ADR 0195）：不给时批量栏没有叠加、卷帘 */
+    compare: { type: Object as PropType<YearCompare>, default: undefined },
     /** 平铺的图层（ADR 0161）：页面创建，地图按它放模型层 */
     current: { type: Object as PropType<CurrentLayers>, required: true },
     symbols: { type: Object as PropType<ResourceSymbols>, required: true },
@@ -933,6 +936,8 @@ export const CurrentMapLayerPanel = defineComponent({
           layers={props.resources}
           code={code}
           year={year}
+          side={props.compare?.swiping.value ? props.compare.sideOf(code, year) : undefined}
+          onSide={(side: SwipeSide) => props.compare?.setSide(code, year, side)}
           onLegend={() => {
             const open = popover.value?.kind === 'legend' && selectedYear.value === year && selectedCode.value === code;
             chooseYear(code, year);
@@ -978,6 +983,38 @@ export const CurrentMapLayerPanel = defineComponent({
         setVisible(key, visible);
       }
     };
+    // 几年一起看的方式（ADR 0195）：叠加、卷帘；三维开着地形时卷帘灰着
+    // oxlint-disable-next-line unicorn/consistent-function-scoping -- 和别的 render 放在一起，读同一份 styles
+    const renderCompareModes = (compare: YearCompare): VNode => {
+      const modes = [
+        { mode: 'overlay', name: '叠加', icon: 'compare-overlay' },
+        { mode: 'swipe', name: '卷帘', icon: 'compare-swipe' }
+      ] as const;
+      const current = compare.swiping.value ? 'swipe' : 'overlay';
+      return (
+        <span class={styles.compareModes} role="radiogroup" aria-label="对比" data-compare-modes>
+          {modes.map(({ mode, name, icon }) => {
+            const disabled = mode === 'swipe' && compare.blocked.value;
+            return (
+              <ElTooltip key={mode} {...MAP_TOOLTIP_PROPS} content={name} placement="top">
+                <button
+                  type="button"
+                  role="radio"
+                  class={[styles.batchVisible, current === mode && styles.batchAll]}
+                  aria-label={name}
+                  aria-checked={current === mode}
+                  disabled={disabled}
+                  data-compare-mode={mode}
+                  onClick={() => compare.setMode(mode)}
+                >
+                  <SvgIcon name={icon} size={16} />
+                </button>
+              </ElTooltip>
+            );
+          })}
+        </span>
+      );
+    };
     const renderBatchBar = (): VNode => {
       const { all, some } = shownVisibility.value;
       return (
@@ -993,6 +1030,7 @@ export const CurrentMapLayerPanel = defineComponent({
             </button>
           </ElTooltip>
           <span class={styles.batchFill} />
+          {props.compare && renderCompareModes(props.compare)}
           <ElTooltip {...MAP_TOOLTIP_PROPS} content="清空图层" placement="top">
             <button
               type="button"

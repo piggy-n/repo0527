@@ -58,7 +58,7 @@ import { type LabelEmphasis, type LabelTarget, selectionLabelsGroup } from '../l
 import { pickHintLines, scenePickHintLines } from '../pick-hint';
 import { type FeatureKey, useFeatureDetailQuery } from '../queries';
 import { featurePasses, filterKey, isFiltering, sameFilter } from '../feature-filter';
-import { drawnYears, isDrawn, type ResourceLayersState } from '../resource-layers';
+import { drawnYears, isDrawn, type ResourceLayersState, type SwipeSideOf } from '../resource-layers';
 import { type BatchHighlight, selectionGroup } from '../selection-style';
 import { sourceLayerOf } from '../style-registry';
 import type { ResourceLayers } from './useResourceLayers';
@@ -215,6 +215,10 @@ export interface FeaturePickOptions {
   readonly overModels?: (code: string) => boolean;
   /** 三维开着地形（ADR 0193 起是页面的开关，每次识别时读）：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
   readonly terrain?: () => boolean;
+  /**
+   * 卷帘（ADR 0195）：给出点在画布上的一侧时只认那一侧画着的年份（两侧都画的照样认）；框选认两侧。不传、返回 null 时不分侧
+   */
+  readonly swipeSideAt?: (point: ScreenPoint) => { readonly side: 'left' | 'right'; readonly sideOf: SwipeSideOf } | null;
 }
 
 /** 后端识别还有没加载的页 */
@@ -557,9 +561,16 @@ export function useFeaturePick(
   };
 
   // 参与识别的资源、级别和区划范围按点击时的定
-  const start = (plan: (targets: readonly PickResource[], zoom: number, area: RegionScope | null) => Prepared) => {
+  const start = (
+    plan: (targets: readonly PickResource[], zoom: number, area: RegionScope | null) => Prepared,
+    point?: ScreenPoint
+  ) => {
     const { zoom } = camera.value;
-    const targets = pickResources(resources.state.value, resources.configErrors.value, zoom);
+    const swipe = point && options.swipeSideAt?.(point);
+    const visible = swipe
+      ? (code: string, year: number) => [swipe.side, 'both'].includes(swipe.sideOf(code, year))
+      : undefined;
+    const targets = pickResources(resources.state.value, resources.configErrors.value, zoom, visible);
     const area = scope();
     execute(() => plan(targets, zoom, area));
   };
@@ -583,7 +594,7 @@ export function useFeaturePick(
         options.terrain?.() ?? false
       );
       return tasks && { tasks, how };
-    });
+    }, point);
   };
 
   const identifyBox = (box: ScreenBox, view: ToolView) => {

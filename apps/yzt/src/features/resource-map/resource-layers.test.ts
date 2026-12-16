@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { featureFilter, type LayerSpecification, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
-import type { StyleGroup } from '@mx/map-core';
+import { type StyleGroup, SWIPE_METADATA_KEY } from '@mx/map-core';
 import { describe, expect, it, vi } from 'vitest';
 import type { ResourceTreeCategory, ResourceTreeLayer } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
@@ -27,7 +27,6 @@ import {
   resourcesGroup,
   resourceSourceId,
   resourceTileBase,
-  SWIPE_METADATA_KEY,
   validateCatalog,
   withAdded,
   withMoved,

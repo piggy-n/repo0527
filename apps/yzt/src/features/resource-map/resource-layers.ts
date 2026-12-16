@@ -4,7 +4,7 @@ import {
   validateStyleMin,
   type VectorSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
-import type { StyleGroup, StyleImage, StyleImages } from '@mx/map-core';
+import { type StyleGroup, type StyleImage, type StyleImages, SWIPE_METADATA_KEY } from '@mx/map-core';
 import type { Resource, ResourceCatalog, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { SOURCE_MAXZOOM } from '@/shared/resource-catalog/min-zooms';
 import { defaultFilterOf, type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
@@ -575,9 +575,6 @@ export interface ResourcesGroupInput {
 export type YearOverrideOf = (code: string, year: number) => ResourceSymbolOverride | undefined;
 
 export const noYearOverride: YearOverrideOf = () => undefined;
-
-/** 卷帘时只画在一侧的图层在 metadata 里的标记，MapLibre 适配器按它裁剪（ADR 0195 第 2 节） */
-export const SWIPE_METADATA_KEY = 'mx:swipe';
 
 // 卷帘时只画在一侧的面不能完全不透明：MapLibre 把不透明的面放在另一趟画，包不住（ADR 0195 的验证）
 const SWIPE_MAX_OPACITY = 0.999;

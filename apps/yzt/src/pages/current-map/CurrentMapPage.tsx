@@ -7,6 +7,7 @@ import { FeatureDetailWindow } from '@/features/resource-map/components/FeatureD
 import { type LegendModel, ResourceLegend } from '@/features/resource-map/components/ResourceLegend';
 import { ResourceLegendReset } from '@/features/resource-map/components/ResourceLegendReset';
 import { useFeaturePick } from '@/features/resource-map/composables/useFeaturePick';
+import { useYearCompare } from '@/features/resource-map/composables/useYearCompare';
 import { useRelatedSummary } from '@/features/resource-map/composables/useRelatedSummary';
 import { useResourceLayers } from '@/features/resource-map/composables/useResourceLayers';
 import { useResourcePanelLayout } from '@/features/resource-map/composables/useResourcePanelLayout';
@@ -63,6 +64,7 @@ import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
 import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './CurrentMapPage.module.scss';
 import { CurrentMapLayerPanel } from './layer-panel/CurrentMapLayerPanel';
+import { SwipeDivider } from './SwipeDivider';
 import { useCurrentLayers } from './layer-panel/useCurrentLayers';
 import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
@@ -147,11 +149,17 @@ export const CurrentMapPage = defineComponent({
     // 右侧图例正在样式设置的资源：图例浮层在设置同一个资源时回到看图例，不关浮层（ADR 0157、0175）
     const legendEditingCode = ref<string | null>(null);
     // 二维、三维各自一套已添加的资源（ADR 0169），部署时在 .env 里配
+    // 多时相对比（ADR 0195）：三维开着地形时卷帘灰着
+    const compare = useYearCompare({
+      state: () => resources.state.value,
+      blocked: () => hasTerrain && basemap.terrainVisible.value && map.dimension.value === '3d'
+    });
     const resources = useResourceLayers(map, {
       catalog: catalogQuery.data,
       preferences,
       symbols,
-      perDimension: appConfig.layersPerDimension
+      perDimension: appConfig.layersPerDimension,
+      swipeSideOf: compare.swipeSideOf
     });
     const boundaries = useBoundaries({ preferences });
     const region = useRegionLocate(map, { goToDefaultView });
@@ -256,6 +264,11 @@ export const CurrentMapPage = defineComponent({
       overModels: code => layerList.overModels.value.includes(code),
       // 三维的地形（ADR 0170）开着时面、线贴在地形上、被楼挡住，点在楼上先取楼；开关在底图浮层里（ADR 0193）
       terrain: () => hasTerrain && basemap.terrainVisible.value,
+      // 卷帘时单击只认点击那一侧的年份（ADR 0195）
+      swipeSideAt: point =>
+        compare.swiping.value && width.value > 0
+          ? { side: point.x < compare.position.value * width.value ? 'left' : 'right', sideOf: compare.sideOf }
+          : null,
       onIdentifyStart: openDetail
     });
     // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份
@@ -477,6 +490,7 @@ export const CurrentMapPage = defineComponent({
       return (
         <CurrentMapLayerPanel
           resources={resources}
+          compare={compare}
           current={layerList}
           symbols={symbols}
           layout={panelLayout}
@@ -523,7 +537,11 @@ export const CurrentMapPage = defineComponent({
             sceneMaxZoom={JIANGSU_SCENE_ZOOM_RANGE.maxZoom}
             scrollZoomRates={SCROLL_ZOOM_RATES}
             terrain={basemap.terrainVisible.value}
+            swipe={compare.clipPosition.value}
           />
+          {compare.swiping.value && (
+            <SwipeDivider position={compare.position.value} onUpdate:position={compare.setPosition} />
+          )}
           <MeasureOverlay measure={measure}>{{ removeIcon: () => <SvgIcon name="close" size={12} /> }}</MeasureOverlay>
           <LocationOverlay location={location} />
           <BoxSelectOverlay pick={pick} />
