@@ -141,9 +141,9 @@ const FAR_POINTS: readonly Feature[] = FAR_ROWS.flatMap((north, row) =>
 );
 
 const DATA: ReadonlyMap<string, FeatureCollection> = new Map([
-  [`resources-${HYDL}`, LINES],
-  [`resources-${DLTB}`, AREAS],
-  [`resources-${XXP}`, { type: 'FeatureCollection', features: [...POINTS.features, ...FAR_POINTS] }]
+  [`resources-${HYDL}@2025`, LINES],
+  [`resources-${DLTB}@2022`, AREAS],
+  [`resources-${XXP}@2025`, { type: 'FeatureCollection', features: [...POINTS.features, ...FAR_POINTS] }]
 ]);
 
 function dataOf(sourceId: string): GeoJSONSourceSpecification {
@@ -318,8 +318,8 @@ describe('资源图层按线型拆层（ADR 0046）', () => {
       await rendered;
       expect(ctx.uncaught, `切换到${label}时`).toStrictEqual([]);
       layers[label] = {
-        ...renderedValues(map, 'ccn', `resources-${HYDL}`),
-        ...renderedValues(map, 'dlbm', `resources-${DLTB}-outline`)
+        ...renderedValues(map, 'ccn', `resources-${HYDL}@2025`),
+        ...renderedValues(map, 'dlbm', `resources-${DLTB}@2022-outline`)
       };
     }
 
@@ -327,19 +327,19 @@ describe('资源图层按线型拆层（ADR 0046）', () => {
     expect(ctx.view.state).toBe('ready');
     expect(layers).toStrictEqual({
       部分取值虚线: {
-        [`resources-${HYDL}`]: ['河流', '湖泊'],
-        [`resources-${HYDL}-dashed`]: ['水渠'],
-        [`resources-${DLTB}-outline`]: ['0101', '0102', '0103']
+        [`resources-${HYDL}@2025`]: ['河流', '湖泊'],
+        [`resources-${HYDL}@2025-dashed`]: ['水渠'],
+        [`resources-${DLTB}@2022-outline`]: ['0101', '0102', '0103']
       },
       多种线型: {
-        [`resources-${HYDL}`]: ['湖泊'],
-        [`resources-${HYDL}-dashed`]: ['水渠'],
-        [`resources-${HYDL}-dotted`]: ['河流'],
-        [`resources-${DLTB}-outline`]: ['0101', '0103'],
-        [`resources-${DLTB}-outline-dash-dot`]: ['0102']
+        [`resources-${HYDL}@2025`]: ['湖泊'],
+        [`resources-${HYDL}@2025-dashed`]: ['水渠'],
+        [`resources-${HYDL}@2025-dotted`]: ['河流'],
+        [`resources-${DLTB}@2022-outline`]: ['0101', '0103'],
+        [`resources-${DLTB}@2022-outline-dash-dot`]: ['0102']
       },
-      全实线: { [`resources-${HYDL}`]: ['水渠', '河流', '湖泊'] },
-      统一样式虚线: { [`resources-${HYDL}`]: ['水渠', '河流', '湖泊'] }
+      全实线: { [`resources-${HYDL}@2025`]: ['水渠', '河流', '湖泊'] },
+      统一样式虚线: { [`resources-${HYDL}@2025`]: ['水渠', '河流', '湖泊'] }
     });
   });
 });
@@ -367,7 +367,7 @@ function uniform(fillStyle: 'diagonal' | 'backDiagonal'): Readonly<Record<string
 describe('叠加项', () => {
   // 测试的登记：地类图斑登记"空置"（默认的 XL 档虚线和写着"空"的徽标）
   const overlaysOf = testOverlaysOf({ [DLTB]: [VACANT] });
-  const prefix = `resources-${DLTB}-overlay-vacant`;
+  const prefix = `resources-${DLTB}@2022-overlay-vacant`;
   const overlaid = (overlays?: ResourceSymbolOverride['overlays']): Readonly<Record<string, ResourceSymbolOverride>> =>
     overlays ? { [DLTB]: { overlays } } : {};
 
@@ -449,17 +449,17 @@ describe('叠加项', () => {
     await drawn;
 
     const center = map.project([118.303, 31.8015]);
-    const hits = ctx.view.queryRendered({ x: center.x, y: center.y }, { sources: [`resources-${DLTB}`] });
+    const hits = ctx.view.queryRendered({ x: center.x, y: center.y }, { sources: [`resources-${DLTB}@2022`] });
     expect(hits.map(({ layerId }) => layerId)).toEqual(
-      expect.arrayContaining([`${prefix}-badge`, `resources-${DLTB}`])
+      expect.arrayContaining([`${prefix}-badge`, `resources-${DLTB}@2022`])
     );
     expect(new Set(hits.map(({ properties }) => properties.status))).toStrictEqual(new Set(['空置']));
 
     // 西边的邻块（在用）里贴着共用的边：查不到叠加项的线
     const edge = map.project([118.303 - 0.003, 31.8015]);
-    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    const outside = ctx.view.queryRendered({ x: edge.x - 2, y: edge.y }, { sources: [`resources-${DLTB}@2022`] });
     expect(outside.filter(({ layerId }) => layerId.startsWith(prefix))).toStrictEqual([]);
-    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [`resources-${DLTB}`] });
+    const inside = ctx.view.queryRendered({ x: edge.x + 2, y: edge.y }, { sources: [`resources-${DLTB}@2022`] });
     expect(inside.map(({ layerId }) => layerId)).toEqual(expect.arrayContaining([`${prefix}-casing`]));
     expect(ctx.errors).toStrictEqual([]);
   });
@@ -562,7 +562,7 @@ describe('点的形状（ADR 0159）', () => {
       session.style.setGroup('resources', groupOf({ [XXP]: override }));
       // oxlint-disable-next-line no-await-in-loop -- 每一步要等上一步画完再查
       await rendered;
-      drawn[label] = map.queryRenderedFeatures({ layers: [`resources-${XXP}`] }).length;
+      drawn[label] = map.queryRenderedFeatures({ layers: [`resources-${XXP}@2025`] }).length;
     }
 
     expect(ctx.uncaught).toStrictEqual([]);
@@ -578,7 +578,7 @@ describe('点的形状（ADR 0159）', () => {
     const { map, view } = ctx;
     await nextRender(map, '首次渲染完成');
     const center = map.project(POINT_CENTER);
-    const sources = [`resources-${XXP}`];
+    const sources = [`resources-${XXP}@2025`];
     const query = (area: { from: { x: number; y: number }; to: { x: number; y: number } }) =>
       view.queryRendered(area, { sources, withGeometry: true });
 
@@ -736,8 +736,8 @@ describe('点的叠加项', () => {
     expect(difference(beside, rgbaOf(schoolColor('08H213')))).toBeLessThanOrEqual(12);
     expect(difference(beside, GREY)).toBeGreaterThan(40);
     const ids = map.getStyle().layers.map(({ id }) => id);
-    expect(ids.filter(id => id.startsWith(`resources-${XXP}`))).toStrictEqual([`resources-${XXP}`]);
-    expect(renderedGuids(map.queryRenderedFeatures({ layers: [`resources-${XXP}`] }))).toHaveLength(25);
+    expect(ids.filter(id => id.startsWith(`resources-${XXP}@2025`))).toStrictEqual([`resources-${XXP}@2025`]);
+    expect(renderedGuids(map.queryRenderedFeatures({ layers: [`resources-${XXP}@2025`] }))).toHaveLength(25);
     expect(ctx.uncaught).toStrictEqual([]);
     expect(ctx.errors).toStrictEqual([]);
   });
@@ -769,7 +769,7 @@ describe('点的叠加项', () => {
   // 学校点登记"重点"：多值属性 tags 含"重点"的点右上角画小标，颜色改成品红（学校的四类没有这种颜色），按颜色找出小标
   const starredOf = testOverlaysOf({ [XXP]: [STARRED] });
   const MAGENTA: ResourceSymbolOverride = { overlays: { starred: { badge: { fillColor: '#FF00FF' } } } };
-  const BADGE_LAYER = `resources-${XXP}-overlay-starred-badge`;
+  const BADGE_LAYER = `resources-${XXP}@2025-overlay-starred-badge`;
   const STARRED_POINT = 13;
 
   // 画上小标：样式没变时也要画一帧（等的是 idle）
@@ -954,7 +954,7 @@ describe('要素过滤（ADR 0173）', () => {
     map.triggerRepaint();
     await rendered;
 
-    const classes = map.queryRenderedFeatures({ layers: [`resources-${XXP}`] }).map(({ properties }) => String(properties.cc));
+    const classes = map.queryRenderedFeatures({ layers: [`resources-${XXP}@2025`] }).map(({ properties }) => String(properties.cc));
     const expected = POINTS.features.filter(({ properties }) => kept.includes(String(properties?.cc))).length;
     expect(new Set(classes)).toStrictEqual(new Set(kept));
     expect(classes).toHaveLength(expected);
@@ -971,7 +971,7 @@ describe('要素过滤（ADR 0173）', () => {
     map.triggerRepaint();
     await rendered;
 
-    const values = Object.values(renderedValues(map, 'dlbm', `resources-${DLTB}`)).filter(list => list.length > 0);
+    const values = Object.values(renderedValues(map, 'dlbm', `resources-${DLTB}@2022`)).filter(list => list.length > 0);
     expect(values.length).toBeGreaterThan(0);
     expect(values.every(list => list.length === 1 && list[0] === '0101')).toBe(true);
     expect(ctx.uncaught).toStrictEqual([]);

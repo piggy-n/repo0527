@@ -85,7 +85,7 @@ export interface CurrentLayer {
   readonly geometry: ResourceGeometry;
   /** 0～1 */
   readonly opacity: number;
-  /** 选中的年份和各自的显隐，新的在前（ADR 0195）；只有一年时面板不列子行 */
+  /** 选中的年份和各自的显隐，按面板上的顺序（ADR 0195）；只有一年时面板不列子行 */
   readonly selected: readonly YearDisplay[];
   /** 可选的年份，新的在前；只有一个时不能再选（ADR 0052 第 1 节） */
   readonly years: readonly number[];

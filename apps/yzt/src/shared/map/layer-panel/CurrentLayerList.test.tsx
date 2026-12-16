@@ -20,6 +20,7 @@ function mountList(note?: string) {
         dimmedOf={key => key === 'c'}
         note={note}
         dragTip="拖动调整叠放顺序"
+        subKeysOf={key => (['a', 'b'].includes(key) ? [`${key}@2`, `${key}@1`] : [])}
         onSelect={(key: string) => {
           selected.value = key;
           events.push(['select', key]);
@@ -27,6 +28,7 @@ function mountList(note?: string) {
         onStep={(key: string, delta: number) => events.push(['step', key, delta])}
         onVisible={(key: string, value: boolean) => events.push(['visible', key, value])}
         onMove={(key: string, to: number) => events.push(['move', key, to])}
+        onMoveSub={(key: string, to: number) => events.push(['moveSub', key, to])}
         onActivate={(key: string) => events.push(['activate', key])}
         onRemove={(key: string) => events.push(['remove', key])}
       >
@@ -89,6 +91,20 @@ describe('CurrentLayerList', () => {
     await row('c').get('[data-drag-handle]').trigger('keydown', { key: 'ArrowDown' });
 
     expect(events).toStrictEqual([['select', 'c'], ['move', 'c', 1]]);
+  });
+
+  it('子行（ADR 0195）有自己的手柄，各组一个拖动区域：方向键只在这一组里挪，拖不出去', async () => {
+    const { wrapper, events } = mountList();
+    const sub = (key: string) => wrapper.get(`[data-sub-row="${key}"]`);
+
+    expect(wrapper.findAll('[data-sub-group]')).toHaveLength(2);
+    expect(sub('a@1').element.parentElement).toBe(sub('a@2').element.parentElement);
+    expect(sub('a@1').element.parentElement).not.toBe(sub('b@1').element.parentElement);
+    await sub('a@2').get('[data-sub-handle]').trigger('keydown', { key: 'ArrowUp' });
+    await sub('a@2').get('[data-sub-handle]').trigger('keydown', { key: 'ArrowDown' });
+    await sub('b@1').get('[data-sub-handle]').trigger('keydown', { key: 'ArrowDown' });
+
+    expect(events).toStrictEqual([['select', 'a@2'], ['moveSub', 'a@2', 1]]);
   });
 
   it('列表上面的一行说明只在给了时出现', () => {

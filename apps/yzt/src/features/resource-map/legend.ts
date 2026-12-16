@@ -411,7 +411,7 @@ export interface YearLegendOptions {
 }
 
 /**
- * 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节）；同一资源画着几年时每年一条，新的在前，
+ * 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节）；同一资源画着几年时每年一条，按面板上的顺序，
  * 样式同地图（ADR 0195）
  */
 export function legendEntries(

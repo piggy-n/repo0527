@@ -25,6 +25,7 @@ import {
   type ResourceLayersState,
   resourceLabelsGroup,
   resourcesGroup,
+  shownYear,
   resourceSourceId,
   resourceTileBase,
   validateCatalog,
@@ -33,6 +34,7 @@ import {
   withRemoved,
   withYearAdded,
   withYearChecked,
+  withYearMoved,
   withYearRemoved
 } from './resource-layers';
 import { BLANK_PATTERN_IMAGE_ID, patternImageId, patternImages } from './fill-patterns';
@@ -805,7 +807,7 @@ describe('多个年份（ADR 0195）', () => {
   const hydl = required(initial.displays.get('csxhjctb_hydl'), '水域线层的显示状态');
   const hydlResource = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
 
-  it('选上一年：新的在前，显示；已经选了的不换对象；不是这个资源的年份时抛错', () => {
+  it('选上一年：插在第一个比它早的年份前面，显示；已经选了的不换对象；不是这个资源的年份时抛错', () => {
     const two = withYearAdded(hydl, hydlResource, 2023);
 
     expect(two.years).toStrictEqual([
@@ -814,7 +816,20 @@ describe('多个年份（ADR 0195）', () => {
     ]);
     expect(withYearAdded(two, hydlResource, 2024).years.map(({ year }) => year)).toStrictEqual([2025, 2024, 2023]);
     expect(withYearAdded(two, hydlResource, 2023)).toBe(two);
+    // 用户排过的顺序不动：比谁都新的插在最前，夹在中间的按它前面第一个比它早的
+    const moved = withYearMoved(two, 2023, 0);
+    expect(withYearAdded(moved, hydlResource, 2024).years.map(({ year }) => year)).toStrictEqual([2024, 2023, 2025]);
     expect(() => withYearAdded(hydl, hydlResource, 2020)).toThrow('没有 2020 年的数据');
+  });
+
+  it('挪动一年（面板上拖动、上移下移）：只在这个资源的年份里换位置；位置不变时不换对象，没选、位置超出时抛错', () => {
+    const three = withYearAdded(withYearAdded(hydl, hydlResource, 2023), hydlResource, 2024);
+
+    expect(withYearMoved(three, 2023, 0).years.map(({ year }) => year)).toStrictEqual([2023, 2025, 2024]);
+    expect(withYearMoved(three, 2025, 2).years.map(({ year }) => year)).toStrictEqual([2024, 2023, 2025]);
+    expect(withYearMoved(three, 2024, 1)).toBe(three);
+    expect(() => withYearMoved(three, 2022, 0)).toThrow('没有选 2022 年');
+    expect(() => withYearMoved(three, 2023, 3)).toThrow(RangeError);
   });
 
   it('去掉一年：没选的不换对象，只剩一年时抛错', () => {
@@ -860,6 +875,17 @@ describe('多个年份（ADR 0195）', () => {
     expect(parseResourceLayerId('resources-csxhjctb_hydl@2023')?.suffix).toBeNull();
     expect(parseResourceLayerId('region-clip')).toBeNull();
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: group.layers.slice() })).toStrictEqual([]);
+  });
+
+  it('叠放按面板上年份的顺序：挪到上面的年份画在上面，样式不按年份新旧（最下面的一年用资源的样式）', () => {
+    const moved = withYearMoved(withYearAdded(hydl, hydlResource, 2023), 2023, 0);
+    const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', moved]]) };
+
+    const ids = derive(state).layers.map(({ id }) => id);
+
+    expect(ids.indexOf('resources-csxhjctb_hydl@2025')).toBeLessThan(ids.indexOf('resources-csxhjctb_hydl@2023'));
+    expect([...autoStyledYears(moved)]).toStrictEqual([2023]);
+    expect(shownYear(moved)).toBe(2023);
   });
 
   it('同时画几年时，除最早的一年都用年份色：线是虚线', () => {

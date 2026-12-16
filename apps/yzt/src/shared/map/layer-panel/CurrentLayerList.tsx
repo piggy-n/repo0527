@@ -29,6 +29,38 @@ const onRowMousedown = (event: MouseEvent) => {
   }
 };
 
+// 一行的子行放在自己的一组里，一个拖动实例：只能在这一组里排，拖不到别的行下面（ADR 0195）
+const SubRowGroup = defineComponent({
+  name: 'SubRowGroup',
+  props: {
+    keys: { type: Array as PropType<readonly string[]>, required: true }
+  },
+  emits: {
+    move: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to)
+  },
+  slots: Object as SlotsType<{ default: () => VNode[] }>,
+  setup(props, { emit, slots }) {
+    const group = ref<HTMLElement>();
+    useSortableList(group, {
+      handle: '[data-sub-handle]',
+      draggable: '>[data-sub-row]',
+      onMove: (from, to) => {
+        const key = props.keys[from];
+        if (key !== undefined) {
+          emit('move', key, to);
+        }
+      }
+    });
+    return () => (
+      <li class={styles.subGroup} role="none" data-sub-group>
+        <ul ref={group} class={styles.subRows} role="group">
+          {slots.default()}
+        </ul>
+      </li>
+    );
+  }
+});
+
 /**
  * 图层的列表（ADR 0157、0161）：二维资源和三维模型平铺在一起，每行是手柄、复选框和各 feature 自己的内容（插槽 row）。
  * 只能单选；按住手柄拖动或在手柄上按上下方向键排序（ADR 0054），一个拖动实例；筛选时只给看得见的行，位置按它们算。
@@ -53,7 +85,7 @@ export const CurrentLayerList = defineComponent({
     /** 手柄的提示 */
     dragTip: { type: String, required: true },
     /**
-     * 一行下面的子行（资源的年份，ADR 0195）：跟着这一行拖动、不单独排序，复选框和点选报告子行的键；不给时没有
+     * 一行下面的子行（资源的年份，ADR 0195）：跟着这一行走，自己只在这一组里拖动排序；复选框、点选、挪动报告子行的键；不给时没有
      */
     subKeysOf: { type: Function as PropType<(key: string) => readonly string[]>, default: () => [] }
   },
@@ -64,6 +96,8 @@ export const CurrentLayerList = defineComponent({
     visible: (key: string, visible: boolean) => typeof key === 'string' && typeof visible === 'boolean',
     /** 挪到 keys 里的第 to 位 */
     move: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to),
+    /** 子行挪到它那一组里的第 to 位 */
+    moveSub: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to),
     /** 双击、回车：定位 */
     activate: (key: string) => typeof key === 'string',
     remove: (key: string) => typeof key === 'string',
@@ -92,7 +126,7 @@ export const CurrentLayerList = defineComponent({
 
     const focusHandle = async (key: string) => {
       await nextTick();
-      const handles = list.value?.querySelectorAll<HTMLElement>(handle) ?? [];
+      const handles = list.value?.querySelectorAll<HTMLElement>(`${handle}, [data-sub-handle]`) ?? [];
       [...handles].find(item => item.dataset.key === key)?.focus();
     };
 
@@ -204,10 +238,23 @@ export const CurrentLayerList = defineComponent({
       );
     };
 
-    // 子行不进 Tab 顺序、不能拖：方向键、空格这些在资源行上用；点了选中子行
-    const renderSubRow = (key: string, parent: string): VNode => {
+    const onSubHandleKeydown = (event: KeyboardEvent, key: string, siblings: readonly string[]) => {
+      const index = siblings.indexOf(key);
+      const to = index + arrowStep(event);
+      if (to === index || to < 0 || to >= siblings.length) {
+        return;
+      }
+      event.preventDefault();
+      emit('select', key);
+      emit('moveSub', key, to);
+      void focusHandle(key);
+    };
+
+    // 子行不进 Tab 顺序：方向键、空格这些在资源行上用；点了选中子行；手柄只在这一组里排
+    const renderSubRow = (key: string, parent: string, siblings: readonly string[]): VNode => {
       const selected = props.selected === key;
       const visible = props.visibleOf(key);
+      const name = props.nameOf(key);
       return (
         <li
           key={key}
@@ -223,10 +270,21 @@ export const CurrentLayerList = defineComponent({
             }
           }}
         >
+          <button
+            type="button"
+            class={styles.handle}
+            data-sub-handle
+            data-key={key}
+            aria-label={`调整顺序：${name}`}
+            title={props.dragTip}
+            onKeydown={(event: KeyboardEvent) => onSubHandleKeydown(event, key, siblings)}
+          >
+            <SvgIcon name="drag-handle" size={16} />
+          </button>
           <ElCheckbox
             class={styles.checkbox}
             modelValue={visible}
-            aria-label={`显示${props.nameOf(key)}`}
+            aria-label={`显示${name}`}
             onUpdate:modelValue={value => emit('visible', key, value === true)}
           />
           {slots.subRow?.({ key, parent })}
@@ -242,7 +300,25 @@ export const CurrentLayerList = defineComponent({
           </div>
         )}
         <ul ref={list} class={styles.rows} role="listbox" aria-label={props.label}>
-          {props.keys.flatMap(key => [renderRow(key), ...props.subKeysOf(key).map(sub => renderSubRow(sub, key))])}
+          {props.keys.flatMap(key => {
+            const subKeys = props.subKeysOf(key);
+            if (subKeys.length === 0) {
+              return [renderRow(key)];
+            }
+            return [
+              renderRow(key),
+              <SubRowGroup
+                key={`${key}#sub`}
+                keys={subKeys}
+                onMove={(sub: string, to: number) => {
+                  emit('select', sub);
+                  emit('moveSub', sub, to);
+                }}
+              >
+                {() => subKeys.map(sub => renderSubRow(sub, key, subKeys))}
+              </SubRowGroup>
+            ];
+          })}
         </ul>
       </div>
     );

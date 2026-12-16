@@ -210,13 +210,14 @@ describe('资源图层的偏好', () => {
     expect(ctx.owner.state.value.displays.get('bgdc_dltb')?.checked).toBe(false);
   });
 
-  it('选中的年份写进 years（ADR 0195），不再写 year、batchYear；重新打开时还原', async () => {
+  it('选中的年份按面板上的顺序写进 years（ADR 0195），不再写 year、batchYear；重新打开时按存下的顺序还原', async () => {
     const store = createMemoryStore();
     {
       using ctx = setup(store);
       await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
       ctx.owner.addYear('csxhjctb_hydl', 2023);
       ctx.owner.setYearChecked('csxhjctb_hydl', 2025, false);
+      ctx.owner.moveYear('csxhjctb_hydl', 2023, 0);
       await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
     }
     const value = storedValue(store);
@@ -224,8 +225,8 @@ describe('资源图层的偏好', () => {
       displays: {
         csxhjctb_hydl: {
           years: [
-            { year: 2025, checked: false },
-            { year: 2023, checked: true }
+            { year: 2023, checked: true },
+            { year: 2025, checked: false }
           ]
         }
       }
@@ -237,8 +238,8 @@ describe('资源图层的偏好', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(reopened.owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([
-      { year: 2025, checked: false },
-      { year: 2023, checked: true }
+      { year: 2023, checked: true },
+      { year: 2025, checked: false }
     ]);
   });
 

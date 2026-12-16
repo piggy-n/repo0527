@@ -387,7 +387,7 @@ export const CurrentMapLayerPanel = defineComponent({
       pickedYear.value = { key: resourceKey(code), year };
     };
 
-    // 资源选了两年以上时下面的年份子行（ADR 0195），新的在上
+    // 资源选了两年以上时下面的年份子行（ADR 0195），按年份的顺序
     const subKeysOf = (key: string): string[] => {
       const code = resourceCodeOfKey(key);
       const years = code === null ? [] : (state.value.displays.get(code)?.years ?? []);
@@ -507,6 +507,25 @@ export const CurrentMapLayerPanel = defineComponent({
       if (to !== null) {
         moveTo(key, to);
         void scrollToRow(key);
+      }
+    };
+
+    // 选中年份子行时，上移下移、置顶置底只在这个资源的年份之间挪（ADR 0195）
+    const yearKeysOf = (code: string) => subKeysOf(resourceKey(code));
+    const yearMoveTarget = (action: MoveAction): { code: string; year: number; to: number } | null => {
+      const code = selectedCode.value;
+      const year = selectedYear.value;
+      if (code === null || year === undefined) {
+        return null;
+      }
+      const to = moveIndex(yearKeysOf(code), resourceYearKey(code, year), action);
+      return to === null ? null : { code, year, to };
+    };
+    const moveYearTo = (key: string, to: number) => {
+      const yearRow = resourceYearOfKey(key);
+      if (yearRow) {
+        chooseYear(yearRow.code, yearRow.year);
+        props.resources.moveYear(yearRow.code, yearRow.year, to);
       }
     };
 
@@ -664,7 +683,10 @@ export const CurrentMapLayerPanel = defineComponent({
       const key = selected.value;
       const model = key !== null && modelIdOfKey(key) !== null;
       // 按看得见的行（ADR 0161）；列表顺序就是叠放，模型和二维一样不另加说明
-      const canMove = (action: MoveAction) => key !== null && moveIndex(shownKeys.value, key, action) !== null;
+      const canMove = (action: MoveAction) =>
+        selectedYear.value === undefined
+          ? key !== null && moveIndex(shownKeys.value, key, action) !== null
+          : yearMoveTarget(action) !== null;
       return [
         { key: 'move-up', icon: 'move-up', label: '图层上移', tip: '上移', disabled: !canMove('move-up') },
         { key: 'move-down', icon: 'move-down', label: '图层下移', tip: '下移', disabled: !canMove('move-down') },
@@ -707,7 +729,12 @@ export const CurrentMapLayerPanel = defineComponent({
       } else if (action === 'filter' && filterRow(key).filterable) {
         togglePopover('filter');
       } else if (action === 'move-up' || action === 'move-down' || action === 'move-top' || action === 'move-bottom') {
-        move(key, action);
+        const year = yearMoveTarget(action);
+        if (year) {
+          props.resources.moveYear(year.code, year.year, year.to);
+        } else if (selectedYear.value === undefined) {
+          move(key, action);
+        }
       }
     };
 
@@ -964,6 +991,7 @@ export const CurrentMapLayerPanel = defineComponent({
       },
       onVisible: setVisible,
       onMove: moveTo,
+      onMoveSub: moveYearTo,
       onActivate: locate,
       // 键盘的 Delete：移除的行带着焦点卸掉了，焦点给新选中的行
       onRemove: (key: string) => {

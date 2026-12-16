@@ -64,8 +64,8 @@ const PARCELS: FeatureCollection = {
 };
 
 const DATA: ReadonlyMap<string, FeatureCollection> = new Map([
-  [`resources-${XXP}`, SCHOOLS],
-  [`resources-${DLTB}`, PARCELS]
+  [`resources-${XXP}@2025`, SCHOOLS],
+  [`resources-${DLTB}@2022`, PARCELS]
 ]);
 
 function dataOf(sourceId: string): GeoJSONSourceSpecification {

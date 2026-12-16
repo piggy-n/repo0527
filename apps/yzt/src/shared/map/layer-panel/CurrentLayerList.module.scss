@@ -142,8 +142,19 @@
   }
 }
 
-// 子行（资源的年份，ADR 0195）：同样 32 高，复选框和资源行的符号对齐（手柄 16 + 间距 6 + 复选框 14 + 间距 6）
+// 子行的一组（资源的年份，ADR 0195）：自己一个拖动实例，只在这一组里排
+.subGroup {
+  display: block;
+}
+
+.subRows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+// 子行：同样 32 高，缩进一个手柄的宽度，复选框和资源行的符号对齐（手柄 16 + 间距 6 + 复选框 14 + 间距 6）
 .subRow {
   height: 32px;
-  padding-left: 42px;
+  padding-left: 20px;
 }

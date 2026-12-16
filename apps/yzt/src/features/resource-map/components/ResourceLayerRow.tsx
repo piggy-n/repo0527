@@ -1,6 +1,6 @@
 import { Loading } from '@element-plus/icons-vue';
-import { ElIcon, ElOption, ElSelect, ElTooltip } from 'element-plus';
-import { computed, defineComponent, type PropType } from 'vue';
+import { ElCheckbox, ElIcon, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { computed, defineComponent, type PropType, ref } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import rowStyles from '@/shared/map/layer-panel/layer-row.module.scss';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
@@ -21,7 +21,7 @@ const COVER_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
  * 当前图层里一个资源的行内容（ADR 0157），放在图层列表的手柄、复选框后面：符号（点了选中并打开图例）、名称、
  * 紧跟名称的状态（过滤着时一个主色的漏斗，点了打开过滤，ADR 0173；会把模型盖住时一个橙色的图标，ADR 0161；
  * 瓦片加载超过 0.4 秒时转圈，ADR 0158；状态图标，ADR 0059）、
- * 年份（多年份是不带箭头的小下拉，可以选几年，选了几年时写"N 年"，各年是下面的子行，ADR 0195）、移除。
+ * 年份（多年份是不带箭头的小下拉，选项是复选框、顶上有全选，选了几年时写"已选N年"、悬停列出各年，各年是下面的子行，ADR 0195）、移除。
  * 拥有者里没有这个资源时不显示
  */
 export const ResourceLayerRow = defineComponent({
@@ -53,6 +53,15 @@ export const ResourceLayerRow = defineComponent({
   setup(props, { emit }) {
     const resource = computed(() => props.layers.state.value.catalog?.resources.get(props.code));
     const display = computed(() => props.layers.state.value.displays.get(props.code));
+
+    // 年份的下拉开着时不显示悬停的年份列表：会盖住选项
+    const yearsOpen = ref(false);
+
+    // 全选：没全选时选上全部；全选了再点只留最上面的一年（一个资源至少一年，ADR 0195）
+    const toggleAll = (all: readonly number[], selected: readonly number[]) => {
+      const first = selected[0];
+      setYears(selected, selected.length === all.length && first !== undefined ? [first] : all);
+    };
 
     // 年份框里勾、去掉年份（ADR 0195）：最后一年去不掉，移除资源用行尾的移除
     const setYears = (previous: readonly number[], next: readonly number[]) => {
@@ -133,24 +142,52 @@ export const ResourceLayerRow = defineComponent({
         </span>,
         <span class={rowStyles.fill} />,
         years.length > 1 ? (
-          <ElSelect
-            class={[rowStyles.trail, styles.years, 'select-no-arrow', 'select-compact']}
-            size="small"
-            multiple
-            modelValue={selected}
-            aria-label={`${name}的年份`}
-            data-row-years
-            onUpdate:modelValue={(next: number[]) => setYears(selected, next)}
+          <ElTooltip
+            {...MAP_TOOLTIP_PROPS}
+            content={selected.join('、')}
+            placement="top"
+            disabled={selected.length < 2 || yearsOpen.value}
           >
-            {{
-              default: () => years.map(year => <ElOption key={year} label={String(year)} value={year} />),
-              tag: () => (
-                <span class={styles.yearsText} data-row-text>
-                  {selected.length > 1 ? `${selected.length} 年` : selected[0]}
-                </span>
-              )
-            }}
-          </ElSelect>
+            <ElSelect
+              class={[rowStyles.trail, styles.years, 'select-no-arrow', 'select-compact']}
+              popperClass="select-dropdown-checkbox"
+              size="small"
+              multiple
+              modelValue={selected}
+              aria-label={`${name}的年份`}
+              data-row-years
+              onUpdate:modelValue={(next: number[]) => setYears(selected, next)}
+              onVisible-change={(open: boolean) => {
+                yearsOpen.value = open;
+              }}
+            >
+              {{
+                header: () => (
+                  <ElCheckbox
+                    modelValue={selected.length === years.length}
+                    indeterminate={selected.length < years.length}
+                    data-years-all
+                    onUpdate:modelValue={() => toggleAll(years, selected)}
+                  >
+                    全选
+                  </ElCheckbox>
+                ),
+                default: () =>
+                  years.map(year => (
+                    <ElOption key={year} label={String(year)} value={year}>
+                      <ElCheckbox modelValue={selected.includes(year)} tabindex={-1}>
+                        {year}
+                      </ElCheckbox>
+                    </ElOption>
+                  )),
+                tag: () => (
+                  <span class={styles.yearsText} data-row-text>
+                    {selected.length > 1 ? `已选${selected.length}年` : selected[0]}
+                  </span>
+                )
+              }}
+            </ElSelect>
+          </ElTooltip>
         ) : (
           <span class={[rowStyles.trail, rowStyles.trailText]} data-row-text>
             {selected[0]}

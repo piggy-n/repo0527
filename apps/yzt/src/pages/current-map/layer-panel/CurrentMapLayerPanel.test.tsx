@@ -1,7 +1,7 @@
 import type { CameraState, SceneStatus } from '@mx/map-core';
 import { type MapContext, provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
-import { ElCheckbox, ElOption, ElSelect } from 'element-plus';
+import { ElCheckbox, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, effectScope, nextTick, shallowRef, watchEffect } from 'vue';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
@@ -893,7 +893,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(spinning()).toBe(false);
   });
 
-  it('行尾的年份（ADR 0195）：多年份的是不带箭头的多选小下拉，新的在前，只改这一个资源；选了两年时写"2 年"、下面每年一个子行', async () => {
+  it('行尾的年份（ADR 0195）：多年份的是不带箭头的多选小下拉，新的在前，只改这一个资源；选了两年时写"已选2年"、悬停列出各年，下面每年一个子行', async () => {
     const { wrapper, owner } = await mountPanel();
     owner.add(['csxhjctb_hydl']);
     await nextTick();
@@ -913,7 +913,9 @@ describe('CurrentMapLayerPanel', () => {
       { year: 2023, checked: true }
     ]);
     expect(owner.state.value.displays.get('bgdc_dltb')?.years).toStrictEqual([{ year: 2024, checked: true }]);
-    expect(row(wrapper, 'csxhjctb_hydl').get('[data-row-years]').text()).toBe('2 年');
+    expect(row(wrapper, 'csxhjctb_hydl').get('[data-row-years]').text()).toBe('已选2年');
+    const tips = wrapper.findAllComponents(ElTooltip).map(item => item.props('content'));
+    expect(tips).toContain('2024、2023');
     expect(subRows()).toStrictEqual(['resource:csxhjctb_hydl@2024', 'resource:csxhjctb_hydl@2023']);
 
     // 子行的复选框只管这一年；最后一年在下拉里去不掉
@@ -926,6 +928,56 @@ describe('CurrentMapLayerPanel', () => {
     select.vm.$emit('update:modelValue', []);
     await nextTick();
     expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toHaveLength(1);
+  });
+
+  it('年份的下拉（用户 2026-12-15）：选项是复选框，顶上的全选选上全部，全选了再点只留最上面的一年', async () => {
+    const { wrapper, owner } = await mountPanel();
+    owner.add(['csxhjctb_hydl']);
+    await nextTick();
+    const select = row(wrapper, 'csxhjctb_hydl').getComponent(ElSelect);
+    const years = () => owner.state.value.displays.get('csxhjctb_hydl')?.years.map(({ year }) => year);
+    const all = () => required(select.findAllComponents(ElCheckbox).find(item => item.attributes('data-years-all') !== undefined), '全选');
+
+    expect(select.props('popperClass')).toBe('select-dropdown-checkbox');
+    expect(select.findAllComponents(ElOption).map(option => option.findComponent(ElCheckbox).props('modelValue'))).toStrictEqual([true, false]);
+    expect(all().props('indeterminate')).toBe(true);
+
+    all().vm.$emit('update:modelValue', true);
+    await nextTick();
+    expect(years()).toStrictEqual([2024, 2023]);
+    expect(all().props('modelValue')).toBe(true);
+
+    owner.moveYear('csxhjctb_hydl', 2023, 0);
+    await nextTick();
+    all().vm.$emit('update:modelValue', false);
+    await nextTick();
+    expect(years()).toStrictEqual([2023]);
+  });
+
+  it('选中年份子行时上移下移、置顶置底只在这个资源的年份之间挪，别的图层不动（用户 2026-12-15）', async () => {
+    const { wrapper, owner } = await mountPanel();
+    owner.add(['csxhjctb_hydl', 'bgdc_cjdcq']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    const order = () => [...owner.state.value.order].filter(code => owner.state.value.displays.get(code)?.added);
+    const before = order();
+    const years = () => owner.state.value.displays.get('csxhjctb_hydl')?.years.map(({ year }) => year);
+
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').trigger('click');
+    await tool(wrapper, 'move-up').trigger('click');
+    expect(years()).toStrictEqual([2023, 2024]);
+    expect(tool(wrapper, 'move-up').attributes('aria-disabled')).toBe('true');
+    expect(tool(wrapper, 'move-top').attributes('aria-disabled')).toBe('true');
+    await tool(wrapper, 'move-bottom').trigger('click');
+    expect(years()).toStrictEqual([2024, 2023]);
+    expect(tool(wrapper, 'move-down').attributes('aria-disabled')).toBe('true');
+    expect(order()).toStrictEqual(before);
+    expect(wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').attributes('aria-selected')).toBe('true');
+
+    // 子行的手柄：方向键同样只在年份之间挪
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('[data-sub-handle]').trigger('keydown', { key: 'ArrowUp' });
+    expect(years()).toStrictEqual([2023, 2024]);
+    expect(order()).toStrictEqual(before);
   });
 
   it('点年份子行选中这一年：图例浮层是这一年的', async () => {
