@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import type { CameraState } from '../camera/camera-model';
 import { MAX_INDEX_DOWNLOADS } from './index-loader';
 import type { PreparedTileset } from './prepare-tileset';
-import type { SceneStatus, TilesetLayer } from './scene-content-model';
+import type { ModelFraming, SceneStatus, TilesetLayer } from './scene-content-model';
 import { SceneTilesetSync, type TilesetHost, type TilesetOptions } from './tileset-sync';
 
-const CAMERA: CameraState = { center: [120, 31], zoom: 17, bearing: 0, pitch: 55 };
+const FRAMING: ModelFraming = { camera: { center: [120, 31], zoom: 17, bearing: 0, pitch: 55 }, center: [120.001, 30.999] };
 
 const tilesetJson = (id: string) => ({
   asset: { version: '1.1' },
@@ -17,16 +16,16 @@ const tilesetJson = (id: string) => ({
 // 引擎一侧：每次加入挂起，测试决定成功还是失败
 class FakeHost implements TilesetHost {
   readonly calls: string[] = [];
-  readonly pending = new Map<string, { resolve: (camera: CameraState) => void; reject: (error: unknown) => void }>();
+  readonly pending = new Map<string, { resolve: (framing: ModelFraming) => void; reject: (error: unknown) => void }>();
   readonly options = new Map<string, TilesetOptions>();
 
-  addTileset(id: string, _tileset: PreparedTileset, options: TilesetOptions, signal: AbortSignal): Promise<CameraState> {
+  addTileset(id: string, _tileset: PreparedTileset, options: TilesetOptions, signal: AbortSignal): Promise<ModelFraming> {
     this.calls.push(`add ${id} ${options.show ? 'show' : 'hide'}`);
     return new Promise((resolve, reject) => {
       this.pending.set(id, {
-        resolve: camera => {
+        resolve: framing => {
           this.options.set(id, options);
-          resolve(camera);
+          resolve(framing);
         },
         reject
       });
@@ -45,7 +44,7 @@ class FakeHost implements TilesetHost {
   }
 
   resolve(id: string): void {
-    this.pending.get(id)?.resolve(CAMERA);
+    this.pending.get(id)?.resolve(FRAMING);
   }
 }
 
@@ -80,7 +79,7 @@ describe('SceneTilesetSync', () => {
     host.resolve('station');
     await flush();
 
-    expect(sync.status.get('station')).toStrictEqual({ state: 'ready', camera: CAMERA });
+    expect(sync.status.get('station')).toStrictEqual({ state: 'ready', ...FRAMING });
   });
 
   it('只改显示和光照时不重新加载；换了地址或重试次数就撤下重新加载', async () => {

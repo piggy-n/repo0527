@@ -1,8 +1,8 @@
-import type { CameraState } from '../camera/camera-model';
 import { createIndexLoader } from './index-loader';
 import { type LoadJson, type PreparedTileset, prepareTileset } from './prepare-tileset';
 import {
   type GroundPoint,
+  type ModelFraming,
   NO_SCENE_STATUS,
   sameGround,
   type SceneStatus,
@@ -27,7 +27,7 @@ export interface TilesetOptions {
  */
 export interface TilesetHost {
   /**
-   * 把整理好的索引交给引擎，建好后加进场景（ADR 0081 第 3 节），给出让整个瓦片集进入画布的相机；
+   * 把整理好的索引交给引擎，建好后加进场景（ADR 0081 第 3 节），给出让整个瓦片集进入画布的相机和包围球心；
    * 有贴地参照时整个瓦片集竖直平移到引擎表面上（ADR 0170）。signal 中止时销毁建好的瓦片集、以中止的原因结束
    */
   addTileset(
@@ -36,7 +36,7 @@ export interface TilesetHost {
     options: TilesetOptions,
     signal: AbortSignal,
     ground?: GroundPoint
-  ): Promise<CameraState>;
+  ): Promise<ModelFraming>;
   updateTileset(id: string, options: TilesetOptions): void;
   removeTileset(id: string): void;
 }
@@ -179,10 +179,10 @@ export class SceneTilesetSync implements Disposable {
       const prepared = await prepareTileset(entry.layer.url, this.#loadJson, signal);
       signal.throwIfAborted();
       const options = this.#optionsFor(entry);
-      const camera = await this.#host.addTileset(entry.layer.id, prepared, options, signal, entry.layer.ground);
+      const framing = await this.#host.addTileset(entry.layer.id, prepared, options, signal, entry.layer.ground);
       signal.throwIfAborted();
       entry.applied = options;
-      entry.status = { state: 'ready', camera };
+      entry.status = { state: 'ready', ...framing };
       this.#applyVisibility();
     } catch (error) {
       if (signal.aborted) {

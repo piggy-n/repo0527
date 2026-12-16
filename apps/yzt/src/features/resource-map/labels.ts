@@ -1,6 +1,12 @@
 import type { ExpressionSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
-import { MAP_FONT_STACKS } from '@/shared/map/map-fonts';
+import {
+  DEFAULT_LABEL_MINZOOM,
+  LABEL_FONTS,
+  LABEL_ZOOM_RANGE,
+  type LabelStyle,
+  labelZoomLimits
+} from '@/shared/map/label-style';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { labelFieldsOf } from './label-fields';
 import { type PointShape, shapeReach } from './point-shapes';
@@ -14,27 +20,6 @@ export const RESOURCE_LABELS_GROUP = 'resource-labels';
 
 /** 查询详情里那个要素的加强标注，紧挨着压在资源的标注上面 */
 export const SELECTION_LABELS_GROUP = 'selection-labels';
-
-/** 字体只有页面已经加载的普惠体两个字重（用户 2026-11-16），不下载字体或字形，写法见 MAP_FONT_STACKS（ADR 0160） */
-export const LABEL_FONTS = {
-  regular: { name: '普惠体 常规', stack: MAP_FONT_STACKS.regular },
-  semibold: { name: '普惠体 中粗', stack: MAP_FONT_STACKS.semibold }
-} as const satisfies Readonly<Record<string, { readonly name: string; readonly stack: readonly string[] }>>;
-
-export type LabelFont = keyof typeof LABEL_FONTS;
-
-/** 存进偏好的是键，以后只能增加，不能改名或删除（同点的形状，ADR 0159） */
-export const LABEL_FONT_NAMES = Object.keys(LABEL_FONTS) as [LabelFont, ...LabelFont[]];
-
-/** 字号（像素），只用双数 */
-export const LABEL_SIZES = [10, 12, 14, 16, 18, 20] as const;
-
-export type LabelSize = (typeof LABEL_SIZES)[number];
-
-/** 描边宽度（像素） */
-export const LABEL_HALO_WIDTHS = [0, 1, 1.5, 2, 3] as const;
-
-export type LabelHaloWidth = (typeof LABEL_HALO_WIDTHS)[number];
 
 /**
  * 放置方式和编辑器里的名称；存进偏好的是键，以后只能增加，不能改名或删除。
@@ -68,38 +53,17 @@ const DEFAULT_PLACEMENTS: Readonly<Record<ResourceGeometry, LabelPlacement>> = {
   fill: 'center'
 };
 
-/** 显示级别的范围：滑块的两头，最大级别拉到头时不限制（三维最大 20 级） */
-export const LABEL_ZOOM_RANGE = { min: 8, max: 20 } as const;
-
-/** 默认从 15 级起显示（用户 2026-11-16） */
-const DEFAULT_MINZOOM = 15;
-
-/** 一个资源的标注 */
-export interface ResourceLabel {
+/** 一个资源的标注：外观加上字段和放置 */
+export interface ResourceLabel extends LabelStyle {
   /** 标注的属性，取 label-fields.ts 登记的 */
   readonly field: string;
-  readonly font: LabelFont;
-  readonly size: LabelSize;
-  readonly color: string;
-  readonly haloColor: string;
-  readonly haloWidth: LabelHaloWidth;
   readonly placement: LabelPlacement;
-  /** 显示级别，整数，含两头 */
-  readonly minzoom: number;
-  readonly maxzoom: number;
-  /** 压盖：文字之间允许重叠 */
-  readonly overlap: boolean;
 }
 
 /** 标注的覆盖：只记和默认不同的字段 */
 export type LabelOverride = Partial<ResourceLabel>;
 
 export type LabelField = keyof ResourceLabel;
-
-/** 取色器能拖动预览的两个颜色 */
-export const LABEL_COLOR_FIELDS = ['color', 'haloColor'] as const;
-
-export type LabelColorField = (typeof LABEL_COLOR_FIELDS)[number];
 
 // 文字的默认颜色按几何：面上的地类名称最深，点、线的稍浅；水系是深蓝、中粗（旧项目的水域线层）
 const DEFAULT_COLORS: Readonly<Record<ResourceGeometry, string>> = {
@@ -138,7 +102,7 @@ export function codeDefaultLabel(resource: Resource): ResourceLabel | null {
     haloColor: '#FFFFFF',
     haloWidth: 1.5,
     placement: DEFAULT_PLACEMENTS[resource.geometry],
-    minzoom: DEFAULT_MINZOOM,
+    minzoom: DEFAULT_LABEL_MINZOOM,
     maxzoom: LABEL_ZOOM_RANGE.max,
     overlap: false,
     ...LABEL_TUNING.get(resource.code)
@@ -338,11 +302,8 @@ function placementLayout({ label, geometry, reach }: LabelTarget, size: number):
   return {};
 }
 
-// 显示级别：不低于资源的最小显示级别；最大级别含这一级，拉到头时不限制
-function zoomRange({ label, minzoom }: LabelTarget): Pick<SymbolLayerSpecification, 'minzoom' | 'maxzoom'> {
-  const lowest = Math.max(label.minzoom, minzoom ?? 0);
-  return label.maxzoom >= LABEL_ZOOM_RANGE.max ? { minzoom: lowest } : { minzoom: lowest, maxzoom: label.maxzoom + 1 };
-}
+// 显示级别：不低于资源的最小显示级别
+const zoomRange = ({ label, minzoom }: LabelTarget) => labelZoomLimits(label, minzoom);
 
 const guidOf: ExpressionSpecification = ['to-string', ['get', 'guid']];
 

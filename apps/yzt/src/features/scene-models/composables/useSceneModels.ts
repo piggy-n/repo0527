@@ -7,6 +7,7 @@ import {
   RoutePath,
   type SceneActivity,
   type SceneContent,
+  type StyleGroup,
   type TilesetStatus,
   type WalkNotice,
   type WalkPlayer,
@@ -26,10 +27,19 @@ import {
   toValue,
   watch
 } from 'vue';
+import type { LabelColorField, LabelStyle } from '@/shared/map/label-style';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
 import type { SceneModel } from '../catalog';
 import { type IndoorMap, indoorMapOf } from '../indoor-map/indoor-map';
+import {
+  type ModelLabelOverride,
+  type ModelLabelPreview,
+  modelLabelsGroup,
+  type ModelLabelTarget,
+  nextModelLabelOverride,
+  resolveModelLabel
+} from '../model-labels';
 import {
   restoredSceneModels,
   type StoredSceneModels,
@@ -203,6 +213,26 @@ export interface SceneModels {
   readonly exitRoam: () => void;
   /** 绑定给会话的推导函数（ADR 0081 第 2 节） */
   readonly deriveContent: () => SceneContent;
+  /** 模型的名称开着（ADR 0194）：加入时开着，关掉的按账号记住 */
+  readonly labeledOf: (id: string) => boolean;
+  /** 开关已加入的模型的名称 */
+  readonly setLabeled: (id: string, labeled: boolean) => void;
+  /** 名称确认过的外观（不含取色器的预览） */
+  readonly labelOf: (id: string) => LabelStyle;
+  /** 改名称的外观：和默认相同的项不记 */
+  readonly setLabel: (id: string, patch: ModelLabelOverride) => void;
+  /** 取色器拖动时预览名称的颜色，确认时用 setLabel 写入；同一时间只有一个预览 */
+  readonly previewLabelColor: (id: string, field: LabelColorField, color: string) => void;
+  /** 丢弃这个模型没确认的预览 */
+  readonly clearLabelPreview: (id: string) => void;
+  readonly resetLabel: (id: string) => void;
+  /** 名称的外观改过 */
+  readonly hasLabelOverride: (id: string) => boolean;
+  /**
+   * model-labels 分组（ADR 0194）：三维里、没在漫游时，加入、显示着、就绪、开着名称的模型各一条，标在包围球心下面；
+   * 次序同图层列表
+   */
+  readonly deriveLabelsGroup: () => StyleGroup;
 }
 
 // 正在建的导航网格：哪个模型，进度或失败；步行和路线共用（ADR 0097 第 6 节）
@@ -235,6 +265,10 @@ export function useSceneModels(
   const shownEffects = shallowRef<ReadonlyMap<string, readonly string[]>>(new Map());
   const attempts = shallowRef<ReadonlyMap<string, number>>(new Map());
   const roam = shallowRef<RoamChoice | null>(null);
+  // 模型的名称（ADR 0194）：关掉的、改过的外观、取色器的预览
+  const unlabeled = shallowRef<ReadonlySet<string>>(new Set());
+  const labelOverrides = shallowRef<ReadonlyMap<string, ModelLabelOverride>>(new Map());
+  const labelPreview = shallowRef<ModelLabelPreview | null>(null);
   const navigations = shallowRef<ReadonlyMap<string, Navigation>>(new Map());
   const navigationBuild = shallowRef<NavigationBuild | null>(null);
   // 路线漫游时打开完整地图：记下打开前是否在播放，关上时接着播放
@@ -263,7 +297,14 @@ export function useSceneModels(
       name: 'scene-models',
       version: 1,
       schema: storedSceneModelsSchema,
-      snapshot: () => toStoredSceneModels({ added: added.value, hidden: hidden.value, effects: effects.value }),
+      snapshot: () =>
+        toStoredSceneModels({
+          added: added.value,
+          hidden: hidden.value,
+          effects: effects.value,
+          unlabeled: unlabeled.value,
+          labels: labelOverrides.value
+        }),
       restore: stored => {
         recalled.value = { stored };
       }
@@ -280,6 +321,8 @@ export function useSceneModels(
         added.value = record.added;
         hidden.value = record.hidden;
         effects.value = record.effects;
+        unlabeled.value = record.unlabeled;
+        labelOverrides.value = record.labels;
       }
       merged.value = true;
     },
@@ -350,6 +393,16 @@ export function useSceneModels(
       effects.value = new Map([...effects.value].filter(([modelId]) => !gone.has(modelId)));
     }
     shownEffects.value = new Map([...shownEffects.value].filter(([modelId]) => !gone.has(modelId)));
+    // 名称的开关和外观同效果一起忘掉：再加入时是默认的
+    if ([...gone].some(id => unlabeled.value.has(id))) {
+      unlabeled.value = new Set([...unlabeled.value].filter(id => !gone.has(id)));
+    }
+    if ([...gone].some(id => labelOverrides.value.has(id))) {
+      labelOverrides.value = new Map([...labelOverrides.value].filter(([modelId]) => !gone.has(modelId)));
+    }
+    if (labelPreview.value && gone.has(labelPreview.value.id)) {
+      labelPreview.value = null;
+    }
     // 重试次数按瓦片集 ID 记；高斯泼溅没有瓦片集，按模型 ID 记
     const attemptIds = new Set(
       [...gone].flatMap(id => {
@@ -834,6 +887,69 @@ export function useSceneModels(
     roam.value = { ...current, paused: false, teleport: { count: (current.teleport?.count ?? 0) + 1, spot } };
   };
 
+  // ---------- 名称（ADR 0194）
+  const setLabeled = (id: string, labeled: boolean) => {
+    assertAdded(id);
+    if (labeled !== unlabeled.value.has(id)) {
+      return;
+    }
+    unlabeled.value = labeled
+      ? new Set([...unlabeled.value].filter(item => item !== id))
+      : new Set([...unlabeled.value, id]);
+  };
+
+  const labelOf = (id: string): LabelStyle => resolveModelLabel(labelOverrides.value.get(id));
+
+  const clearLabelPreview = (id: string) => {
+    if (labelPreview.value?.id === id) {
+      labelPreview.value = null;
+    }
+  };
+
+  const setLabel = (id: string, patch: ModelLabelOverride) => {
+    assertAdded(id);
+    const next = nextModelLabelOverride(labelOverrides.value.get(id), patch);
+    clearLabelPreview(id);
+    const others = [...labelOverrides.value].filter(([modelId]) => modelId !== id);
+    labelOverrides.value = new Map(Object.keys(next).length === 0 ? others : [...others, [id, next]]);
+  };
+
+  const previewLabelColor = (id: string, field: LabelColorField, color: string) => {
+    assertAdded(id);
+    // 预览回到确认的颜色就是没有预览（同资源的标注，ADR 0044）
+    labelPreview.value = labelOf(id)[field] === color ? null : { id, field, color };
+  };
+
+  const resetLabel = (id: string) => {
+    clearLabelPreview(id);
+    if (labelOverrides.value.has(id)) {
+      labelOverrides.value = new Map([...labelOverrides.value].filter(([modelId]) => modelId !== id));
+    }
+  };
+
+  // 画出来的外观：确认的加上预览
+  const shownLabelOf = (id: string): LabelStyle => {
+    const label = labelOf(id);
+    const preview = labelPreview.value;
+    return preview?.id === id ? { ...label, [preview.field]: preview.color } : label;
+  };
+
+  const deriveLabelsGroup = (): StyleGroup => {
+    if (map.dimension.value !== '3d' || roam.value) {
+      return modelLabelsGroup([]);
+    }
+    const byId = new Map(models.value.map(model => [model.id, model]));
+    const targets = added.value.flatMap((id): ModelLabelTarget[] => {
+      const model = byId.get(id);
+      if (!model || hidden.value.has(id) || unlabeled.value.has(id)) {
+        return [];
+      }
+      const status = statusOf(model);
+      return status?.state === 'ready' ? [{ model, center: status.center, label: shownLabelOf(id) }] : [];
+    });
+    return modelLabelsGroup(targets);
+  };
+
   const state = (): SceneModelsState => ({
     added: added.value,
     hidden: hidden.value,
@@ -888,6 +1004,15 @@ export function useSceneModels(
     closeMap: () => setMapOpen(false),
     teleportWalk,
     exitRoam,
-    deriveContent: () => deriveSceneContent(models.value, state(), { groundClamp })
+    deriveContent: () => deriveSceneContent(models.value, state(), { groundClamp }),
+    labeledOf: id => !unlabeled.value.has(id),
+    setLabeled,
+    labelOf,
+    setLabel,
+    previewLabelColor,
+    clearLabelPreview,
+    resetLabel,
+    hasLabelOverride: id => labelOverrides.value.has(id),
+    deriveLabelsGroup
   };
 }

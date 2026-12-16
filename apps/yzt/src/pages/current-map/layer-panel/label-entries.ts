@@ -2,23 +2,18 @@ import type { PanelMenuEntry } from '@/shared/map/layer-panel/PanelMenu';
 import type { PanelToolItem } from '@/shared/map/layer-panel/PanelToolbar';
 
 // "图层"里标注的入口（ADR 0160）：工具栏的第 8 个按钮、右键菜单的两项，打开第三种浮层 label。
-// 三维模型没有标注（同透明度、图例）；没有登记标注字段的资源入口灰掉、写出原因
+// 三维模型标名称（ADR 0194）；没有登记标注字段的资源入口灰掉、写出原因
 
 /** 选中的一行和标注有关的状态 */
 export interface LabelRowState {
-  /** 选中的是三维模型 */
-  readonly model: boolean;
-  /** 资源登记了标注字段 */
+  /** 能标注：三维模型都能，资源要登记了标注字段 */
   readonly labelable: boolean;
-  /** 资源开着标注 */
+  /** 开着标注 */
   readonly labeled: boolean;
 }
 
 /** 不能用标注时的原因；能用时为 undefined */
-function unavailable({ model, labelable }: LabelRowState): string | undefined {
-  if (model) {
-    return '三维模型没有标注';
-  }
+function unavailable({ labelable }: LabelRowState): string | undefined {
   return labelable ? undefined : '没有可标注的字段';
 }
 

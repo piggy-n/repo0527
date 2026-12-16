@@ -155,6 +155,42 @@ button.clickable:focus-visible {
   color: var(--color-text-secondary);
 }
 
+// 三维模型的种类比年份长，按内容宽，仍贴着样式设置的空位右对齐
+.kind {
+  width: auto;
+}
+
+// 三维模型的行没有样式设置，留出同宽的空位
+.configureSpace {
+  flex: none;
+  width: 24px;
+}
+
+@media (hover: none) {
+  .configureSpace {
+    width: 32px;
+  }
+}
+
+// 图例末尾的"三维模型"一组（ADR 0194），标题同导出图片里的那一组
+.models {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.entries + .models {
+  margin-top: var(--space-sm);
+}
+
+.groupTitle {
+  margin: 0;
+  padding: 0 4px;
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-secondary);
+}
+
 // 搜索和子图例整体缩进；样式设置替换整张列表，不在这里
 .content {
   padding: var(--space-xs) 0 var(--space-sm) var(--space-xl);

@@ -244,7 +244,11 @@ describe('MapLibreScene', () => {
     expect(ctx.modules).toStrictEqual(['loading', 'ready']);
     expect(map.getLayersOrder()).toStrictEqual(['background', 'resources', 'labels', SCENE_LAYER_ID]);
     expect(renderer.calls).toStrictEqual(['attach', 'add station sun']);
-    expect(scene.status.get('station')).toMatchObject({ state: 'ready', camera: { center: SPHERE.center, pitch: 55 } });
+    expect(scene.status.get('station')).toMatchObject({
+      state: 'ready',
+      camera: { center: SPHERE.center, pitch: 55 },
+      center: SPHERE.center
+    });
     expect(await settled(scene.whenLoaded())).toBeUndefined();
   });
 
@@ -257,7 +261,11 @@ describe('MapLibreScene', () => {
     // 瓦片集要先下载、整理索引，泼溅直接交给渲染器
     expect(renderer.calls).toStrictEqual(['attach', 'add splat cws 59.7 show', 'add station sun']);
     expect(scene.status.get('station')?.state).toBe('ready');
-    expect(scene.status.get('cws')).toMatchObject({ state: 'ready', camera: { center: SPLAT_SPHERE.center, pitch: 55 } });
+    expect(scene.status.get('cws')).toMatchObject({
+      state: 'ready',
+      camera: { center: SPLAT_SPHERE.center, pitch: 55 },
+      center: SPLAT_SPHERE.center
+    });
     expect(statuses.at(-1)).toBe(scene.status);
 
     content.set({ tilesets: [tileset()], splats: [splat({ show: false })], underground: null });

@@ -87,7 +87,7 @@ function mountRows() {
     sceneStatus.value = new Map(
       Object.entries(entries).map(([id, state]) => [
         id,
-        state === 'ready' ? { state, camera: CAMERA } : { state, error: new Error('404') }
+        state === 'ready' ? { state, camera: CAMERA, center: CAMERA.center } : { state, error: new Error('404') }
       ])
     );
     return nextTick();

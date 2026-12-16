@@ -18,10 +18,13 @@ import {
 } from '@/features/resource-map/layer-panel';
 import { filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
+import { resourceLabelTarget } from '@/features/resource-map/label-target';
 import { fillOpacityOf, legendEntry } from '@/features/resource-map/legend';
+import { MODEL_KIND_LABELS } from '@/features/scene-models/catalog';
 import { ModelKindSelect } from '@/features/scene-models/components/ModelKindSelect';
 import { ModelLayerRow } from '@/features/scene-models/components/ModelLayerRow';
 import type { SceneModels } from '@/features/scene-models/composables/useSceneModels';
+import { modelLabelTarget } from '@/features/scene-models/label-target';
 import {
   canRoamModel,
   modelCatalogNodes,
@@ -285,10 +288,16 @@ export const CurrentMapLayerPanel = defineComponent({
         selected.value = null;
       }
     });
-    // 浮层跟着换到选中的一项；模型没有透明度和图例，选中模型时关闭；过滤换到没有可过滤字段的资源时关闭
-    watch(selected, () => {
+    // 浮层跟着换到选中的一项；模型没有透明度和过滤，选中模型时关掉这两种（图例、标注照样，ADR 0194）；
+    // 过滤换到没有可过滤字段的资源时关闭
+    watch(selected, key => {
       const code = selectedCode.value;
-      if (code === null || (popover.value?.kind === 'filter' && filterFieldsOf(code).length === 0)) {
+      const kind = popover.value?.kind;
+      if (
+        key === null ||
+        (code === null && (kind === 'opacity' || kind === 'filter')) ||
+        (code !== null && kind === 'filter' && filterFieldsOf(code).length === 0)
+      ) {
         popover.value = null;
       } else if (popover.value?.kind === 'legend') {
         popover.value = legendPopover(code);
@@ -470,11 +479,14 @@ export const CurrentMapLayerPanel = defineComponent({
       }
     };
 
-    // 一行和标注有关的状态：模型没有标注，资源要登记了标注字段（ADR 0160）
+    // 一行和标注有关的状态：模型标名称（ADR 0194），资源要登记了标注字段（ADR 0160）
     const labelRow = (key: string): LabelRowState => {
+      const id = modelIdOfKey(key);
+      if (id !== null) {
+        return { labelable: true, labeled: props.models.labeledOf(id) };
+      }
       const code = resourceCodeOfKey(key);
       return {
-        model: code === null,
         labelable: code !== null && labelFieldsOf(code).length > 0,
         labeled: code !== null && state.value.displays.get(code)?.labeled === true
       };
@@ -630,8 +642,8 @@ export const CurrentMapLayerPanel = defineComponent({
           key: 'legend',
           icon: 'map-legend',
           label: '图层图例',
-          tip: model ? '三维模型没有图例' : '图例',
-          disabled: key === null || model,
+          tip: '图例',
+          disabled: key === null,
           pressed: popover.value?.kind === 'legend'
         },
         // 过滤紧跟图例（用户 2026-11-24：两者关联强）；它取代了原来竖线后面的移除（放不下可以去掉移除；行尾的叉、Delete、
@@ -647,7 +659,7 @@ export const CurrentMapLayerPanel = defineComponent({
       if (key === null) {
         return;
       }
-      if ((action === 'opacity' || action === 'legend') && resourceCodeOfKey(key) !== null) {
+      if ((action === 'opacity' && resourceCodeOfKey(key) !== null) || action === 'legend') {
         togglePopover(action);
       } else if (action === 'label' && labelRow(key).labelable) {
         togglePopover('label');
@@ -713,7 +725,11 @@ export const CurrentMapLayerPanel = defineComponent({
               ...labelMenuEntries(labelRow(current.key)),
               'divider'
             ] satisfies PanelMenuEntry[])
-          : []),
+          : ([
+              { key: 'legend', label: '图例', icon: 'map-legend' },
+              ...labelMenuEntries(labelRow(current.key)),
+              'divider'
+            ] satisfies PanelMenuEntry[])),
         {
           key: 'locate',
           label: info.label,
@@ -774,18 +790,22 @@ export const CurrentMapLayerPanel = defineComponent({
       const id = modelIdOfKey(current.key);
       if (action === 'visible') {
         setVisible(current.key, !visibleOf(current.key));
-      } else if ((action === 'opacity' || action === 'legend') && id === null) {
+      } else if ((action === 'opacity' && id === null) || action === 'legend') {
         choose(current.key);
         popover.value =
           action === 'legend' ? legendPopover(resourceCodeOfKey(current.key)) : { kind: action, configuring: false };
       } else if (action === 'label-visible' || action === 'label') {
         const code = resourceCodeOfKey(current.key);
         const row = labelRow(current.key);
-        if (code === null || !row.labelable) {
+        if (!row.labelable) {
           return;
         }
         if (action === 'label-visible') {
-          props.resources.setLabeled(code, !row.labeled);
+          if (id !== null) {
+            props.models.setLabeled(id, !row.labeled);
+          } else if (code !== null) {
+            props.resources.setLabeled(code, !row.labeled);
+          }
         } else {
           choose(current.key);
           popover.value = { kind: 'label', configuring: false };
@@ -1061,7 +1081,54 @@ export const CurrentMapLayerPanel = defineComponent({
           ]
         : [];
 
+    // 模型的浮层（ADR 0194）：图例只有标题栏（符号、名称、种类，同右侧图例的行），标注是名称的编辑器
+    const renderModelPopover = (context: PanelFloatingContext, id: string): VNode | null => {
+      const current = popover.value;
+      const model = modelOf(id);
+      if (!current || !model || (current.kind !== 'legend' && current.kind !== 'label')) {
+        return null;
+      }
+      return (
+        <LayerPopover
+          open
+          panel={context.panel}
+          list={context.list}
+          layout={context.layout}
+          anchor={popoverAnchor}
+          sheet={props.sheet}
+          width={300}
+          label={`${model.name}的${POPOVER_NAMES[current.kind]}`}
+          onClose={() => (popover.value = null)}
+        >
+          {{
+            header: () => [
+              <SvgIcon name="model-3d" size={16} />,
+              <span class={styles.popName} title={model.name}>
+                {model.name}
+              </span>,
+              <span class={styles.popYear}>{MODEL_KIND_LABELS[model.kind]}</span>,
+              <button
+                type="button"
+                class={styles.popButton}
+                aria-label="关闭"
+                title="关闭"
+                onClick={() => (popover.value = null)}
+              >
+                <SvgIcon name="close" size={16} />
+              </button>
+            ],
+            default: () =>
+              current.kind === 'label' ? [<LabelEditor target={modelLabelTarget(props.models, id)} />] : []
+          }}
+        </LayerPopover>
+      );
+    };
+
     const renderPopover = (context: PanelFloatingContext): VNode | null => {
+      const id = selected.value === null ? null : modelIdOfKey(selected.value);
+      if (id !== null) {
+        return renderModelPopover(context, id);
+      }
       const code = selectedCode.value;
       const current = popover.value;
       const resource = code === null ? undefined : state.value.catalog?.resources.get(code);
@@ -1117,7 +1184,7 @@ export const CurrentMapLayerPanel = defineComponent({
             ],
             default: () => {
               if (current.kind === 'label') {
-                return [<LabelEditor layers={props.resources} symbols={props.symbols} code={code} />];
+                return [<LabelEditor target={resourceLabelTarget(props.resources, props.symbols, code)} />];
               }
               if (current.kind === 'filter') {
                 return [<FeatureFilter layers={props.resources} symbols={props.symbols} code={code} />];

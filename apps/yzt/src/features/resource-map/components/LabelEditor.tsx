@@ -11,21 +11,17 @@ import {
 } from 'element-plus';
 import { computed, defineComponent, onUnmounted, type PropType, ref, type VNode, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
-import type { ResourceLayers } from '../composables/useResourceLayers';
-import type { ResourceSymbols } from '../composables/useResourceSymbols';
-import { labelFieldsOf } from '../label-fields';
 import {
   LABEL_FONT_NAMES,
   LABEL_FONTS,
   LABEL_HALO_WIDTHS,
-  LABEL_PLACEMENTS,
   LABEL_SIZES,
   LABEL_ZOOM_RANGE,
   type LabelColorField,
-  type LabelOverride,
-  PLACEMENTS_OF,
-  type ResourceLabel
-} from '../labels';
+  type LabelEditPatch,
+  type LabelEditTarget,
+  type LabelStyle
+} from '@/shared/map/label-style';
 import { COLOR_PRESETS } from '../palette';
 import { colorLabel } from '../symbols';
 import styles from './LabelEditor.module.scss';
@@ -97,33 +93,30 @@ function renderLevels({ key, name, values, current, off, text = String, pick }: 
 }
 
 /**
- * 一个资源的标注编辑器（ADR 0160，样板 local/design/legend-symbols-v1 第 3 块）：最上面"显示标注"开关，
+ * 标注编辑器（ADR 0160，样板 local/design/legend-symbols-v1 第 3 块）：资源的标注、三维模型的名称（ADR 0194）共用，
+ * 编辑的对象由拥有者给出（resourceLabelTarget、modelLabelTarget），没有字段、放置可选时没有这两行。最上面"显示标注"开关，
  * 下面的行同符号编辑器（56 宽的名称列、浅灰底）；关着标注时编辑器不能操作，只有"恢复默认标注"照常（图例上没有别的入口清掉只改了标注的覆盖）。
  * 下拉、档位、开关点下就确认；颜色拖动时预览、确认时写入（ADR 0044）；显示级别松手时写入
  */
 export const LabelEditor = defineComponent({
   name: 'LabelEditor',
   props: {
-    layers: { type: Object as PropType<ResourceLayers>, required: true },
-    symbols: { type: Object as PropType<ResourceSymbols>, required: true },
-    code: { type: String, required: true }
+    target: { type: Object as PropType<LabelEditTarget>, required: true }
   },
   setup(props) {
-    const resource = computed(() => props.layers.state.value.catalog?.resources.get(props.code));
-    const labeled = computed(() => props.layers.state.value.displays.get(props.code)?.labeled ?? false);
-    const label = computed(() => props.symbols.labelOf(props.code));
-    const set = (patch: LabelOverride) => props.symbols.setLabel(props.code, patch);
+    const label = computed(() => props.target.label);
+    const set = (patch: LabelEditPatch) => props.target.set(patch);
 
-    // 取色器随编辑器销毁或换了资源时不会再报回确认的颜色：丢弃这个资源没确认的预览（同符号编辑器）
+    // 取色器随编辑器销毁或换了对象时不会再报回确认的颜色：丢弃这个对象没确认的预览（同符号编辑器）
     watch(
-      () => props.code,
-      (code, previous) => {
-        if (code !== previous) {
-          props.symbols.clearLabelPreview(previous);
+      () => props.target.key,
+      (key, previous) => {
+        if (key !== previous) {
+          props.target.clearPreview(previous);
         }
       }
     );
-    onUnmounted(() => props.symbols.clearLabelPreview(props.code));
+    onUnmounted(() => props.target.clearPreview(props.target.key));
 
     // 拖动级别滑块时的范围：松手才写入，拖动中显示它；确认的值变了（恢复默认、别处恢复的偏好）时放下
     const draftZoom = ref<readonly [number, number] | null>(null);
@@ -131,30 +124,30 @@ export const LabelEditor = defineComponent({
       () => [label.value?.minzoom, label.value?.maxzoom],
       () => (draftZoom.value = null)
     );
-    const renderField = (value: ResourceLabel, off: boolean) =>
+    const renderField = (field: string, off: boolean) =>
       renderRow(
         'field',
         '字段',
         <ElSelect
           class={editorStyles.select}
           size="small"
-          modelValue={value.field}
+          modelValue={field}
           disabled={off}
           ariaLabel="标注的字段"
-          onUpdate:modelValue={(field: unknown) => {
-            const option = labelFieldsOf(props.code).find(item => item.field === field);
+          onUpdate:modelValue={(next: unknown) => {
+            const option = props.target.fields.find(item => item.field === next);
             if (option) {
               set({ field: option.field });
             }
           }}
         >
-          {labelFieldsOf(props.code).map(option => (
+          {props.target.fields.map(option => (
             <ElOption key={option.field} value={option.field} label={`${option.name}（${option.field}）`} />
           ))}
         </ElSelect>
       );
 
-    const renderFont = (value: ResourceLabel, off: boolean) =>
+    const renderFont = (value: LabelStyle, off: boolean) =>
       renderRow(
         'font',
         '字体',
@@ -193,7 +186,7 @@ export const LabelEditor = defineComponent({
             ariaLabel={`标注的${name}`}
             onActiveChange={(color: string | null) => {
               if (color) {
-                props.symbols.previewLabelColor(props.code, field, color);
+                props.target.preview(field, color);
               }
             }}
             onChange={(color: string | null) => {
@@ -207,7 +200,7 @@ export const LabelEditor = defineComponent({
         </div>
       );
 
-    const renderZoom = (value: ResourceLabel, off: boolean) => {
+    const renderZoom = (value: LabelStyle, off: boolean) => {
       const [from, to] = draftZoom.value ?? [value.minzoom, value.maxzoom];
       return renderRow(
         'zoom',
@@ -239,7 +232,7 @@ export const LabelEditor = defineComponent({
     };
 
     // 压盖：说明放进名称后面的问号，悬停或键盘聚焦才显示（用户 2026-11-16）
-    const renderOverlap = (value: ResourceLabel, off: boolean) =>
+    const renderOverlap = (value: LabelStyle, off: boolean) =>
       renderRow(
         'overlap',
         <span class={[editorStyles.label, styles.overlapName]}>
@@ -262,26 +255,26 @@ export const LabelEditor = defineComponent({
       );
 
     return () => {
-      const current = resource.value;
+      const { target } = props;
       const value = label.value;
-      if (!current || !value) {
-        return <div class={styles.none}>这个资源没有可标注的字段</div>;
+      if (!value) {
+        return <div class={styles.none}>没有可标注的字段</div>;
       }
-      const off = !labeled.value;
-      const placements = PLACEMENTS_OF[current.geometry];
+      const off = !target.labeled;
+      const { placements } = target;
       return (
-        <div class={styles.labelEditor} data-label-editor={props.code}>
+        <div class={styles.labelEditor} data-label-editor={target.key}>
           <div class={styles.switchRow}>
             <span>显示标注</span>
             <ElSwitch
               size="small"
-              modelValue={labeled.value}
-              ariaLabel={`显示${current.name}的标注`}
-              onUpdate:modelValue={on => props.layers.setLabeled(props.code, on === true)}
+              modelValue={target.labeled}
+              ariaLabel={`显示${target.name}的标注`}
+              onUpdate:modelValue={on => target.setLabeled(on === true)}
             />
           </div>
           <div class={editorStyles.editor}>
-            {renderField(value, off)}
+            {value.field !== undefined && target.fields.length > 0 && renderField(value.field, off)}
             {renderFont(value, off)}
             {renderLevels({
               key: 'size',
@@ -311,20 +304,22 @@ export const LabelEditor = defineComponent({
                 }
               }
             })}
-            {renderLevels({
-              key: 'placement',
-              name: '放置',
-              values: placements,
-              current: value.placement,
-              off,
-              text: placement => LABEL_PLACEMENTS[placements.find(item => item === placement) ?? value.placement],
-              pick: placement => {
-                const next = placements.find(item => item === placement);
-                if (next) {
-                  set({ placement: next });
+            {value.placement !== undefined &&
+              placements.length > 0 &&
+              renderLevels({
+                key: 'placement',
+                name: '放置',
+                values: placements.map(({ key }) => key),
+                current: value.placement,
+                off,
+                text: placement => placements.find(({ key }) => key === placement)?.name ?? String(placement),
+                pick: placement => {
+                  const next = placements.find(({ key }) => key === placement);
+                  if (next) {
+                    set({ placement: next.key });
+                  }
                 }
-              }
-            })}
+              })}
             {renderZoom(value, off)}
             {renderOverlap(value, off)}
             <div class={editorStyles.footer}>
@@ -332,8 +327,8 @@ export const LabelEditor = defineComponent({
                 link
                 type="primary"
                 size="small"
-                disabled={!props.symbols.hasLabelOverride(props.code)}
-                onClick={() => props.symbols.resetLabel(props.code)}
+                disabled={!target.customized}
+                onClick={() => target.reset()}
               >
                 恢复默认标注
               </ElButton>

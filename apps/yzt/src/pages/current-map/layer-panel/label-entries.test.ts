@@ -2,10 +2,10 @@
 import { describe, expect, it } from 'vitest';
 import { labelMenuEntries, labelToolItem } from './label-entries';
 
-const ROW = { model: false, labelable: true, labeled: false };
+const ROW = { labelable: true, labeled: false };
 
 describe('标注的入口（ADR 0160）', () => {
-  it('工具栏的"标注"：没有选中时、三维模型、没有登记字段的资源不能用，提示写出原因；开着浮层时按下', () => {
+  it('工具栏的"标注"：没有选中时、没有登记字段的资源不能用，提示写出原因；开着浮层时按下', () => {
     expect(labelToolItem(ROW, true)).toStrictEqual({
       key: 'label',
       icon: 'map-label',
@@ -15,7 +15,6 @@ describe('标注的入口（ADR 0160）', () => {
       pressed: true
     });
     expect(labelToolItem(null, false)).toMatchObject({ disabled: true, tip: '标注' });
-    expect(labelToolItem({ ...ROW, model: true }, false)).toMatchObject({ disabled: true, tip: '三维模型没有标注' });
     expect(labelToolItem({ ...ROW, labelable: false }, false)).toMatchObject({ disabled: true, tip: '没有可标注的字段' });
   });
 

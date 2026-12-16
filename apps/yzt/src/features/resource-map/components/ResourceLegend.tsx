@@ -15,6 +15,33 @@ import styles from './ResourceLegend.module.scss';
 import { ThemeTabs } from './ThemeTabs';
 import { ValueLegend } from './ValueLegend';
 
+/** 图例末尾的三维模型（ADR 0194）：名称和种类，页面按导出图片的口径挑（三维里加入、显示着、没加载失败的，次序同图层） */
+export interface LegendModel {
+  readonly id: string;
+  readonly name: string;
+  /** 种类的名称，写在年份那一列 */
+  readonly kind: string;
+}
+
+// 三维模型的一行：符号同图层列表的行首，年份那一列写种类；箭头和样式设置的位置空着，和资源的行对齐
+function renderModel(model: LegendModel): VNode {
+  return (
+    <li key={model.id} class={styles.entry} data-legend-model={model.id}>
+      <div class={styles.row}>
+        <span class={styles.lead}>
+          <span class={styles.arrow} aria-hidden="true" />
+          <span class={[rowStyles.symbol, styles.symbol]}>
+            <SvgIcon name="model-3d" size={16} />
+          </span>
+          <span class={styles.name}>{model.name}</span>
+        </span>
+        <span class={[styles.year, styles.kind]}>{model.kind}</span>
+        <span class={styles.configureSpace} aria-hidden="true" />
+      </div>
+    </li>
+  );
+}
+
 /**
  * 资源图层的图例（ADR 0043、0044、0175，设计稿 5D.5）：勾选的资源按叠放顺序各一条，内容从样式登记表和符号覆盖推导，
  * 不读地图、不等视图就绪。图例以看为主（用户 2026-11-24）：每一行是箭头、符号（ADR 0159，同图层列表的行首）、名称、年份，
@@ -40,7 +67,9 @@ export const ResourceLegend = defineComponent({
      * 当前图层的图例浮层正在样式设置里的资源（ADR 0157）：这里正在设置同一个资源时回到浏览，免得两个符号编辑器对着同一个
      * 目标、一边卸载时清掉另一边正在拖的取色预览
      */
-    yieldCode: { type: String as PropType<string | null>, default: null }
+    yieldCode: { type: String as PropType<string | null>, default: null },
+    /** 末尾"三维模型"一组的行；二维里为空。行不能点、没有样式设置（用户 2026-12-15） */
+    models: { type: Array as PropType<readonly LegendModel[]>, default: () => [] }
   },
   emits: {
     editingChange: (_editing: boolean) => true,
@@ -295,10 +324,22 @@ export const ResourceLegend = defineComponent({
       if (editingEntry.value) {
         return renderSettings(editingEntry.value);
       }
-      if (entries.value.length === 0) {
+      if (entries.value.length === 0 && props.models.length === 0) {
         return <div class={styles.empty}>勾选资源后查看图例</div>;
       }
-      return <ul class={styles.entries}>{entries.value.map(renderEntry)}</ul>;
+      return [
+        entries.value.length > 0 && (
+          <ul key="resources" class={styles.entries}>
+            {entries.value.map(renderEntry)}
+          </ul>
+        ),
+        props.models.length > 0 && (
+          <section key="models" class={styles.models} aria-label="三维模型">
+            <h3 class={styles.groupTitle}>三维模型</h3>
+            <ul class={styles.entries}>{props.models.map(renderModel)}</ul>
+          </section>
+        )
+      ];
     };
 
     return () =>
