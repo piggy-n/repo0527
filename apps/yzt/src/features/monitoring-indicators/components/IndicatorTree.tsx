@@ -147,7 +147,7 @@ export const IndicatorTree = defineComponent({
     };
 
     const renderLeaf = (leaf: IndicatorLeaf) => (
-      <li key={leaf.code} class={[styles.row, leaf.disabled && styles.disabled]}>
+      <li key={leaf.code} class={[styles.row, styles.leaf, leaf.disabled && styles.disabled]}>
         <span class={styles.arrowPad} />
         <ElCheckbox
           class={styles.checkbox}
@@ -155,7 +155,7 @@ export const IndicatorTree = defineComponent({
           disabled={leaf.disabled}
           onChange={value => props.tree.toggle(leaf, value === true)}
         >
-          <span title={leaf.name}>{leaf.name}</span>
+          {leaf.name}
         </ElCheckbox>
         {props.variant === 'calculation' ? renderStatus(leaf) : renderResultCell(leaf)}
       </li>

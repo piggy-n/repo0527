@@ -137,31 +137,49 @@
   white-space: nowrap;
 }
 
-// 复选框占满剩下的宽度，名称放不下时省略
+// 复选框占满剩下的宽度，方框在第一行的高度里居中
 .checkbox {
   flex: 1;
+  align-items: flex-start;
   min-width: 0;
-  height: 32px;
+  height: auto;
   margin-right: 0;
   color: inherit;
 
   :global(.el-checkbox__label) {
     flex: 1;
     min-width: 0;
-    overflow: hidden;
     padding-left: 6px;
     color: inherit;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: var(--line-height-base);
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
+
+  :global(.el-checkbox__input) {
+    align-items: center;
+    height: var(--line-height-base);
+  }
+}
+
+// 指标行：名称过长时换行完整显示（用户 2026-12-16），复选框和后面的状态、结果对齐第一行；
+// 第一行占 22 高、上下各留 5，只有一行时仍是 32 高
+.leaf {
+  align-items: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding-top: 5px;
+  padding-bottom: 5px;
 }
 
 .disabled {
   color: var(--color-text-disabled);
 }
 
+// 状态标签（20 高）不被名称挤压，在第一行的 22 高里居中
 .tag {
   flex: none;
+  margin-top: 1px;
 }
 
 .tip {
