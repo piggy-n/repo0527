@@ -184,7 +184,7 @@ describe('地图打印（真实的 MapLibre，ADR 0174）', () => {
     const snapshot = ctx.view.snapshot();
     const input = { state: STATE, invalid: new Map(), overrideOf: () => undefined, zoom: CAMERA.zoom };
     const rendered = renderedLegend({ ...input, view: ctx.view, size: snapshot, scope: null });
-    expect(rendered.classes.get(DLTB)).toStrictEqual(new Set(['0101', '1101']));
+    expect(rendered.classes.get(`resources-${DLTB}@2022`)).toStrictEqual(new Set(['0101', '1101']));
 
     const province = boundaryPrintBlock({ visible: { province: true, city: false, county: false }, opacity: 1 });
     const blocks = [...resourcePrintBlocks(printEntries(input, rendered.classes, rendered.overlays)), province].filter(
