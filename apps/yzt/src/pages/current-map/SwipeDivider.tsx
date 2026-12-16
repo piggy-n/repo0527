@@ -1,15 +1,20 @@
-import { defineComponent, ref } from 'vue';
+import { defineComponent, type PropType, ref } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import styles from './SwipeDivider.module.scss';
 
 // 方向键一次挪的比例
 const KEY_STEP = 0.02;
 
-/** 卷帘的分隔条（ADR 0195）：按住拖动，方向键微调；位置是在地图宽度上的比例，由页面持有 */
+/**
+ * 卷帘的分隔条（ADR 0195）：按住拖动，方向键微调；位置是在地图宽度上的比例，由页面持有。
+ * 拖柄左右写这一侧对比的年份，没有就不写
+ */
 export const SwipeDivider = defineComponent({
   name: 'SwipeDivider',
   props: {
-    position: { type: Number, required: true }
+    position: { type: Number, required: true },
+    leftYears: { type: Array as PropType<readonly number[]>, default: () => [] },
+    rightYears: { type: Array as PropType<readonly number[]>, default: () => [] }
   },
   emits: {
     'update:position': (position: number) => Number.isFinite(position)
@@ -67,6 +72,16 @@ export const SwipeDivider = defineComponent({
         onPointercancel={onPointerUp}
         onKeydown={onKeydown}
       >
+        {props.leftYears.length > 0 && (
+          <span class={[styles.tag, styles.left]} data-swipe-tag="left">
+            {props.leftYears.join('、')}
+          </span>
+        )}
+        {props.rightYears.length > 0 && (
+          <span class={[styles.tag, styles.right]} data-swipe-tag="right">
+            {props.rightYears.join('、')}
+          </span>
+        )}
         <span class={styles.handle}>
           <SvgIcon name="compare-swipe" size={16} />
         </span>

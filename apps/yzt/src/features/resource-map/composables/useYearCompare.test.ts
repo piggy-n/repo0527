@@ -45,6 +45,17 @@ describe('useYearCompare', () => {
     expect(compare.sideOf('hydl', 2023)).toBe('left');
   });
 
+  it('分隔条两侧的年份：叠加时没有，卷帘时按一侧列出，改成两侧的年份不列', () => {
+    const compare = useYearCompare({ state: twoYears });
+    expect(compare.sideYears.value).toStrictEqual({ left: [], right: [] });
+
+    compare.setMode('swipe');
+    expect(compare.sideYears.value).toStrictEqual({ left: [2023], right: [2025] });
+
+    compare.setSide('hydl', 2023, 'both');
+    expect(compare.sideYears.value).toStrictEqual({ left: [], right: [2025] });
+  });
+
   it('分隔条限在 0 到 1', () => {
     const compare = useYearCompare({ state: twoYears });
     compare.setPosition(1.4);

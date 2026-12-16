@@ -65,7 +65,7 @@ export const ResourceYearRow = defineComponent({
         side && year.checked && shown.checked && (
           <button
             type="button"
-            class={[rowStyles.trail, styles.side, side === 'both' && styles.both]}
+            class={[rowStyles.trail, styles.side]}
             aria-label={`${label}在卷帘的${SWIPE_SIDE_NAMES[side]}`}
             data-row-side={side}
             onClick={() => emit('side', NEXT_SIDE[side])}

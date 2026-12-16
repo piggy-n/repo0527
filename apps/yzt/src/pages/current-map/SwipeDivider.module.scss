@@ -48,3 +48,33 @@
   color: var(--color-bg-container);
   background: var(--color-primary);
 }
+
+// 两侧对比的年份：在拖柄左右、离拖柄 8，样式同地图上的浮层（白底、阴影）；不挡拖动和地图。
+// 不放在顶部：地图上方居中是当前区划，分隔条在中间时会被它盖住（用户 2026-12-16）
+.tag {
+  position: absolute;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-title);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+// 线在框的正中，拖柄半径 16，再留 8
+.left {
+  right: calc(50% + 24px);
+}
+
+.right {
+  left: calc(50% + 24px);
+}

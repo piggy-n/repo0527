@@ -1,5 +1,11 @@
 import { computed, shallowRef } from 'vue';
-import { defaultSwipeSide, type ResourceLayersState, type SwipeSide, type SwipeSideOf } from '../resource-layers';
+import {
+  defaultSwipeSide,
+  drawnYears,
+  type ResourceLayersState,
+  type SwipeSide,
+  type SwipeSideOf
+} from '../resource-layers';
 
 /** 几个年份怎样一起看（ADR 0195）：叠加或卷帘 */
 export type CompareMode = 'overlay' | 'swipe';
@@ -12,6 +18,16 @@ export interface YearCompareOptions {
 }
 
 const sideKey = (code: string, year: number) => `${code}@${year}`;
+
+/** 卷帘时两侧各自对比的年份，从早到晚 */
+export interface SwipeSideYears {
+  readonly left: readonly number[];
+  readonly right: readonly number[];
+}
+
+const NO_SIDE_YEARS: SwipeSideYears = { left: [], right: [] };
+
+const earliestFirst = (years: ReadonlySet<number>) => [...years].toSorted((a, b) => a - b);
 
 /**
  * 多时相对比的视图状态（ADR 0195）：模式、分隔条、每年改过的一侧。只在这次打开页面期间记住，不进偏好；
@@ -30,6 +46,28 @@ export function useYearCompare(options: YearCompareOptions) {
   const sideOf: SwipeSideOf = (code, year) =>
     overrides.value.get(sideKey(code, year)) ?? defaultSwipeSide(options.state().displays.get(code), year);
 
+  // 分隔条两侧写的年份（ADR 0195 第 5 节）：只算画着两年以上的资源，两侧都画的年份不算
+  const sideYears = computed((): SwipeSideYears => {
+    if (!swiping.value) {
+      return NO_SIDE_YEARS;
+    }
+    const left = new Set<number>();
+    const right = new Set<number>();
+    for (const [code, display] of options.state().displays) {
+      const drawn = drawnYears(display);
+      if (drawn.length < 2) {
+        continue;
+      }
+      for (const year of drawn) {
+        const side = sideOf(code, year);
+        if (side !== 'both') {
+          (side === 'left' ? left : right).add(year);
+        }
+      }
+    }
+    return { left: earliestFirst(left), right: earliestFirst(right) };
+  });
+
   return {
     mode,
     position,
@@ -40,6 +78,8 @@ export function useYearCompare(options: YearCompareOptions) {
     /** 卷帘时视图的分隔条；叠加时为 null */
     clipPosition: computed(() => (swiping.value ? position.value : null)),
     sideOf,
+    /** 卷帘时分隔条两侧写的年份；叠加时两侧都是空的 */
+    sideYears,
     setMode: (next: CompareMode): void => {
       if (next === 'swipe' && blocked.value) {
         throw new Error('三维开着地形时不能卷帘');

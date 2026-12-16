@@ -540,7 +540,12 @@ export const CurrentMapPage = defineComponent({
             swipe={compare.clipPosition.value}
           />
           {compare.swiping.value && (
-            <SwipeDivider position={compare.position.value} onUpdate:position={compare.setPosition} />
+            <SwipeDivider
+              position={compare.position.value}
+              leftYears={compare.sideYears.value.left}
+              rightYears={compare.sideYears.value.right}
+              onUpdate:position={compare.setPosition}
+            />
           )}
           <MeasureOverlay measure={measure}>{{ removeIcon: () => <SvgIcon name="close" size={12} /> }}</MeasureOverlay>
           <LocationOverlay location={location} />
