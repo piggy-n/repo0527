@@ -1,6 +1,9 @@
 // 年份框（ADR 0195）：多选的下拉只写一项文字，宽、高同行尾的框
-.years :global(.el-select__selection) {
+// 多选时 Element 给选中项一个往左 2 的负边距（is-near），"已选N年"会偏左，去掉后在框里水平居中（用户 2026-12-16）
+.years :global(.el-select__selection),
+.years :global(.el-select__selection.is-near) {
   flex-wrap: nowrap;
+  margin-left: 0;
 }
 
 .years :global(.el-select__selected-item) {
