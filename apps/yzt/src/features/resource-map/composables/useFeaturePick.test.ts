@@ -25,12 +25,12 @@ import { byIdFields } from '@/shared/resource-catalog/test-data';
 import { NO_FILTER } from '../feature-filter';
 import { CLASS_FIELD } from '../filter-fields';
 import type { PickCandidate } from '../feature-query';
-import type { ResourceDisplay, ResourceLayersState } from '../resource-layers';
+import type { ResourceDisplay, ResourceLayersState, SwipeSide } from '../resource-layers';
 import type { PointMark } from '../point-shapes';
 import type { LabelTarget } from '../labels';
 import type { PointHighlightOf } from '../selection-style';
 import type { PointMarkOf } from '../style-registry';
-import { type FeaturePick, hasMorePages, useFeaturePick } from './useFeaturePick';
+import { type FeaturePick, type FeaturePickOptions, hasMorePages, useFeaturePick } from './useFeaturePick';
 
 // 五角星的高亮样式，描边是给的颜色（ADR 0159）
 const STAR_HIGHLIGHT: PointHighlightOf = color => ({
@@ -246,7 +246,9 @@ function setup(
   // 画在模型上面的资源（ADR 0161）：不给时不传这个选项
   overModels?: (code: string) => boolean,
   // 三维开了地形（ADR 0193 起是页面的开关，点击时读）：不给时不传这个选项
-  terrain: boolean | (() => boolean) = false
+  terrain: boolean | (() => boolean) = false,
+  // 卷帘（ADR 0195）：不给时不传这个选项
+  swipeSideAt?: FeaturePickOptions['swipeSideAt']
 ) {
   const fake = fakeCamera(zoom);
   // 区划裁剪的范围，可以由用例中途改变
@@ -282,7 +284,8 @@ function setup(
         scope: () => scope.value,
         onIdentifyStart,
         ...(overModels ? { overModels } : {}),
-        ...(terrain ? { terrain: typeof terrain === 'function' ? terrain : () => terrain } : {})
+        ...(terrain ? { terrain: typeof terrain === 'function' ? terrain : () => terrain } : {}),
+        ...(swipeSideAt ? { swipeSideAt } : {})
       });
       return () => null;
     }
@@ -1507,6 +1510,9 @@ describe('useFeaturePick：区划裁剪（ADR 0051）', () => {
   });
 });
 
+// 卷帘时城镇村等用地两年的一侧：2022 在右、2021 在左
+const czcdydSide = (_code: string, year: number): SwipeSide => (year === 2022 ? 'right' : year === 2021 ? 'left' : 'both');
+
 describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
   it('换年份没改到当前结果的资源时保留结果，改到时关闭；多选一年时原来那一年的结果保留（ADR 0195）', async () => {
     const { owner, send, resources } = setup(15);
@@ -1529,6 +1535,25 @@ describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
     resources.state.value = czcdydAt(resources.state.value, 2022);
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
+  });
+
+  it('卷帘时单击只认点击那一侧的年份（ADR 0195）：左边是 2021，右边是 2022', () => {
+    const both = withDisplay(STATE, 'bgdc_czcdyd', {
+      years: [
+        { year: 2022, checked: true },
+        { year: 2021, checked: true }
+      ]
+    });
+    const { owner, send } = setup(15, both, new Map(), null, vi.fn(), undefined, undefined, false, point => ({
+      side: point.x < 300 ? 'left' : 'right',
+      sideOf: czcdydSide
+    }));
+    const features = [rendered(CZCDYD, 1), rendered(CZCDYD_2021, 2)];
+
+    send(click(100, 100), features);
+    expect(owner.state.value).toMatchObject({ kind: 'detail', candidate: { target: { year: 2021 } } });
+    send(click(400, 100), features);
+    expect(owner.state.value).toMatchObject({ kind: 'detail', candidate: { target: { year: 2022 } } });
   });
 
   it('识别进行中换年份：作废，晚到的结果不显示、不定位', async () => {
