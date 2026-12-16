@@ -397,7 +397,8 @@ export const CurrentMapPage = defineComponent({
         state: resources.state.value,
         invalid: resources.configErrors.value,
         overrideOf: symbols.overrideOf,
-        zoom: camera.value.zoom
+        zoom: camera.value.zoom,
+        yearOptions: resources.yearLegendOptions()
       };
       // 三维里不显示资源图层时（能力 styleLayers 为 false，ADR 0080 第 5 节）没有资源
       const rendered = resources.hiddenInScene.value

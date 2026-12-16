@@ -3,6 +3,7 @@ import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { useSelectedItems } from '../composables/useSelectedItems';
 import { type LegendEntry, legendEntry } from '../legend';
+import { shownYear } from '../resource-layers';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendSettings } from './LegendSettings';
 import { OverlayLegend } from './OverlayLegend';
@@ -56,7 +57,7 @@ export const LayerLegend = defineComponent({
       const resource = props.layers.state.value.catalog?.resources.get(props.code);
       const display = props.layers.state.value.displays.get(props.code);
       return resource && display
-        ? legendEntry(resource, display.year, props.symbols.overrideOf(props.code), display.filter)
+        ? legendEntry(resource, shownYear(display), props.symbols.overrideOf(props.code), display.filter)
         : null;
     });
 

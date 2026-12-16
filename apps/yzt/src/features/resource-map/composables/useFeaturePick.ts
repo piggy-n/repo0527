@@ -58,7 +58,7 @@ import { type LabelEmphasis, type LabelTarget, selectionLabelsGroup } from '../l
 import { pickHintLines, scenePickHintLines } from '../pick-hint';
 import { type FeatureKey, useFeatureDetailQuery } from '../queries';
 import { featurePasses, filterKey, isFiltering, sameFilter } from '../feature-filter';
-import { isDrawn, type ResourceLayersState } from '../resource-layers';
+import { drawnYears, isDrawn, type ResourceLayersState } from '../resource-layers';
 import { type BatchHighlight, selectionGroup } from '../selection-style';
 import { sourceLayerOf } from '../style-registry';
 import type { ResourceLayers } from './useResourceLayers';
@@ -259,7 +259,7 @@ function isShown(
 ): boolean {
   const { code } = target.resource;
   const display = state.displays.get(code);
-  if (!display || !isDrawn(display) || display.year !== target.year || !state.catalog?.resources.has(code)) {
+  if (!display || !drawnYears(display).includes(target.year) || !state.catalog?.resources.has(code)) {
     return false;
   }
   return properties ? featurePasses(code, display.filter, properties) : sameFilter(display.filter, target.filter);
@@ -271,7 +271,7 @@ function identifySignature(state: ResourceLayersState): string {
     .flatMap(code => {
       const display = state.displays.get(code);
       return display && isDrawn(display) && state.catalog?.resources.has(code)
-        ? [`${code}@${display.year}#${filterKey(display.filter)}`]
+        ? [`${code}@${drawnYears(display).join('+')}#${filterKey(display.filter)}`]
         : [];
     })
     .join();

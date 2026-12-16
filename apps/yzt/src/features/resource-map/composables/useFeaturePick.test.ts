@@ -25,7 +25,7 @@ import { byIdFields } from '@/shared/resource-catalog/test-data';
 import { NO_FILTER } from '../feature-filter';
 import { CLASS_FIELD } from '../filter-fields';
 import type { PickCandidate } from '../feature-query';
-import { type ResourceDisplay, type ResourceLayersState, withYearForAll } from '../resource-layers';
+import type { ResourceDisplay, ResourceLayersState } from '../resource-layers';
 import type { PointMark } from '../point-shapes';
 import type { LabelTarget } from '../labels';
 import type { PointHighlightOf } from '../selection-style';
@@ -76,7 +76,7 @@ const display = (year: number): ResourceDisplay => ({
   added: true,
   checked: true,
   opacity: 1,
-  year,
+  years: [{ year, checked: true }],
   labeled: false,
   filter: NO_FILTER
 });
@@ -101,9 +101,14 @@ const STATE: ResourceLayersState = {
   order: ['csxhjctb_lctl', 'bgdc_czcdyd', 'bgdc_dltb', 'szy_kt']
 };
 
-const DLTB = 'resources-bgdc_dltb';
-const CZCDYD = 'resources-bgdc_czcdyd';
-const SZY = 'resources-szy_kt';
+// 只选城镇村等用地的这一年（目录里只有它有两年）
+const czcdydAt = (state: ResourceLayersState, year: number) =>
+  withDisplay(state, 'bgdc_czcdyd', { years: [{ year, checked: true }] });
+
+const DLTB = 'resources-bgdc_dltb@2022';
+const CZCDYD = 'resources-bgdc_czcdyd@2022';
+const CZCDYD_2021 = 'resources-bgdc_czcdyd@2021';
+const SZY = 'resources-szy_kt@2025';
 
 const guid = (index: number) => index.toString(16).padStart(32, '0');
 const POINT = { type: 'Point', coordinates: [119.28, 33.82] };
@@ -798,9 +803,9 @@ describe('useFeaturePick：清除', () => {
     expect(kindOf(owner)).toBe('idle');
 
     resources.state.value = STATE;
-    send(click(), [rendered('resources-bgdc_czcdyd', 1)]);
+    send(click(), [rendered('resources-bgdc_czcdyd@2022', 1)]);
     expect(kindOf(owner)).toBe('detail');
-    resources.state.value = withDisplay(resources.state.value, 'bgdc_czcdyd', { year: 2021 });
+    resources.state.value = withDisplay(resources.state.value, 'bgdc_czcdyd', { years: [{ year: 2021, checked: true }] });
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
   });
@@ -1503,18 +1508,25 @@ describe('useFeaturePick：区划裁剪（ADR 0051）', () => {
 });
 
 describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
-  it('批量设置没改到当前结果的资源时保留结果，改到时关闭', async () => {
+  it('换年份没改到当前结果的资源时保留结果，改到时关闭；多选一年时原来那一年的结果保留（ADR 0195）', async () => {
     const { owner, send, resources } = setup(15);
     send(click(), [rendered(DLTB, 1), rendered(DLTB, 2)]);
 
-    // 地类图斑只有 2022 年，批量设成 2021 只改到城镇村等用地
-    resources.state.value = withYearForAll(resources.state.value, 2021);
+    resources.state.value = czcdydAt(resources.state.value, 2021);
     await nextTick();
     expect(kindOf(owner)).toBe('candidates');
 
-    send(click(), [rendered(CZCDYD, 1), rendered(CZCDYD, 2)]);
+    send(click(), [rendered(CZCDYD_2021, 1), rendered(CZCDYD_2021, 2)]);
     expect(owner.state.value).toMatchObject({ kind: 'candidates', list: { target: { year: 2021 } } });
-    resources.state.value = withYearForAll(resources.state.value, 2022);
+    resources.state.value = withDisplay(resources.state.value, 'bgdc_czcdyd', {
+      years: [
+        { year: 2022, checked: true },
+        { year: 2021, checked: true }
+      ]
+    });
+    await nextTick();
+    expect(kindOf(owner)).toBe('candidates');
+    resources.state.value = czcdydAt(resources.state.value, 2022);
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
   });
@@ -1530,7 +1542,7 @@ describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
     send(click());
     await vi.waitFor(() => expect(kindOf(owner)).toBe('identifying'));
 
-    resources.state.value = withYearForAll(resources.state.value, 2021);
+    resources.state.value = czcdydAt(resources.state.value, 2021);
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
     slow.open();
@@ -1558,7 +1570,7 @@ describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
     owner.loadMore();
     expect(owner.state.value).toMatchObject({ more: { kind: 'loading' } });
 
-    resources.state.value = withYearForAll(resources.state.value, 2021);
+    resources.state.value = czcdydAt(resources.state.value, 2021);
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
     slow.open();
@@ -1588,7 +1600,7 @@ describe('useFeaturePick：年份变化（ADR 0052 第 4 节）', () => {
     owner.choose(first);
     expect(owner.detail.value?.kind).toBe('loading');
 
-    resources.state.value = withYearForAll(resources.state.value, 2021);
+    resources.state.value = czcdydAt(resources.state.value, 2021);
     await nextTick();
     expect(kindOf(owner)).toBe('idle');
     slow.open();
@@ -1856,7 +1868,7 @@ describe('useFeaturePick：点资源（ADR 0159）', () => {
     displays: new Map([['csxhjctb_gyssp', display(2025)], ...STATE.displays]),
     order: ['csxhjctb_gyssp', ...STATE.order]
   };
-  const GYSSP = 'resources-csxhjctb_gyssp';
+  const GYSSP = 'resources-csxhjctb_gyssp@2025';
   // 屏幕上 (x, y) 处的点，每像素 0.001 度（同 toolView）
   const pointAt = (id: number, x: number, y: number, cc: string): RenderedFeature => ({
     sourceId: GYSSP,
@@ -1964,7 +1976,7 @@ describe('useFeaturePick：三维里拉伸的面', () => {
     displays: new Map([['bgdc_cjdcq', display(2023)]]),
     order: ['bgdc_cjdcq']
   };
-  const CJDCQ = 'resources-bgdc_cjdcq';
+  const CJDCQ = 'resources-bgdc_cjdcq@2023';
   // 拥有者给的楼高
   const CAP: ExpressionSpecification = ['to-number', ['get', 'top'], 0];
 
@@ -1996,7 +2008,7 @@ describe('useFeaturePick：三维里拉伸的面', () => {
       ]),
       order: ['szy_kt', 'bgdc_cjdcq']
     };
-    const features = [rendered('resources-szy_kt', 7), rendered(CJDCQ, 1)];
+    const features = [rendered('resources-szy_kt@2025', 7), rendered(CJDCQ, 1)];
     const pickWith = (terrain: boolean) => {
       const { owner, send, resources } = setup(16, STACKED, new Map(), null, vi.fn(), undefined, undefined, terrain);
       resources.extrudedInScene.mockImplementation(code => code === 'bgdc_cjdcq');
@@ -2075,10 +2087,10 @@ describe('useFeaturePick：三维里拉伸的面', () => {
     mockDetail();
     const { owner, send, resources } = setup(15);
 
-    send(click(), [rendered('resources-csxhjctb_lctl', 3)]);
+    send(click(), [rendered('resources-csxhjctb_lctl@2025', 3)]);
     await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
     owner.deriveGroup();
-    dragBox(send, [rendered('resources-csxhjctb_lctl', 1), rendered('resources-csxhjctb_lctl', 2)]);
+    dragBox(send, [rendered('resources-csxhjctb_lctl@2025', 1), rendered('resources-csxhjctb_lctl@2025', 2)]);
     expect(layerIds(owner)).toHaveLength(3);
 
     expect(resources.extrusionCap).not.toHaveBeenCalled();

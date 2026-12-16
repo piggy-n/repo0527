@@ -1,7 +1,7 @@
 import type { CameraState, SceneStatus } from '@mx/map-core';
 import { type MapContext, provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
-import { ElOption, ElSelect } from 'element-plus';
+import { ElCheckbox, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, effectScope, nextTick, shallowRef, watchEffect } from 'vue';
 import { OTHER_ITEM } from '@/features/resource-map/classification';
@@ -879,22 +879,55 @@ describe('CurrentMapLayerPanel', () => {
     expect(spinning()).toBe(false);
   });
 
-  it('行尾的年份（ADR 0052）：多年份的是不带箭头的小下拉，新的在前，只改这一个资源', async () => {
+  it('行尾的年份（ADR 0195）：多年份的是不带箭头的多选小下拉，新的在前，只改这一个资源；选了两年时写"2 年"、下面每年一个子行', async () => {
     const { wrapper, owner } = await mountPanel();
     owner.add(['csxhjctb_hydl']);
     await nextTick();
     const select = row(wrapper, 'csxhjctb_hydl').getComponent(ElSelect);
+    const subRows = () => wrapper.findAll('[data-sub-row]').map(item => item.attributes('data-sub-row'));
 
     expect(select.classes()).toEqual(expect.arrayContaining(['select-no-arrow', 'select-compact']));
-    expect(select.props('modelValue')).toBe(2024);
+    expect(select.props('multiple')).toBe(true);
+    expect(select.props('modelValue')).toStrictEqual([2024]);
     expect(select.findAllComponents(ElOption).map(option => option.props('value'))).toStrictEqual([2024, 2023]);
-    select.vm.$emit('update:modelValue', 2023);
+    expect(subRows()).toStrictEqual([]);
+
+    select.vm.$emit('update:modelValue', [2024, 2023]);
     await nextTick();
-    expect(owner.state.value.displays.get('csxhjctb_hydl')?.year).toBe(2023);
-    expect(owner.state.value.displays.get('bgdc_dltb')?.year).toBe(2024);
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([
+      { year: 2024, checked: true },
+      { year: 2023, checked: true }
+    ]);
+    expect(owner.state.value.displays.get('bgdc_dltb')?.years).toStrictEqual([{ year: 2024, checked: true }]);
+    expect(row(wrapper, 'csxhjctb_hydl').get('[data-row-years]').text()).toBe('2 年');
+    expect(subRows()).toStrictEqual(['resource:csxhjctb_hydl@2024', 'resource:csxhjctb_hydl@2023']);
+
+    // 子行的复选框只管这一年；最后一年在下拉里去不掉
+    wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2024"]').getComponent(ElCheckbox).vm.$emit('update:modelValue', false);
+    await nextTick();
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years[0]).toStrictEqual({ year: 2024, checked: false });
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('button[aria-label="移除：水域线层 2023"]').trigger('click');
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toStrictEqual([{ year: 2024, checked: false }]);
+    expect(subRows()).toStrictEqual([]);
+    select.vm.$emit('update:modelValue', []);
+    await nextTick();
+    expect(owner.state.value.displays.get('csxhjctb_hydl')?.years).toHaveLength(1);
   });
 
-  it('图层列表顶部的批量操作（用户 2026-12-11，取代"筛选年份"）：全部显示或隐藏、有这一年的切过去、清空', async () => {
+  it('点年份子行选中这一年：图例浮层是这一年的', async () => {
+    const { wrapper, owner } = await mountPanel();
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+
+    await wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').get('[data-row-symbol]').trigger('click');
+    await nextTick();
+
+    expect(wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]').attributes('aria-selected')).toBe('true');
+    expect(document.body.querySelector('[data-layer-popover]')?.textContent).toContain('2023');
+  });
+
+  it('图层列表顶部的批量操作（用户 2026-12-11，取代"筛选年份"；ADR 0195 去掉批量年份）：全部显示或隐藏、清空', async () => {
     const { wrapper, owner } = await mountPanel();
     expect(wrapper.find('[aria-label="筛选年份"]').exists()).toBe(false);
     owner.add(['bgdc_cjdcq', 'csxhjctb_hydl']);
@@ -912,18 +945,7 @@ describe('CurrentMapLayerPanel', () => {
     await toggle().trigger('click');
     expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.checked)).toStrictEqual([false, false, false]);
 
-    // 年份列图层里多年份资源的年份，始终空着、显示占位；选了就切过去（有这一年的，纯逻辑见 setShownYear）
-    const years = bar.getComponent(ElSelect);
-    expect(years.props('modelValue')).toBeUndefined();
-    expect(years.findAllComponents(ElOption).map(option => option.props('value'))).toStrictEqual([2024, 2023]);
-    owner.setYear('bgdc_cjdcq', 2023);
-    await nextTick();
-    years.vm.$emit('update:modelValue', 2023);
-    await nextTick();
-    expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.year)).toStrictEqual([2023, 2023, 2023]);
-    expect(owner.state.value.displays.get('csxhjctb_lrdl')?.year).toBe(2024);
-    expect(years.props('modelValue')).toBeUndefined();
-    expect(bar.text()).toContain('年份');
+    expect(bar.findComponent(ElSelect).exists()).toBe(false);
 
     await bar.get('button[aria-label="清空图层"]').trigger('click');
     expect(wrapper.text()).toContain('当前地图还没有图层');

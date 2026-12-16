@@ -731,7 +731,7 @@ function groupOf(id: string): string | undefined {
 // 地类图斑的数据源的一张瓦片的事件（ADR 0158）
 const parcelTile = (key: string): FakeEvent => ({
   dataType: 'source',
-  sourceId: 'resources-bgdc_dltb',
+  sourceId: 'resources-bgdc_dltb@2022',
   tile: { tileID: { key }, state: 'loading' }
 });
 
@@ -1648,21 +1648,21 @@ describe('CurrentMapPage', () => {
 
   it('资源目录加载后：默认勾选的地类图斑插在注记下面；在列表里勾上别的资源就加到地图上，新加的在最上面（ADR 0157）', async () => {
     const { wrapper, map } = await readyPage();
-    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb'));
+    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb@2022'));
 
-    expect(map.addedLayers).toContainEqual(['resources-bgdc_dltb', 'basemap-labels-vector']);
+    expect(map.addedLayers).toContainEqual(['resources-bgdc_dltb@2022', 'basemap-labels-vector']);
     // 没有资源的分类也显示
     expect(wrapper.text()).toContain('土地资源');
     expect(wrapper.text()).toContain('海洋资源');
     expect(wrapper.text()).toContain('公共库');
     await resourceRow(wrapper, 'csxhjctb_hydl').trigger('click');
     await settle();
-    expect(map.addedLayers).toContainEqual(['resources-csxhjctb_hydl', 'basemap-labels-vector']);
+    expect(map.addedLayers).toContainEqual(['resources-csxhjctb_hydl@2025', 'basemap-labels-vector']);
   });
 
   it('请求状态（ADR 0158、0171）：瓦片加载超过 0.4 秒时行内转圈、0.8 秒时状态栏前的按钮转圈加百分比；点开明细、点一行在当前图层里选中；都到了以后是完成的勾', async () => {
     const { wrapper, map } = await readyPage();
-    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb'));
+    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb@2022'));
     map.fire('dataloading', parcelTile('1'));
     map.fire('dataloading', parcelTile('2'));
     map.fire('sourcedata', parcelTile('1'));
@@ -1685,7 +1685,7 @@ describe('CurrentMapPage', () => {
 
   it('请求明细里点一行时左侧面板收起着：先展开面板，再在当前图层里选中（2026-11-15 审查发现）', async () => {
     const { wrapper, map } = await readyPage();
-    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb'));
+    await vi.waitFor(() => expect(map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb@2022'));
     await button(wrapper, '收起资源图层').trigger('click');
     expect(wrapper.find('button[aria-label="展开资源图层"]').exists()).toBe(true);
     map.fire('dataloading', parcelTile('1'));
@@ -1745,7 +1745,7 @@ describe('CurrentMapPage', () => {
     expect(consoleError).toHaveBeenCalledWith('[map-vue]', tileError);
 
     // 级别不够的资源又有瓦片加载失败：图标换成更严重的，提示里两条都在
-    const lrdlTile = { ...parcelTile('3'), sourceId: 'resources-csxhjctb_lrdl' };
+    const lrdlTile = { ...parcelTile('3'), sourceId: 'resources-csxhjctb_lrdl@2026' };
     map.fire('dataloading', lrdlTile);
     map.fire('error', { error: tileError, ...lrdlTile });
     await vi.waitFor(() =>
@@ -1788,7 +1788,7 @@ describe('CurrentMapPage', () => {
     );
     const { wrapper, map } = await readyPage();
     await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
     map.moveTo([119, 32], 15, {});
 
@@ -1838,7 +1838,7 @@ describe('CurrentMapPage', () => {
     try {
       const { wrapper, map } = await readyPage();
       await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
-      const layer = { id: 'resources-bgdc_dltb' };
+      const layer = { id: 'resources-bgdc_dltb@2022' };
       map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
       map.moveTo([119, 32], 15, {});
 
@@ -1879,7 +1879,7 @@ describe('CurrentMapPage', () => {
     await layerRow(wrapper, 'bgdc_dltb').trigger('contextmenu');
     await wrapper.get('[data-menu-item="label-visible"]').trigger('click');
     await vi.waitFor(() => expect(map.layerOrder).toContain('resource-labels-bgdc_dltb'));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
     map.moveTo([119, 32], 15, {});
 
@@ -1889,10 +1889,10 @@ describe('CurrentMapPage', () => {
     await vi.waitFor(() => expect(map.layerOrder).toContain('selection-fill'));
 
     const order = map.layerOrder.filter(id =>
-      ['resources-bgdc_dltb', 'selection-fill', 'resource-labels-bgdc_dltb', 'selection-labels-bgdc_dltb'].includes(id)
+      ['resources-bgdc_dltb@2022', 'selection-fill', 'resource-labels-bgdc_dltb', 'selection-labels-bgdc_dltb'].includes(id)
     );
     expect(order).toStrictEqual([
-      'resources-bgdc_dltb',
+      'resources-bgdc_dltb@2022',
       'selection-fill',
       'resource-labels-bgdc_dltb',
       'selection-labels-bgdc_dltb'
@@ -1936,7 +1936,7 @@ describe('CurrentMapPage', () => {
     await layerRow(wrapper, 'bgdc_dltb').trigger('contextmenu');
     await wrapper.get('[data-menu-item="label-visible"]').trigger('click');
     await vi.waitFor(() => expect(map.layerOrder).toContain('resource-labels-bgdc_dltb'));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
     map.moveTo([119, 32], 15, {});
     await button(wrapper, '点/框选').trigger('click');
@@ -1992,7 +1992,7 @@ describe('CurrentMapPage', () => {
 
     await vi.waitFor(() => expect(map.layerOrder).toContain('region-clip-mask'));
     // 在南京城里点选那块图斑：画布左上角是相机中心
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
     map.moveTo([118.8, 32.05], 15, {});
     await button(wrapper, '点/框选').trigger('click');
@@ -2075,7 +2075,7 @@ describe('CurrentMapPage', () => {
     );
     const { wrapper, map } = await readyPage();
     await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     map.renderedFeatures = [{ source: layer.id, layer, properties: { guid, dlmc: '水田' }, geometry: square }];
     map.moveTo([119, 32], 15, {});
     await button(wrapper, '点/框选').trigger('click');
@@ -2115,7 +2115,7 @@ describe('CurrentMapPage', () => {
     await button(wrapper, '区划定位').trigger('click');
     await button(wrapper, '南京').trigger('click');
     await vi.waitFor(() => expect(map.geojson.has('region-clip')).toBe(true));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     // 南京城里的两个地类图斑
     const geometry: Polygon = {
       type: 'Polygon',
@@ -2150,7 +2150,7 @@ describe('CurrentMapPage', () => {
   it('框选：拖动时显示矩形，松手列出框里的地类图斑并在瓦片上批量高亮；这次手势派生的单击不识别', async () => {
     const { wrapper, map } = await readyPage();
     await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
-    const layer = { id: 'resources-bgdc_dltb' };
+    const layer = { id: 'resources-bgdc_dltb@2022' };
     const geometry: Polygon = { type: 'Polygon', coordinates: [[[119, 32], [119.01, 32], [119.01, 32.01], [119, 32]]] };
     map.renderedFeatures = ['a', 'b'].map(letter => ({
       source: layer.id,
@@ -2256,13 +2256,13 @@ describe('CurrentMapPage', () => {
       await wrapper.get('[data-tool="move-top"]').trigger('click');
       map.tilt(40);
       await settle();
-      expect(session.style.sceneBefore).toBe('resources-bgdc_dltb');
+      expect(session.style.sceneBefore).toBe('resources-bgdc_dltb@2022');
       expect(wrapper.text()).not.toContain('错开');
 
       // 模型隐藏了：模型层的位置照旧（最上面那个模型隐藏时仍是分界）
       await wrapper.get('[data-current-row="model:sz-station"] input[type="checkbox"]').setValue(false);
       await settle();
-      expect(session.style.sceneBefore).toBe('resources-bgdc_dltb');
+      expect(session.style.sceneBefore).toBe('resources-bgdc_dltb@2022');
 
       // 点到模型上：画在模型上面的地类图斑按鼠标下的地面查后端，不查模型脚下（ADR 0161 第 9 节）
       await wrapper.get('[data-current-row="model:sz-station"] input[type="checkbox"]').setValue(true);
@@ -2544,7 +2544,7 @@ describe('CurrentMapPage', () => {
     mockManifest();
     const page = await readyPage();
     const { wrapper } = page;
-    await vi.waitFor(() => expect(page.map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb'));
+    await vi.waitFor(() => expect(page.map.addedLayers.map(([id]) => id)).toContain('resources-bgdc_dltb@2022'));
     await switchTo(wrapper, '三维');
     await addModel(wrapper, 'sz-station');
     await button(wrapper, '图例').trigger('click');
@@ -2552,7 +2552,7 @@ describe('CurrentMapPage', () => {
 
     const scene = sceneOf(page);
     expect(scene.session.scene.current.tilesets.map(({ id }) => id)).toStrictEqual(['sz-station']);
-    expect(scene.session.style.current.layers.map(({ id }) => id)).toContain('resources-bgdc_dltb');
+    expect(scene.session.style.current.layers.map(({ id }) => id)).toContain('resources-bgdc_dltb@2022');
     expect(wrapper.find('[data-legend="bgdc_dltb"]').exists()).toBe(true);
     expect(wrapper.find('[data-legend-scene-note]').exists()).toBe(false);
   });
@@ -2700,18 +2700,18 @@ describe('CurrentMapPage', () => {
       expect(wrapper.find('[data-catalog-view]').exists()).toBe(false);
       expect(wrapper.find('[data-catalog-node^="model-"]').exists()).toBe(false);
       expect(currentRows(wrapper)).toStrictEqual(['resource:csxhjctb_hydl', 'resource:bgdc_dltb']);
-      expect(drawnResources(page)).toContain('resources-csxhjctb_hydl');
+      expect(drawnResources(page)).toContain('resources-csxhjctb_hydl@2025');
 
       await switchTo(wrapper, '三维');
       expect(wrapper.find('[data-catalog-view="models"]').exists()).toBe(true);
       expect(currentRows(wrapper)).toStrictEqual(['resource:bgdc_dltb']);
-      expect(drawnResources(page)).not.toContain('resources-csxhjctb_hydl');
+      expect(drawnResources(page)).not.toContain('resources-csxhjctb_hydl@2025');
       await addModel(wrapper, 'sz-station');
       expect(currentRows(wrapper)).toStrictEqual(['model:sz-station', 'resource:bgdc_dltb']);
 
       await switchTo(wrapper, '二维');
       expect(currentRows(wrapper)).toStrictEqual(['resource:csxhjctb_hydl', 'resource:bgdc_dltb']);
-      expect(drawnResources(page)).toContain('resources-csxhjctb_hydl');
+      expect(drawnResources(page)).toContain('resources-csxhjctb_hydl@2025');
       expect(wrapper.find('[data-catalog-node^="model-"]').exists()).toBe(false);
     });
 

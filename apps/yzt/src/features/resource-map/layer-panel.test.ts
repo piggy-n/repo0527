@@ -4,7 +4,16 @@ import { describe, expect, it } from 'vitest';
 import { type CatalogNode, expandedByDefault, leavesOf } from '@/shared/map/layer-panel/catalog-tree';
 import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
-import { currentLayers, resourceCatalogNodes, resourceCodeOfKey, resourceKey, resourceRequests } from './layer-panel';
+import { required } from '@/shared/testing/required';
+import {
+  currentLayers,
+  resourceCatalogNodes,
+  resourceCodeOfKey,
+  resourceKey,
+  resourceRequests,
+  resourceYearKey,
+  resourceYearOfKey
+} from './layer-panel';
 import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
@@ -137,11 +146,11 @@ describe('currentLayers', () => {
         name: 'POI 点层',
         geometry: 'circle',
         opacity: 1,
-        year: 2025,
+        selected: [{ year: 2025, checked: true }],
         years: [2025, 2024, 2023],
         visible: true
       },
-      { code: 'bgdc_dltb', name: '地类图斑', geometry: 'fill', opacity: 1, year: 2024, years: [2024], visible: false }
+      { code: 'bgdc_dltb', name: '地类图斑', geometry: 'fill', opacity: 1, selected: [{ year: 2024, checked: true }], years: [2024], visible: false }
     ]);
   });
 
@@ -155,15 +164,39 @@ describe('resourceRequests', () => {
     const state = withAdded(INITIAL, ['poi']);
     const activity: SourceActivity = { requested: 3, loaded: 1, failed: 0, startedAt: 0, finishedAt: null };
     const activities = new Map<string, SourceActivity>([
-      [resourceSourceId('bgdc_dltb'), activity],
-      [resourceSourceId('szy_kt'), activity],
+      [resourceSourceId('bgdc_dltb', 2024), activity],
+      [resourceSourceId('szy_kt', 2024), activity],
       ['basemap-vector', activity],
-      [resourceSourceId('poi'), { ...activity, finishedAt: 5 }]
+      [resourceSourceId('poi', 2025), { ...activity, finishedAt: 5 }]
     ]);
 
     expect(resourceRequests(state, activities)).toStrictEqual([
       { kind: 'tiles', key: 'resource:poi', name: 'POI 点层', icon: 'geometry-point', activity: { ...activity, finishedAt: 5 } },
       { kind: 'tiles', key: 'resource:bgdc_dltb', name: '地类图斑', icon: 'geometry-polygon', activity }
     ]);
+  });
+
+  it('画着几年时每年一项（ADR 0195）：名称后面写年份，键是年份子行的；隐藏的一年不算', () => {
+    const added = withAdded(INITIAL, ['poi']);
+    const poi = required(added.displays.get('poi'), 'POI 的显示状态');
+    const years = [
+      { year: 2025, checked: true },
+      { year: 2024, checked: false },
+      { year: 2023, checked: true }
+    ];
+    const state = { ...added, displays: new Map([...added.displays, ['poi', { ...poi, years }]]) };
+    const activity: SourceActivity = { requested: 3, loaded: 1, failed: 0, startedAt: 0, finishedAt: null };
+    const activities = new Map<string, SourceActivity>(
+      [2025, 2024, 2023].map(year => [resourceSourceId('poi', year), activity])
+    );
+
+    expect(resourceRequests(state, activities).map(({ key, name }) => [key, name])).toStrictEqual([
+      ['resource:poi@2025', 'POI 点层 2025'],
+      ['resource:poi@2023', 'POI 点层 2023']
+    ]);
+    expect(resourceYearOfKey('resource:poi@2023')).toStrictEqual({ code: 'poi', year: 2023 });
+    expect(resourceYearOfKey('resource:poi')).toBeNull();
+    expect(resourceCodeOfKey('resource:poi@2023')).toBe('poi');
+    expect(resourceYearKey('poi', 2023)).toBe('resource:poi@2023');
   });
 });

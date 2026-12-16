@@ -47,7 +47,7 @@
 - 显示状态的 `year` 换成 `years`：选中的年份（至少一个），每个年份有自己的显隐（`checked`）；`added`、资源的 `checked`（整组的显隐）、`opacity`、`labeled`、`filter` 仍按资源。默认是最新的一年
 - 拥有者的 `setYear` 换成 `addYear`、`removeYear`（最后一年不能移除）和 `setYearChecked`；删掉 `setYearForAll`、`batchYear`、`batchYears`、`batchYearOptions`、`withYearForAll`、`FIXED_BATCH_YEARS`
 - 列表的键、顺序（ADR 0167）、两套（ADR 0169）都不变，仍按资源；资源里的年份新的在上，画的时候也是新的在上
-- 偏好的格式改了，版本加 1；旧格式的 `year` 读成只有这一年，`batchYear` 丢掉（三项图层偏好现在按 ADR 0189 关着）
+- 偏好多一项 `years`，版本不变（同以前加字段的做法：`usePreference` 版本一变就丢掉存下的）：没有 `years` 的按 `year` 读成只有这一年；`batchYear` 读进来不用、不再写（三项图层偏好现在按 ADR 0189 关着）
 - 模式（叠加、卷帘）、分隔条的位置、左右互换和各年份手改的一侧是页面的视图状态，不进偏好；切到不能卷帘的情况时回到叠加
 
 ### 2. 地图

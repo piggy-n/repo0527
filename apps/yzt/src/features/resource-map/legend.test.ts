@@ -270,7 +270,7 @@ describe('legendEntries', () => {
 
   it('颜色和分组推导出的图层是同一份：预览的颜色就是图层上的颜色', () => {
     const group = resourcesGroup({ state: ALL, invalid: new Map(), tileBase: 'http://localhost/tiles/' });
-    const paintOf = (code: string) => group.layers.find(item => item.id === `resources-${code}`)?.paint;
+    const paintOf = (code: string) => group.layers.find(item => item.id.replace(/@\d+$/, '') === `resources-${code}`)?.paint;
     const entries = legendEntries(ALL, new Map());
 
     const fill = 'rgba(176,58,107,0.35)';
@@ -289,7 +289,7 @@ describe('legendEntries', () => {
     const overrideOf = (code: string) => overrides.get(code);
     const tileBase = 'http://localhost/tiles/';
     const group = resourcesGroup({ state: ALL, invalid: new Map(), tileBase, overrideOf });
-    const paintOf = (code: string) => group.layers.find(item => item.id === `resources-${code}`)?.paint;
+    const paintOf = (code: string) => group.layers.find(item => item.id.replace(/@\d+$/, '') === `resources-${code}`)?.paint;
     const entries = legendEntries(ALL, new Map(), overrideOf);
 
     // 填充换了颜色、描边没换：描边随缩放从主色（10 级）过渡到描边色（14 级，ADR 0045）
@@ -305,14 +305,14 @@ describe('legendEntries', () => {
     });
     expect(entryOf(entries, 'csxhjctb_csnljsl')).toMatchObject({ swatch: { color: 'rgba(0, 128, 0, 1)' } });
     // 点是 symbol 图层（ADR 0159）：icon-size 是半径曲线除以 4
-    expect(group.layers.find(item => item.id === 'resources-csxhjctb_tyhdp')).toMatchObject({
+    expect(group.layers.find(item => item.id === 'resources-csxhjctb_tyhdp@2022')).toMatchObject({
       layout: { 'icon-size': ['interpolate', ['linear'], ['zoom'], 6, 0.75, 12, 1.5, 16, 2.25] },
       paint: { 'icon-color': RESOURCE_PALETTE[6], 'icon-halo-color': 'rgba(0, 0, 0, 1)', 'icon-halo-width': 3 }
     });
     expect(entryOf(entries, 'csxhjctb_tyhdp')).toMatchObject({ swatch: { stroke: 'rgba(0, 0, 0, 1)' } });
 
     const plain = resourcesGroup({ state: ALL, invalid: new Map(), tileBase });
-    expect(paintOf('csxhjctb_hydl')).toStrictEqual(plain.layers.find(item => item.id === 'resources-csxhjctb_hydl')?.paint);
+    expect(paintOf('csxhjctb_hydl')).toStrictEqual(plain.layers.find(item => item.id === 'resources-csxhjctb_hydl@2025')?.paint);
     // 分类样式的取值预览不变，变的只是统一样式的预览
     const hydl = entryOf(entries, 'csxhjctb_hydl');
     const plainHydl = entryOf(legendEntries(ALL, new Map()), 'csxhjctb_hydl');
@@ -388,7 +388,7 @@ describe('图例条目的年份（ADR 0052 第 3 节）', () => {
     const hydl = ALL.displays.get('csxhjctb_hydl');
     const displays = new Map(ALL.displays);
     if (hydl) {
-      displays.set('csxhjctb_hydl', { ...hydl, year: 2023 });
+      displays.set('csxhjctb_hydl', { ...hydl, years: [{ year: 2023, checked: true }] });
     }
     const older = { ...ALL, displays };
     const [before, after] = [legendEntries(ALL, new Map()), legendEntries(older, new Map())];

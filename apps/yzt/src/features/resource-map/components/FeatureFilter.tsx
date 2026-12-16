@@ -6,6 +6,7 @@ import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { type FeatureFilter as Filter, isFiltering, keptKeys, NO_FILTER, withFieldKept } from '../feature-filter';
 import { type FilterField, filterFieldsOf, type FilterGroup, type FilterValue } from '../filter-fields';
 import { legendEntry, type LegendSwatch, themeFieldOf } from '../legend';
+import { shownYear } from '../resource-layers';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './FeatureFilter.module.scss';
 
@@ -65,7 +66,7 @@ export const FeatureFilter = defineComponent({
       if (!item || !shown) {
         return new Map();
       }
-      const entry = legendEntry(item, shown.year, props.symbols.overrideOf(props.code));
+      const entry = legendEntry(item, shownYear(shown), props.symbols.overrideOf(props.code));
       if (entry.kind === 'symbol' || entry.mode === 'uniform') {
         return new Map();
       }

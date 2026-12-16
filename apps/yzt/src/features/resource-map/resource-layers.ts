@@ -27,6 +27,7 @@ import {
 } from './style-registry';
 import { isBodyLayerSuffix, type ResourceLayerPart, sdfOpacity } from './symbols';
 import { overlayIdOfSuffix, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
+import { autoYearOverride } from './year-styles';
 
 // 资源图层的显示状态与分组推导（ADR 0041 第 3、4 节），都是纯函数；拥有者 useResourceLayers 持有状态并调用它们
 
@@ -35,35 +36,55 @@ export const RESOURCES_GROUP = 'resources';
 
 const ID_PREFIX = `${RESOURCES_GROUP}-`;
 
-/** 资源的数据源 ID，也是它的图层 ID（MapLibre 里数据源和图层的 ID 互不冲突） */
-export function resourceSourceId(code: string): string {
-  return `${ID_PREFIX}${code}`;
+/**
+ * 资源一个年份的数据源 ID，也是它的主图层 ID（MapLibre 里数据源和图层的 ID 互不冲突）；每个画着的年份一个数据源（ADR 0195）
+ */
+export function resourceSourceId(code: string, year: number): string {
+  return `${ID_PREFIX}${code}@${year}`;
 }
 
-// 资源的图层 ID 去掉资源的部分剩下的后缀；主图层、别的资源的图层为 null
-function suffixOf(code: string, layerId: string): string | null {
-  const id = resourceSourceId(code);
-  return layerId.startsWith(`${id}-`) ? layerId.slice(id.length + 1) : null;
+// 资源的图层 ID：资源、年份，拆出的图层后面加后缀
+const LAYER_ID = /^resources-(.+)@(\d+)(?:-(.+))?$/;
+
+/** 资源图层 ID 里的资源、年份和后缀（主图层的后缀为 null）；不是资源的图层为 null */
+export function parseResourceLayerId(
+  layerId: string
+): { readonly code: string; readonly year: number; readonly suffix: string | null } | null {
+  const match = LAYER_ID.exec(layerId);
+  return match ? { code: match[1], year: Number(match[2]), suffix: match[3] ?? null } : null;
+}
+
+// 这个资源（任一年份）的图层：后缀，主图层是 null；别的资源的图层为 undefined
+function suffixOf(code: string, layerId: string): string | null | undefined {
+  const parsed = parseResourceLayerId(layerId);
+  return parsed?.code === code ? parsed.suffix : undefined;
 }
 
 /**
- * 这个资源画出要素本身的图层：主图层和线按线型拆出的图层，每个要素只在其中一层；纹理、描边、叠加项的图层不算。
+ * 这个资源（任一年份）画出要素本身的图层：主图层和线按线型拆出的图层，每个要素只在其中一层；纹理、描边、叠加项的图层不算。
  * 框选的估数只数这些图层，换符号时估数不变（ADR 0050 第 2 节）
  */
 export function isResourceBodyLayer(code: string, layerId: string): boolean {
   const suffix = suffixOf(code, layerId);
-  return layerId === resourceSourceId(code) || (suffix !== null && isBodyLayerSuffix(suffix));
+  return suffix === null || (suffix !== undefined && isBodyLayerSuffix(suffix));
 }
 
 /** 这个资源的图层是哪个叠加项的（描边、衬底、徽标）；不是叠加项的图层为 null。打印的图例、框选按它区分 */
 export function overlayIdOfLayer(code: string, layerId: string): string | null {
   const suffix = suffixOf(code, layerId);
-  return suffix === null ? null : overlayIdOfSuffix(suffix);
+  return suffix ? overlayIdOfSuffix(suffix) : null;
 }
 
 /** 瓦片的基础地址：MapLibre 在 Worker 里请求瓦片，要绝对地址；后面直接拼瓦片集和 {z}/{x}/{y}，不经过 URL（会转义花括号） */
 export function resourceTileBase(apiBaseUrl: string, origin: string): string {
   return new URL(`${apiBaseUrl}/api/tiles/`, origin).href;
+}
+
+/** 资源选中的一个年份 */
+export interface YearDisplay {
+  readonly year: number;
+  /** 显示：年份子行的复选框；资源本身隐藏时都不画 */
+  readonly checked: boolean;
 }
 
 /** 一个资源的显示状态 */
@@ -74,8 +95,8 @@ export interface ResourceDisplay {
   readonly checked: boolean;
   /** 0～1 */
   readonly opacity: number;
-  /** 资源的年份之一 */
-  readonly year: number;
+  /** 选中的年份（ADR 0195）：资源的年份里的几个，新的在前、不重复、至少一个；资源显示时只画勾着的 */
+  readonly years: readonly YearDisplay[];
   /** 显示标注（ADR 0160）：只对画在地图上、登记了标注字段的资源起作用；默认都不开（用户 2026-11-16） */
   readonly labeled: boolean;
   /** 要素过滤（ADR 0173）：按字段勾着的取值，NO_FILTER 是不过滤；和透明度一样按资源、按套记下 */
@@ -109,12 +130,105 @@ export function latestYear(resource: Resource): number {
 function defaultDisplay(resource: Resource, fieldsOf: FilterFieldsOf): ResourceDisplay {
   const shown = resourceStyle(resource.code).checked ?? false;
   const filter = defaultFilterOf(fieldsOf(resource.code));
-  return { added: shown, checked: shown, opacity: DEFAULT_OPACITY, year: latestYear(resource), labeled: false, filter };
+  const years = [{ year: latestYear(resource), checked: true }];
+  return { added: shown, checked: shown, opacity: DEFAULT_OPACITY, years, labeled: false, filter };
 }
 
-/** 画在地图上：已加入当前地图并且显示 */
+/** 画在地图上：已加入当前地图、显示，并且至少勾着一个年份 */
 export function isDrawn(display: ResourceDisplay | undefined): boolean {
-  return display !== undefined && display.added && display.checked;
+  return display !== undefined && display.added && display.checked && display.years.some(({ checked }) => checked);
+}
+
+/** 画在地图上的年份，新的在前；资源没画在地图上时没有 */
+export function drawnYears(display: ResourceDisplay | undefined): number[] {
+  return display && isDrawn(display) ? display.years.filter(({ checked }) => checked).map(({ year }) => year) : [];
+}
+
+/** 代表这个资源的一年：画着的最新的一年，都没画时是选中的最新一年；标注、单个年份的图例和详情按它 */
+export function shownYear(display: ResourceDisplay): number {
+  return (display.years.find(({ checked }) => checked) ?? display.years[0]).year;
+}
+
+/** 卷帘时一个年份画在哪一侧（ADR 0195 第 2 节）；叠加时没有 */
+export type SwipeSide = 'left' | 'right' | 'both';
+
+/** 卷帘时各年份的一侧；叠加时不传 */
+export type SwipeSideOf = (code: string, year: number) => SwipeSide;
+
+/**
+ * 卷帘的默认一侧：同一资源画着两年以上时最新的在右、其余在左，只画着一年的两侧都有；没画着的按两侧
+ */
+export function defaultSwipeSide(display: ResourceDisplay | undefined, year: number): SwipeSide {
+  const drawn = drawnYears(display);
+  if (drawn.length < 2 || !drawn.includes(year)) {
+    return 'both';
+  }
+  return year === drawn[0] ? 'right' : 'left';
+}
+
+/**
+ * 没配年份样式时要用年份色区分的年份（ADR 0195 第 3 节）：同一资源（卷帘时同一侧，两侧都有的和每一侧都算一起）画着两年以上时，
+ * 除了其中最早的一年
+ */
+export function autoStyledYears(display: ResourceDisplay | undefined, sideOf?: (year: number) => SwipeSide): Set<number> {
+  const drawn = drawnYears(display);
+  const groups = sideOf
+    ? (['left', 'right'] as const).map(side => drawn.filter(year => [side, 'both'].includes(sideOf(year))))
+    : [drawn];
+  const styled = new Set<number>();
+  for (const group of groups) {
+    group.slice(0, -1).forEach(year => styled.add(year));
+  }
+  // 两侧都有的年份在一侧被区分、在另一侧是最早的时，按资源的样式画：一个图层只有一种样子
+  if (sideOf) {
+    for (const year of styled) {
+      const side = sideOf(year);
+      if (side === 'both' && groups.some(group => group.at(-1) === year)) {
+        styled.delete(year);
+      }
+    }
+  }
+  return styled;
+}
+
+// 资源的某一年要是这个资源的年份之一
+function assertYear(resource: Resource, year: number): void {
+  if (!resource.years.includes(year)) {
+    throw new RangeError(`资源 ${resource.code} 没有 ${year} 年的数据，可选：${resource.years.join('、')}`);
+  }
+}
+
+/** 选上一年并显示（ADR 0195）：已经选了的返回原来的对象；不是这个资源的年份时抛错 */
+export function withYearAdded(display: ResourceDisplay, resource: Resource, year: number): ResourceDisplay {
+  assertYear(resource, year);
+  if (display.years.some(item => item.year === year)) {
+    return display;
+  }
+  const years = [...display.years, { year, checked: true }].toSorted((a, b) => b.year - a.year);
+  return { ...display, years };
+}
+
+/** 去掉一年：没选的返回原来的对象；只剩这一年时抛错（移除整个资源用移出） */
+export function withYearRemoved(display: ResourceDisplay, year: number): ResourceDisplay {
+  if (!display.years.some(item => item.year === year)) {
+    return display;
+  }
+  if (display.years.length === 1) {
+    throw new Error('至少要选一个年份');
+  }
+  return { ...display, years: display.years.filter(item => item.year !== year) };
+}
+
+/** 一年的显示、隐藏：值没变时返回原来的对象；没选这一年时抛错 */
+export function withYearChecked(display: ResourceDisplay, year: number, checked: boolean): ResourceDisplay {
+  const found = display.years.find(item => item.year === year);
+  if (!found) {
+    throw new Error(`没有选 ${year} 年`);
+  }
+  if (found.checked === checked) {
+    return display;
+  }
+  return { ...display, years: display.years.map(item => (item.year === year ? { year, checked } : item)) };
 }
 
 /**
@@ -205,12 +319,16 @@ export function withMoved(state: ResourceLayersState, code: string, to: number):
   return { ...state, order: [...reordered, ...rest] };
 }
 
-// 年份仍在资源的年份里就保留，否则改用最新的一年；过滤条件按现在能过滤的字段整理（ADR 0173），不换成默认的条件；
+// 选中的年份只留资源还有的，一个都不剩时改用最新的一年；过滤条件按现在能过滤的字段整理（ADR 0173），不换成默认的条件；
 // 加入、勾选和透明度保留
 function keptDisplay(display: ResourceDisplay, resource: Resource, fieldsOf: FilterFieldsOf): ResourceDisplay {
-  const year = resource.years.includes(display.year) ? display.year : latestYear(resource);
+  const kept = display.years.filter(({ year }) => resource.years.includes(year));
+  const years = kept.length === display.years.length ? display.years : kept;
   const filter = normalizedFilter(fieldsOf(resource.code), display.filter);
-  return year === display.year && filter === display.filter ? display : { ...display, year, filter };
+  if (years === display.years && filter === display.filter) {
+    return display;
+  }
+  return { ...display, years: years.length > 0 ? years : [{ year: latestYear(resource), checked: true }], filter };
 }
 
 // 已有的资源保持原来的顺序，新出现的按目录的顺序排在最后
@@ -240,46 +358,6 @@ export function mergeDisplayState(
     displays.set(resource.code, merged);
   }
   return { catalog, displays, order: mergedOrder(previous.order, catalog) };
-}
-
-// 批量设置年份固定列出的年份（ADR 0094）：数据里还没有时也列出
-const FIXED_BATCH_YEARS: readonly number[] = [2020, 2021];
-
-/**
- * 批量设置年份可选的年份（ADR 0052 第 2 节、ADR 0094）：多年份资源的年份并集，加上固定的 2020、2021，新的在前；
- * 其他只出现在单年份资源里的年份不列出；目录还没加载时没有
- */
-export function batchYearOptions(catalog: ResourceCatalog | null): number[] {
-  if (!catalog) {
-    return [];
-  }
-  const years = new Set(FIXED_BATCH_YEARS);
-  for (const resource of catalog.resources.values()) {
-    if (resource.years.length > 1) {
-      resource.years.forEach(year => years.add(year));
-    }
-  }
-  return [...years].toSorted((a, b) => b - a);
-}
-
-/**
- * 批量设置年份后的显示状态（ADR 0052 第 2 节）：有这一年的资源不论是否加入、显示都切过去，其他不变；
- * 没有资源要改时（包括没有任何资源有这一年，ADR 0094）返回原来的状态对象；年份不是整数时抛错
- */
-export function withYearForAll(state: ResourceLayersState, year: number): ResourceLayersState {
-  if (!Number.isInteger(year)) {
-    throw new RangeError(`年份应是整数，收到 ${year}`);
-  }
-  const displays = new Map(state.displays);
-  let changed = false;
-  for (const { code, years } of state.catalog?.resources.values() ?? []) {
-    const display = displays.get(code);
-    if (display && years.includes(year) && display.year !== year) {
-      displays.set(code, { ...display, year });
-      changed = true;
-    }
-  }
-  return changed ? { ...state, displays } : state;
 }
 
 // fill 图层要限定为面：MapLibre 会把线也当成环填充（城镇村等用地的瓦片里夹着退化的线）
@@ -344,14 +422,15 @@ function layerOf(
 // extruded 时登记了拉伸的面换成同 ID 的 fill-extrusion 主图层（resourceStyleLayers），数据源、过滤、级别照旧
 function resourceEntry(
   resource: Resource,
-  { opacity, year, filter }: ResourceDisplay,
+  { opacity, filter }: Pick<ResourceDisplay, 'opacity' | 'filter'>,
+  year: number,
   tileBase: string,
   style: ResourceStyle,
   override: ResourceSymbolOverride | undefined,
   overlaysOf: ValueOverlaysOf,
   extruded: boolean
 ): ResourceEntry {
-  const id = resourceSourceId(resource.code);
+  const id = resourceSourceId(resource.code, year);
   const { minzoom } = resource;
   const { promoteId } = style;
   const zoomRange = minzoom === undefined ? {} : { minzoom };
@@ -379,23 +458,26 @@ function resourceEntry(
 
 /**
  * 资源的标注图层要用的（ADR 0160）：数据源、瓦片图层名、要素的过滤（ADR 0173）、级别和透明度来自资源，样式是默认标注叠加覆盖；
- * 点资源的文字按画出的点让开。没有登记标注字段的资源为 null
+ * 点资源的文字按画出的点让开。只给最新的一个画着的年份画（ADR 0195，几年都画会叠在一起），year 不传时按它。
+ * 没有登记标注字段的资源为 null
  */
 export function labelTargetOf(
   resource: Resource,
-  { opacity, year, filter }: ResourceDisplay,
+  display: ResourceDisplay,
   override: ResourceSymbolOverride | undefined,
-  style: ResourceStyle = resourceStyle(resource.code)
+  style: ResourceStyle = resourceStyle(resource.code),
+  year: number = shownYear(display)
 ): LabelTarget | null {
   const label = resourceLabel(resource, override, style);
   if (!label) {
     return null;
   }
+  const { opacity, filter } = display;
   const { code, geometry, minzoom } = resource;
   return {
     code,
     geometry,
-    source: resourceSourceId(code),
+    source: resourceSourceId(code, year),
     sourceLayer: sourceLayerOf(code, year),
     filter: featureFilterOf(resource, filter),
     minzoom,
@@ -430,7 +512,15 @@ export function validateCatalog(
 ): ReadonlyMap<string, readonly string[]> {
   const invalid = new Map<string, readonly string[]>();
   for (const resource of catalog?.resources.values() ?? []) {
-    const display = { added: true, checked: true, opacity: DEFAULT_OPACITY, year: latestYear(resource), labeled: true, filter: NO_FILTER };
+    const year = latestYear(resource);
+    const display: ResourceDisplay = {
+      added: true,
+      checked: true,
+      opacity: DEFAULT_OPACITY,
+      years: [{ year, checked: true }],
+      labeled: true,
+      filter: NO_FILTER
+    };
     try {
       const style = styleOf(resource.code);
       const variants = [
@@ -445,7 +535,7 @@ export function validateCatalog(
           const mode = fixedModeOf(style, extruded ? '3d' : '2d');
           const drawn = mode ? { ...override, mode } : override;
           // 标注图层二三维一样，只随平面校验一次
-          const entry = resourceEntry(resource, display, tileBase, style, drawn, overlaysOf, extruded);
+          const entry = resourceEntry(resource, display, year, tileBase, style, drawn, overlaysOf, extruded);
           const label = extruded ? null : labelTargetOf(resource, display, override, style);
           const all = label ? [...entry.layers, resourceLabelLayer(label)] : [...entry.layers];
           const where = `${extruded ? '三维：' : ''}${prefix}`;
@@ -475,11 +565,44 @@ export interface ResourcesGroupInput {
   readonly overlaysOf?: ValueOverlaysOf;
   /** 三维：登记了拉伸的面资源的主图层换成同 ID 的 fill-extrusion；不传时都是平面 */
   readonly extruded?: boolean;
+  /** 用户按年份配的样式（ADR 0195 第 3 节），有时代替资源的覆盖；不传时没有 */
+  readonly yearOverrideOf?: YearOverrideOf;
+  /** 卷帘时各年份的一侧；叠加时不传 */
+  readonly sideOf?: SwipeSideOf;
+}
+
+/** 用户按年份配的样式；没配时为 undefined */
+export type YearOverrideOf = (code: string, year: number) => ResourceSymbolOverride | undefined;
+
+export const noYearOverride: YearOverrideOf = () => undefined;
+
+/** 卷帘时只画在一侧的图层在 metadata 里的标记，MapLibre 适配器按它裁剪（ADR 0195 第 2 节） */
+export const SWIPE_METADATA_KEY = 'mx:swipe';
+
+// 卷帘时只画在一侧的面不能完全不透明：MapLibre 把不透明的面放在另一趟画，包不住（ADR 0195 的验证）
+const SWIPE_MAX_OPACITY = 0.999;
+
+/**
+ * 资源一个年份画出来的覆盖（ADR 0195 第 3 节）：按年份配了样式的用它；要用年份色区分的在资源的覆盖上改成年份样式；其余是资源的覆盖
+ */
+export function yearSymbolOverride(
+  resource: Resource,
+  year: number,
+  autoStyled: boolean,
+  overrideOf: SymbolOverrideOf,
+  yearOverrideOf: YearOverrideOf
+): ResourceSymbolOverride | undefined {
+  const own = yearOverrideOf(resource.code, year);
+  if (own) {
+    return own;
+  }
+  const base = overrideOf(resource.code);
+  return autoStyled ? autoYearOverride(resource.geometry, year, base) : base;
 }
 
 /**
- * resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个资源一个数据源、一个图层；面板上排在前面的画在上面。
- * 三维里（extruded）登记了拉伸的面资源画成同 ID 的 fill-extrusion
+ * resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个画着的年份一个数据源（ADR 0195）；面板上排在前面的资源画在上面，
+ * 同一资源新的年份在上。三维里（extruded）登记了拉伸的面资源画成同 ID 的 fill-extrusion；卷帘时只画在一侧的图层带一侧的标记
  */
 export function resourcesGroup({
   state,
@@ -487,7 +610,9 @@ export function resourcesGroup({
   tileBase,
   overrideOf = noSymbolOverride,
   overlaysOf = valueOverlaysOf,
-  extruded = false
+  extruded = false,
+  yearOverrideOf = noYearOverride,
+  sideOf
 }: ResourcesGroupInput): StyleGroup {
   const sources: Record<string, VectorSourceSpecification> = {};
   const layers: LayerSpecification[] = [];
@@ -496,11 +621,20 @@ export function resourcesGroup({
   for (const code of state.order.toReversed()) {
     const resource = state.catalog?.resources.get(code);
     const display = state.displays.get(code);
-    if (resource && display && isDrawn(display) && !invalid.has(code)) {
-      const style = resourceStyle(code);
-      const entry = resourceEntry(resource, display, tileBase, style, overrideOf(code), overlaysOf, extruded);
+    if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
+      continue;
+    }
+    const style = resourceStyle(code);
+    const sideOfYear = sideOf && ((year: number) => sideOf(code, year));
+    const styled = autoStyledYears(display, sideOfYear);
+    for (const year of drawnYears(display).toReversed()) {
+      const override = yearSymbolOverride(resource, year, styled.has(year), overrideOf, yearOverrideOf);
+      const side = sideOfYear?.(year) ?? 'both';
+      const shown = side === 'both' ? display : { ...display, opacity: Math.min(display.opacity, SWIPE_MAX_OPACITY) };
+      const entry = resourceEntry(resource, shown, year, tileBase, style, override, overlaysOf, extruded);
       sources[entry.id] = entry.source;
-      layers.push(...entry.layers);
+      const metadata = { [SWIPE_METADATA_KEY]: side };
+      layers.push(...(side === 'both' ? entry.layers : entry.layers.map(layer => ({ ...layer, metadata }))));
       // 几个资源用到同一种花纹时是同一张图片
       Object.assign(images, entry.images);
     }
@@ -523,8 +657,10 @@ export function lowestLayerOf(
   if (code === undefined || !resource) {
     return undefined;
   }
+  // 最下面是最早的那个画着的年份；按年份的样式不改主图层是第一层
+  const year = drawnYears(state.displays.get(code)).at(-1);
   const [part] = resourceStyleLayers(resource, resourceStyle(code), overrideOf(code)).parts;
-  return part && partLayerId(resourceSourceId(code), part);
+  return part && year !== undefined ? partLayerId(resourceSourceId(code, year), part) : undefined;
 }
 
 export interface ResourceLabelsInput {

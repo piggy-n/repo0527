@@ -21,9 +21,9 @@ import { extrusionHeight, type ResourceExtrusion } from '../extrusion';
 import { type FeatureFilter, isFiltering, normalizedFilter, sameFilter } from '../feature-filter';
 import { filterFieldsOf } from '../filter-fields';
 import { labelFieldsOf } from '../label-fields';
+import { type LegendEntry, type YearLegendOptions, yearLegendEntry } from '../legend';
 import type { LabelEmphasis, LabelTarget } from '../labels';
 import {
-  batchYearOptions,
   EMPTY_RESOURCE_LAYERS,
   isDrawn,
   isLabelShown,
@@ -38,8 +38,12 @@ import {
   resourceLabelsGroup,
   resourcesGroup,
   resourceTileBase,
+  type SwipeSideOf,
   validateCatalog,
-  withYearForAll
+  withYearAdded,
+  withYearChecked,
+  withYearRemoved,
+  type YearOverrideOf
 } from '../resource-layers';
 import {
   fromStoredResourceLayers,
@@ -54,7 +58,7 @@ import type { ResourceSymbols } from './useResourceSymbols';
 
 /**
  * 已添加的资源分几套（ADR 0169）：不按维度分开时二三维共用 shared；分开时二维、三维各一套，各有自己的加入、顺序、显隐、
- * 透明度、年份、标注开关和批量年份，符号和标注的样式仍然共用
+ * 透明度、年份和标注开关，符号和标注的样式仍然共用
  */
 export type ResourceLayerSetId = 'shared' | '2d' | '3d';
 
@@ -92,8 +96,12 @@ export interface ResourceLayers {
   readonly moveLayer: (code: string, to: number) => void;
   /** 不在 0～1 之间时抛错 */
   readonly setOpacity: (code: string, opacity: number) => void;
-  /** 不是这个资源的年份时抛错 */
-  readonly setYear: (code: string, year: number) => void;
+  /** 选上一年并显示（ADR 0195）；已经选了的不变，不是这个资源的年份时抛错 */
+  readonly addYear: (code: string, year: number) => void;
+  /** 去掉一年；只剩这一年时抛错 */
+  readonly removeYear: (code: string, year: number) => void;
+  /** 一年的显示、隐藏；没选这一年时抛错 */
+  readonly setYearChecked: (code: string, year: number, checked: boolean) => void;
   /** 显示、隐藏标注（ADR 0160）；没有登记标注字段的资源抛错 */
   readonly setLabeled: (code: string, labeled: boolean) => void;
   /**
@@ -105,18 +113,6 @@ export interface ResourceLayers {
    * 加强标注按它画；其他时候为 null
    */
   readonly labelTarget: (code: string) => LabelTarget | null;
-  /** 批量设置可选的年份：多年份资源的年份并集加上固定的 2020、2021，新的在前（ADR 0094）；目录还没加载时没有 */
-  readonly batchYears: ComputedRef<readonly number[]>;
-  /**
-   * 最后一次批量设置的年份，面板的选择框回显它（ADR 0116）：单独改某个资源的年份不影响它，随偏好存下，按套记（ADR 0169）；
-   * 没有批量设置过、或已不在可选的年份里时为 null
-   */
-  readonly batchYear: ComputedRef<number | null>;
-  /**
-   * 批量设置年份（ADR 0052 第 2 节）：有这一年的资源不论是否勾选都切过去，其他不变，只替换一次状态，并记下这一年；
-   * 没有任何资源有这一年时图层不变（ADR 0094），年份不是整数时抛错
-   */
-  readonly setYearForAll: (year: number) => void;
   /**
    * 三维且三维引擎不画样式图层（能力 `styleLayers` 为 false；app 注入的是 true，现在走不到，ADR 0157）：分组为空，图例只有说明；
    * 引用资源数据源的推导（框选的批量高亮）这时也不能有图层
@@ -138,6 +134,10 @@ export interface ResourceLayers {
   readonly extrudedInScene: (code: string) => boolean;
   /** 三维里拉伸的面的楼高表达式，选中、框选按它在楼顶画顶盖；条件同 extrudedInScene，不是时为 null */
   readonly extrusionCap: (code: string) => ExpressionSpecification | null;
+  /** 按年份区分时图例要的（ADR 0195 第 3 节）：按年份的样式和卷帘时的一侧，同地图 */
+  readonly yearLegendOptions: () => YearLegendOptions;
+  /** 资源一个年份的图例，样式同地图；year 不传时是代表这个资源的那一年，资源不在状态里时为 null */
+  readonly legendOf: (code: string, year?: number) => LegendEntry | null;
   /** resources 分组；三维里登记了拉伸的面资源画成同 ID 的 fill-extrusion */
   readonly deriveGroup: () => StyleGroup;
   /**
@@ -167,6 +167,10 @@ export interface ResourceLayersOptions {
   readonly perDimension?: boolean;
   /** 用户调整的符号（ADR 0044 第 4 节），推导读它的覆盖和预览；不提供时都用默认符号 */
   readonly symbols?: Pick<ResourceSymbols, 'overrideOf'> | null;
+  /** 按年份配的样式（ADR 0195 第 3 节）；不提供时没有 */
+  readonly yearOverrideOf?: YearOverrideOf;
+  /** 卷帘时各年份的一侧（ADR 0195 第 2 节），叠加时返回 undefined；不提供时总是叠加 */
+  readonly swipeSideOf?: () => SwipeSideOf | undefined;
 }
 
 function reportToConsole(error: unknown): void {
@@ -179,17 +183,14 @@ const NO_RESOURCES: StyleGroup = Object.freeze({ sources: Object.freeze({}), lay
 interface SetSlot {
   /** 状态带着它所基于的目录：推导只读这一份，侦听器什么时候执行都不会读到中间态 */
   readonly state: ShallowRef<ResourceLayersState>;
-  /** 最后一次批量设置的年份：只给面板回显，不参与推导（ADR 0116） */
-  readonly batchYear: ShallowRef<number | null>;
 }
 
 function newSlot(): SetSlot {
-  return { state: shallowRef(EMPTY_RESOURCE_LAYERS), batchYear: shallowRef(null) };
+  return { state: shallowRef(EMPTY_RESOURCE_LAYERS) };
 }
 
 function restoreSlot(slot: SetSlot, stored: StoredResourceLayerSet): void {
   slot.state.value = fromStoredResourceLayers(stored);
-  slot.batchYear.value = stored.batchYear ?? null;
 }
 
 // 一套的加入、移出、移动，不管当前是哪一维
@@ -249,10 +250,8 @@ export function useResourceLayers(
       version: 1,
       schema: storedResourceLayersSchema,
       snapshot: (): StoredResourceLayers => {
-        const stored = toStoredResourceLayers(primary.state.value, primary.batchYear.value);
-        const sceneStored = perDimension
-          ? toStoredResourceLayers(scene.state.value, scene.batchYear.value)
-          : keptScene;
+        const stored = toStoredResourceLayers(primary.state.value);
+        const sceneStored = perDimension ? toStoredResourceLayers(scene.state.value) : keptScene;
         return sceneStored ? { ...stored, scene: sceneStored } : stored;
       },
       restore: stored => {
@@ -335,13 +334,13 @@ export function useResourceLayers(
     update(code, display => (display.opacity === opacity ? display : { ...display, opacity }));
   };
 
-  const setYear = (code: string, year: number) =>
-    update(code, (display, resource) => {
-      if (!resource.years.includes(year)) {
-        throw new RangeError(`资源 ${code} 没有 ${year} 年的数据，可选：${resource.years.join('、')}`);
-      }
-      return display.year === year ? display : { ...display, year };
-    });
+  const addYear = (code: string, year: number) =>
+    update(code, (display, resource) => withYearAdded(display, resource, year));
+
+  const removeYear = (code: string, year: number) => update(code, display => withYearRemoved(display, year));
+
+  const setYearChecked = (code: string, year: number, checked: boolean) =>
+    update(code, display => withYearChecked(display, year, checked));
 
   const setLabeled = (code: string, labeled: boolean) => {
     if (labelFieldsOf(code).length === 0) {
@@ -359,14 +358,10 @@ export function useResourceLayers(
     update(code, display => (sameFilter(next, display.filter) ? display : { ...display, filter: next }));
   };
 
-  // 只改当前那一套，批量年份也按套记下（ADR 0169）
-  const setYearForAll = (year: number) => {
-    const slot = currentSlot.value;
-    slot.state.value = withYearForAll(slot.state.value, year);
-    slot.batchYear.value = year;
-  };
-
-  const batchYears = computed(() => batchYearOptions(catalog.value));
+  const yearLegendOptions = (): YearLegendOptions => ({
+    yearOverrideOf: options.yearOverrideOf,
+    sideOf: options.swipeSideOf?.()
+  });
 
   const hiddenInScene = computed(() => map.dimension.value === '3d' && !map.sceneCapabilities.styleLayers);
 
@@ -396,11 +391,6 @@ export function useResourceLayers(
     return drawn ? extrusion : null;
   };
 
-  const batchYear = computed(() => {
-    const last = currentSlot.value.batchYear.value;
-    return last !== null && batchYears.value.includes(last) ? last : null;
-  });
-
   return {
     state,
     perDimension,
@@ -413,7 +403,9 @@ export function useResourceLayers(
     setVisible,
     moveLayer,
     setOpacity,
-    setYear,
+    addYear,
+    removeYear,
+    setYearChecked,
     setLabeled,
     setFilter,
     labelTarget: code => {
@@ -425,9 +417,6 @@ export function useResourceLayers(
       }
       return labelTargetOf(resource, display, options.symbols?.overrideOf(code));
     },
-    batchYears,
-    batchYear,
-    setYearForAll,
     hiddenInScene,
     pointHighlight: code => {
       const resource = drawnPoint(code);
@@ -441,6 +430,8 @@ export function useResourceLayers(
       const resource = drawnPoint(code);
       return resource && pointMarkOf(resource, zoom, options.symbols?.overrideOf(code));
     },
+    yearLegendOptions,
+    legendOf: (code, year) => yearLegendEntry(state.value, code, year, options.symbols?.overrideOf, yearLegendOptions()),
     extrudedInScene: code => extrusionInScene(code) !== null,
     extrusionCap: code => {
       const extrusion = extrusionInScene(code);
@@ -454,7 +445,9 @@ export function useResourceLayers(
             invalid: configErrors.value,
             tileBase,
             overrideOf: options.symbols?.overrideOf,
-            extruded: map.dimension.value === '3d'
+            extruded: map.dimension.value === '3d',
+            yearOverrideOf: options.yearOverrideOf,
+            sideOf: options.swipeSideOf?.()
           }),
     sceneSlot: codes =>
       hiddenInScene.value

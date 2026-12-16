@@ -51,7 +51,11 @@ export const CurrentLayerList = defineComponent({
     /** 列表上面的一行说明，如二维里只有模型时；不给时没有 */
     note: { type: String, default: undefined },
     /** 手柄的提示 */
-    dragTip: { type: String, required: true }
+    dragTip: { type: String, required: true },
+    /**
+     * 一行下面的子行（资源的年份，ADR 0195）：跟着这一行拖动、不单独排序，复选框和点选报告子行的键；不给时没有
+     */
+    subKeysOf: { type: Function as PropType<(key: string) => readonly string[]>, default: () => [] }
   },
   emits: {
     select: (key: string) => typeof key === 'string',
@@ -67,6 +71,8 @@ export const CurrentLayerList = defineComponent({
   },
   slots: Object as SlotsType<{
     row: (props: { key: string }) => VNode[];
+    /** 子行复选框后面的内容 */
+    subRow?: (props: { key: string; parent: string }) => VNode[];
   }>,
   setup(props, { emit, slots }) {
     const list = ref<HTMLElement>();
@@ -198,6 +204,36 @@ export const CurrentLayerList = defineComponent({
       );
     };
 
+    // 子行不进 Tab 顺序、不能拖：方向键、空格这些在资源行上用；点了选中子行
+    const renderSubRow = (key: string, parent: string): VNode => {
+      const selected = props.selected === key;
+      const visible = props.visibleOf(key);
+      return (
+        <li
+          key={key}
+          class={[styles.row, styles.subRow, selected && styles.selected, !visible && styles.off]}
+          role="option"
+          aria-selected={selected}
+          aria-level={2}
+          tabindex={-1}
+          data-sub-row={key}
+          onClick={(event: MouseEvent) => {
+            if (!isControl(event.target)) {
+              emit('select', key);
+            }
+          }}
+        >
+          <ElCheckbox
+            class={styles.checkbox}
+            modelValue={visible}
+            aria-label={`显示${props.nameOf(key)}`}
+            onUpdate:modelValue={value => emit('visible', key, value === true)}
+          />
+          {slots.subRow?.({ key, parent })}
+        </li>
+      );
+    };
+
     return () => (
       <div class={styles.list}>
         {props.note && (
@@ -206,7 +242,7 @@ export const CurrentLayerList = defineComponent({
           </div>
         )}
         <ul ref={list} class={styles.rows} role="listbox" aria-label={props.label}>
-          {props.keys.map(renderRow)}
+          {props.keys.flatMap(key => [renderRow(key), ...props.subKeysOf(key).map(sub => renderSubRow(sub, key))])}
         </ul>
       </div>
     );

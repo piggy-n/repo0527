@@ -3,7 +3,7 @@ import type { IconName } from '@/shared/icons/SvgIcon';
 import type { CatalogNode } from '@/shared/map/layer-panel/catalog-tree';
 import type { RequestSource } from '@/shared/map/request-status/request-status';
 import type { CatalogCategory, ResourceGeometry } from '@/shared/resource-catalog/catalog';
-import { addedCodes, type ResourceLayersState, resourceSourceId } from './resource-layers';
+import { addedCodes, drawnYears, type ResourceLayersState, resourceSourceId, type YearDisplay } from './resource-layers';
 
 // 资源图层在面板上显示的数据（ADR 0157），都由显示状态推导；面板只显示和调用拥有者的操作
 
@@ -15,9 +15,20 @@ export function resourceKey(code: string): string {
   return `${RESOURCE_PREFIX}${code}`;
 }
 
-/** 键对应的资源；不是资源的键时为 null */
+/** 资源的年份子行的键（ADR 0195）：请求状态在画着几年时按它分开，点了选中资源那一行 */
+export function resourceYearKey(code: string, year: number): string {
+  return `${resourceKey(code)}@${year}`;
+}
+
+/** 年份子行的键对应的资源和年份；不是年份子行的键时为 null */
+export function resourceYearOfKey(key: string): { readonly code: string; readonly year: number } | null {
+  const match = new RegExp(`^${RESOURCE_PREFIX}(.+)@(\\d+)$`).exec(key);
+  return match ? { code: match[1], year: Number(match[2]) } : null;
+}
+
+/** 键对应的资源；不是资源的键时为 null。年份子行的键也给出资源 */
 export function resourceCodeOfKey(key: string): string | null {
-  return key.startsWith(RESOURCE_PREFIX) ? key.slice(RESOURCE_PREFIX.length) : null;
+  return key.startsWith(RESOURCE_PREFIX) ? key.slice(RESOURCE_PREFIX.length).replace(/@\d+$/, '') : null;
 }
 
 /** 名称前的几何类型图标 */
@@ -74,9 +85,9 @@ export interface CurrentLayer {
   readonly geometry: ResourceGeometry;
   /** 0～1 */
   readonly opacity: number;
-  /** 显示的年份 */
-  readonly year: number;
-  /** 可选的年份，新的在前；只有一个时不能切换（ADR 0052 第 1 节） */
+  /** 选中的年份和各自的显隐，新的在前（ADR 0195）；只有一年时面板不列子行 */
+  readonly selected: readonly YearDisplay[];
+  /** 可选的年份，新的在前；只有一个时不能再选（ADR 0052 第 1 节） */
   readonly years: readonly number[];
   /** 行首复选框：显示还是隐藏 */
   readonly visible: boolean;
@@ -91,15 +102,26 @@ export function currentLayers(state: ResourceLayersState): CurrentLayer[] {
       return [];
     }
     const { name, geometry, years } = resource;
-    const { opacity, year, checked } = display;
-    return [{ code, name, geometry, opacity, year, years: years.toReversed(), visible: checked }];
+    const { opacity, years: selected, checked } = display;
+    return [{ code, name, geometry, opacity, selected, years: years.toReversed(), visible: checked }];
   });
 }
 
-/** 请求状态里的资源（ADR 0158）：当前地图里画着、这一轮请求过瓦片的，按叠放顺序；键同当前图层的行，点了在那里选中 */
+/**
+ * 请求状态里的资源（ADR 0158）：当前地图里画着、这一轮请求过瓦片的，按叠放顺序；键同当前图层的行，点了在那里选中。
+ * 画着几年时每年一项，名称后面写年份、键是年份子行的（ADR 0195）
+ */
 export function resourceRequests(state: ResourceLayersState, activities: SourceActivities): RequestSource[] {
   return currentLayers(state).flatMap(({ code, name, geometry }) => {
-    const activity = activities.get(resourceSourceId(code));
-    return activity ? [{ kind: 'tiles', key: resourceKey(code), name, icon: GEOMETRY_ICONS[geometry], activity }] : [];
+    const years = drawnYears(state.displays.get(code));
+    return years.flatMap((year): RequestSource[] => {
+      const activity = activities.get(resourceSourceId(code, year));
+      if (!activity) {
+        return [];
+      }
+      const single = years.length === 1;
+      const key = single ? resourceKey(code) : resourceYearKey(code, year);
+      return [{ kind: 'tiles', key, name: single ? name : `${name} ${year}`, icon: GEOMETRY_ICONS[geometry], activity }];
+    });
   });
 }

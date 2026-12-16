@@ -11,6 +11,7 @@ import { legendEntry } from '../legend';
 import { RESOURCE_STATUS_KINDS, type ResourceStatusKind, resourceStatuses } from '../resource-status';
 import { LegendPreview } from './LegendPreview';
 import { ResourceStatusIcon } from './ResourceStatusIcon';
+import styles from './ResourceLayerRow.module.scss';
 
 // "盖住模型"（ADR 0161 的 S4）：图标的提示和读屏名称是同一句；提示在悬停和键盘聚焦时都显示
 const COVER_TIP = '盖住模型：调低透明度可以透出模型';
@@ -20,7 +21,7 @@ const COVER_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
  * 当前图层里一个资源的行内容（ADR 0157），放在图层列表的手柄、复选框后面：符号（点了选中并打开图例）、名称、
  * 紧跟名称的状态（过滤着时一个主色的漏斗，点了打开过滤，ADR 0173；会把模型盖住时一个橙色的图标，ADR 0161；
  * 瓦片加载超过 0.4 秒时转圈，ADR 0158；状态图标，ADR 0059）、
- * 年份（多年份是不带箭头的小下拉）、移除。
+ * 年份（多年份是不带箭头的小下拉，可以选几年，选了几年时写"N 年"，各年是下面的子行，ADR 0195）、移除。
  * 拥有者里没有这个资源时不显示
  */
 export const ResourceLayerRow = defineComponent({
@@ -53,6 +54,18 @@ export const ResourceLayerRow = defineComponent({
     const resource = computed(() => props.layers.state.value.catalog?.resources.get(props.code));
     const display = computed(() => props.layers.state.value.displays.get(props.code));
 
+    // 年份框里勾、去掉年份（ADR 0195）：最后一年去不掉，移除资源用行尾的移除
+    const setYears = (previous: readonly number[], next: readonly number[]) => {
+      for (const year of next.filter(item => !previous.includes(item))) {
+        props.layers.addYear(props.code, year);
+      }
+      for (const year of previous.filter(item => !next.includes(item))) {
+        if ((display.value?.years.length ?? 0) > 1) {
+          props.layers.removeYear(props.code, year);
+        }
+      }
+    };
+
     return () => {
       const item = resource.value;
       const shown = display.value;
@@ -68,6 +81,9 @@ export const ResourceLayerRow = defineComponent({
         zoom: props.level
       }).filter(status => props.statusKinds.includes(status.kind));
       const years = item.years.toReversed();
+      const selected = shown.years.map(({ year }) => year);
+      // 只选一年时符号同那一年；几年时是资源的样式
+      const entry = selected.length > 1 ? legendEntry(item, selected[0], props.symbols.overrideOf(props.code), shown.filter) : props.layers.legendOf(props.code);
       return [
         <ElTooltip {...MAP_TOOLTIP_PROPS} content="图例" placement="top">
           <button
@@ -77,10 +93,7 @@ export const ResourceLayerRow = defineComponent({
             data-row-symbol
             onClick={() => emit('legend')}
           >
-            <LegendPreview
-              entry={legendEntry(item, shown.year, props.symbols.overrideOf(props.code), shown.filter)}
-              small
-            />
+            {entry && <LegendPreview entry={entry} small />}
           </button>
         </ElTooltip>,
         <span class={rowStyles.name} title={name} data-row-text>
@@ -121,19 +134,26 @@ export const ResourceLayerRow = defineComponent({
         <span class={rowStyles.fill} />,
         years.length > 1 ? (
           <ElSelect
-            class={[rowStyles.trail, 'select-no-arrow', 'select-compact']}
+            class={[rowStyles.trail, styles.years, 'select-no-arrow', 'select-compact']}
             size="small"
-            modelValue={shown.year}
+            multiple
+            modelValue={selected}
             aria-label={`${name}的年份`}
-            onUpdate:modelValue={(year: number) => props.layers.setYear(props.code, year)}
+            data-row-years
+            onUpdate:modelValue={(next: number[]) => setYears(selected, next)}
           >
-            {years.map(year => (
-              <ElOption key={year} label={String(year)} value={year} />
-            ))}
+            {{
+              default: () => years.map(year => <ElOption key={year} label={String(year)} value={year} />),
+              tag: () => (
+                <span class={styles.yearsText} data-row-text>
+                  {selected.length > 1 ? `${selected.length} 年` : selected[0]}
+                </span>
+              )
+            }}
           </ElSelect>
         ) : (
           <span class={[rowStyles.trail, rowStyles.trailText]} data-row-text>
-            {shown.year}
+            {selected[0]}
           </span>
         ),
         <ElTooltip {...MAP_TOOLTIP_PROPS} content="移除" placement="top">

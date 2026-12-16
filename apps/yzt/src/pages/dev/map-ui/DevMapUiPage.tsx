@@ -320,7 +320,7 @@ const MapUiSamples = defineComponent({
                 <tr key={code} data-sample-state={code}>
                   <td>{name}</td>
                   <td>{display?.checked ? '已勾选' : '未勾选'}</td>
-                  <td>{display?.year}</td>
+                  <td>{display?.years.map(({ year }) => year).join('、')}</td>
                   <td>{display && `${Math.round(display.opacity * 100)}%`}</td>
                 </tr>
               ))}

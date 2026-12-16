@@ -141,3 +141,9 @@
     animation: none;
   }
 }
+
+// 子行（资源的年份，ADR 0195）：同样 32 高，复选框和资源行的符号对齐（手柄 16 + 间距 6 + 复选框 14 + 间距 6）
+.subRow {
+  height: 32px;
+  padding-left: 42px;
+}

@@ -15,7 +15,7 @@ import type { Feature, FeatureCollection, Polygon } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it, vi } from 'vitest';
 import { extrusionHeight } from '@/features/resource-map/extrusion';
-import { drawnResource, type IdentifyTask, planBox, planIdentify } from '@/features/resource-map/feature-query';
+import { drawnTargets, type IdentifyTask, planBox, planIdentify } from '@/features/resource-map/feature-query';
 import { paletteColor } from '@/features/resource-map/palette';
 import {
   EMPTY_RESOURCE_LAYERS,
@@ -44,7 +44,7 @@ vi.mock('@/features/resource-map/style-registry', async importOriginal => {
 const WAIT_TIMEOUT = 15_000;
 // 平面的面资源（没有登记）：盖在楼上、垫在楼下的用例用
 const FLAT_CODE = 'test_flat';
-const MAIN = resourceSourceId(EXTRUDED_CODE);
+const MAIN = resourceSourceId(EXTRUDED_CODE, 2026);
 
 // 画面中心；米换成经纬度按这个纬度
 const CENTER: [number, number] = [120.3, 31.5];
@@ -104,7 +104,7 @@ const FLAT: FeatureCollection = {
 
 const DATA: ReadonlyMap<string, FeatureCollection> = new Map([
   [MAIN, BUILDINGS],
-  [resourceSourceId(FLAT_CODE), FLAT]
+  [resourceSourceId(FLAT_CODE, 2026), FLAT]
 ]);
 
 const CATALOG = buildCatalog([
@@ -297,7 +297,7 @@ function expectRoof(actual: readonly number[], hex: string): void {
 }
 
 // 点选里拉伸的资源（画在地图上的那一份）
-const TARGET = required(drawnResource(stateOf(), new Map(), EXTRUDED_CODE), '拉伸的资源');
+const TARGET = required(drawnTargets(stateOf(), new Map(), EXTRUDED_CODE)[0], '拉伸的资源');
 
 // 只包住矮楼、不包住高楼的区划：往北 0～100 米
 const SHORT_ONLY: RegionScope = square(0, 50, 100);

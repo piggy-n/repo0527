@@ -4,7 +4,16 @@ import { type ClassItem, legacyItem, OTHER_ITEM } from './classification';
 import { type FeatureFilter, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { LANDUSE_GROUPS, LANDUSE_LEGACY_NAME_COLORS, LANDUSE_MEANINGS, type LanduseClass } from './landuse';
-import { isDrawn, type ResourceLayersState } from './resource-layers';
+import {
+  autoStyledYears,
+  drawnYears,
+  noYearOverride,
+  type ResourceLayersState,
+  shownYear,
+  type SwipeSideOf,
+  yearSymbolOverride,
+  type YearOverrideOf
+} from './resource-layers';
 import {
   noSymbolOverride,
   type ResourceSymbolOverride,
@@ -394,21 +403,58 @@ export function legendEntry(
   return { kind: 'values', code, name, year, mode, swatch, summary, ...themes, ...overlaid, values };
 }
 
-/** 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节） */
+/** 按年份区分时图例的选项（ADR 0195 第 3 节） */
+export interface YearLegendOptions {
+  readonly yearOverrideOf?: YearOverrideOf;
+  /** 卷帘时各年份的一侧；叠加时不传 */
+  readonly sideOf?: SwipeSideOf;
+}
+
+/**
+ * 图例的条目：勾选且配置合法的资源，按叠放顺序从上到下（ADR 0043 第 1 节）；同一资源画着几年时每年一条，新的在前，
+ * 样式同地图（ADR 0195）
+ */
 export function legendEntries(
   state: ResourceLayersState,
   invalid: ReadonlyMap<string, unknown>,
   overrideOf: SymbolOverrideOf = noSymbolOverride,
-  overlaysOf: ValueOverlaysOf = valueOverlaysOf
+  overlaysOf: ValueOverlaysOf = valueOverlaysOf,
+  { yearOverrideOf = noYearOverride, sideOf }: YearLegendOptions = {}
 ): LegendEntry[] {
   return state.order.flatMap(code => {
     const resource = state.catalog?.resources.get(code);
     const display = state.displays.get(code);
-    if (!resource || !display || !isDrawn(display) || invalid.has(code)) {
+    if (!resource || !display || invalid.has(code)) {
       return [];
     }
-    return [legendEntry(resource, display.year, overrideOf(code), display.filter, overlaysOf)];
+    const styled = autoStyledYears(display, sideOf && (year => sideOf(code, year)));
+    return drawnYears(display).map(year => {
+      const override = yearSymbolOverride(resource, year, styled.has(year), overrideOf, yearOverrideOf);
+      return legendEntry(resource, year, override, display.filter, overlaysOf);
+    });
   });
+}
+
+/**
+ * 资源一个年份的图例，样式同地图（ADR 0195）：资源行、年份子行的符号和图例浮层用它；year 不传时是代表这个资源的那一年。
+ * 资源不在状态里时为 null
+ */
+export function yearLegendEntry(
+  state: ResourceLayersState,
+  code: string,
+  year: number | undefined,
+  overrideOf: SymbolOverrideOf = noSymbolOverride,
+  { yearOverrideOf = noYearOverride, sideOf }: YearLegendOptions = {}
+): LegendEntry | null {
+  const resource = state.catalog?.resources.get(code);
+  const display = state.displays.get(code);
+  if (!resource || !display) {
+    return null;
+  }
+  const shown = year ?? shownYear(display);
+  const styled = autoStyledYears(display, sideOf && (item => sideOf(code, item))).has(shown);
+  const override = yearSymbolOverride(resource, shown, styled, overrideOf, yearOverrideOf);
+  return legendEntry(resource, shown, override, display.filter);
 }
 
 export interface LanduseLegendItem {

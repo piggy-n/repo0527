@@ -766,6 +766,21 @@ describe('ResourceLegend', () => {
     expect(row(wrapper, 'csxhjctb_hydl').find('[data-swatch], [data-summary]').exists()).toBe(false);
   });
 
+  it('画着两年时每年一条，新的在上；隐藏一年只去掉它那一条（ADR 0195）', async () => {
+    const { wrapper, owner } = mountLegend();
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    const rows = () => wrapper.findAll('[data-legend="csxhjctb_hydl"]');
+
+    expect(rows().map(item => item.text().includes('2025'))).toStrictEqual([true, false]);
+    expect(rows().map(item => item.text().includes('2023'))).toStrictEqual([false, true]);
+    owner.setYearChecked('csxhjctb_hydl', 2025, false);
+    await nextTick();
+    expect(rows()).toHaveLength(1);
+    expect(row(wrapper, 'csxhjctb_hydl').text()).toContain('2023');
+  });
+
   it('标题带显示的年份；换年份后条目仍展开，正在编辑的取值仍打开（ADR 0052 第 3 节）', async () => {
     const { wrapper, owner } = mountLegend();
     owner.add(['csxhjctb_hydl']);
@@ -775,14 +790,16 @@ describe('ResourceLegend', () => {
     const title = () => row(wrapper, 'csxhjctb_hydl').text();
     expect(title()).toContain('水域线层2025');
 
-    owner.setYear('csxhjctb_hydl', 2023);
+    owner.addYear('csxhjctb_hydl', 2023);
+    owner.removeYear('csxhjctb_hydl', 2025);
     await nextTick();
     expect(title()).toContain('水域线层2023');
     expect(summaryButton(wrapper, 'csxhjctb_hydl').attributes('aria-expanded')).toBe('true');
     await button(wrapper, '编辑水渠样式').trigger('click');
     expect(wrapper.find('[data-symbol-editor="水渠"]').exists()).toBe(true);
 
-    owner.setYearForAll(2024);
+    owner.addYear('csxhjctb_hydl', 2024);
+    owner.removeYear('csxhjctb_hydl', 2023);
     await nextTick();
     expect(wrapper.find('[data-symbol-editor="水渠"]').exists()).toBe(true);
     await back(wrapper);

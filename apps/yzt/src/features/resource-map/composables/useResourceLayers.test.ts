@@ -105,14 +105,14 @@ describe('useResourceLayers', () => {
     await nextTick();
 
     expect(ctx.owner.state.value.catalog).toBe(CATALOG);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
   });
 
   it('创建时目录已经在查询缓存里：立即合并，第一次推导就有默认勾选的图层', () => {
     using ctx = setup({ catalog: CATALOG });
 
     expect(ctx.owner.state.value.catalog).toBe(CATALOG);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
   });
 
   it('目录重新加载：按资源合并，保留用户加入的图层和顺序，删掉没有了的资源', async () => {
@@ -123,7 +123,7 @@ describe('useResourceLayers', () => {
     await nextTick();
 
     expect(ctx.owner.state.value.order).toStrictEqual(['csxhjctb_hydl', 'bgdc_dltb']);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-csxhjctb_hydl']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-csxhjctb_hydl@2025']);
   });
 
   it('三维引擎不画样式图层时（app 注入的能力）三维里推导出空分组，切回二维恢复（ADR 0147、0153）', async () => {
@@ -141,7 +141,7 @@ describe('useResourceLayers', () => {
     ctx.dimension.value = '2d';
 
     expect(ctx.owner.hiddenInScene.value).toBe(false);
-    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb@2022']);
   });
 
   it('三维引擎画样式图层时（能力 styleLayers 为 true）三维里照常推导', async () => {
@@ -150,7 +150,7 @@ describe('useResourceLayers', () => {
     ctx.dimension.value = '3d';
 
     expect(ctx.owner.hiddenInScene.value).toBe(false);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
   });
 
   it('操作整体替换状态，推导随之变化；值没变时不替换', async () => {
@@ -161,22 +161,24 @@ describe('useResourceLayers', () => {
     ctx.owner.remove(['bgdc_cjdcq']);
     ctx.owner.setVisible('bgdc_dltb', true);
     ctx.owner.setOpacity('bgdc_dltb', 1);
-    ctx.owner.setYear('csxhjctb_hydl', 2025);
+    ctx.owner.addYear('csxhjctb_hydl', 2025);
+    ctx.owner.setYearChecked('csxhjctb_hydl', 2025, true);
     ctx.owner.moveLayer('bgdc_dltb', 0);
     expect(ctx.owner.state.value).toBe(initial);
 
     ctx.owner.add(['csxhjctb_hydl']);
     ctx.owner.setOpacity('csxhjctb_hydl', 0.3);
-    ctx.owner.setYear('csxhjctb_hydl', 2023);
+    ctx.owner.addYear('csxhjctb_hydl', 2023);
+    ctx.owner.removeYear('csxhjctb_hydl', 2025);
     expect(ctx.owner.state.value.displays.get('csxhjctb_hydl')).toStrictEqual({
       added: true,
       checked: true,
       opacity: 0.3,
-      year: 2023,
+      years: [{ year: 2023, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
-    expect(ctx.owner.deriveGroup().sources['resources-csxhjctb_hydl']).toMatchObject({
+    expect(ctx.owner.deriveGroup().sources['resources-csxhjctb_hydl@2023']).toMatchObject({
       tiles: [`${TILE_BASE}csxhjctb_hydl_2023/{z}/{x}/{y}.pbf`]
     });
     expect(initial.displays.get('csxhjctb_hydl')?.checked).toBe(false);
@@ -193,10 +195,10 @@ describe('useResourceLayers', () => {
 
     ctx.owner.add(['bgdc_cjdcq', 'csxhjctb_hydl', 'bgdc_dltb']);
     expect(replaced).toBe(1);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-csxhjctb_hydl', 'resources-bgdc_cjdcq']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-csxhjctb_hydl@2025', 'resources-bgdc_cjdcq@2024']);
     ctx.owner.remove(['bgdc_cjdcq', 'csxhjctb_hydl']);
     expect(replaced).toBe(2);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
     stop();
   });
 
@@ -205,24 +207,24 @@ describe('useResourceLayers', () => {
     ctx.owner.add(['csxhjctb_hydl']);
 
     ctx.owner.setVisible('csxhjctb_hydl', false);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
     expect(ctx.owner.state.value.order).toStrictEqual(['csxhjctb_hydl', 'bgdc_dltb', 'bgdc_cjdcq']);
 
     ctx.owner.setVisible('csxhjctb_hydl', true);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-csxhjctb_hydl']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-csxhjctb_hydl@2025']);
   });
 
   it('当前地图里挪动就是调整叠放顺序：排在最上面的画在最上层', async () => {
     using ctx = await loaded();
     ctx.owner.add(['csxhjctb_hydl']);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-csxhjctb_hydl']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-csxhjctb_hydl@2025']);
 
     ctx.owner.moveLayer('csxhjctb_hydl', 1);
     expect(ctx.owner.state.value.order).toStrictEqual(['bgdc_dltb', 'csxhjctb_hydl', 'bgdc_cjdcq']);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-csxhjctb_hydl', 'resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-csxhjctb_hydl@2025', 'resources-bgdc_dltb@2022']);
   });
 
-  it('参数不合法时抛错，状态不变：目录里没有的资源、透明度越界、不是资源的年份、没加入、位置越界', async () => {
+  it('参数不合法时抛错，状态不变：目录里没有的资源、透明度越界、不是资源的年份、去掉最后一年、没加入、位置越界', async () => {
     using ctx = await loaded();
     const before = ctx.owner.state.value;
 
@@ -231,7 +233,9 @@ describe('useResourceLayers', () => {
     expect(() => ctx.owner.setVisible('szy_kt', true)).toThrow('目录里没有资源 szy_kt');
     expect(() => ctx.owner.setOpacity('bgdc_dltb', 1.5)).toThrow(RangeError);
     expect(() => ctx.owner.setOpacity('bgdc_dltb', Number.NaN)).toThrow(RangeError);
-    expect(() => ctx.owner.setYear('csxhjctb_hydl', 2030)).toThrow('没有 2030 年的数据');
+    expect(() => ctx.owner.addYear('csxhjctb_hydl', 2030)).toThrow('没有 2030 年的数据');
+    expect(() => ctx.owner.removeYear('csxhjctb_hydl', 2025)).toThrow('至少要选一个年份');
+    expect(() => ctx.owner.setYearChecked('csxhjctb_hydl', 2023, true)).toThrow('没有选 2023 年');
     expect(() => ctx.owner.moveLayer('csxhjctb_hydl', 0)).toThrow('不在当前地图里');
     expect(() => ctx.owner.moveLayer('bgdc_dltb', 1)).toThrow(RangeError);
     expect(ctx.owner.state.value).toBe(before);
@@ -293,72 +297,44 @@ describe('useResourceLayers', () => {
     expect(fillColors.value).toStrictEqual([landuse, 'red']);
   });
 
-  it('批量设置年份：只替换一次状态，推导用新的年份；没有资源要改、没有任何资源有这一年时不替换（ADR 0094）', async () => {
+  it('多个年份（ADR 0195）：每个勾着的年份一个数据源，新的在上；隐藏一年只去掉它的数据源；资源隐藏时都不画', async () => {
     using ctx = await loaded();
     ctx.owner.add(['csxhjctb_hydl']);
-    let replaced = 0;
-    const stop = watch(ctx.owner.state, () => replaced++, { flush: 'sync' });
+    ctx.owner.addYear('csxhjctb_hydl', 2023);
+    const sourcesOf = () => Object.keys(ctx.owner.deriveGroup().sources).filter(id => id.includes('csxhjctb_hydl'));
 
-    ctx.owner.setYearForAll(2023);
-    expect(replaced).toBe(1);
-    const years = [...ctx.owner.state.value.displays].map(([code, { year }]) => [code, year]);
-    expect(years).toStrictEqual([
-      ['bgdc_dltb', 2022],
-      ['bgdc_cjdcq', 2023],
-      ['csxhjctb_hydl', 2023]
-    ]);
-    expect(ctx.owner.deriveGroup().sources['resources-csxhjctb_hydl']).toMatchObject({
-      tiles: [`${TILE_BASE}csxhjctb_hydl_2023/{z}/{x}/{y}.pbf`]
-    });
-
-    ctx.owner.setYearForAll(2023);
-    expect(replaced).toBe(1);
-    const before = ctx.owner.state.value;
-    ctx.owner.setYearForAll(2030);
-    expect(replaced).toBe(1);
-    expect(ctx.owner.state.value).toBe(before);
-    stop();
+    expect(sourcesOf()).toStrictEqual(['resources-csxhjctb_hydl@2023', 'resources-csxhjctb_hydl@2025']);
+    ctx.owner.setYearChecked('csxhjctb_hydl', 2025, false);
+    expect(sourcesOf()).toStrictEqual(['resources-csxhjctb_hydl@2023']);
+    ctx.owner.setVisible('csxhjctb_hydl', false);
+    expect(sourcesOf()).toStrictEqual([]);
   });
 
-  it('记下最后一次批量设置的年份给面板回显：单独改资源的年份不影响，没有数据的年份也记；不在可选年份里时为 null（ADR 0116）', async () => {
+  it('标注只给画着的最新一年（ADR 0195）', async () => {
     using ctx = await loaded();
-    expect(ctx.owner.batchYears.value).toStrictEqual([2025, 2024, 2023, 2021, 2020]);
-    expect(ctx.owner.batchYear.value).toBeNull();
+    ctx.owner.add(['csxhjctb_hydl']);
+    ctx.owner.addYear('csxhjctb_hydl', 2023);
+    ctx.owner.setLabeled('csxhjctb_hydl', true);
 
-    ctx.owner.setYearForAll(2023);
-    ctx.owner.setYear('csxhjctb_hydl', 2024);
-    expect(ctx.owner.batchYear.value).toBe(2023);
-    ctx.owner.setYearForAll(2020);
-    expect(ctx.owner.batchYear.value).toBe(2020);
-    ctx.owner.setYearForAll(2030);
-    expect(ctx.owner.batchYear.value).toBeNull();
-  });
-
-  it('重复操作：批量设成 2023，单独把一个改回 2025，再批量设成 2023，它又回到 2023', async () => {
-    using ctx = await loaded();
-
-    ctx.owner.setYearForAll(2023);
-    ctx.owner.setYear('csxhjctb_hydl', 2025);
-    expect(ctx.owner.state.value.displays.get('csxhjctb_hydl')?.year).toBe(2025);
-    ctx.owner.setYearForAll(2023);
-
-    expect(ctx.owner.state.value.displays.get('csxhjctb_hydl')?.year).toBe(2023);
+    expect(ctx.owner.labelTarget('csxhjctb_hydl')).toMatchObject({ source: 'resources-csxhjctb_hydl@2025' });
+    ctx.owner.setYearChecked('csxhjctb_hydl', 2025, false);
+    expect(ctx.owner.labelTarget('csxhjctb_hydl')).toMatchObject({ source: 'resources-csxhjctb_hydl@2023' });
   });
 
   it('换年份不改变加入、显示、透明度、顺序和符号', async () => {
     using ctx = await loaded({ symbols: { overrideOf: redVillageSurvey } });
     ctx.owner.add(['bgdc_cjdcq']);
     ctx.owner.setOpacity('bgdc_cjdcq', 0.5);
-    const fillOf = () => ctx.owner.deriveGroup().layers.find(({ id }) => id === 'resources-bgdc_cjdcq');
+    const fillOf = () => ctx.owner.deriveGroup().layers.find(({ id }) => id === 'resources-bgdc_cjdcq@2024');
 
-    ctx.owner.setYearForAll(2023);
-    ctx.owner.setYear('bgdc_cjdcq', 2024);
+    ctx.owner.addYear('bgdc_cjdcq', 2023);
+    ctx.owner.removeYear('bgdc_cjdcq', 2023);
 
     expect(ctx.owner.state.value.displays.get('bgdc_cjdcq')).toStrictEqual({
       added: true,
       checked: true,
       opacity: 0.5,
-      year: 2024,
+      years: [{ year: 2024, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
@@ -390,7 +366,7 @@ describe('useResourceLayers', () => {
     expect(ctx.owner.state.value).toBe(before);
     const ids = ctx.owner.deriveLabelsGroup(null).layers.map(({ id }) => id);
     expect(ids).toStrictEqual(['resource-labels-csxhjctb_hydl']);
-    expect(ctx.owner.labelTarget('csxhjctb_hydl')).toMatchObject({ source: 'resources-csxhjctb_hydl', opacity: 1 });
+    expect(ctx.owner.labelTarget('csxhjctb_hydl')).toMatchObject({ source: 'resources-csxhjctb_hydl@2025', opacity: 1 });
 
     expect(() => ctx.owner.setLabeled('bgdc_cjdcq', true)).not.toThrow();
     expect(() => ctx.owner.setLabeled('bgdc_ccwjq', true)).toThrow('没有可标注的字段');
@@ -460,7 +436,7 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
 
     expect(ctx.owner.currentSet.value).toBe('shared');
     expect(ctx.owner.state.value).toBe(before);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-csxhjctb_hydl']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-csxhjctb_hydl@2025']);
   });
 
   it('分开时两套都按默认值合并；在一维里加入、显隐、透明度、年份、标注、移动、批量年份都不影响另一维', async () => {
@@ -469,15 +445,14 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
     expect(ctx.owner.currentSet.value).toBe('2d');
     expect(() => ctx.owner.forSet('shared')).toThrow('资源图层没有 shared 这一套');
     expect(ctx.owner.forSet('3d').state.value.catalog).toBe(CATALOG);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
 
     ctx.owner.add(['csxhjctb_hydl', 'bgdc_cjdcq']);
     ctx.owner.setVisible('bgdc_dltb', false);
     ctx.owner.setOpacity('csxhjctb_hydl', 0.3);
-    ctx.owner.setYear('csxhjctb_hydl', 2023);
+    ctx.owner.addYear('csxhjctb_hydl', 2023);
     ctx.owner.setLabeled('bgdc_cjdcq', true);
     ctx.owner.moveLayer('bgdc_cjdcq', 0);
-    ctx.owner.setYearForAll(2024);
     const flat = ctx.owner.state.value;
 
     ctx.dimension.value = '3d';
@@ -490,22 +465,24 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
       added: false,
       checked: false,
       opacity: 1,
-      year: 2025,
+      years: [{ year: 2025, checked: true }],
       labeled: false,
       filter: NO_FILTER
     });
-    expect(ctx.owner.batchYear.value).toBeNull();
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
 
     // 三维里的操作只改三维那一套，回到二维还是原来的
     ctx.owner.setOpacity('bgdc_dltb', 0.5);
-    ctx.owner.setYearForAll(2023);
+    ctx.owner.addYear('bgdc_cjdcq', 2023);
     ctx.dimension.value = '2d';
 
     expect(ctx.owner.state.value).toBe(flat);
-    expect(ctx.owner.batchYear.value).toBe(2024);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-csxhjctb_hydl', 'resources-bgdc_cjdcq']);
-    expect(ctx.owner.forSet('3d').state.value.displays.get('bgdc_dltb')).toMatchObject({ opacity: 0.5, year: 2022 });
+    expect(layerIds(ctx.owner)).toStrictEqual([
+      'resources-csxhjctb_hydl@2023',
+      'resources-csxhjctb_hydl@2025',
+      'resources-bgdc_cjdcq@2024'
+    ]);
+    expect(ctx.owner.forSet('3d').state.value.displays.get('bgdc_dltb')).toMatchObject({ opacity: 0.5, years: [{ year: 2022, checked: true }] });
   });
 
   it('分开时按套读写，不管当前维度：二维里改三维那一套，当前的状态和推导不变', async () => {
@@ -518,11 +495,11 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
     scene.remove(['bgdc_dltb']);
 
     expect(ctx.owner.state.value).toBe(flat);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022']);
     expect(scene.state.value.displays.get('csxhjctb_hydl')?.added).toBe(true);
     expect(scene.state.value.displays.get('bgdc_dltb')?.added).toBe(false);
     ctx.owner.forSet('2d').add(['bgdc_cjdcq']);
-    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb', 'resources-bgdc_cjdcq']);
+    expect(layerIds(ctx.owner)).toStrictEqual(['resources-bgdc_dltb@2022', 'resources-bgdc_cjdcq@2024']);
   });
 
   it('分开时目录只校验一次、配置错误只报一次；换维度不重新校验', async () => {
@@ -542,7 +519,7 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
 
 // 按 MapLibre 的语义：这条线会不会被水域线层的图层画出
 function drawsLine(owner: ReturnType<typeof useResourceLayers>, properties: Record<string, unknown>): boolean {
-  const found = owner.deriveGroup().layers.find(({ id }) => id === 'resources-csxhjctb_hydl');
+  const found = owner.deriveGroup().layers.find(({ id }) => id === 'resources-csxhjctb_hydl@2025');
   return (
     found !== undefined &&
     'filter' in found &&
@@ -635,7 +612,7 @@ describe('useResourceLayers：点的叠加项接进点选和选中高亮', () =>
   });
 });
 
-const EXTRUDED_ID = `resources-${EXTRUDED_CODE}`;
+const EXTRUDED_ID = `resources-${EXTRUDED_CODE}@2026`;
 
 // 登记了拉伸的面（文件开头的 vi.mock）加入地图，叠在地类图斑上面；三维引擎画样式图层
 async function extruded(options: Partial<ResourceLayersOptions> = {}) {
@@ -652,15 +629,15 @@ describe('useResourceLayers：三维拉伸', () => {
     // 和页面的 bindStyle 一样在响应式的推导里读，维度变化时要重新推导
     const group = computed(() => ctx.owner.deriveGroup());
     const typeOf = (id: string) => group.value.layers.find(item => item.id === id)?.type;
-    const landuse = group.value.layers.find(item => item.id === 'resources-bgdc_dltb');
+    const landuse = group.value.layers.find(item => item.id === 'resources-bgdc_dltb@2022');
 
-    expect([typeOf(EXTRUDED_ID), typeOf('resources-bgdc_dltb')]).toStrictEqual(['fill', 'fill']);
+    expect([typeOf(EXTRUDED_ID), typeOf('resources-bgdc_dltb@2022')]).toStrictEqual(['fill', 'fill']);
 
     ctx.dimension.value = '3d';
 
-    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb', EXTRUDED_ID]);
+    expect(group.value.layers.map(({ id }) => id)).toStrictEqual(['resources-bgdc_dltb@2022', EXTRUDED_ID]);
     expect(typeOf(EXTRUDED_ID)).toBe('fill-extrusion');
-    expect(group.value.layers.find(item => item.id === 'resources-bgdc_dltb')).toStrictEqual(landuse);
+    expect(group.value.layers.find(item => item.id === 'resources-bgdc_dltb@2022')).toStrictEqual(landuse);
     expect(ctx.owner.sceneSlot([EXTRUDED_CODE])).toBe(EXTRUDED_ID);
 
     ctx.dimension.value = '2d';

@@ -1,0 +1,38 @@
+// 年份子行（ADR 0195）
+
+.year {
+  font-variant-numeric: tabular-nums;
+}
+
+// 卷帘时的一侧：主色的小框，两侧是普通的框；宽 40，"两侧"不换行
+.side {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 40px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--color-primary-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary-border-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+  }
+}
+
+.both {
+  border-color: var(--color-border);
+  background-color: var(--color-bg-container);
+  color: var(--color-text-regular);
+}

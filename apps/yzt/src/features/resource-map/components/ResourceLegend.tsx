@@ -94,10 +94,18 @@ export const ResourceLegend = defineComponent({
     const setLanduseBrowse = (code: string, browse: LanduseBrowse) => {
       landuseBrowse.value = new Map([...landuseBrowse.value, [code, browse]]);
     };
+    // 画着几年的资源每年一条，样式同地图（ADR 0195）
     const entries = computed(() =>
-      legendEntries(props.layers.state.value, props.layers.configErrors.value, props.symbols.overrideOf)
+      legendEntries(
+        props.layers.state.value,
+        props.layers.configErrors.value,
+        props.symbols.overrideOf,
+        undefined,
+        props.layers.yearLegendOptions()
+      )
     );
-    const editingEntry = computed(() => entries.value.find(entry => entry.code === editing.value));
+    // 样式设置改的是资源的样式：最早的一年按它画
+    const editingEntry = computed(() => entries.value.findLast(entry => entry.code === editing.value));
 
     // 使用实际滚动祖先，不依赖外壳的类名或 DOM 层数
     const scrollContainer = () => {
@@ -265,7 +273,7 @@ export const ResourceLegend = defineComponent({
       ];
       return (
         <li
-          key={entry.code}
+          key={`${entry.code}@${entry.year}`}
           class={styles.entry}
           style={{ '--legend-opacity': props.layers.state.value.displays.get(entry.code)?.opacity }}
           data-legend={entry.code}
