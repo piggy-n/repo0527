@@ -395,6 +395,7 @@ function fakeRenderer() {
     offsetOf: () => 0,
     setInteriorFog: () => undefined,
     setMarker: () => undefined,
+    setPointer: () => undefined,
     on: () => () => undefined,
     [Symbol.dispose]: () => undefined
   };

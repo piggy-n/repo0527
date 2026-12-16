@@ -20,7 +20,8 @@ function play(path: RoutePath, speed: number) {
     pick: () => null,
     project: () => null,
     requestFrame: () => undefined,
-    setMarker: () => undefined
+    setMarker: () => undefined,
+    setPointer: () => undefined
   };
   const frames: { readonly time: number; readonly distance: number }[] = [];
   let end: number | null = null;

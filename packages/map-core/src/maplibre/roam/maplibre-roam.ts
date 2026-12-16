@@ -343,6 +343,16 @@ export class MapLibreRoam implements RoamHost, Disposable {
     renderer?.setMarker({ lngLat: [lng, lat], height });
   }
 
+  setPointer(position: Point3 | null): void {
+    const renderer = this.#options.renderer();
+    if (!position) {
+      renderer?.setPointer(null);
+      return;
+    }
+    const [lng, lat, height] = fromEcef(position);
+    renderer?.setPointer({ lngLat: [lng, lat], height });
+  }
+
   [Symbol.dispose](): void {
     if (this.#disposed) {
       return;

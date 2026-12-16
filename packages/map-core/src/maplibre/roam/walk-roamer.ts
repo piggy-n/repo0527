@@ -14,6 +14,7 @@ import {
   Walker,
   WALK_KEYS,
   type WalkPose,
+  type WalkTarget,
   type WalkView
 } from '../../scene/nav/walker';
 import type { WalkNotice, WalkPhase, WalkPlayer, WalkRoam } from '../../scene/scene-content-model';
@@ -21,6 +22,7 @@ import type { ScreenPoint } from '../../view/view-input';
 import { Blackout } from '../../view/blackout';
 import { anglesOf, type RoamEye } from './roam-camera';
 import type { RoamHost } from './roam-host';
+import { WalkPointerLabel } from './walk-pointer-label';
 
 // 步行（ADR 0086、0087、0090）
 
@@ -39,8 +41,10 @@ const MAX_FRAME = 0.1;
 const CLICK_TOLERANCE = 5;
 const QUICK_CLICK = 300;
 const QUICK_CLICK_TOLERANCE = 30;
-// 悬停光标要拾取，指针或视角变了才重新判断，最多这么久一次（毫秒）
-const HOVER_INTERVAL = 80;
+// 悬停要拾取，指针或视角变了才重新判断，最多这么久一次（毫秒）：落点圈跟着鼠标挪，不能隔得太久
+const HOVER_INTERVAL = 40;
+// 悬停的落点圈的半径（米），和 map-three 的 WalkMarker 一致：前进距离标在圈的下面
+const POINTER_RADIUS = 0.4;
 // 滚轮按行、按页滚动时换成像素
 const WHEEL_LINE = 33;
 const WHEEL_PAGE = 600;
@@ -158,6 +162,7 @@ export class WalkRoamer implements Disposable {
   readonly #host: RoamHost;
   readonly #events: WalkRoamerEvents;
   readonly #blackout: Blackout;
+  readonly #label: WalkPointerLabel;
   #walking: Walking | null = null;
   // 行走期间的监听，结束时撤掉
   #input: DisposableStack | null = null;
@@ -175,6 +180,8 @@ export class WalkRoamer implements Disposable {
   #hover: Hover | null = null;
   #hoverAt = 0;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  // 悬停的落点圈：局部系的落点、前进的米数；没有显示时为 null
+  #pointer: { readonly local: Point3; readonly meters: number } | null = null;
   #blink: Blink | null = null;
   #rendering = true;
   // 完整地图打开时暂停：不响应键鼠（ADR 0087）
@@ -185,6 +192,7 @@ export class WalkRoamer implements Disposable {
     this.#host = host;
     this.#events = events;
     this.#blackout = new Blackout(host.container);
+    this.#label = new WalkPointerLabel(host.container, host.canvas);
   }
 
   /** 选好了出生点（进站中或行走中） */
@@ -304,6 +312,7 @@ export class WalkRoamer implements Disposable {
     this.#paused = paused;
     if (paused) {
       this.#forgetInput();
+      this.#hidePointer();
       this.#setCursor('');
     }
   }
@@ -313,6 +322,7 @@ export class WalkRoamer implements Disposable {
     this.#rendering = active;
     if (!active) {
       this.#forgetInput();
+      this.#hidePointer();
     }
   }
 
@@ -324,6 +334,7 @@ export class WalkRoamer implements Disposable {
   [Symbol.dispose](): void {
     this.#teardown();
     this.#blackout[Symbol.dispose]();
+    this.#label[Symbol.dispose]();
   }
 
   /** 每帧：按键和点击移动推进 Walker，设相机，报告人的位置 */
@@ -357,6 +368,7 @@ export class WalkRoamer implements Disposable {
     // 要在本帧挪相机之前：拾取按的是上一帧画出来的相机
     this.#updateHover(now);
     this.#applyCamera(walking);
+    this.#placeLabel();
     this.#reportPlayer(walking);
     if (this.#keys.size > 0 || moving || settling || zooming || rig.settling) {
       this.#host.requestFrame();
@@ -524,6 +536,7 @@ export class WalkRoamer implements Disposable {
       // 拖出画布也能继续
       this.#host.container.setPointerCapture(event.pointerId);
       this.#hover = null;
+      this.#hidePointer();
       this.#setCursor(event.button === 1 ? 'ns-resize' : 'grabbing');
     }
   }
@@ -586,6 +599,7 @@ export class WalkRoamer implements Disposable {
   #onPointerLeave(event: PointerEvent): void {
     if (event.target === this.#host.canvas && !this.#look) {
       this.#hover = null;
+      this.#hidePointer();
       this.#setCursor('');
     }
   }
@@ -674,7 +688,8 @@ export class WalkRoamer implements Disposable {
     this.#host.requestFrame();
   }
 
-  // 悬停光标：指着能去的地面是默认光标，指着墙、柜顶这类去不了的地方是禁用光标；在节流里的等到期再判断
+  // 悬停：指着能去的地面时那里出现落点圈、下面标着前进距离，代替鼠标指针；指着墙、柜顶这类去不了的地方是禁用光标，
+  // 不显示落点圈；在节流里的等到期再判断
   #updateHover(now: number): void {
     const hover = this.#hover;
     if (!hover || this.#walking?.phase !== 'walking' || this.#blink || this.#look) {
@@ -696,7 +711,58 @@ export class WalkRoamer implements Disposable {
     this.#hoverAt = now;
     hover.dirty = false;
     hover.revision = this.#revision;
-    this.#setCursor(this.#resolve(hover.position).kind === 'go' ? '' : 'not-allowed');
+    const resolution = this.#resolve(hover.position);
+    if (resolution.kind === 'go') {
+      this.#showPointer(resolution.target);
+    } else {
+      this.#hidePointer();
+      this.#setCursor('not-allowed');
+    }
+  }
+
+  // 落点圈画在落点的地板上（和点下以后的光环同一处），前进距离是到脚下的水平距离，至少 1 米
+  #showPointer(target: WalkTarget): void {
+    const walking = this.#walking;
+    if (!walking) {
+      return;
+    }
+    const local: Point3 = [target.x, target.y, target.floor];
+    const here = walking.walker.position;
+    const meters = Math.max(1, Math.round(Math.hypot(target.x - here.x, target.y - here.y)));
+    this.#pointer = { local, meters };
+    this.#host.setPointer(transformPoint(walking.toWorld, local));
+    this.#setCursor('none');
+    this.#placeLabel();
+  }
+
+  #hidePointer(): void {
+    if (this.#pointer) {
+      this.#pointer = null;
+      this.#host.setPointer(null);
+    }
+    this.#label.hide();
+  }
+
+  // 前进距离标在落点圈离视点最近的边缘下面：相机动了也跟着落点圈，不等下一次悬停判断
+  #placeLabel(): void {
+    const pointer = this.#pointer;
+    const walking = this.#walking;
+    const eye = this.#eye;
+    if (!pointer || !walking || !eye) {
+      this.#label.hide();
+      return;
+    }
+    const [x, y, z] = pointer.local;
+    const [eyeX, eyeY] = transformPoint(walking.toLocal, eye.position);
+    const away = Math.hypot(eyeX - x, eyeY - y);
+    const edge: Point3 =
+      away > 1e-6 ? [x + ((eyeX - x) / away) * POINTER_RADIUS, y + ((eyeY - y) / away) * POINTER_RADIUS, z] : [x, y, z];
+    const screen = this.#host.project(transformPoint(walking.toWorld, edge));
+    if (screen) {
+      this.#label.show(pointer.meters, screen);
+    } else {
+      this.#label.hide();
+    }
   }
 
   #setCursor(cursor: string): void {
@@ -713,6 +779,7 @@ export class WalkRoamer implements Disposable {
       return;
     }
     this.#walking?.walker.cancelRoute();
+    this.#hidePointer();
     const blink: Blink = { action, placed: false };
     this.#blink = blink;
     this.#blackout.darken(() => this.#placeBlink(blink));
@@ -767,6 +834,7 @@ export class WalkRoamer implements Disposable {
     if (this.#walking) {
       this.#host.setMarker(null);
     }
+    this.#hidePointer();
     this.#walking = null;
     this.#eye = null;
     this.#reported = null;

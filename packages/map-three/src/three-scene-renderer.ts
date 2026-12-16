@@ -159,6 +159,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
   readonly #scratch = new Matrix4();
   readonly #fog: FogUniform = { value: 0 };
   readonly #marker = new WalkMarker(this.#math);
+  readonly #pointer = new WalkMarker(this.#math, 'pointer');
   readonly #backdrop = new Color();
   readonly #scale: ErrorScale;
   readonly #uploader: TileUploader;
@@ -378,6 +379,9 @@ export class ThreeSceneRenderer implements SceneRenderer {
       webgl.render(this.#marker.scene, this.#marker.camera);
       animating = true;
     }
+    if (this.#pointer.prepare(frame, surface, performance.now())) {
+      webgl.render(this.#pointer.scene, this.#pointer.camera);
+    }
     webgl.clearDepth();
     if (animating) {
       surface.requestRepaint();
@@ -592,6 +596,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     }
     this.#shareSplatBudget();
     this.#marker.setLift(this.#liftShift());
+    this.#pointer.setLift(this.#liftShift());
     this.#scale.release();
     this.#surface?.requestRepaint();
   }
@@ -615,6 +620,16 @@ export class ThreeSceneRenderer implements SceneRenderer {
       this.#marker.show(marker);
     } else {
       this.#marker.hide();
+    }
+    this.#surface?.requestRepaint();
+  }
+
+  setPointer(marker: SceneMarker | null): void {
+    if (marker) {
+      this.#pointer.setLift(this.#liftShift());
+      this.#pointer.show(marker);
+    } else {
+      this.#pointer.hide();
     }
     this.#surface?.requestRepaint();
   }
@@ -685,6 +700,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     }
     this.#models.clear();
     this.#marker[Symbol.dispose]();
+    this.#pointer[Symbol.dispose]();
     this.#uploader[Symbol.dispose]();
     this.#dropRenderer();
     this.#emitter.events = {};

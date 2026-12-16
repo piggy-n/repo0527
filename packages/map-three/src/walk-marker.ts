@@ -2,16 +2,17 @@ import type { AnchorMatrices, SceneFrame, SceneMarker, SceneSurface } from '@mx/
 import { Color, DoubleSide, Matrix4, Mesh, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial } from 'three';
 import type { FrameMath } from './frame';
 
-// 光环直径（米）；抬离地面一点，免得和地板的深度打架闪烁
-const SIZE = 1;
+/** 点下的落点光环（click）或悬停的落点圈（pointer） */
+export type WalkMarkerKind = 'click' | 'pointer';
+
+// 抬离地面一点，免得和地板的深度打架闪烁
 const LIFT = 0.03;
 const FADE_IN = 100;
 const FADE_OUT = 300;
-const COLOR = '#3cd2ff';
 
 // r 是到中心的距离（0 中心、1 边缘），elapsed 是点下后的秒数，fade 是整体的淡入淡出：
 // 点下的 0.35 秒外圈从边缘收拢到落点圈，落稳后每 1.1 秒一道波纹往外扩散、变淡
-const FRAGMENT = `
+const CLICK_FRAGMENT = `
 uniform vec3 tint;
 uniform float elapsed;
 uniform float fade;
@@ -32,6 +33,21 @@ void main() {
 }
 `;
 
+// 悬停的落点圈：半透明的圆面加一道实一些的边，不动
+const POINTER_FRAGMENT = `
+uniform vec3 tint;
+uniform float elapsed;
+uniform float fade;
+varying vec2 vUv;
+
+void main() {
+  float r = length(vUv - 0.5) * 2.0;
+  float ring = 1.0 - smoothstep(0.0, 0.07, abs(r - 0.88));
+  float fill = (1.0 - smoothstep(0.8, 0.88, r)) * 0.28;
+  gl_FragColor = vec4(tint, max(ring * 0.9, fill) * fade * step(r, 1.0));
+}
+`;
+
 const VERTEX = `
 varying vec2 vUv;
 
@@ -41,13 +57,21 @@ void main() {
 }
 `;
 
+// 直径（米）、颜色、片元着色器
+const STYLES: Readonly<Record<WalkMarkerKind, { size: number; color: string; fragment: string }>> = {
+  click: { size: 1, color: '#3cd2ff', fragment: CLICK_FRAGMENT },
+  pointer: { size: 0.8, color: '#ffffff', fragment: POINTER_FRAGMENT }
+};
+
 /**
- * 点击移动的落点光环（ADR 0086 第 4 节）：贴在目标地面上的一块平面，
- * 做深度测试（墙、柱子挡得住），半透明不写深度，不影响拾取；局部系锚在落点
+ * 步行的落点标记（ADR 0086 第 4 节）：贴在地面上的一块平面，透视下自然成椭圆、近大远小；
+ * 做深度测试（墙、柱子挡得住），半透明不写深度，不影响拾取；局部系锚在落点。
+ * click 是点下的光环，有收拢、波纹和淡入淡出；pointer 是悬停的落点圈，跟着鼠标挪、立即出现和消失
  */
 export class WalkMarker implements Disposable {
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera();
+  readonly #kind: WalkMarkerKind;
   readonly #math: FrameMath;
   readonly #material: ShaderMaterial;
   readonly #mesh: Mesh;
@@ -58,34 +82,46 @@ export class WalkMarker implements Disposable {
   #shownAt = 0;
   #hidingAt: number | null = null;
 
-  constructor(math: FrameMath) {
+  constructor(math: FrameMath, kind: WalkMarkerKind = 'click') {
+    this.#kind = kind;
     this.#math = math;
+    const { size, color, fragment } = STYLES[kind];
     this.#material = new ShaderMaterial({
-      uniforms: { tint: { value: new Color(COLOR) }, elapsed: { value: 0 }, fade: { value: 0 } },
+      uniforms: { tint: { value: new Color(color) }, elapsed: { value: 0 }, fade: { value: 0 } },
       vertexShader: VERTEX,
-      fragmentShader: FRAGMENT,
+      fragmentShader: fragment,
       transparent: true,
       depthWrite: false,
       side: DoubleSide
     });
     // 局部系 y 朝上：平面放平
-    const geometry = new PlaneGeometry(SIZE, SIZE).rotateX(-Math.PI / 2);
+    const geometry = new PlaneGeometry(size, size).rotateX(-Math.PI / 2);
     this.#mesh = new Mesh(geometry, this.#material);
     this.#mesh.visible = false;
     this.scene.add(this.#mesh);
   }
 
-  /** 在落点亮起；已经亮着就移过去重新播放 */
+  /** 在落点亮起：光环已经亮着就移过去重新播放，落点圈只是挪过去 */
   show(marker: SceneMarker): void {
+    const last = this.#marker;
+    const moved = last?.lngLat[0] !== marker.lngLat[0] || last.lngLat[1] !== marker.lngLat[1];
     this.#marker = marker;
-    this.#anchor = null;
+    if (moved) {
+      this.#anchor = null;
+    }
+    if (this.#kind === 'click' || !this.#mesh.visible) {
+      this.#shownAt = performance.now();
+    }
     this.#mesh.visible = true;
-    this.#shownAt = performance.now();
     this.#hidingAt = null;
   }
 
-  /** 淡出；已经在淡出或没显示就不管 */
+  /** 光环淡出（已经在淡出或没显示就不管），落点圈立即消失 */
   hide(): void {
+    if (this.#kind === 'pointer') {
+      this.#mesh.visible = false;
+      return;
+    }
     if (this.#mesh.visible && this.#hidingAt === null) {
       this.#hidingAt = performance.now();
     }
@@ -107,8 +143,9 @@ export class WalkMarker implements Disposable {
       this.#mesh.visible = false;
       return false;
     }
+    const pointer = this.#kind === 'pointer';
     this.#material.uniforms.elapsed.value = (now - this.#shownAt) / 1000;
-    this.#material.uniforms.fade.value = Math.min(1, (now - this.#shownAt) / FADE_IN) * fadeOut;
+    this.#material.uniforms.fade.value = pointer ? 1 : Math.min(1, (now - this.#shownAt) / FADE_IN) * fadeOut;
     this.#anchor ??= surface.anchor(...marker.lngLat);
     if (this.#math.behindGlobe(frame, this.#anchor)) {
       return false;

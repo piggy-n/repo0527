@@ -21,4 +21,6 @@ export interface RoamHost {
   requestFrame(): void;
   /** 点击移动的落点光环（脚下地板的地心坐标）；null 淡出 */
   setMarker(position: Point3 | null): void;
+  /** 鼠标悬停处的落点圈（脚下地板的地心坐标）；null 撤掉 */
+  setPointer(position: Point3 | null): void;
 }

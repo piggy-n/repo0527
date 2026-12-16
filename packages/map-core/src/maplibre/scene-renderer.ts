@@ -142,6 +142,8 @@ export interface SceneRenderer extends Disposable {
   setInteriorFog(enabled: boolean): void;
   /** 点击移动的落点光环；null 撤掉 */
   setMarker(marker: SceneMarker | null): void;
+  /** 步行时悬停的落点圈；null 撤掉 */
+  setPointer(marker: SceneMarker | null): void;
   on<E extends keyof SceneRendererEvents>(event: E, callback: SceneRendererEvents[E]): Unsubscribe;
 }
 

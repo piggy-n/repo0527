@@ -2692,6 +2692,7 @@ function fakeRenderer(): SceneRenderer {
     offsetOf: () => 0,
     setInteriorFog: () => undefined,
     setMarker: () => undefined,
+    setPointer: () => undefined,
     on: (event, callback) => emitter.on(event, callback),
     [Symbol.dispose]: () => undefined
   };

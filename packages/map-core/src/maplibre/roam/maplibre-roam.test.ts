@@ -19,7 +19,8 @@ import type {
 } from '../../scene/scene-content-model';
 import type { TilesetSphere } from '../../scene/tileset-camera';
 import type { CameraEventData, GestureHandlerLike } from '../map-like';
-import type { SceneLift, SceneMarker, SceneRenderer, SceneRendererEvents } from '../scene-renderer';
+import type { ScreenPoint } from '../../view/view-input';
+import type { SceneLift, SceneMarker, ScenePick, SceneRenderer, SceneRendererEvents } from '../scene-renderer';
 import { MapLibreRoam, type RoamMap } from './maplibre-roam';
 
 const MODEL_AT: [number, number] = [120.66, 31.31];
@@ -130,6 +131,7 @@ class FakeRenderer implements SceneRenderer {
   readonly activity = NO_SCENE_ACTIVITY;
   readonly lifts: (SceneLift | null)[] = [];
   readonly markers: (SceneMarker | null)[] = [];
+  readonly pointers: (SceneMarker | null)[] = [];
   fog = false;
   lowest: number | null = -6;
   readonly #emitter = createNanoEvents<SceneRendererEvents>();
@@ -150,11 +152,14 @@ class FakeRenderer implements SceneRenderer {
   }
   updateSplat(): void {}
   removeSplat(): void {}
-  pick(): null {
-    return null;
+  // 拾取到的表面和投影到的画布位置：由用例设
+  hit: ScenePick | null = null;
+  screen: ScreenPoint | null = null;
+  pick(): ScenePick | null {
+    return this.hit;
   }
-  project(): null {
-    return null;
+  project(): ScreenPoint | null {
+    return this.screen;
   }
   setLift(lift: SceneLift | null): void {
     this.lifts.push(lift);
@@ -172,6 +177,9 @@ class FakeRenderer implements SceneRenderer {
   }
   setMarker(marker: SceneMarker | null): void {
     this.markers.push(marker);
+  }
+  setPointer(marker: SceneMarker | null): void {
+    this.pointers.push(marker);
   }
   on<E extends keyof SceneRendererEvents>(event: E, callback: SceneRendererEvents[E]) {
     return this.#emitter.on(event, callback);
@@ -515,6 +523,36 @@ describe('MapLibreRoam (ADR 0147 §4)', () => {
     window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
     // 朝北走了约 2 米（2 米/秒）
     expect(walkStatus(ctx.status).player?.y).toBeGreaterThan(-1.5);
+  });
+
+  it('hovering walkable ground shows the ground ring and the distance instead of the cursor; elsewhere not-allowed', () => {
+    using ctx = setup();
+    ctx.roam.apply(content(walk()), true);
+    advance(FADE_OUT);
+    const canvas = ctx.map.canvas;
+    const label = () => ctx.roam.container.querySelector<HTMLElement>('[data-walk-pointer-label]');
+
+    // 出生点在 (0, -3)，指着北边 4 米外的地板（落点对到导航网格的格子上）
+    const [lng, lat] = floorAt(0, 1);
+    ctx.renderer.hit = { lngLat: [lng, lat], height: -6 };
+    ctx.renderer.screen = { x: 400, y: 420 };
+    ctx.roam.container.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 400, clientY: 400 }));
+    advance(50);
+    const ring = ctx.renderer.pointers.at(-1);
+    expect(ring?.lngLat[0]).toBeCloseTo(lng, 5);
+    expect(ring?.lngLat[1]).toBeCloseTo(lat, 5);
+    expect(ring?.height).toBeCloseTo(-6, 1);
+    expect(canvas.style.cursor).toBe('none');
+    expect(label()?.textContent).toBe('前进4米');
+    expect(label()?.hidden).toBe(false);
+
+    // 指着天上：去不了，撤掉落点圈和距离，显示禁用光标
+    ctx.renderer.hit = null;
+    ctx.roam.container.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 400, clientY: 100 }));
+    advance(50);
+    expect(ctx.renderer.pointers.at(-1)).toBeNull();
+    expect(canvas.style.cursor).toBe('not-allowed');
+    expect(label()?.hidden).toBe(true);
   });
 
   it('teleports to a spot of the indoor map under a blink; paused walking ignores keys', () => {

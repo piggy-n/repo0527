@@ -134,6 +134,7 @@ class FakeRenderer implements SceneRenderer {
   }
   setInteriorFog(): void {}
   setMarker(): void {}
+  setPointer(): void {}
   on<E extends keyof SceneRendererEvents>(event: E, callback: SceneRendererEvents[E]) {
     return this.emitter.on(event, callback);
   }
