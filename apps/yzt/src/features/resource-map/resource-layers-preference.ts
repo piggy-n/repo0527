@@ -60,11 +60,11 @@ export function toStoredResourceLayers({ displays, order }: ResourceLayersState)
   return { displays: Object.fromEntries(displays), order: [...order] };
 }
 
-// 存下的年份：新的在前、不重复；旧格式只有一个年份，显示
+// 存下的年份：按存下的顺序、不重复；旧格式只有一个年份，显示
 function storedYears(year: number | undefined, years: readonly YearDisplay[] | undefined): YearDisplay[] {
   const list = years ?? [{ year: year ?? 0, checked: true }];
   const unique = new Map(list.map(item => [item.year, item]));
-  return [...unique.values()].toSorted((a, b) => b.year - a.year);
+  return [...unique.values()];
 }
 
 /**

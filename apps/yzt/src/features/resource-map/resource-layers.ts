@@ -95,7 +95,7 @@ export interface ResourceDisplay {
   readonly checked: boolean;
   /** 0～1 */
   readonly opacity: number;
-  /** 选中的年份（ADR 0195）：资源的年份里的几个，新的在前、不重复、至少一个；资源显示时只画勾着的 */
+  /** 选中的年份（ADR 0195）：资源的年份里的几个，按面板上的顺序（上面的画在上面）、不重复、至少一个；资源显示时只画勾着的 */
   readonly years: readonly YearDisplay[];
   /** 显示标注（ADR 0160）：只对画在地图上、登记了标注字段的资源起作用；默认都不开（用户 2026-11-16） */
   readonly labeled: boolean;
@@ -139,12 +139,12 @@ export function isDrawn(display: ResourceDisplay | undefined): boolean {
   return display !== undefined && display.added && display.checked && display.years.some(({ checked }) => checked);
 }
 
-/** 画在地图上的年份，新的在前；资源没画在地图上时没有 */
+/** 画在地图上的年份，按面板上的顺序；资源没画在地图上时没有 */
 export function drawnYears(display: ResourceDisplay | undefined): number[] {
   return display && isDrawn(display) ? display.years.filter(({ checked }) => checked).map(({ year }) => year) : [];
 }
 
-/** 代表这个资源的一年：画着的最新的一年，都没画时是选中的最新一年；标注、单个年份的图例和详情按它 */
+/** 代表这个资源的一年：画着的最上面的一年，都没画时是选中的第一年；标注、单个年份的图例和详情按它 */
 export function shownYear(display: ResourceDisplay): number {
   return (display.years.find(({ checked }) => checked) ?? display.years[0]).year;
 }
@@ -156,7 +156,7 @@ export type SwipeSide = 'left' | 'right' | 'both';
 export type SwipeSideOf = (code: string, year: number) => SwipeSide;
 
 /**
- * 卷帘的默认一侧：同一资源画着两年以上时最新的在右、其余在左，只画着一年的两侧都有；没画着的按两侧
+ * 卷帘的默认一侧：同一资源画着两年以上时最上面的一年在右、其余在左，只画着一年的两侧都有；没画着的按两侧
  */
 export function defaultSwipeSide(display: ResourceDisplay | undefined, year: number): SwipeSide {
   const drawn = drawnYears(display);
@@ -168,7 +168,7 @@ export function defaultSwipeSide(display: ResourceDisplay | undefined, year: num
 
 /**
  * 没配年份样式时要用年份色区分的年份（ADR 0195 第 3 节）：同一资源（卷帘时同一侧，两侧都有的和每一侧都算一起）画着两年以上时，
- * 除了其中最早的一年
+ * 除了其中最下面的一年
  */
 export function autoStyledYears(display: ResourceDisplay | undefined, sideOf?: (year: number) => SwipeSide): Set<number> {
   const drawn = drawnYears(display);
@@ -179,7 +179,7 @@ export function autoStyledYears(display: ResourceDisplay | undefined, sideOf?: (
   for (const group of groups) {
     group.slice(0, -1).forEach(year => styled.add(year));
   }
-  // 两侧都有的年份在一侧被区分、在另一侧是最早的时，按资源的样式画：一个图层只有一种样子
+  // 两侧都有的年份在一侧被区分、在另一侧是最下面的时，按资源的样式画：一个图层只有一种样子
   if (sideOf) {
     for (const year of styled) {
       const side = sideOf(year);
@@ -198,14 +198,31 @@ function assertYear(resource: Resource, year: number): void {
   }
 }
 
-/** 选上一年并显示（ADR 0195）：已经选了的返回原来的对象；不是这个资源的年份时抛错 */
+/** 选上一年并显示（ADR 0195）：插在第一个比它早的年份前面；已经选了的返回原来的对象；不是这个资源的年份时抛错 */
 export function withYearAdded(display: ResourceDisplay, resource: Resource, year: number): ResourceDisplay {
   assertYear(resource, year);
   if (display.years.some(item => item.year === year)) {
     return display;
   }
-  const years = [...display.years, { year, checked: true }].toSorted((a, b) => b.year - a.year);
+  const at = display.years.findIndex(item => item.year < year);
+  const years = display.years.toSpliced(at < 0 ? display.years.length : at, 0, { year, checked: true });
   return { ...display, years };
+}
+
+/** 把一年挪到年份里的第 to 位（ADR 0195，面板上拖动、上移下移）：位置不变时返回原来的对象；没选这一年、位置超出时抛错 */
+export function withYearMoved(display: ResourceDisplay, year: number, to: number): ResourceDisplay {
+  const from = display.years.findIndex(item => item.year === year);
+  if (from < 0) {
+    throw new Error(`没有选 ${year} 年`);
+  }
+  if (!Number.isInteger(to) || to < 0 || to >= display.years.length) {
+    throw new RangeError(`位置 ${to} 超出了 0～${display.years.length - 1}`);
+  }
+  if (from === to) {
+    return display;
+  }
+  const rest = display.years.toSpliced(from, 1);
+  return { ...display, years: rest.toSpliced(to, 0, display.years[from]) };
 }
 
 /** 去掉一年：没选的返回原来的对象；只剩这一年时抛错（移除整个资源用移出） */
@@ -599,7 +616,7 @@ export function yearSymbolOverride(
 
 /**
  * resources 分组：只有画在地图上（已加入并显示）且校验通过的资源，每个画着的年份一个数据源（ADR 0195）；面板上排在前面的资源画在上面，
- * 同一资源新的年份在上。三维里（extruded）登记了拉伸的面资源画成同 ID 的 fill-extrusion；卷帘时只画在一侧的图层带一侧的标记
+ * 同一资源面板上排在前面的年份在上。三维里（extruded）登记了拉伸的面资源画成同 ID 的 fill-extrusion；卷帘时只画在一侧的图层带一侧的标记
  */
 export function resourcesGroup({
   state,
@@ -654,7 +671,7 @@ export function lowestLayerOf(
   if (code === undefined || !resource) {
     return undefined;
   }
-  // 最下面是最早的那个画着的年份；按年份的样式不改主图层是第一层
+  // 最下面是面板上最下面的那个画着的年份；按年份的样式不改主图层是第一层
   const year = drawnYears(state.displays.get(code)).at(-1);
   const [part] = resourceStyleLayers(resource, resourceStyle(code), overrideOf(code)).parts;
   return part && year !== undefined ? partLayerId(resourceSourceId(code, year), part) : undefined;

@@ -266,6 +266,7 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 | `tree-checkbox-locked` | `<ElTree class="tree-checkbox-locked" showCheckbox>` | 整棵树的复选框（含已选与半选态）外观同 Element 的禁用复选框，节点本身不禁用、照常能用键盘到达；点了由使用方还原勾选 | 资源管理调入资源弹窗：提交期间（2026-11-30；2026-12-03 补半选态并删 `is-check-hidden`） |
 | `select-no-arrow` | `<ElSelect class="select-no-arrow">` | 不显示右侧的下拉箭头，点击照常弹出选项 | 地图页图层列表行尾的年份、白膜的效果（2026-10-16 用户要求） |
 | `select-compact` | 和 `select-no-arrow` 一起用：`<ElSelect class="select-no-arrow select-compact" size="small">` | 左右内边距 4，选中的文字居中，适合 56 宽的小框 | 地图页图层列表行尾的年份、白膜的效果，和只有一年时的文字框、"漫游"按钮同宽同高（ADR 0157，2026-11-14 用户要求三个统一） |
+| `select-dropdown-checkbox` | 下拉的 `popperClass`：`<ElSelect multiple popperClass="select-dropdown-checkbox">`，ElOption 里放 ElCheckbox，全选放 `header` 插槽 | 选项前是复选框、不画右边的勾，复选框只显示、点选交给选项 | 地图页图层列表行尾的年份（ADR 0195，2026-12-15 用户要求） |
 | `radio-group-block` | `<ElRadioGroup class="radio-group-block">` | 占满宽度，各项等宽；左右内边距 6，只决定最长一项的最小宽度 | 地图页坐标定位的写法切换、数据查询的查询方式（ADR 0112） |
 | `dialog-panel-header` | `<ElDialog class="dialog-panel-header">`，`header` 插槽用 `<MxTitle level="panel">` | 浅灰标题栏横向铺满，最小高 48、左侧 16、右侧预留 48 关闭区；内容内边距 16，底部 `0 16 16`；不加独立阴影或渐变 | 资源管理新增 / 重命名目录、文件上传 / 预览；真实样例在 `/dev/theme` 的「灰底标题弹窗」 |
 | `dialog-flush-body` | 和 `dialog-panel-header` 一起用：`<ElDialog class="dialog-panel-header dialog-flush-body">` | 正文不留内边距，内容（地图、分栏）铺满；底栏内边距 `12 16`，上面一条 `--color-border-light` 分隔线 | 指标 AI 计算的自定义范围弹窗（ADR 0121） |

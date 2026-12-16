@@ -42,6 +42,7 @@ import {
   validateCatalog,
   withYearAdded,
   withYearChecked,
+  withYearMoved,
   withYearRemoved,
   type YearOverrideOf
 } from '../resource-layers';
@@ -102,6 +103,8 @@ export interface ResourceLayers {
   readonly removeYear: (code: string, year: number) => void;
   /** 一年的显示、隐藏；没选这一年时抛错 */
   readonly setYearChecked: (code: string, year: number, checked: boolean) => void;
+  /** 把一年挪到这个资源的年份里的第 to 位：只在这个资源的年份之间排；没选这一年、位置超出时抛错 */
+  readonly moveYear: (code: string, year: number, to: number) => void;
   /** 显示、隐藏标注（ADR 0160）；没有登记标注字段的资源抛错 */
   readonly setLabeled: (code: string, labeled: boolean) => void;
   /**
@@ -342,6 +345,8 @@ export function useResourceLayers(
   const setYearChecked = (code: string, year: number, checked: boolean) =>
     update(code, display => withYearChecked(display, year, checked));
 
+  const moveYear = (code: string, year: number, to: number) => update(code, display => withYearMoved(display, year, to));
+
   const setLabeled = (code: string, labeled: boolean) => {
     if (labelFieldsOf(code).length === 0) {
       throw new Error(`资源 ${code} 没有可标注的字段`);
@@ -406,6 +411,7 @@ export function useResourceLayers(
     addYear,
     removeYear,
     setYearChecked,
+    moveYear,
     setLabeled,
     setFilter,
     labelTarget: code => {

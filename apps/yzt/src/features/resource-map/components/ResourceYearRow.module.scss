@@ -4,14 +4,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-// 卷帘时的一侧：主色的小框，两侧是普通的框；宽 40，"两侧"不换行
+// 卷帘时的一侧：主色的小框，两侧是普通的框；宽同资源行的年份框（trail），上下对齐（用户 2026-12-15）
 .side {
   display: inline-flex;
-  flex: none;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
-  width: 40px;
   height: 24px;
   padding: 0;
   border: 1px solid var(--color-primary-border);
