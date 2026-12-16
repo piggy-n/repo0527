@@ -684,15 +684,23 @@ export class WalkRoamer implements Disposable {
       // 正在变黑、还没挪过去的闪切作废：以最后一次点击为准
       this.#cancelBlink();
       walker.startRoute(plan.points, plan.kind === 'through');
+      this.#clearPointer();
     }
     this.#host.requestFrame();
   }
 
-  // 悬停：指着能去的地面时那里出现落点圈、下面标着前进距离，代替鼠标指针；指着墙、柜顶这类去不了的地方是禁用光标，
+  // 悬停：不在点击移动时，指着能去的地面时那里出现落点圈、下面标着前进距离，代替鼠标指针；指着墙、柜顶这类去不了的地方是禁用光标，
   // 不显示落点圈；在节流里的等到期再判断
   #updateHover(now: number): void {
     const hover = this.#hover;
-    if (!hover || this.#walking?.phase !== 'walking' || this.#blink || this.#look) {
+    const walking = this.#walking;
+    if (!hover || walking?.phase !== 'walking' || this.#blink || this.#look) {
+      return;
+    }
+    // 点击移动期间不显示落点圈、用默认光标，画面里只有目标处的光环；走到了再按鼠标的位置判断（用户 2026-12-16）
+    if (walking.walker.destination) {
+      this.#clearPointer();
+      hover.dirty = true;
       return;
     }
     if (!hover.dirty && hover.revision === this.#revision) {
@@ -733,6 +741,12 @@ export class WalkRoamer implements Disposable {
     this.#host.setPointer(transformPoint(walking.toWorld, local));
     this.#setCursor('none');
     this.#placeLabel();
+  }
+
+  // 撤掉落点圈，光标回到默认
+  #clearPointer(): void {
+    this.#hidePointer();
+    this.#setCursor('');
   }
 
   #hidePointer(): void {
@@ -779,7 +793,7 @@ export class WalkRoamer implements Disposable {
       return;
     }
     this.#walking?.walker.cancelRoute();
-    this.#hidePointer();
+    this.#clearPointer();
     const blink: Blink = { action, placed: false };
     this.#blink = blink;
     this.#blackout.darken(() => this.#placeBlink(blink));

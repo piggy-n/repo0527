@@ -555,6 +555,49 @@ describe('MapLibreRoam (ADR 0147 §4)', () => {
     expect(label()?.hidden).toBe(true);
   });
 
+  it('hides the ground ring with the default cursor while walking to a clicked spot; a new click still counts', () => {
+    using ctx = setup();
+    ctx.roam.apply(content(walk()), true);
+    advance(FADE_OUT);
+    const canvas = ctx.map.canvas;
+    const { container } = ctx.roam;
+    const pointer = (type: string, x: number, y: number) =>
+      container.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y }));
+
+    // 出生点在 (0, -3)，指着北边 4 米外的地板，点下去走过去（2 米/秒）
+    const [lng, lat] = floorAt(0, 1);
+    ctx.renderer.hit = { lngLat: [lng, lat], height: -6 };
+    ctx.renderer.screen = { x: 400, y: 420 };
+    pointer('pointermove', 400, 400);
+    advance(50);
+    expect(ctx.renderer.pointers.at(-1)).not.toBeNull();
+    pointer('pointerdown', 400, 400);
+    pointer('pointerup', 400, 400);
+    expect(ctx.renderer.pointers.at(-1)).toBeNull();
+    expect(canvas.style.cursor).toBe('');
+
+    // 走的路上指着别处也不显示
+    pointer('pointermove', 420, 400);
+    advance(500);
+    expect(ctx.renderer.pointers.at(-1)).toBeNull();
+    expect(canvas.style.cursor).toBe('');
+    expect(ctx.roam.container.querySelector<HTMLElement>('[data-walk-pointer-label]')?.hidden).toBe(true);
+
+    // 半路点东边的地板：改去那里
+    const [eastLng, eastLat] = floorAt(3, -1);
+    ctx.renderer.hit = { lngLat: [eastLng, eastLat], height: -6 };
+    pointer('pointerdown', 420, 400);
+    pointer('pointerup', 420, 400);
+    advance(20);
+    expect(walkStatus(ctx.status).player?.target?.x).toBeCloseTo(3, 0);
+
+    // 走到了：落点圈回来
+    advance(3000);
+    expect(walkStatus(ctx.status).player?.target).toBeNull();
+    expect(ctx.renderer.pointers.at(-1)).not.toBeNull();
+    expect(canvas.style.cursor).toBe('none');
+  });
+
   it('teleports to a spot of the indoor map under a blink; paused walking ignores keys', () => {
     using ctx = setup();
     ctx.roam.apply(content(walk()), true);
