@@ -74,8 +74,15 @@ export const NavDropdown = defineComponent({
       <div class={[styles.links, props.item.kind === 'menu' && styles.single]}>{links.value.map(renderLink)}</div>
     );
 
+    // 两级下拉的面板左对齐导航项、右列只向右展开：右列出现、收起时左列不动，鼠标不落空（用户 2026-12-16）；
+    // 小三角由 Popper 对准导航项的中心
     return () => (
-      <ElPopover ref={popoverRef} trigger="click" placement="bottom" width="auto">
+      <ElPopover
+        ref={popoverRef}
+        trigger="click"
+        placement={props.item.kind === 'dropdown' ? 'bottom-start' : 'bottom'}
+        width="auto"
+      >
         {{
           reference: () => (
             <button
