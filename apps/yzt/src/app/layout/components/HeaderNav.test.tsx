@@ -86,6 +86,35 @@ describe('HeaderNav', () => {
     ]);
   });
 
+  it('查询统计的小三角不由 Popper 按面板宽度重算，展开右列前后都没有行内位置；一层下拉照旧（用户 2026-12-16）', async () => {
+    const wrapper = await mountNav(Role.user, '/current-map');
+
+    const query = wrapper.findAll('button').find(button => button.text() === '查询统计');
+    await query?.trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[class*="_groups_"]')).not.toBeNull());
+    const groups = required(document.querySelector('[class*="_groups_"]'), '左列');
+    const popper = required(groups.closest<HTMLElement>('.el-popper'), '查询统计的弹层');
+    const arrow = required(popper.querySelector<HTMLElement>('.el-popper__arrow'), '小三角');
+    expect(popper.classList).toContain('popover-arrow-pinned');
+    expect(popper.style.getPropertyValue('--popper-arrow-left')).toMatch(/px$/);
+    expect(arrow.style.left).toBe('');
+
+    const special = [...popper.querySelectorAll<HTMLElement>('[class*="_groups_"] button')].find(
+      button => button.textContent?.trim() === '专项统计'
+    );
+    special?.dispatchEvent(new MouseEvent('mouseenter'));
+    await vi.waitFor(() => expect(popper.querySelector('[class*="_links_"]')).not.toBeNull());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(arrow.style.left).toBe('');
+
+    const agent = wrapper.findAll('button').find(button => button.text() === 'AI+');
+    await agent?.trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[class*="_single_"]')).not.toBeNull());
+    expect(document.querySelector('[class*="_single_"]')?.closest('.el-popper')?.classList).not.toContain(
+      'popover-arrow-pinned'
+    );
+  });
+
   it('在数据查询页：数据查询是左列的链接且选中，专项统计不选中、不展开右列，点数据查询关上面板', async () => {
     const wrapper = await mountNav(Role.admin, '/data-query');
 

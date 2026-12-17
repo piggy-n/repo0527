@@ -264,6 +264,7 @@ Element 把组件自己的变量定义在组件选择器上（例如 `.el-table 
 | `badge-mini` | `<ElBadge class="badge-mini">` | 16px 高、左右 4、10px 字（改的是 Element 的 `--el-badge-*` 变量） | 顶栏消息按钮的未读数，少挡住铃铛（2026-10-28 用户要求，ADR 0102） |
 | `checkbox-quiet` | `<ElCheckbox class="checkbox-quiet">`；外层悬停、聚焦时设 `--checkbox-quiet-border: var(--color-primary)` | 没勾时透明底、边框 `--color-border`（比默认的 `primary-border` 淡），外层设了 `--checkbox-quiet-border` 时用它；边框、勾没有过渡，和外层的底色同时变（用户 2026-11-24）；勾着的照常（主色底、白勾） | 资源图层面板上段"资源"的行尾，只显示加入了没有，不接指针、单击由行处理（用户 2026-11-24 选的"没加入的调淡"） |
 | `tree-checkbox-locked` | `<ElTree class="tree-checkbox-locked" showCheckbox>` | 整棵树的复选框（含已选与半选态）外观同 Element 的禁用复选框，节点本身不禁用、照常能用键盘到达；点了由使用方还原勾选 | 资源管理调入资源弹窗：提交期间（2026-11-30；2026-12-03 补半选态并删 `is-check-hidden`） |
+| `popover-arrow-pinned` | 浮层的 `popperClass`，同时用 `popperStyle` 设 `--popper-arrow-left`（小三角中心离面板左边多远），`popperOptions` 关掉 Popper 的 `arrow` 修饰器 | 小三角固定在那个位置，面板变宽变窄时不动；Popper 按宽度重算时，导航项中心的小数会让舍入翻转、偏 1 像素 | 顶部导航两级下拉（查询统计）：面板左对齐导航项，展开二级菜单时小三角不动（用户 2026-12-16） |
 | `select-no-arrow` | `<ElSelect class="select-no-arrow">` | 不显示右侧的下拉箭头，点击照常弹出选项 | 地图页图层列表行尾的年份、白膜的效果（2026-10-16 用户要求） |
 | `select-compact` | 和 `select-no-arrow` 一起用：`<ElSelect class="select-no-arrow select-compact" size="small">` | 左右内边距 4，选中的文字居中，适合 56 宽的小框 | 地图页图层列表行尾的年份、白膜的效果，和只有一年时的文字框、"漫游"按钮同宽同高（ADR 0157，2026-11-14 用户要求三个统一） |
 | `select-dropdown-checkbox` | 下拉的 `popperClass`：`<ElSelect multiple popperClass="select-dropdown-checkbox">`，ElOption 里放 ElCheckbox，全选放 `header` 插槽 | 选项前是复选框、不画右边的勾，复选框只显示、点选交给选项 | 地图页图层列表行尾的年份（ADR 0195，2026-12-15 用户要求） |

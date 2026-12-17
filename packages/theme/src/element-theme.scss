@@ -351,6 +351,13 @@ $tree-node: '.el-tree > .el-tree-node';
   background-color: var(--el-checkbox-disabled-checked-icon-color);
 }
 
+// 小三角固定在离面板左边 --popper-arrow-left 处（中心），不由 Popper 按宽度重算：面板宽窄切换时它不挪一像素（用户 2026-12-16）；
+// 用法 <ElPopover popperClass="popover-arrow-pinned" popperStyle={{ '--popper-arrow-left': … }}>，
+// popperOptions 关掉 Popper 的 arrow 修饰器
+.el-popper.popover-arrow-pinned > .el-popper__arrow {
+  left: calc(var(--popper-arrow-left) - 5px);
+}
+
 // 不带下拉箭头的选择框，点击照常弹出选项（地图页"已选择图层"的年份）；用法 <ElSelect class="select-no-arrow">
 .el-select.select-no-arrow .el-select__suffix {
   display: none;
