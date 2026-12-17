@@ -16,6 +16,19 @@ const CATALOG = buildCatalog([
   { code: null, name: '测试', children: [{ code: 'hydl', name: '水域线层', geoType: 'Line', yearList: [2023, 2024, 2025] }] }
 ]);
 
+// 三个资源：a 有 2021～2025，b 有 2022～2024，c 只有 2025
+const THREE = buildCatalog([
+  {
+    code: null,
+    name: '测试',
+    children: [
+      { code: 'a', name: '甲', geoType: 'Polygon', yearList: [2021, 2022, 2025] },
+      { code: 'b', name: '乙', geoType: 'Polygon', yearList: [2022, 2024] },
+      { code: 'c', name: '丙', geoType: 'Point', yearList: [2025] }
+    ]
+  }
+]);
+
 // 水域线层加进来、勾上 2023 年：画着 2025、2023 两年
 function twoYears(): ResourceLayersState {
   const state = withAdded(mergeDisplayState(EMPTY_RESOURCE_LAYERS, CATALOG), ['hydl']);
@@ -45,15 +58,45 @@ describe('useYearCompare', () => {
     expect(compare.sideOf('hydl', 2023)).toBe('left');
   });
 
-  it('分隔条两侧的年份：叠加时没有，卷帘时按一侧列出，改成两侧的年份不列', () => {
+  it('两侧的年份卡：叠加时没有，卷帘时按一侧列出资源和年份，改成两侧的年份不列', () => {
     const compare = useYearCompare({ state: twoYears });
-    expect(compare.sideYears.value).toStrictEqual({ left: [], right: [] });
+    expect(compare.sideEntries.value).toStrictEqual({ left: [], right: [] });
 
     compare.setMode('swipe');
-    expect(compare.sideYears.value).toStrictEqual({ left: [2023], right: [2025] });
+    expect(compare.sideEntries.value).toStrictEqual({
+      left: [{ code: 'hydl', name: '水域线层', year: 2023 }],
+      right: [{ code: 'hydl', name: '水域线层', year: 2025 }]
+    });
 
     compare.setSide('hydl', 2023, 'both');
-    expect(compare.sideYears.value).toStrictEqual({ left: [], right: [2025] });
+    expect(compare.sideEntries.value.left).toStrictEqual([]);
+  });
+
+  it('年份卡按年份从早到晚，同一年按图层的顺序；只画一年的资源不列', () => {
+    const state = withAdded(mergeDisplayState(EMPTY_RESOURCE_LAYERS, THREE), ['a', 'b', 'c']);
+    const add = (code: string, years: readonly number[]) => {
+      const resource = required(THREE.resources.get(code), code);
+      let display = required(state.displays.get(code), code);
+      for (const year of years) {
+        display = withYearAdded(display, resource, year);
+      }
+      return [code, display] as const;
+    };
+    // a 画着 2025、2022、2021，b 画着 2024、2022，c 只有 2025
+    const displays = new Map([add('a', [2022, 2021]), add('b', [2022]), add('c', [])]);
+    const compare = useYearCompare({ state: () => ({ ...state, displays }) });
+    compare.setMode('swipe');
+
+    const pairs = (side: 'left' | 'right') => compare.sideEntries.value[side].map(({ code, year }) => `${code}${year}`);
+    expect(pairs('left')).toStrictEqual(['a2021', 'a2022', 'b2022']);
+    expect(pairs('right')).toStrictEqual(['b2024', 'a2025']);
+  });
+
+  it('年份卡默认收起，两侧一起展开', () => {
+    const compare = useYearCompare({ state: twoYears });
+    expect(compare.tagsOpen.value).toBe(false);
+    compare.setTagsOpen(true);
+    expect(compare.tagsOpen.value).toBe(true);
   });
 
   it('分隔条限在 0 到 1', () => {

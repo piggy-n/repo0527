@@ -13,6 +13,7 @@ import {
   type SizeKind,
   type SymbolOverride
 } from './symbols';
+import { YEAR_OUTLINE_WIDTH_NAMES, type YearOutlineOverride } from './year-styles';
 
 // 符号覆盖的数据（ADR 0044 第 3、5 节）：按资源记，只记和默认不同的字段；拥有者 useResourceSymbols 持有
 
@@ -26,6 +27,8 @@ export type OverlayPart = (typeof OVERLAY_PARTS)[number];
 /** 资源的统一样式，或者分类样式里的一个取值（取值的键见 classification.ts） */
 interface ClassTarget {
   readonly code: string;
+  /** 改这一年的样式（ADR 0195 第 3 节）；不写是资源的样式，所有没单独改过的年份都用它 */
+  readonly year?: number;
   readonly item?: string;
   /** 取值属于哪个专题；不写是基本专题（样式登记表的 color）。统一样式和专题无关，不写 */
   readonly theme?: string;
@@ -36,6 +39,7 @@ interface ClassTarget {
 /** 叠加项的一个部分：和取值、专题无关 */
 interface OverlayTarget {
   readonly code: string;
+  readonly year?: number;
   readonly item?: undefined;
   readonly theme?: undefined;
   /** 叠加项的 id */
@@ -47,11 +51,12 @@ interface OverlayTarget {
 export type SymbolTarget = ClassTarget | OverlayTarget;
 
 /** 资源里的哪一个符号：目标去掉资源 */
-export type SymbolPart = Omit<ClassTarget, 'code'> | Omit<OverlayTarget, 'code'>;
+export type SymbolPart = Omit<ClassTarget, 'code' | 'year'> | Omit<OverlayTarget, 'code' | 'year'>;
 
 // 目标的各个字段：比较、作键时逐项看。写成映射类型，目标加了字段而这里没列上时通不过类型检查
 const TARGET_FIELDS: { readonly [K in keyof SymbolTarget]-?: K } = {
   code: 'code',
+  year: 'year',
   item: 'item',
   theme: 'theme',
   overlay: 'overlay',
@@ -71,11 +76,38 @@ export function symbolTargetKey(target: SymbolTarget): string {
 
 /** 只留有值的字段：存进预览时不带值为 undefined 的键 */
 export function compactTarget(target: SymbolTarget): SymbolTarget {
+  const year = target.year === undefined ? {} : { year: target.year };
   if (target.overlay !== undefined) {
-    return { code: target.code, overlay: target.overlay, part: target.part };
+    return { code: target.code, ...year, overlay: target.overlay, part: target.part };
   }
   const { code, item, theme } = target;
-  return { code, ...(item === undefined ? {} : { item }), ...(theme === undefined ? {} : { theme }) };
+  return { code, ...year, ...(item === undefined ? {} : { item }), ...(theme === undefined ? {} : { theme }) };
+}
+
+/** 覆盖表里的键（ADR 0195 第 3 节）：资源的覆盖是 code，单独改过的一年是 code@year；资源的 code 里没有 @ */
+export function symbolKey(code: string, year?: number): string {
+  return year === undefined ? code : `${code}@${year}`;
+}
+
+/** 键里的资源 */
+export function codeOfKey(key: string): string {
+  const at = key.indexOf('@');
+  return at === -1 ? key : key.slice(0, at);
+}
+
+/** 键是不是按年份的覆盖 */
+export const isYearKey = (key: string): boolean => key.includes('@');
+
+/**
+ * 第一次改某一年时的起点：资源当前的覆盖，去掉按资源记的标注和年份轮廓。从这以后这一年不再跟着资源的样式变，
+ * 恢复这一年的默认时删掉、回到跟着资源（用户 2026-12-16）
+ */
+export function yearBaseOverride(override: ResourceSymbolOverride | undefined): ResourceSymbolOverride | undefined {
+  if (!override) {
+    return undefined;
+  }
+  const { label: _label, yearOutline: _outline, ...rest } = override;
+  return rest;
 }
 
 /** 基本专题以外的一个专题的覆盖：各取值按取值的键 */
@@ -104,6 +136,8 @@ export interface ResourceSymbolOverride {
   readonly themes?: Readonly<Record<string, ThemeSymbolOverride>>;
   /** 叠加项的覆盖，按叠加项的 id；和样式方式、专题无关，登记里已经没有的保留、不生效 */
   readonly overlays?: Readonly<Record<string, OverlayOverride>>;
+  /** 年份轮廓（ADR 0196）：显示、线型、线宽，和样式方式、专题无关；只在画着两年以上时起作用 */
+  readonly yearOutline?: YearOutlineOverride;
 }
 
 export type SymbolOverrides = ReadonlyMap<string, ResourceSymbolOverride>;
@@ -122,6 +156,9 @@ export type SymbolPreview = SymbolTarget & {
 /** 偏好的名称和存储格式的版本：页面保存、symbols:import 读导出的数据都按它（ADR 0044、0154） */
 export const RESOURCE_SYMBOLS_PREFERENCE = 'resource-symbols';
 export const RESOURCE_SYMBOLS_VERSION = 1;
+/** 按年份的覆盖（ADR 0195 第 3 节）：单独一项偏好，格式同资源的覆盖，键是 code@year */
+export const RESOURCE_YEAR_SYMBOLS_PREFERENCE = 'resource-year-symbols';
+export const RESOURCE_YEAR_SYMBOLS_VERSION = 1;
 
 /** 代码给出的样式方式：按属性配色的资源默认是分类样式 */
 export const CODE_DEFAULT_MODE: SymbolMode = 'classified';
@@ -173,7 +210,7 @@ function prunedOverlays(overlays: ResourceSymbolOverride['overlays']): ResourceS
 
 /**
  * 去掉空的统一样式、取值和标注，什么都不剩时为 undefined；样式方式和下面一层的默认方式相同、
- * 由调过的内容也推得出时不记（ADR 0154）。标注、专题、各专题的取值和叠加项不参与推断样式方式；基本专题不记
+ * 由调过的内容也推得出时不记（ADR 0154）。标注、专题、各专题的取值、叠加项和年份轮廓不参与推断样式方式；基本专题不记
  */
 export function pruneOverride(
   override: ResourceSymbolOverride,
@@ -195,7 +232,8 @@ export function pruneOverride(
     ...(isEmpty(override.label) ? {} : { label: override.label }),
     ...(theme === undefined ? {} : { theme }),
     ...(themes ? { themes } : {}),
-    ...(overlays ? { overlays } : {})
+    ...(overlays ? { overlays } : {}),
+    ...(isEmpty(override.yearOutline) ? {} : { yearOutline: override.yearOutline })
   };
   return Object.keys(pruned).length > 0 ? pruned : undefined;
 }
@@ -239,15 +277,18 @@ export function withTargetOverride(
   return pruneOverride({ ...override, themes }, defaultMode);
 }
 
-/** 推导用的覆盖：确认的覆盖再叠加临时预览 */
+/**
+ * 推导用的覆盖：确认的覆盖再叠加临时预览。key 是覆盖表的键（symbolKey）；override 是这个键确认过的覆盖，
+ * 按年份还没改过时传起点（yearBaseOverride）
+ */
 export function effectiveOverride(
   overrides: SymbolOverrides,
   preview: SymbolPreview | null,
-  code: string,
-  defaultMode: SymbolMode = CODE_DEFAULT_MODE
+  key: string,
+  defaultMode: SymbolMode = CODE_DEFAULT_MODE,
+  override: ResourceSymbolOverride | undefined = overrides.get(key)
 ): ResourceSymbolOverride | undefined {
-  const override = overrides.get(code);
-  if (preview?.code !== code) {
+  if (!preview || symbolKey(preview.code, preview.year) !== key) {
     return override;
   }
   const color: Partial<Record<ColorField, string>> = { [preview.field]: preview.color };
@@ -304,6 +345,13 @@ const overlaySchema = z.object({
   tint: overrideSchema.optional()
 } satisfies Record<OverlayPart, unknown>);
 
+// 年份轮廓（ADR 0196）是后加的可选字段，版本号不变；线宽的档以后只能增加，不能改名或删除
+const yearOutlineSchema = z.object({
+  visible: z.boolean().optional(),
+  dash: z.enum(LINE_DASH_NAMES).optional(),
+  width: z.enum(YEAR_OUTLINE_WIDTH_NAMES).optional()
+});
+
 /** 存下的符号覆盖：按资源的普通对象 */
 export const storedSymbolsSchema = z.record(
   z.string(),
@@ -314,7 +362,8 @@ export const storedSymbolsSchema = z.record(
     label: labelSchema.optional(),
     theme: z.string().optional(),
     themes: z.record(z.string(), themeSchema).optional(),
-    overlays: z.record(z.string(), overlaySchema).optional()
+    overlays: z.record(z.string(), overlaySchema).optional(),
+    yearOutline: yearOutlineSchema.optional()
   })
 );
 

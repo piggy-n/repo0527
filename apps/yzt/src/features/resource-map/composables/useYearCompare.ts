@@ -19,15 +19,20 @@ export interface YearCompareOptions {
 
 const sideKey = (code: string, year: number) => `${code}@${year}`;
 
-/** 卷帘时两侧各自对比的年份，从早到晚 */
-export interface SwipeSideYears {
-  readonly left: readonly number[];
-  readonly right: readonly number[];
+/** 卷帘时一侧对比的一项：资源的一年 */
+export interface SwipeEntry {
+  readonly code: string;
+  readonly name: string;
+  readonly year: number;
 }
 
-const NO_SIDE_YEARS: SwipeSideYears = { left: [], right: [] };
+/** 卷帘时两侧各自对比的资源和年份（ADR 0196 第 2 节）：按年份从早到晚，同一年按图层的顺序 */
+export interface SwipeSideEntries {
+  readonly left: readonly SwipeEntry[];
+  readonly right: readonly SwipeEntry[];
+}
 
-const earliestFirst = (years: ReadonlySet<number>) => [...years].toSorted((a, b) => a - b);
+const NO_SIDE_ENTRIES: SwipeSideEntries = { left: [], right: [] };
 
 /**
  * 多时相对比的视图状态（ADR 0195）：模式、分隔条、每年改过的一侧。只在这次打开页面期间记住，不进偏好；
@@ -46,27 +51,32 @@ export function useYearCompare(options: YearCompareOptions) {
   const sideOf: SwipeSideOf = (code, year) =>
     overrides.value.get(sideKey(code, year)) ?? defaultSwipeSide(options.state().displays.get(code), year);
 
-  // 分隔条两侧写的年份（ADR 0195 第 5 节）：只算画着两年以上的资源，两侧都画的年份不算
-  const sideYears = computed((): SwipeSideYears => {
+  // 两侧的年份卡列的（ADR 0196 第 2 节）：只算画着两年以上的资源，两侧都画的年份不算
+  const sideEntries = computed((): SwipeSideEntries => {
     if (!swiping.value) {
-      return NO_SIDE_YEARS;
+      return NO_SIDE_ENTRIES;
     }
-    const left = new Set<number>();
-    const right = new Set<number>();
-    for (const [code, display] of options.state().displays) {
-      const drawn = drawnYears(display);
-      if (drawn.length < 2) {
-        continue;
+    const { order, displays, catalog } = options.state();
+    const sides: Record<'left' | 'right', (SwipeEntry & { readonly rank: number })[]> = { left: [], right: [] };
+    order.forEach((code, rank) => {
+      const drawn = drawnYears(displays.get(code));
+      const name = catalog?.resources.get(code)?.name;
+      if (drawn.length < 2 || name === undefined) {
+        return;
       }
       for (const year of drawn) {
         const side = sideOf(code, year);
         if (side !== 'both') {
-          (side === 'left' ? left : right).add(year);
+          sides[side].push({ code, name, year, rank });
         }
       }
-    }
-    return { left: earliestFirst(left), right: earliestFirst(right) };
+    });
+    const sorted = (items: readonly (SwipeEntry & { readonly rank: number })[]) =>
+      items.toSorted((a, b) => a.year - b.year || a.rank - b.rank).map(({ code, name, year }) => ({ code, name, year }));
+    return { left: sorted(sides.left), right: sorted(sides.right) };
   });
+  // 年份卡展开着：两侧一起，默认收起
+  const tagsOpen = shallowRef(false);
 
   return {
     mode,
@@ -78,8 +88,13 @@ export function useYearCompare(options: YearCompareOptions) {
     /** 卷帘时视图的分隔条；叠加时为 null */
     clipPosition: computed(() => (swiping.value ? position.value : null)),
     sideOf,
-    /** 卷帘时分隔条两侧写的年份；叠加时两侧都是空的 */
-    sideYears,
+    /** 卷帘时两侧的年份卡列的；叠加时两侧都是空的 */
+    sideEntries,
+    /** 年份卡展开着 */
+    tagsOpen,
+    setTagsOpen: (open: boolean): void => {
+      tagsOpen.value = open;
+    },
     setMode: (next: CompareMode): void => {
       if (next === 'swipe' && blocked.value) {
         throw new Error('三维开着地形时不能卷帘');

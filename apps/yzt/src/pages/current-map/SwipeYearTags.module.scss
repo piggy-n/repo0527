@@ -1,0 +1,103 @@
+// 卷帘的年份卡（ADR 0196 第 2 节）：在状态栏上方（地图的四周留白 + 状态栏 24 + 间距），样式同地图上的浮层
+.tags {
+  position: absolute;
+  bottom: calc(var(--space-lg) + 24px + var(--space-md));
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-mask);
+  box-shadow: var(--shadow-sm);
+  color: var(--color-text-title);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+// 收起时的一行，展开后留在原处；整行可点
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+
+  &:hover .caret {
+    color: var(--color-primary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary);
+  }
+}
+
+.open .head {
+  border-top: 1px solid var(--color-border-light);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+}
+
+.years {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.more {
+  color: var(--color-text-secondary);
+}
+
+.caret {
+  flex: none;
+  color: var(--color-text-secondary);
+}
+
+// 色块、年份、图层名三列，每行起点对齐；最多 7 行，超出在卡片里滚动
+.list {
+  max-height: 168px;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 8px 36px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+}
+
+.swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.year {
+  font-weight: var(--font-weight-semibold);
+}
+
+.name {
+  overflow: hidden;
+  color: var(--color-text-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

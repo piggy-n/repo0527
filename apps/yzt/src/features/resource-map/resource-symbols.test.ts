@@ -26,6 +26,7 @@ import {
 import { THEMED_CODE } from './test-themes';
 
 const KEY = 'zhangsan/resource-symbols';
+const YEAR_KEY = 'zhangsan/resource-year-symbols';
 
 // 专题用测试的登记（test-themes.ts），不依赖真实资源登记的专题
 vi.mock('./style-registry', async importOriginal => {
@@ -357,6 +358,17 @@ describe('存储格式', () => {
     expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
   });
 
+  it('年份轮廓（ADR 0196）：后加的可选字段，版本号不变；原样读出、原样还原，空的整理掉，取值按同样的规则校验', () => {
+    expect(RESOURCE_SYMBOLS_VERSION).toBe(1);
+    const stored = { a: { mode: 'classified', yearOutline: { visible: false, dash: 'solid', width: 'M' } } };
+    expect(storedSymbolsSchema.parse(stored)).toStrictEqual(stored);
+    expect(toStoredSymbols(fromStoredSymbols(storedSymbolsSchema.parse(stored), () => 'uniform'))).toStrictEqual(stored);
+    expect(pruneOverride({ yearOutline: {} })).toBeUndefined();
+
+    const invalid = [{ yearOutline: { dash: 'wavy' } }, { yearOutline: { width: 'XL' } }, { yearOutline: { visible: 1 } }];
+    expect(invalid.filter(bad => storedSymbolsSchema.safeParse({ a: bad }).success)).toStrictEqual([]);
+  });
+
   it('叠加项的改色是后加的部分：版本号不变，部分只在末尾增加；存下的改色原样读出、原样还原，三个部分的先后固定', () => {
     expect(RESOURCE_SYMBOLS_VERSION).toBe(1);
     expect(OVERLAY_PARTS).toStrictEqual(['outline', 'badge', 'tint']);
@@ -431,6 +443,68 @@ describe('存储格式', () => {
   });
 });
 
+describe('按年份的样式（ADR 0195 第 3 节）', () => {
+  const RIVER_2023 = { code: 'csxhjctb_hydl', year: 2023, item: '河流' };
+
+  it('没改过的一年跟着资源；第一次改时从资源当前的样式抄一份，之后资源再改也不跟着变', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setSymbol({ code: 'csxhjctb_hydl', item: '河流' }, { width: 'L' });
+    symbols.setLabel('csxhjctb_hydl', { size: 16 });
+    expect(symbols.yearOverrideOf('csxhjctb_hydl', 2023)).toBeUndefined();
+    expect(symbols.symbolOf(RIVER_2023)).toMatchObject({ width: 'L' });
+    expect(symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(false);
+
+    symbols.setSymbol(RIVER_2023, { color: '#000' });
+    // 起点带上资源改过的线宽，不带按资源记的标注
+    expect(symbols.overrides.value.get('csxhjctb_hydl@2023')).toStrictEqual({ items: { 河流: { width: 'L', color: BLACK } } });
+    expect(symbols.yearOverrideOf('csxhjctb_hydl', 2023)).toStrictEqual({ items: { 河流: { width: 'L', color: BLACK } } });
+    expect(symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(true);
+    expect(symbols.isCustomized('csxhjctb_hydl', 2025)).toBe(false);
+
+    symbols.setSymbol({ code: 'csxhjctb_hydl', item: '河流' }, { width: 'S' });
+    expect(symbols.symbolOf(RIVER_2023)).toMatchObject({ width: 'L', color: BLACK });
+    expect(symbols.symbolOf({ code: 'csxhjctb_hydl', year: 2025, item: '河流' })).toMatchObject({ width: 'S' });
+  });
+
+  it('预览一年只影响这一年；改回全部默认时仍是单独改过的，恢复这一年才回到跟着资源', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setSymbol({ code: 'csxhjctb_hydl', item: '河流' }, { width: 'L' });
+
+    symbols.previewColor(RIVER_2023, 'color', '#00F');
+    expect(symbols.yearOverrideOf('csxhjctb_hydl', 2023)).toStrictEqual({ items: { 河流: { width: 'L', color: BLUE } } });
+    expect(symbols.overrideOf('csxhjctb_hydl')).toStrictEqual({ items: { 河流: { width: 'L' } } });
+    expect(symbols.yearOverrideOf('csxhjctb_hydl', 2025)).toBeUndefined();
+    symbols.clearPreview(RIVER_2023);
+
+    symbols.resetSymbol(RIVER_2023);
+    expect(symbols.overrides.value.get('csxhjctb_hydl@2023')).toStrictEqual({});
+    expect(symbols.symbolOf(RIVER_2023)).not.toMatchObject({ width: 'L' });
+    expect(symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(true);
+
+    symbols.resetYear('csxhjctb_hydl', 2023);
+    expect(symbols.overrides.value.has('csxhjctb_hydl@2023')).toBe(false);
+    expect(symbols.symbolOf(RIVER_2023)).toMatchObject({ width: 'L' });
+  });
+
+  it('样式方式、专题按年份切换；资源算改过；恢复整个图层时年份一起恢复', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    symbols.setMode('csxhjctb_hydl', 'uniform', 2023);
+    symbols.setTheme(THEMED_CODE, 'stage', 2024);
+
+    expect(symbols.modeOf('csxhjctb_hydl', 2023)).toBe('uniform');
+    expect(symbols.modeOf('csxhjctb_hydl')).toBe('classified');
+    expect(symbols.themeOf(THEMED_CODE, 2024)).toBe('stage');
+    expect(symbols.themeOf(THEMED_CODE)).toBeUndefined();
+    expect(symbols.isCustomized('csxhjctb_hydl')).toBe(true);
+
+    symbols.resetResource('csxhjctb_hydl');
+    expect([...symbols.overrides.value.keys()]).toStrictEqual([`${THEMED_CODE}@2024`]);
+  });
+});
+
 describe('符号的偏好', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -460,6 +534,30 @@ describe('符号的偏好', () => {
     using untouched = setup();
     await vi.advanceTimersByTimeAsync(0);
     expect(untouched.symbols.modeOf('csxhjctb_gyssp')).toBe('classified');
+  });
+
+  it('按年份的覆盖单独一项偏好：两项各存各的，读回时合在一起；改回默认的一年存空对象', async () => {
+    const store = createMemoryStore();
+    {
+      using ctx = setup(store);
+      await vi.advanceTimersByTimeAsync(0);
+      ctx.symbols.setSymbol({ code: 'szy_kt' }, { fillColor: '#000' });
+      ctx.symbols.setSymbol({ code: 'csxhjctb_hydl', year: 2023, item: '河流' }, { width: 'L' });
+      ctx.symbols.setMode('csxhjctb_gyssp', 'uniform', 2021);
+      ctx.symbols.resetSymbol({ code: 'csxhjctb_hydl', year: 2023, item: '河流' });
+      await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+    }
+    expect(store.entries.get(KEY)).toStrictEqual({ version: 1, value: { szy_kt: { uniform: { fillColor: BLACK } } } });
+    expect(store.entries.get(YEAR_KEY)).toStrictEqual({
+      version: 1,
+      value: { 'csxhjctb_hydl@2023': {}, 'csxhjctb_gyssp@2021': { mode: 'uniform' } }
+    });
+
+    using reopened = setup(store);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reopened.symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(true);
+    expect(reopened.symbols.modeOf('csxhjctb_gyssp', 2021)).toBe('uniform');
+    expect(reopened.symbols.symbolOf({ code: 'szy_kt' })).toMatchObject({ fillColor: BLACK });
   });
 
   it('确认的改动防抖写入；预览不写入', async () => {

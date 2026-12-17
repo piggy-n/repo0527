@@ -75,6 +75,8 @@ function preferenceSwitches() {
     boundaries: item('VITE_PREFERENCE_BOUNDARIES', import.meta.env.VITE_PREFERENCE_BOUNDARIES),
     'resource-layers': item('VITE_PREFERENCE_RESOURCE_LAYERS', import.meta.env.VITE_PREFERENCE_RESOURCE_LAYERS),
     'resource-symbols': item('VITE_PREFERENCE_RESOURCE_SYMBOLS', import.meta.env.VITE_PREFERENCE_RESOURCE_SYMBOLS),
+    // 按年份的样式（ADR 0195 第 3 节）是符号的一部分，跟着同一个开关
+    'resource-year-symbols': item('VITE_PREFERENCE_RESOURCE_SYMBOLS', import.meta.env.VITE_PREFERENCE_RESOURCE_SYMBOLS),
     'resource-panel': item('VITE_PREFERENCE_RESOURCE_PANEL', import.meta.env.VITE_PREFERENCE_RESOURCE_PANEL),
     'scene-models': item('VITE_PREFERENCE_SCENE_MODELS', import.meta.env.VITE_PREFERENCE_SCENE_MODELS),
     'current-layers': item('VITE_PREFERENCE_CURRENT_LAYERS', import.meta.env.VITE_PREFERENCE_CURRENT_LAYERS)

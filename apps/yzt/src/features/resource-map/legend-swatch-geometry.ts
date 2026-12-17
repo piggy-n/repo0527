@@ -1,6 +1,8 @@
 import { Color } from '@maplibre/maplibre-gl-style-spec';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { LegendSwatch } from './legend';
-import { withAlpha } from './symbols';
+import { LINE_DASHES, withAlpha } from './symbols';
+import type { YearOutlineLook } from './year-styles';
 
 // 图例符号的几何（ADR 0159）：页面上的 SVG（LegendSwatchIcon）和导出图片里的 canvas（legend-canvas，ADR 0174）按同一套数值画
 
@@ -136,4 +138,30 @@ export function singleRadius(swatch: CircleSwatch, height: number): number {
 /** 点最外一圈浅灰的线宽：描边两侧加 1.5，白色描边在浅色底上也看得出边界 */
 export function haloWidthOf(strokeWidth: number): number {
   return round(strokeWidth * 2 + 1.5);
+}
+
+/** 叠在符号上的年份轮廓（ADR 0196）：面是往里收半个线宽的框，线是同一条折线，点是贴着预览框的圈；线型的像素已经乘上线宽 */
+export type YearOutlineMark =
+  | { readonly kind: 'box'; readonly x: number; readonly y: number; readonly width: number; readonly height: number }
+  | { readonly kind: 'polyline'; readonly points: readonly Point[] }
+  | { readonly kind: 'ring'; readonly cx: number; readonly cy: number; readonly r: number };
+
+/** 年份轮廓在预览框里的画法：线宽最多 2，太粗会盖住符号 */
+export function yearOutlineMark(
+  geometry: ResourceGeometry,
+  look: YearOutlineLook,
+  width: number,
+  height: number
+): { readonly mark: YearOutlineMark; readonly lineWidth: number; readonly dash: readonly number[] | null } {
+  const lineWidth = Math.min(look.pixels, 2);
+  const pattern = LINE_DASHES[look.dash].dasharray;
+  const dash = pattern ? pattern.map(value => round(value * Math.max(lineWidth, 1.5))) : null;
+  const half = lineWidth / 2;
+  if (geometry === 'fill') {
+    return { mark: { kind: 'box', x: half, y: half, width: width - lineWidth, height: height - lineWidth }, lineWidth, dash };
+  }
+  if (geometry === 'line') {
+    return { mark: { kind: 'polyline', points: zigzag(width, height) }, lineWidth, dash };
+  }
+  return { mark: { kind: 'ring', cx: width / 2, cy: height / 2, r: round(height / 2 - half) }, lineWidth, dash };
 }

@@ -1,5 +1,5 @@
 import type { ViewKind } from '@mx/map-core';
-import { computed, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
+import { computed, type ComputedRef, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
 import {
   LABEL_FONT_NAMES,
   LABEL_HALO_WIDTHS,
@@ -19,16 +19,22 @@ import {
   type ResourceLabel
 } from '../labels';
 import { POINT_SHAPES } from '../point-shapes';
+import type { YearOverrideOf } from '../resource-layers';
 import {
+  codeOfKey,
   compactTarget,
   effectiveOverride,
   fromStoredSymbols,
+  isYearKey,
   pruneOverride,
   RESOURCE_SYMBOLS_PREFERENCE,
   RESOURCE_SYMBOLS_VERSION,
+  RESOURCE_YEAR_SYMBOLS_PREFERENCE,
+  RESOURCE_YEAR_SYMBOLS_VERSION,
   type ResourceSymbolOverride,
   sameTarget,
   storedSymbolsSchema,
+  symbolKey,
   type SymbolMode,
   type SymbolOverrideOf,
   type SymbolOverrides,
@@ -36,7 +42,8 @@ import {
   type SymbolTarget,
   targetOverride,
   toStoredSymbols,
-  withTargetOverride
+  withTargetOverride,
+  yearBaseOverride
 } from '../resource-symbols';
 import {
   activeTheme,
@@ -51,6 +58,12 @@ import {
   symbolModeOf,
   themeStyle
 } from '../style-registry';
+import {
+  DEFAULT_YEAR_OUTLINE,
+  resolveYearOutline,
+  type YearOutline,
+  type YearOutlineOverride
+} from '../year-styles';
 import {
   COLOR_FIELDS,
   type ColorField,
@@ -74,14 +87,19 @@ import { OVERLAY_FIELDS, valueOverlaysOf } from '../value-overlays';
 
 /** 资源图层的符号（ADR 0044 第 5 节）：页面把它交给 useResourceLayers 一起推导，图例通过 props 拿到它编辑 */
 export interface ResourceSymbols {
-  /** 确认过的覆盖，按资源；只记和默认不同的部分 */
-  readonly overrides: Readonly<ShallowRef<SymbolOverrides>>;
+  /** 确认过的覆盖，按资源（键 code）和单独改过的年份（键 code@year，ADR 0195 第 3 节）；只记和默认不同的部分 */
+  readonly overrides: ComputedRef<SymbolOverrides>;
   /** 拖动取色时的临时预览，同一时间只有一个 */
   readonly preview: Readonly<ShallowRef<SymbolPreview | null>>;
   /** 推导用的覆盖：确认的覆盖再叠加预览 */
   readonly overrideOf: SymbolOverrideOf;
-  /** 按属性配色的资源的样式方式，按维度固定的按当前维度；目录里没有、不按属性配色的资源为 null */
-  readonly modeOf: (code: string) => SymbolMode | null;
+  /** 单独改过的一年推导用的覆盖，叠加预览；没改过（跟着资源）时为 undefined */
+  readonly yearOverrideOf: YearOverrideOf;
+  /**
+   * 按属性配色的资源的样式方式，按维度固定的按当前维度；目录里没有、不按属性配色的资源为 null。
+   * 下面带 year 的操作改这一年，不带的改资源
+   */
+  readonly modeOf: (code: string, year?: number) => SymbolMode | null;
   /**
    * 确认过的符号（不含预览），编辑器按它显示，取色器拖动中的颜色由取色器自己显示；
    * 目录里没有的资源、规则里没有的取值为 null
@@ -94,27 +112,34 @@ export interface ResourceSymbols {
   /** 丢弃这个目标的预览（编辑器卸载、换了目标）；预览已经属于别的目标时不动 */
   readonly clearPreview: (target: SymbolTarget) => void;
   /** 切换按属性配色的资源的样式方式，两种方式的覆盖都保留；不是按属性配色、样式方式按维度固定的资源时抛错 */
-  readonly setMode: (code: string, mode: SymbolMode) => void;
+  readonly setMode: (code: string, mode: SymbolMode, year?: number) => void;
   /** 当前专题；基本专题、没登记专题的资源为 undefined */
-  readonly themeOf: (code: string) => string | undefined;
+  readonly themeOf: (code: string, year?: number) => string | undefined;
   /**
    * 切换专题（undefined 是基本专题），各专题的覆盖都保留，清掉这个资源的取色预览；不是按属性配色的资源、
    * 登记里没有这个专题时抛错
    */
-  readonly setTheme: (code: string, theme: string | undefined) => void;
+  readonly setTheme: (code: string, theme: string | undefined, year?: number) => void;
   /** 恢复一个目标的默认符号 */
   readonly resetSymbol: (target: SymbolTarget) => void;
   /** 恢复一个叠加项的默认：描边和徽标一起 */
-  readonly resetOverlay: (code: string, overlay: string) => void;
-  /** 恢复一个资源的全部默认：样式方式、专题、统一样式、各专题的取值和叠加项 */
+  readonly resetOverlay: (code: string, overlay: string, year?: number) => void;
+  /** 恢复一个资源的全部默认：样式方式、专题、统一样式、各专题的取值和叠加项，单独改过的年份也回到跟着资源 */
   readonly resetResource: (code: string) => void;
+  /** 恢复这一年的默认：删掉这一年的覆盖，回到跟着资源的样式 */
+  readonly resetYear: (code: string, year: number) => void;
   /** 恢复全部资源的默认 */
   readonly resetAll: () => void;
   /**
-   * 资源的符号有没有覆盖（选了统一样式、别的专题、改了叠加项也算），图例的"改过符号"按它；只改了标注不算，
-   * 标注在标注编辑器里恢复（ADR 0160）
+   * 资源的符号有没有覆盖（选了统一样式、别的专题、改了叠加项、年份轮廓、单独改过哪一年都算），图例的"改过符号"按它；
+   * 只改了标注不算，标注在标注编辑器里恢复（ADR 0160）。带 year 时是这一年有没有单独改过
    */
-  readonly isCustomized: (code: string) => boolean;
+  readonly isCustomized: (code: string, year?: number) => boolean;
+  /**
+   * 图例行尾的样式设置要不要标"改过"（current-map-reference.md 的"图例的浏览与编辑"）：不带 year 同 isCustomized；带 year 时是这一年的样式设置里有没有改过的，
+   * 这一年单独改过，或者资源本身改过（没单独改的年份跟着它，年份轮廓按资源记）
+   */
+  readonly isEdited: (code: string, year?: number) => boolean;
   /** 目标有没有覆盖 */
   readonly hasOverride: (target: SymbolTarget) => boolean;
   /**
@@ -132,6 +157,18 @@ export interface ResourceSymbols {
   readonly resetLabel: (code: string) => void;
   /** 标注有没有覆盖 */
   readonly hasLabelOverride: (code: string) => boolean;
+  /** 资源的年份轮廓（ADR 0196）：叠加覆盖后的设置 */
+  readonly yearOutlineOf: (code: string) => YearOutline;
+  /** 改年份轮廓并保存，和默认相同的项不记；目录里没有这个资源时抛错 */
+  readonly setYearOutline: (code: string, patch: YearOutlineOverride) => void;
+  /** 年份轮廓有没有改过 */
+  readonly hasYearOutlineOverride: (code: string) => boolean;
+}
+
+// 只留和默认不同的项
+function yearOutlineDiff(outline: YearOutline): YearOutlineOverride | undefined {
+  const kept = Object.entries(outline).filter(([key, value]) => DEFAULT_YEAR_OUTLINE[key as keyof YearOutline] !== value);
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
 }
 
 export interface ResourceSymbolsOptions {
@@ -237,8 +274,8 @@ function checkedPatch({ resource, fields }: ResolvedTarget, patch: SymbolOverrid
 const sameOverride = (a: ResourceSymbolOverride | undefined, b: ResourceSymbolOverride | undefined) =>
   JSON.stringify(a ?? {}) === JSON.stringify(b ?? {});
 
-// 用户没调过时的样式方式，整理覆盖时用它判断要不要记下选的方式（ADR 0154）
-const defaultModeOf = (code: string) => defaultSymbolMode(resourceStyle(code));
+// 用户没调过时的样式方式，整理覆盖时用它判断要不要记下选的方式（ADR 0154）；键可以带年份
+const defaultModeOf = (key: string) => defaultSymbolMode(resourceStyle(codeOfKey(key)));
 
 // 目标对应的资源、默认符号和能调的字段
 interface ResolvedTarget {
@@ -249,7 +286,11 @@ interface ResolvedTarget {
 
 /** 创建资源图层的符号拥有者，在 provideMap 所在组件的 setup 中调用；存下的覆盖读到后替换一次 */
 export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSymbols {
-  const overrides = shallowRef<SymbolOverrides>(new Map());
+  // 资源的覆盖和按年份的覆盖各一张表、各存一项偏好：一项读回来时不能让另一项的快照变（会被当成读回之前改过、放弃恢复）
+  const resourcePart = shallowRef<SymbolOverrides>(new Map());
+  const yearPart = shallowRef<SymbolOverrides>(new Map());
+  const partFor = (key: string) => (isYearKey(key) ? yearPart : resourcePart);
+  const overrides = computed((): SymbolOverrides => new Map([...resourcePart.value, ...yearPart.value]));
   const preview = shallowRef<SymbolPreview | null>(null);
   const labelPreview = shallowRef<LabelPreview | null>(null);
   const resources = computed(() => toValue(options.catalog)?.resources);
@@ -259,14 +300,35 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       name: RESOURCE_SYMBOLS_PREFERENCE,
       version: RESOURCE_SYMBOLS_VERSION,
       schema: storedSymbolsSchema,
-      snapshot: () => toStoredSymbols(overrides.value),
+      snapshot: () => toStoredSymbols(resourcePart.value),
       restore: stored => {
         if (stored) {
-          overrides.value = fromStoredSymbols(stored, defaultModeOf);
+          resourcePart.value = new Map([...fromStoredSymbols(stored, defaultModeOf)].filter(([key]) => !isYearKey(key)));
+        }
+      }
+    });
+    usePreference(options.preferences, {
+      name: RESOURCE_YEAR_SYMBOLS_PREFERENCE,
+      version: RESOURCE_YEAR_SYMBOLS_VERSION,
+      schema: storedSymbolsSchema,
+      snapshot: () => toStoredSymbols(yearPart.value),
+      restore: stored => {
+        if (stored) {
+          // 改回全部默认的一年存的是空对象，照样留着：这一年仍是单独改过的
+          const entries = Object.entries(stored)
+            .filter(([key]) => isYearKey(key))
+            .map(([key, value]) => [key, pruneOverride(value, defaultModeOf(key)) ?? {}] as const);
+          yearPart.value = new Map(entries);
         }
       }
     });
   }
+
+  // 目标确认过的覆盖：单独改过的一年用它自己的，没改过的一年从资源的抄一份作起点
+  const committedOverride = (code: string, year?: number): ResourceSymbolOverride | undefined => {
+    const own = overrides.value.get(symbolKey(code, year));
+    return own ?? (year === undefined ? undefined : yearBaseOverride(overrides.value.get(code)));
+  };
 
   // 统一样式对任何资源都有；取值只属于按属性配色的资源，键要在这个专题规则的取值里；
   // 叠加项要在登记里，资源的几何画得出这个部分
@@ -303,20 +365,40 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   };
 
   const committedSymbol = ({ defaults }: ResolvedTarget, target: SymbolTarget) =>
-    resolveSymbol(defaults, targetOverride(overrides.value.get(target.code), target));
+    resolveSymbol(defaults, targetOverride(committedOverride(target.code, target.year), target));
 
-  const replace = (code: string, next: ResourceSymbolOverride | undefined) => {
-    const current = overrides.value;
-    if (sameOverride(current.get(code), next)) {
+  // 写回一个键；按年份的改成全部默认时留一个空对象（这一年仍是单独改过的，不回到跟着资源）
+  const replace = (key: string, next: ResourceSymbolOverride | undefined) => {
+    const part = partFor(key);
+    const current = part.value;
+    const stored = next ?? (isYearKey(key) ? {} : undefined);
+    if (current.has(key) === (stored !== undefined) && sameOverride(current.get(key), stored)) {
       return;
     }
     const map = new Map(current);
-    if (next) {
-      map.set(code, next);
+    if (stored) {
+      map.set(key, stored);
     } else {
-      map.delete(code);
+      map.delete(key);
     }
-    overrides.value = map;
+    part.value = map;
+  };
+
+  // 资源本身的符号改过（标注不算）
+  const resourceCustomized = (code: string) => {
+    const { uniform, mode, items, theme, themes, overlays, yearOutline } = resourcePart.value.get(code) ?? {};
+    return Boolean(uniform ?? mode ?? items ?? theme ?? themes ?? overlays ?? yearOutline);
+  };
+  const customizedWithYears = (code: string) =>
+    resourceCustomized(code) || [...yearPart.value.keys()].some(key => codeOfKey(key) === code);
+
+  // 删掉一些键（恢复资源、恢复一年）
+  const removeKeys = (matches: (key: string) => boolean) => {
+    for (const part of [resourcePart, yearPart]) {
+      if ([...part.value.keys()].some(matches)) {
+        part.value = new Map([...part.value].filter(([key]) => !matches(key)));
+      }
+    }
   };
 
   const clearPreviewIf = (matches: (current: SymbolPreview) => boolean) => {
@@ -327,10 +409,10 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
 
   const setSymbol = (target: SymbolTarget, patch: SymbolOverride) => {
     const resolved = requireTarget(target);
-    const current = overrides.value.get(target.code);
+    const current = committedOverride(target.code, target.year);
     const next = nextOverride(resolved.defaults, targetOverride(current, target), checkedPatch(resolved, patch));
     clearPreviewIf(previewing => sameTarget(previewing, target));
-    replace(target.code, withTargetOverride(current, target, next, defaultModeOf(target.code)));
+    replace(symbolKey(target.code, target.year), withTargetOverride(current, target, next, defaultModeOf(target.code)));
   };
 
   const previewColor = (target: SymbolTarget, field: ColorField, color: string) => {
@@ -416,18 +498,30 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     return { ...override, label: { ...override?.label, ...color } };
   };
 
-  const setMode = (code: string, mode: SymbolMode) => {
+  // 单独改过的一年，或者正在预览这一年时（还没改过，从资源的抄一份再叠预览）
+  const yearOverrideOf: YearOverrideOf = (code, year) => {
+    const key = symbolKey(code, year);
+    const previewing = preview.value;
+    const touched = previewing?.code === code && previewing.year === year;
+    if (!overrides.value.has(key) && !touched) {
+      return undefined;
+    }
+    const committed = committedOverride(code, year);
+    return withFixedMode(code, effectiveOverride(overrides.value, previewing, key, defaultModeOf(code), committed)) ?? {};
+  };
+
+  const setMode = (code: string, mode: SymbolMode, year?: number) => {
     if (!resources.value?.has(code) || !resourceStyle(code).color) {
       throw new Error(`资源 ${code} 不在目录里，或者不按属性配色`);
     }
     if (resourceStyle(code).classifiedInScene) {
       throw new Error(`资源 ${code} 的样式方式按维度固定，不能切换`);
     }
-    clearPreviewIf(previewing => previewing.code === code);
-    replace(code, pruneOverride({ ...overrides.value.get(code), mode }, defaultModeOf(code)));
+    clearPreviewIf(previewing => previewing.code === code && previewing.year === year);
+    replace(symbolKey(code, year), pruneOverride({ ...committedOverride(code, year), mode }, defaultModeOf(code)));
   };
 
-  const setTheme = (code: string, theme: string | undefined) => {
+  const setTheme = (code: string, theme: string | undefined, year?: number) => {
     const style = resourceStyle(code);
     if (!resources.value?.has(code) || !style.color) {
       throw new Error(`资源 ${code} 不在目录里，或者不按属性配色`);
@@ -435,18 +529,19 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     if (!themeStyle(style, theme)) {
       throw new Error(`资源 ${code} 没有专题 ${theme}`);
     }
-    clearPreviewIf(previewing => previewing.code === code);
-    replace(code, pruneOverride({ ...overrides.value.get(code), theme }, defaultModeOf(code)));
+    clearPreviewIf(previewing => previewing.code === code && previewing.year === year);
+    replace(symbolKey(code, year), pruneOverride({ ...committedOverride(code, year), theme }, defaultModeOf(code)));
   };
 
   return {
-    overrides: shallowReadonly(overrides),
+    overrides,
     preview: shallowReadonly(preview),
     overrideOf,
-    modeOf: code => {
+    yearOverrideOf,
+    modeOf: (code, year) => {
       const style = resourceStyle(code);
       return resources.value?.has(code) && style.color
-        ? symbolModeOf(style, withFixedMode(code, overrides.value.get(code)))
+        ? symbolModeOf(style, withFixedMode(code, committedOverride(code, year)))
         : null;
     },
     symbolOf: target => {
@@ -459,39 +554,46 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       clearPreviewIf(previewing => sameTarget(previewing, target));
     },
     setMode,
-    themeOf: code => activeTheme(resourceStyle(code), overrides.value.get(code)),
+    themeOf: (code, year) => activeTheme(resourceStyle(code), committedOverride(code, year)),
     setTheme,
     resetSymbol: target => {
       clearPreviewIf(previewing => sameTarget(previewing, target));
-      const { code } = target;
-      replace(code, withTargetOverride(overrides.value.get(code), target, {}, defaultModeOf(code)));
+      const { code, year } = target;
+      replace(symbolKey(code, year), withTargetOverride(committedOverride(code, year), target, {}, defaultModeOf(code)));
     },
-    resetOverlay: (code, overlay) => {
-      clearPreviewIf(previewing => previewing.code === code && previewing.overlay === overlay);
-      const override = overrides.value.get(code);
+    resetOverlay: (code, overlay, year) => {
+      clearPreviewIf(
+        previewing => previewing.code === code && previewing.year === year && previewing.overlay === overlay
+      );
+      const override = committedOverride(code, year);
       if (override?.overlays?.[overlay]) {
         const overlays = Object.fromEntries(Object.entries(override.overlays).filter(([id]) => id !== overlay));
-        replace(code, pruneOverride({ ...override, overlays }, defaultModeOf(code)));
+        replace(symbolKey(code, year), pruneOverride({ ...override, overlays }, defaultModeOf(code)));
       }
     },
     resetResource: code => {
       clearPreviewIf(previewing => previewing.code === code);
       clearLabelPreviewOf(code);
-      replace(code, undefined);
+      removeKeys(key => codeOfKey(key) === code);
+    },
+    resetYear: (code, year) => {
+      clearPreviewIf(previewing => previewing.code === code && previewing.year === year);
+      removeKeys(key => key === symbolKey(code, year));
     },
     resetAll: () => {
       preview.value = null;
       labelPreview.value = null;
-      if (overrides.value.size > 0) {
-        overrides.value = new Map();
+      removeKeys(() => true);
+    },
+    isCustomized: (code, year) => {
+      if (year !== undefined) {
+        return yearPart.value.has(symbolKey(code, year));
       }
+      return customizedWithYears(code);
     },
-    isCustomized: code => {
-      const override = overrides.value.get(code);
-      const { uniform, mode, items, theme, themes, overlays } = override ?? {};
-      return Boolean(uniform ?? mode ?? items ?? theme ?? themes ?? overlays);
-    },
-    hasOverride: target => targetOverride(overrides.value.get(target.code), target) !== undefined,
+    isEdited: (code, year) =>
+      year === undefined ? customizedWithYears(code) : yearPart.value.has(symbolKey(code, year)) || resourceCustomized(code),
+    hasOverride: target => targetOverride(committedOverride(target.code, target.year), target) !== undefined,
     labelOf: committedLabel,
     setLabel,
     previewLabelColor,
@@ -503,6 +605,16 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
         replace(code, pruneOverride({ ...override, label: undefined }, defaultModeOf(code)));
       }
     },
-    hasLabelOverride: code => overrides.value.get(code)?.label !== undefined
+    hasLabelOverride: code => overrides.value.get(code)?.label !== undefined,
+    yearOutlineOf: code => resolveYearOutline(overrides.value.get(code)?.yearOutline),
+    setYearOutline: (code, patch) => {
+      if (!resources.value?.has(code)) {
+        throw new Error(`资源 ${code} 不在目录里`);
+      }
+      const override = overrides.value.get(code);
+      const yearOutline = yearOutlineDiff({ ...resolveYearOutline(override?.yearOutline), ...patch });
+      replace(code, pruneOverride({ ...override, yearOutline }, defaultModeOf(code)));
+    },
+    hasYearOutlineOverride: code => overrides.value.get(code)?.yearOutline !== undefined
   };
 }

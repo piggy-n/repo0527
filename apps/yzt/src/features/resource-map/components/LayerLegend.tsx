@@ -32,6 +32,8 @@ export const LayerLegend = defineComponent({
     layers: { type: Object as PropType<ResourceLayers>, required: true },
     symbols: { type: Object as PropType<ResourceSymbols>, required: true },
     code: { type: String, required: true },
+    /** 选中的是年份子行时是这一年：图例和样式设置都是这一年的（ADR 0195 第 3 节）；资源行不传，改资源的样式 */
+    year: { type: Number as PropType<number | undefined>, default: undefined },
     /** 样式设置：浮层标题上的按钮按下 */
     configuring: { type: Boolean, default: false }
   },
@@ -54,6 +56,9 @@ export const LayerLegend = defineComponent({
     );
 
     const entry = computed(() => {
+      if (props.year !== undefined) {
+        return props.layers.legendOf(props.code, props.year);
+      }
       const resource = props.layers.state.value.catalog?.resources.get(props.code);
       const display = props.layers.state.value.displays.get(props.code);
       return resource && display
@@ -63,7 +68,7 @@ export const LayerLegend = defineComponent({
 
     // 点子图例的一类：选中它，进样式设置
     const edit = (code: string, item: string) => {
-      selectedItems.select(code, item);
+      selectedItems.select(code, item, entry.value?.styleYear);
       focusOverlay.value = null;
       emit('update:configuring', true);
     };
@@ -113,8 +118,8 @@ export const LayerLegend = defineComponent({
               entry={current}
               heading={false}
               focusOverlay={focusOverlay.value}
-              selected={selectedItems.selectedOf(current.code)}
-              onUpdate:selected={(key: string) => selectedItems.select(current.code, key)}
+              selected={selectedItems.selectedOf(current.code, current.styleYear)}
+              onUpdate:selected={(key: string) => selectedItems.select(current.code, key, current.styleYear)}
             />
           </div>
         );
@@ -137,7 +142,7 @@ export const LayerLegend = defineComponent({
                 key="themes"
                 themes={current.themes}
                 theme={current.theme}
-                onSelect={(theme: string | undefined) => props.symbols.setTheme(current.code, theme)}
+                onSelect={(theme: string | undefined) => props.symbols.setTheme(current.code, theme, current.styleYear)}
               />
             )}
             {renderItems(current)}

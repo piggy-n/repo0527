@@ -1,3 +1,4 @@
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { SwatchBox } from '@/shared/map/print/print-legend';
 import { patternPreviewTile, PREVIEW_STROKE } from './fill-patterns';
 import type { LegendBadge, LegendSwatch } from './legend';
@@ -16,9 +17,11 @@ import {
   type Point,
   singleRadius,
   splitAlpha,
+  yearOutlineMark,
   zigzag
 } from './legend-swatch-geometry';
 import { shapeSvgPath } from './point-shapes';
+import type { YearOutlineLook } from './year-styles';
 
 // 导出图片里的图例符号（ADR 0174）：画法和数值同页面上的 LegendSwatchIcon（ADR 0159），几何来自 legend-swatch-geometry；
 // 点最外一圈的颜色同它的 halo（--color-border），图片是导出的数据，用固定的颜色
@@ -239,5 +242,33 @@ export function drawLegendSwatch(
   } else {
     drawPoint(context, swatch, box.width, box.height);
   }
+  context.restore();
+}
+
+/** 在 canvas 上画叠在符号上的年份轮廓（ADR 0196），画法同 LegendSwatchIcon；box、opacity 同 drawLegendSwatch */
+export function drawYearOutline(
+  context: CanvasRenderingContext2D,
+  geometry: ResourceGeometry,
+  look: YearOutlineLook,
+  box: SwatchBox,
+  opacity = 1
+): void {
+  const { mark, lineWidth, dash } = yearOutlineMark(geometry, look, box.width, box.height);
+  context.save();
+  context.translate(box.x, box.y);
+  context.globalAlpha *= opacity;
+  context.strokeStyle = look.color;
+  context.lineWidth = lineWidth;
+  context.lineJoin = 'round';
+  context.setLineDash(dash ? [...dash] : []);
+  context.beginPath();
+  if (mark.kind === 'box') {
+    context.roundRect(mark.x, mark.y, mark.width, mark.height, 2);
+  } else if (mark.kind === 'polyline') {
+    mark.points.forEach(([x, y], index) => (index === 0 ? context.moveTo(x, y) : context.lineTo(x, y)));
+  } else {
+    context.arc(mark.cx, mark.cy, mark.r, 0, Math.PI * 2);
+  }
+  context.stroke();
   context.restore();
 }

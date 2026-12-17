@@ -27,8 +27,10 @@ import {
   EMPTY_RESOURCE_LAYERS,
   mergeDisplayState,
   type ResourceLayersState,
-  resourcesGroup
+  resourcesGroup,
+  withYearAdded
 } from './resource-layers';
+import { yearColor } from './year-styles';
 import type { ResourceSymbolOverride } from './resource-symbols';
 import { classItems } from './classification';
 import { resourceStyle } from './style-registry';
@@ -397,6 +399,21 @@ describe('图例条目的年份（ADR 0052 第 3 节）', () => {
     expect(entryOf(after, 'csxhjctb_hydl')).toStrictEqual({ ...entryOf(before, 'csxhjctb_hydl'), year: 2023 });
     expect(entryOf(before, 'bgdc_ccwjq').year).toBe(2022);
     expect(after.map(entry => entry.code)).toStrictEqual(before.map(entry => entry.code));
+  });
+
+  it('画着两年以上时每一年的条目都带年份轮廓（ADR 0196），只画一年、关掉时没有', () => {
+    const hydl = required(ALL.displays.get('csxhjctb_hydl'), '水域线层');
+    const resource = required(CATALOG.resources.get('csxhjctb_hydl'), '水域线层');
+    const two = { ...ALL, displays: new Map([...ALL.displays, ['csxhjctb_hydl', withYearAdded(hydl, resource, 2023)]]) };
+    const years = legendEntries(two, new Map()).filter(entry => entry.code === 'csxhjctb_hydl');
+
+    expect(years.map(entry => [entry.year, entry.yearOutline])).toStrictEqual([
+      [2025, { color: yearColor(2025), dash: 'dashed', pixels: 1 }],
+      [2023, { color: yearColor(2023), dash: 'dashed', pixels: 1 }]
+    ]);
+    expect(entryOf(legendEntries(ALL, new Map()), 'csxhjctb_hydl').yearOutline).toBeUndefined();
+    const off = legendEntries(two, new Map(), code => (code === 'csxhjctb_hydl' ? { yearOutline: { visible: false } } : undefined));
+    expect(off.filter(entry => entry.code === 'csxhjctb_hydl' && entry.yearOutline)).toStrictEqual([]);
   });
 });
 

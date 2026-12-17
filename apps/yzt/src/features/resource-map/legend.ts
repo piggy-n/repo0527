@@ -5,12 +5,12 @@ import { type FeatureFilter, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, registeredFieldOf } from './filter-fields';
 import { LANDUSE_GROUPS, LANDUSE_LEGACY_NAME_COLORS, LANDUSE_MEANINGS, type LanduseClass } from './landuse';
 import {
-  autoStyledYears,
   drawnYears,
   noYearOverride,
+  type ResourceDisplay,
   type ResourceLayersState,
+  resourceYearOutline,
   shownYear,
-  type SwipeSideOf,
   yearSymbolOverride,
   type YearOverrideOf
 } from './resource-layers';
@@ -44,6 +44,7 @@ import {
   valueOverlaysOf,
   type ValueOverlaysOf
 } from './value-overlays';
+import type { YearOutlineLook } from './year-styles';
 
 // 图例的推导（ADR 0043）：输入是显示状态、样式登记表和符号覆盖，不读地图；
 // 预览取自分组推导用的同一份符号（uniformSymbol、classSymbol，ADR 0044 第 4 节）
@@ -139,6 +140,19 @@ export interface LegendOverlay {
 /** 三种条目都有的：叠加项只在资源登记了、画得出来时才有 */
 interface OverlaidEntry {
   readonly overlays?: readonly LegendOverlay[];
+  /** 这一年的年份轮廓（ADR 0196）：符号上叠着画；资源行的符号、不画轮廓时没有 */
+  readonly yearOutline?: YearOutlineLook;
+  /**
+   * 样式设置改的是这一年（ADR 0195 第 3 节）：资源画着两年以上时的年份条目才有；没有时改资源的样式，
+   * 没单独改过的年份都跟着它
+   */
+  readonly styleYear?: number;
+}
+
+// 年份条目带上这一年的年份轮廓和要改的年份；只画一年的资源、资源行都没有
+function asYearEntry(entry: LegendEntry, display: ResourceDisplay, outline: YearOutlineLook | null): LegendEntry {
+  const styleYear = drawnYears(display).length > 1 ? { styleYear: entry.year } : {};
+  return { ...entry, ...styleYear, ...(outline ? { yearOutline: outline } : {}) };
 }
 
 /** 按属性配色的条目都有的：专题只在资源登记了时才有 */
@@ -403,11 +417,9 @@ export function legendEntry(
   return { kind: 'values', code, name, year, mode, swatch, summary, ...themes, ...overlaid, values };
 }
 
-/** 按年份区分时图例的选项（ADR 0195 第 3 节） */
+/** 按年份区分时图例的选项（ADR 0195 第 3 节）；年份轮廓不随卷帘的一侧变（ADR 0196） */
 export interface YearLegendOptions {
   readonly yearOverrideOf?: YearOverrideOf;
-  /** 卷帘时各年份的一侧；叠加时不传 */
-  readonly sideOf?: SwipeSideOf;
 }
 
 /**
@@ -419,7 +431,7 @@ export function legendEntries(
   invalid: ReadonlyMap<string, unknown>,
   overrideOf: SymbolOverrideOf = noSymbolOverride,
   overlaysOf: ValueOverlaysOf = valueOverlaysOf,
-  { yearOverrideOf = noYearOverride, sideOf }: YearLegendOptions = {}
+  { yearOverrideOf = noYearOverride }: YearLegendOptions = {}
 ): LegendEntry[] {
   return state.order.flatMap(code => {
     const resource = state.catalog?.resources.get(code);
@@ -427,10 +439,10 @@ export function legendEntries(
     if (!resource || !display || invalid.has(code)) {
       return [];
     }
-    const styled = autoStyledYears(display, sideOf && (year => sideOf(code, year)));
     return drawnYears(display).map(year => {
-      const override = yearSymbolOverride(resource, year, styled.has(year), overrideOf, yearOverrideOf);
-      return legendEntry(resource, year, override, display.filter, overlaysOf);
+      const override = yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
+      const entry = legendEntry(resource, year, override, display.filter, overlaysOf);
+      return asYearEntry(entry, display, resourceYearOutline(display, year, overrideOf(code)));
     });
   });
 }
@@ -444,7 +456,7 @@ export function yearLegendEntry(
   code: string,
   year: number | undefined,
   overrideOf: SymbolOverrideOf = noSymbolOverride,
-  { yearOverrideOf = noYearOverride, sideOf }: YearLegendOptions = {}
+  { yearOverrideOf = noYearOverride }: YearLegendOptions = {}
 ): LegendEntry | null {
   const resource = state.catalog?.resources.get(code);
   const display = state.displays.get(code);
@@ -452,9 +464,10 @@ export function yearLegendEntry(
     return null;
   }
   const shown = year ?? shownYear(display);
-  const styled = autoStyledYears(display, sideOf && (item => sideOf(code, item))).has(shown);
-  const override = yearSymbolOverride(resource, shown, styled, overrideOf, yearOverrideOf);
-  return legendEntry(resource, shown, override, display.filter);
+  const override = yearSymbolOverride(resource, shown, overrideOf, yearOverrideOf);
+  const entry = legendEntry(resource, shown, override, display.filter);
+  // 资源行代表整个资源，不叠年份轮廓，改的是资源的样式
+  return year === undefined ? entry : asYearEntry(entry, display, resourceYearOutline(display, year, overrideOf(code)));
 }
 
 export interface LanduseLegendItem {

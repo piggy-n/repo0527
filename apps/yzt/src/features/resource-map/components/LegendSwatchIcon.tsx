@@ -1,4 +1,5 @@
 import { defineComponent, type PropType, useId, type VNode } from 'vue';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { patternPreviewSvg } from '../fill-patterns';
 import type { LegendBadge, LegendSwatch } from '../legend';
 import {
@@ -19,9 +20,11 @@ import {
   splitAlpha,
   SWATCH_SIZES,
   type SwatchSize,
+  yearOutlineMark,
   zigzag
 } from '../legend-swatch-geometry';
 import { shapeSvgPath } from '../point-shapes';
+import type { YearOutlineLook } from '../year-styles';
 import styles from './LegendSwatchIcon.module.scss';
 
 // 图例符号的画法（ADR 0159，用户 2026-11-16 确认的 A 画法）：按目标尺寸直接画，不整体缩放；
@@ -258,6 +261,25 @@ function renderPatternDef(id: string, swatch: FillSwatch): VNode | null {
   );
 }
 
+// 叠在最上面的年份轮廓（ADR 0196），同地图不衬白线
+function renderYearOutline(geometry: ResourceGeometry, look: YearOutlineLook, width: number, height: number): VNode {
+  const { mark, lineWidth, dash } = yearOutlineMark(geometry, look, width, height);
+  const stroke = {
+    fill: 'none',
+    stroke: look.color,
+    'stroke-width': round(lineWidth),
+    'stroke-dasharray': dash?.join(' '),
+    'data-year-outline': geometry
+  };
+  if (mark.kind === 'box') {
+    return <rect x={round(mark.x)} y={round(mark.y)} width={round(mark.width)} height={round(mark.height)} rx={2} {...stroke} />;
+  }
+  if (mark.kind === 'polyline') {
+    return <polyline points={pointsText(mark.points)} stroke-linejoin="round" {...stroke} />;
+  }
+  return <circle cx={round(mark.cx)} cy={round(mark.cy)} r={mark.r} {...stroke} />;
+}
+
 // 无填充的面：填充透明
 const isTransparent = (color: string) => splitAlpha(color)[1] === 0;
 
@@ -269,7 +291,9 @@ export const LegendSwatchIcon = defineComponent({
   name: 'LegendSwatchIcon',
   props: {
     swatch: { type: Object as PropType<LegendSwatch>, required: true },
-    size: { type: String as PropType<SwatchSize>, default: 'summary' }
+    size: { type: String as PropType<SwatchSize>, default: 'summary' },
+    /** 叠在符号上的年份轮廓（ADR 0196） */
+    yearOutline: { type: Object as PropType<YearOutlineLook | undefined>, default: undefined }
   },
   setup(props) {
     // 同一页上有很多预览，花纹的 ID 不能重复
@@ -312,6 +336,7 @@ export const LegendSwatchIcon = defineComponent({
           data-swatch={swatch.geometry}
         >
           {shapes}
+          {props.yearOutline && renderYearOutline(swatch.geometry, props.yearOutline, width, height)}
         </svg>
       );
     };
@@ -326,7 +351,9 @@ export const LegendSummaryIcon = defineComponent({
   name: 'LegendSummaryIcon',
   props: {
     swatches: { type: Array as PropType<readonly LegendSwatch[]>, required: true },
-    size: { type: String as PropType<SwatchSize>, default: 'summary' }
+    size: { type: String as PropType<SwatchSize>, default: 'summary' },
+    /** 叠在摘要上的年份轮廓（ADR 0196） */
+    yearOutline: { type: Object as PropType<YearOutlineLook | undefined>, default: undefined }
   },
   setup(props) {
     const id = useId();
@@ -387,6 +414,7 @@ export const LegendSummaryIcon = defineComponent({
           data-summary={first?.geometry}
         >
           {shapes}
+          {props.yearOutline && first && renderYearOutline(first.geometry, props.yearOutline, width, height)}
         </svg>
       );
     };

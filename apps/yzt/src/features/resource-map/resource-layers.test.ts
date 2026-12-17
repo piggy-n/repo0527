@@ -10,7 +10,6 @@ import { type FeatureFilter, featurePasses, NO_FILTER } from './feature-filter';
 import { CLASS_FIELD, filterFieldsOf, type FilterFieldsOf, registeredFilterField } from './filter-fields';
 import {
   addedCodes,
-  autoStyledYears,
   defaultSwipeSide,
   drawnYears,
   EMPTY_RESOURCE_LAYERS,
@@ -48,6 +47,7 @@ import { normalizeColor, paintValueOf } from './test-expression';
 import { STATUS_CODE, STATUS_FIELD } from './test-filter-fields';
 import { GREYED, STARRED, testOverlaysOf, VACANT } from './test-overlays';
 import type { ValueOverlaysOf } from './value-overlays';
+import { yearColor } from './year-styles';
 
 // 测试里登记的过滤字段：资源 test_tags 的 status 是单值字段，tags 是多值字段（几项用 / 连起来），staff 是数值分档
 // （test-filter-fields.ts 的"人数"），别的资源照登记表
@@ -877,27 +877,75 @@ describe('多个年份（ADR 0195）', () => {
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: group.layers.slice() })).toStrictEqual([]);
   });
 
-  it('叠放按面板上年份的顺序：挪到上面的年份画在上面，样式不按年份新旧（最下面的一年用资源的样式）', () => {
+  it('叠放按面板上年份的顺序：挪到上面的年份画在上面，年份轮廓跟着各自的年份', () => {
     const moved = withYearMoved(withYearAdded(hydl, hydlResource, 2023), 2023, 0);
     const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', moved]]) };
 
     const ids = derive(state).layers.map(({ id }) => id);
 
     expect(ids.indexOf('resources-csxhjctb_hydl@2025')).toBeLessThan(ids.indexOf('resources-csxhjctb_hydl@2023'));
-    expect([...autoStyledYears(moved)]).toStrictEqual([2023]);
+    expect(ids.indexOf('resources-csxhjctb_hydl@2025-year-outline')).toBeLessThan(
+      ids.indexOf('resources-csxhjctb_hydl@2023')
+    );
     expect(shownYear(moved)).toBe(2023);
   });
 
-  it('同时画几年时，除最早的一年都用年份色：线是虚线', () => {
+  it('同时画几年时本体都用资源的样式，每一年接一层年份色的轮廓（ADR 0196）：默认细虚线，不是本体也不是叠加项', () => {
     const two = withYearAdded(hydl, hydlResource, 2023);
     const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', two]]) };
 
     const group = derive(state);
+    const ids = group.layers.map(({ id }) => id);
     const paintById = (id: string) => group.layers.find(item => item.id === id)?.paint;
 
-    expect(autoStyledYears(two)).toStrictEqual(new Set([2025]));
-    expect(paintById('resources-csxhjctb_hydl@2025')).toMatchObject({ 'line-dasharray': [3, 2] });
+    expect(paintById('resources-csxhjctb_hydl@2025')).not.toHaveProperty('line-dasharray');
     expect(paintById('resources-csxhjctb_hydl@2023')).not.toHaveProperty('line-dasharray');
+    for (const year of [2023, 2025]) {
+      const id = `resources-csxhjctb_hydl@${year}-year-outline`;
+      expect(paintById(id)).toStrictEqual({
+        'line-color': yearColor(year),
+        'line-width': 1,
+        'line-dasharray': [3, 2],
+        'line-opacity': two.opacity
+      });
+      // 接在这一年的图层后面、下一年的图层前面
+      expect(ids.indexOf(id)).toBe(ids.indexOf(`resources-csxhjctb_hydl@${year}`) + 1);
+      expect(isResourceBodyLayer('csxhjctb_hydl', id)).toBe(false);
+      expect(overlayIdOfLayer('csxhjctb_hydl', id)).toBeNull();
+    }
+    expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
+    // 只画一年、隐藏到只剩一年、关掉轮廓时都没有
+    expect(derive(initial).layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
+    const hidden = withYearChecked(two, 2023, false);
+    const one = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', hidden]]) };
+    expect(derive(one).layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
+    const off = resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      overrideOf: code => (code === 'csxhjctb_hydl' ? { yearOutline: { visible: false } } : undefined)
+    });
+    expect(off.layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
+  });
+
+  it('年份轮廓的线型、线宽按资源的设置；面往里画', () => {
+    const cjdcq = required(initial.displays.get('bgdc_cjdcq'), '村级调查区的显示状态');
+    const cjdcqResource = required(CATALOG.resources.get('bgdc_cjdcq'), '村级调查区');
+    const two = withYearAdded(cjdcq, cjdcqResource, 2023);
+    const state = { ...initial, displays: new Map([...initial.displays, ['bgdc_cjdcq', two]]) };
+    const group = resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      overrideOf: code => (code === 'bgdc_cjdcq' ? { yearOutline: { dash: 'solid', width: 'L' } } : undefined)
+    });
+
+    expect(group.layers.find(({ id }) => id === 'resources-bgdc_cjdcq@2023-year-outline')?.paint).toStrictEqual({
+      'line-color': yearColor(2023),
+      'line-width': 3,
+      'line-offset': 1.5,
+      'line-opacity': two.opacity
+    });
   });
 
   it('卷帘：默认最新的在右、其余在左，只画一年的两侧都有；只在一侧的图层带标记，面不完全不透明', () => {
@@ -922,8 +970,9 @@ describe('多个年份（ADR 0195）', () => {
     expect(layerById('resources-bgdc_cjdcq@2023').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'left' });
     expect(layerById('resources-bgdc_cjdcq@2023').paint).toMatchObject({ 'fill-opacity': 0.999 });
     expect(layerById('resources-bgdc_dltb@2022').metadata).toBeUndefined();
-    // 两侧各只有一年：都按资源的样式
-    expect(autoStyledYears(two, year => defaultSwipeSide(two, year)).size).toBe(0);
+    // 年份轮廓跟着这一年在同一侧（ADR 0196）
+    expect(layerById('resources-bgdc_cjdcq@2023-year-outline').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'left' });
+    expect(layerById('resources-bgdc_cjdcq@2024-year-outline').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'right' });
   });
 });
 

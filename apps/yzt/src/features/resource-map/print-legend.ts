@@ -4,21 +4,23 @@ import type { Polygon } from 'geojson';
 import type { RenderedFeature, ScreenBox, ToolView } from '@mx/map-core';
 import { screenBoxPolygon } from '@mx/map-tools';
 import type { PrintLegendBlock, PrintLegendRow } from '@/shared/map/print/print-legend';
+import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/region/region-scope';
 import { type PickResource, pickResources } from './feature-query';
 import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch, type YearLegendOptions } from './legend';
-import { drawLegendSwatch } from './legend-canvas';
+import { drawLegendSwatch, drawYearOutline } from './legend-canvas';
 import {
-  autoStyledYears,
   isResourceBodyLayer,
   noYearOverride,
   overlayIdOfLayer,
   type ResourceLayersState,
+  resourceYearOutline,
   yearSymbolOverride
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
 import { classKeyOf, type ClassKeyOf } from './style-registry';
 import { drawsTint, overlayMatcher, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
+import type { YearOutlineLook } from './year-styles';
 
 // 导出图片的资源图例（ADR 0174）：只列画面里画出来的资源，按属性配色的只列画面里出现的取值（用户 2026-11-24，
 // ADR 0043 第 3 节留下的按需统计）；整屏查一次渲染要素，按图层同一个 match 求出取值
@@ -56,19 +58,17 @@ export interface PrintLegendInput {
   readonly zoom: number;
   /** 叠加项的登记；不传时是 value-overlays.ts 的登记，参数留给测试 */
   readonly overlaysOf?: ValueOverlaysOf;
-  /** 按年份区分的样式（ADR 0195），同地图和右侧图例；不传时没有按年份的样式、叠加时的年份色照样有 */
+  /** 按年份配的样式（ADR 0195），同地图和右侧图例；不传时没有按年份的样式，年份轮廓照样有（ADR 0196） */
   readonly yearOptions?: YearLegendOptions;
 }
 
 // 识别目标那一年画出来的覆盖：同地图（ADR 0195 第 3 节）
 function targetOverride(
-  { state, overrideOf, yearOptions = {} }: PrintLegendInput,
+  { overrideOf, yearOptions = {} }: PrintLegendInput,
   { resource, year }: PickResource
 ): ResourceSymbolOverride | undefined {
-  const { sideOf, yearOverrideOf = noYearOverride } = yearOptions;
-  const display = state.displays.get(resource.code);
-  const styled = autoStyledYears(display, sideOf && (item => sideOf(resource.code, item))).has(year);
-  return yearSymbolOverride(resource, year, styled, overrideOf, yearOverrideOf);
+  const { yearOverrideOf = noYearOverride } = yearOptions;
+  return yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
 }
 
 export interface RenderedClassesInput extends PrintLegendInput {
@@ -216,7 +216,11 @@ export function renderedLegend(input: RenderedClassesInput): RenderedLegend {
 export interface PrintItem {
   readonly key: string;
   readonly label: string;
-  readonly swatch: LegendSwatch;
+  /** 年份轮廓那一行只画轮廓，没有符号 */
+  readonly swatch: LegendSwatch | null;
+  /** 叠在符号上的年份轮廓（ADR 0196） */
+  readonly yearOutline?: YearOutlineLook;
+  readonly geometry?: ResourceGeometry;
 }
 
 /**
@@ -231,6 +235,8 @@ export type PrintEntry =
       readonly title: string;
       readonly opacity: number;
       readonly swatch: LegendSwatch;
+      /** 叠在符号上的年份轮廓（ADR 0196） */
+      readonly yearOutline?: YearOutlineLook;
     }
   | {
       readonly kind: 'classes';
@@ -246,6 +252,9 @@ const NO_RENDERED_OVERLAYS: RenderedOverlays = new Map();
 
 // 统一符号的资源有叠加项时那一组的第一行（资源本身）的键
 const UNIFORM_ITEM = '$uniform';
+
+// 按属性配色的资源画着几年时，年份轮廓单独一行的键
+const YEAR_OUTLINE_ITEM = '$year-outline';
 
 /**
  * 打印图例里的资源（纯数据）：符号同右侧图例的推导（legendEntry），按分类过滤时只有勾着的类别；名称后面带年份。
@@ -269,15 +278,18 @@ export function printEntries(
     const title = `${name}（${year}）`;
     const continued = `${name}（${year}，续）`;
     const entry = legendEntry(resource, year, targetOverride(input, target), filter, overlaysOf);
+    const yearOutline = resourceYearOutline(state.displays.get(code), year, input.overrideOf(code)) ?? undefined;
+    const outlined = yearOutline ? { yearOutline } : {};
+    const geometry = resource.geometry;
     const overlays: PrintItem[] = (entry.overlays ?? [])
       .filter(({ id, excluded }) => !excluded && drawnOverlays?.has(id) === true)
       .map(({ id, label, swatch }) => ({ key: id, label, swatch }));
     if (entry.kind === 'symbol' || entry.mode === 'uniform') {
       if (overlays.length === 0) {
-        return present ? [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch }] : [];
+        return present ? [{ kind: 'symbol', code, title, opacity, swatch: entry.swatch, ...outlined }] : [];
       }
       // 画面里只有改色的点时不列资源本身那一行
-      const own = present ? [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch }] : [];
+      const own = present ? [{ key: UNIFORM_ITEM, label: name, swatch: entry.swatch, geometry, ...outlined }] : [];
       return [{ kind: 'classes', code, title, continued, opacity, items: [...own, ...overlays] }];
     }
     let items: PrintItem[];
@@ -295,21 +307,37 @@ export function printEntries(
     if (items.length === 0 && overlays.length === 0) {
       return [];
     }
-    return [{ kind: 'classes', code, title, continued, opacity, items: [...items, ...overlays] }];
+    // 年份轮廓：按类别的各行不叠，组前单独一行
+    const outlineRow: PrintItem[] = yearOutline
+      ? [{ key: YEAR_OUTLINE_ITEM, label: '年份轮廓', swatch: null, yearOutline, geometry }]
+      : [];
+    return [{ kind: 'classes', code, title, continued, opacity, items: [...outlineRow, ...items, ...overlays] }];
   });
 }
 
 /** 打印图例里资源的几组（ADR 0174）：符号按图层的透明度变淡，同右侧图例 */
 export function resourcePrintBlocks(entries: readonly PrintEntry[]): PrintLegendBlock[] {
   return entries.map((entry): PrintLegendBlock => {
-    const row = (label: string, swatch: LegendSwatch): PrintLegendRow => ({
+    const row = (
+      label: string,
+      swatch: LegendSwatch | null,
+      outline?: YearOutlineLook,
+      geometry: ResourceGeometry | undefined = swatch?.geometry
+    ): PrintLegendRow => ({
       label,
-      drawSwatch: (context, box) => drawLegendSwatch(context, swatch, box, entry.opacity)
+      drawSwatch: (context, box) => {
+        if (swatch) {
+          drawLegendSwatch(context, swatch, box, entry.opacity);
+        }
+        if (outline && geometry) {
+          drawYearOutline(context, geometry, outline, box, entry.opacity);
+        }
+      }
     });
     if (entry.kind === 'symbol') {
-      return { title: null, rows: [row(entry.title, entry.swatch)] };
+      return { title: null, rows: [row(entry.title, entry.swatch, entry.yearOutline)] };
     }
     const { title, continued, items } = entry;
-    return { title, continued, rows: items.map(item => row(item.label, item.swatch)) };
+    return { title, continued, rows: items.map(item => row(item.label, item.swatch, item.yearOutline, item.geometry)) };
   });
 }

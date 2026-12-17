@@ -92,6 +92,30 @@
   gap: var(--space-sm);
 }
 
+// 改过的类别：选项和选中的值后面一个主色小点，靠右
+.editedMark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--color-primary);
+}
+
+// 类别下拉选中的值：名称省略，点靠右
+.selectedLabel {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.selectedText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 // "无描边"没有示意：留出示意的宽度，文字和别的选项对齐
 .optionBlank {
   flex: none;

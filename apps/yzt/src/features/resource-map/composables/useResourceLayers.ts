@@ -169,8 +169,8 @@ export interface ResourceLayersOptions {
   /** 二维、三维各自一套已添加的资源（ADR 0169）：现状底图按 appConfig.layersPerDimension 给；默认 false，二三维共用一套 */
   readonly perDimension?: boolean;
   /** 用户调整的符号（ADR 0044 第 4 节），推导读它的覆盖和预览；不提供时都用默认符号 */
-  readonly symbols?: Pick<ResourceSymbols, 'overrideOf'> | null;
-  /** 按年份配的样式（ADR 0195 第 3 节）；不提供时没有 */
+  readonly symbols?: (Pick<ResourceSymbols, 'overrideOf'> & Partial<Pick<ResourceSymbols, 'yearOverrideOf'>>) | null;
+  /** 按年份配的样式（ADR 0195 第 3 节）；不提供时用 symbols 的，都没有时没有 */
   readonly yearOverrideOf?: YearOverrideOf;
   /** 卷帘时各年份的一侧（ADR 0195 第 2 节），叠加时返回 undefined；不提供时总是叠加 */
   readonly swipeSideOf?: () => SwipeSideOf | undefined;
@@ -363,10 +363,8 @@ export function useResourceLayers(
     update(code, display => (sameFilter(next, display.filter) ? display : { ...display, filter: next }));
   };
 
-  const yearLegendOptions = (): YearLegendOptions => ({
-    yearOverrideOf: options.yearOverrideOf,
-    sideOf: options.swipeSideOf?.()
-  });
+  const yearOverrideOf = options.yearOverrideOf ?? options.symbols?.yearOverrideOf;
+  const yearLegendOptions = (): YearLegendOptions => ({ yearOverrideOf });
 
   const hiddenInScene = computed(() => map.dimension.value === '3d' && !map.sceneCapabilities.styleLayers);
 
@@ -452,7 +450,7 @@ export function useResourceLayers(
             tileBase,
             overrideOf: options.symbols?.overrideOf,
             extruded: map.dimension.value === '3d',
-            yearOverrideOf: options.yearOverrideOf,
+            yearOverrideOf,
             sideOf: options.swipeSideOf?.()
           }),
     sceneSlot: codes =>

@@ -65,6 +65,8 @@ import { usePreferenceScope } from '@/shared/storage/preference-scope';
 import styles from './CurrentMapPage.module.scss';
 import { CurrentMapLayerPanel } from './layer-panel/CurrentMapLayerPanel';
 import { SwipeDivider } from './SwipeDivider';
+import type { SwipeTagBounds } from './swipe-year-tags';
+import { SwipeYearTags } from './SwipeYearTags';
 import { useCurrentLayers } from './layer-panel/useCurrentLayers';
 import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
@@ -250,6 +252,23 @@ export const CurrentMapPage = defineComponent({
     const sides = useSideExclusion({
       leftExpanded: () => !leftCollapsed.value,
       rightOpen: () => functions.state.value.open.length > 0 || basemapOpen.value || printOpen.value || detailOpen.value
+    });
+
+    // 卷帘年份卡能放的横向范围（ADR 0196 第 2 节）：左边到资源面板的右边，右边到右侧的功能面板、详情（开着时）或底图卡片的
+    // 左边，各留一个间距；按网格里的位置量，跟着画布宽度和面板宽度重新量
+    const { width: leftWidth } = useShownElementSize(left);
+    const cards = ref<HTMLElement>();
+    const swipeTagBounds = computed((): SwipeTagBounds => {
+      const origin = overlay.value?.offsetLeft ?? 0;
+      const gap = 12;
+      const leftEdge = left.value ? origin + left.value.offsetLeft + leftWidth.value + gap : 0;
+      const rightPanels = sides.right.value && (functions.state.value.open.length > 0 || detailOpen.value);
+      const edges = [
+        width.value,
+        ...(cards.value ? [origin + cards.value.offsetLeft - gap] : []),
+        ...(rightPanels && lane.value ? [origin + lane.value.offsetLeft - gap] : [])
+      ];
+      return { left: leftEdge, right: Math.min(...edges) };
     });
 
     // 打开并展开独立的资源详情：用户的单击、框选开始识别时，点了一条搜索结果时；不切走正在查看的功能标签
@@ -465,7 +484,7 @@ export const CurrentMapPage = defineComponent({
 
     // 当前底图的缩略图入口固定在地图控制栏下方
     const renderBasemapCard = () => (
-      <div class={styles.cards} data-map-cards>
+      <div ref={cards} class={styles.cards} data-map-cards>
         <BasemapCard
           basemap={basemap}
           open={basemapOpen.value}
@@ -540,11 +559,16 @@ export const CurrentMapPage = defineComponent({
             swipe={compare.clipPosition.value}
           />
           {compare.swiping.value && (
-            <SwipeDivider
+            <SwipeDivider position={compare.position.value} onUpdate:position={compare.setPosition} />
+          )}
+          {compare.swiping.value && !underground && (
+            <SwipeYearTags
+              entries={compare.sideEntries.value}
               position={compare.position.value}
-              leftYears={compare.sideYears.value.left}
-              rightYears={compare.sideYears.value.right}
-              onUpdate:position={compare.setPosition}
+              width={width.value}
+              bounds={swipeTagBounds.value}
+              open={compare.tagsOpen.value}
+              onUpdate:open={compare.setTagsOpen}
             />
           )}
           <MeasureOverlay measure={measure}>{{ removeIcon: () => <SvgIcon name="close" size={12} /> }}</MeasureOverlay>

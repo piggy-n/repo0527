@@ -311,6 +311,7 @@ describe('usePreference：开关（ADR 0140）', () => {
     ['boundaries', 'VITE_PREFERENCE_BOUNDARIES'],
     ['resource-layers', 'VITE_PREFERENCE_RESOURCE_LAYERS'],
     ['resource-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],
+    ['resource-year-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],
     ['resource-panel', 'VITE_PREFERENCE_RESOURCE_PANEL'],
     ['scene-models', 'VITE_PREFERENCE_SCENE_MODELS'],
     ['current-layers', 'VITE_PREFERENCE_CURRENT_LAYERS']
@@ -361,7 +362,8 @@ describe('usePreference：开关（ADR 0140）', () => {
 
     it('分项开关关闭只影响自己：其他几项照常恢复', async () => {
       const use = await usePreferenceWith(variable, 'false');
-      const others = ITEMS.filter(([candidate]) => candidate !== name).map(([other]) =>
+      // 共用同一个开关的几项（资源的符号和按年份的符号）一起关
+      const others = ITEMS.filter(([, otherVariable]) => otherVariable !== variable).map(([other]) =>
         setup(storeWithOldData(other).store, other, use)
       );
 

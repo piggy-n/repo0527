@@ -44,7 +44,7 @@ Vite 按运行模式加载 `apps/yzt` 下的 `.env` 文件，后者覆盖前者�
 | `VITE_PREFERENCE_BASEMAP_TERRAIN` | `true` | 同上 | 三维地形的开关（`basemap-terrain`，ADR 0193） |
 | `VITE_PREFERENCE_BOUNDARIES` | `true` | 同上 | 行政区边界的级别和透明度（`boundaries`） |
 | `VITE_PREFERENCE_RESOURCE_LAYERS` | `false` | 同上 | 资源图层的加入、勾选（显隐）、透明度、顺序、年份、标注的显隐和要素过滤的条件（`resource-layers`；没有 `added` 的老偏好按勾选算、没有 `labeled` 的不显示标注、没有 `filter` 的不过滤，版本不变，ADR 0157、0160、0173）。和下面的三维模型、图层顺序一起关着：刷新、重新登录后恢复默认，切换页面靠页面缓存保留（ADR 0189） |
-| `VITE_PREFERENCE_RESOURCE_SYMBOLS` | `true` | 同上 | 资源图层的符号样式和标注的样式（`resource-symbols`）。关闭时用户看到的是发布的默认符号和标注（ADR 0154、0160），调的样式不保存 |
+| `VITE_PREFERENCE_RESOURCE_SYMBOLS` | `true` | 同上 | 资源图层的符号样式和标注的样式（`resource-symbols`），连同按年份改的样式（`resource-year-symbols`）。关闭时用户看到的是发布的默认符号和标注（ADR 0154、0160），调的样式不保存 |
 | `VITE_PREFERENCE_RESOURCE_PANEL` | `true` | 同上 | 资源图层面板的收起和高度比例（`resource-panel`） |
 | `VITE_PREFERENCE_SCENE_MODELS` | `false` | 同上 | 图层里的三维模型：加入、显隐、白膜的效果、名称的开关和外观（`scene-models`，ADR 0167、0194） |
 | `VITE_PREFERENCE_CURRENT_LAYERS` | `false` | 同上 | 图层列表的顺序：资源和模型怎样穿插（`current-layers`，ADR 0167） |

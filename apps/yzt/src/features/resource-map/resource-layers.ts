@@ -27,7 +27,7 @@ import {
 } from './style-registry';
 import { isBodyLayerSuffix, type ResourceLayerPart, sdfOpacity } from './symbols';
 import { overlayIdOfSuffix, valueOverlaysOf, type ValueOverlaysOf } from './value-overlays';
-import { autoYearOverride } from './year-styles';
+import { type YearOutlineLook, yearOutlineLook, yearOutlineParts } from './year-styles';
 
 // 资源图层的显示状态与分组推导（ADR 0041 第 3、4 节），都是纯函数；拥有者 useResourceLayers 持有状态并调用它们
 
@@ -167,28 +167,14 @@ export function defaultSwipeSide(display: ResourceDisplay | undefined, year: num
 }
 
 /**
- * 没配年份样式时要用年份色区分的年份（ADR 0195 第 3 节）：同一资源（卷帘时同一侧，两侧都有的和每一侧都算一起）画着两年以上时，
- * 除了其中最下面的一年
+ * 资源一年的年份轮廓（ADR 0196 第 1 节）：画着两年以上时每一年都画，设置在资源的覆盖里；不画为 null
  */
-export function autoStyledYears(display: ResourceDisplay | undefined, sideOf?: (year: number) => SwipeSide): Set<number> {
-  const drawn = drawnYears(display);
-  const groups = sideOf
-    ? (['left', 'right'] as const).map(side => drawn.filter(year => [side, 'both'].includes(sideOf(year))))
-    : [drawn];
-  const styled = new Set<number>();
-  for (const group of groups) {
-    group.slice(0, -1).forEach(year => styled.add(year));
-  }
-  // 两侧都有的年份在一侧被区分、在另一侧是最下面的时，按资源的样式画：一个图层只有一种样子
-  if (sideOf) {
-    for (const year of styled) {
-      const side = sideOf(year);
-      if (side === 'both' && groups.some(group => group.at(-1) === year)) {
-        styled.delete(year);
-      }
-    }
-  }
-  return styled;
+export function resourceYearOutline(
+  display: ResourceDisplay | undefined,
+  year: number,
+  override: ResourceSymbolOverride | undefined
+): YearOutlineLook | null {
+  return yearOutlineLook(drawnYears(display), year, override?.yearOutline);
 }
 
 // 资源的某一年要是这个资源的年份之一
@@ -423,6 +409,10 @@ function layerOf(
     const paint = { ...part.paint, 'line-opacity': opacity };
     return { ...shared, type: 'line', layout: part.layout, paint };
   }
+  if (part.type === 'circle') {
+    // 点外面的圈（年份轮廓）：只有描边
+    return { ...shared, type: 'circle', paint: { ...part.paint, 'circle-stroke-opacity': opacity } };
+  }
   if (part.type === 'fill-extrusion') {
     // 拉伸的不透明度只能是常量（或按级别），资源的透明度正好是常量
     return { ...shared, type: 'fill-extrusion', paint: { ...part.paint, 'fill-extrusion-opacity': opacity } };
@@ -436,7 +426,8 @@ function layerOf(
 // 有最小显示级别的资源，数据源和图层用同一个最小级别：更低的级别不请求瓦片。
 // 叠加项的图层接在资源自己的图层后面，过滤、级别、透明度都跟着资源；点的改色在主图层的 icon-color 里，不加图层，
 // 点的小标在矢量数据源上、接在点图层后面。
-// extruded 时登记了拉伸的面换成同 ID 的 fill-extrusion 主图层（resourceStyleLayers），数据源、过滤、级别照旧
+// extruded 时登记了拉伸的面换成同 ID 的 fill-extrusion 主图层（resourceStyleLayers），数据源、过滤、级别照旧。
+// 年份轮廓（outline，ADR 0196）接在最后，拉伸的面不画
 function resourceEntry(
   resource: Resource,
   { opacity, filter }: Pick<ResourceDisplay, 'opacity' | 'filter'>,
@@ -445,7 +436,8 @@ function resourceEntry(
   style: ResourceStyle,
   override: ResourceSymbolOverride | undefined,
   overlaysOf: ValueOverlaysOf,
-  extruded: boolean
+  extruded: boolean,
+  outline: YearOutlineLook | null = null
 ): ResourceEntry {
   const id = resourceSourceId(resource.code, year);
   const { minzoom } = resource;
@@ -464,7 +456,10 @@ function resourceEntry(
   const tints = pointTints(resource, override, style, overlaysOf);
   const own = resourceStyleLayers(resource, style, override, tints, extruded);
   const overlays = overlaysOf(resource.code).map(overlay => overlayStyleLayers(resource, overlay, override, style));
-  const parts = [own, ...overlays].flatMap(layers => layers.parts);
+  const raised = extruded && resource.geometry === 'fill' && style.extrusion !== undefined;
+  const reach = resource.geometry === 'circle' ? pointReach(pointLooks(resource, override, style)) : [];
+  const outlineParts = outline && !raised ? yearOutlineParts(resource.geometry, outline, reach) : [];
+  const parts = [...[own, ...overlays].flatMap(layers => layers.parts), ...outlineParts];
   // 点的形状图片同一个形状是同一个对象，合并时重复的键不会换掉图片；没有叠加项时就是资源自己的图片
   const images: StyleImages =
     overlays.length === 0
@@ -597,21 +592,15 @@ export const noYearOverride: YearOverrideOf = () => undefined;
 const SWIPE_MAX_OPACITY = 0.999;
 
 /**
- * 资源一个年份画出来的覆盖（ADR 0195 第 3 节）：按年份配了样式的用它；要用年份色区分的在资源的覆盖上改成年份样式；其余是资源的覆盖
+ * 资源一个年份画出来的覆盖（ADR 0195 第 3 节、ADR 0196）：按年份配了样式的用它，其余是资源的覆盖；年份之间靠年份轮廓区分
  */
 export function yearSymbolOverride(
   resource: Resource,
   year: number,
-  autoStyled: boolean,
   overrideOf: SymbolOverrideOf,
   yearOverrideOf: YearOverrideOf
 ): ResourceSymbolOverride | undefined {
-  const own = yearOverrideOf(resource.code, year);
-  if (own) {
-    return own;
-  }
-  const base = overrideOf(resource.code);
-  return autoStyled ? autoYearOverride(resource.geometry, year, base) : base;
+  return yearOverrideOf(resource.code, year) ?? overrideOf(resource.code);
 }
 
 /**
@@ -639,13 +628,12 @@ export function resourcesGroup({
       continue;
     }
     const style = resourceStyle(code);
-    const sideOfYear = sideOf && ((year: number) => sideOf(code, year));
-    const styled = autoStyledYears(display, sideOfYear);
     for (const year of drawnYears(display).toReversed()) {
-      const override = yearSymbolOverride(resource, year, styled.has(year), overrideOf, yearOverrideOf);
-      const side = sideOfYear?.(year) ?? 'both';
+      const override = yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
+      const side = sideOf?.(code, year) ?? 'both';
       const shown = side === 'both' ? display : { ...display, opacity: Math.min(display.opacity, SWIPE_MAX_OPACITY) };
-      const entry = resourceEntry(resource, shown, year, tileBase, style, override, overlaysOf, extruded);
+      const outline = resourceYearOutline(display, year, overrideOf(code));
+      const entry = resourceEntry(resource, shown, year, tileBase, style, override, overlaysOf, extruded, outline);
       sources[entry.id] = entry.source;
       const metadata = { [SWIPE_METADATA_KEY]: side };
       layers.push(...(side === 'both' ? entry.layers : entry.layers.map(layer => ({ ...layer, metadata }))));

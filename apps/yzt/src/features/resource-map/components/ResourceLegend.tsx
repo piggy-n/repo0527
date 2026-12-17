@@ -7,6 +7,7 @@ import type { ResourceLayers } from '../composables/useResourceLayers';
 import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { useSelectedItems } from '../composables/useSelectedItems';
 import { type LegendEntry, legendEntries } from '../legend';
+import { codeOfKey, symbolKey } from '../resource-symbols';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendPreview } from './LegendPreview';
 import { LegendSettings } from './LegendSettings';
@@ -24,6 +25,9 @@ export interface LegendModel {
 }
 
 // 三维模型的一行：符号同图层列表的行首，年份那一列写种类；箭头和样式设置的位置空着，和资源的行对齐
+// 一条图例改的是哪一份样式：资源（只画一年）或资源的一年（画着几年时各年分开改，ADR 0195 第 3 节）
+const keyOf = (entry: LegendEntry) => symbolKey(entry.code, entry.styleYear);
+
 function renderModel(model: LegendModel): VNode {
   return (
     <li key={model.id} class={styles.entry} data-legend-model={model.id}>
@@ -104,8 +108,7 @@ export const ResourceLegend = defineComponent({
         props.layers.yearLegendOptions()
       )
     );
-    // 样式设置改的是资源的样式：最早的一年按它画
-    const editingEntry = computed(() => entries.value.findLast(entry => entry.code === editing.value));
+    const editingEntry = computed(() => entries.value.find(entry => keyOf(entry) === editing.value));
 
     // 使用实际滚动祖先，不依赖外壳的类名或 DOM 层数
     const scrollContainer = () => {
@@ -117,14 +120,14 @@ export const ResourceLegend = defineComponent({
     };
     // 本组件自己进出设置时才移动焦点
     let focusAfterSwitch = false;
-    const openSettings = (code: string, item?: string, overlay?: string) => {
+    const openSettings = (entry: LegendEntry, item?: string, overlay?: string) => {
       if (item !== undefined) {
-        selectedItems.select(code, item);
+        selectedItems.select(entry.code, item, entry.styleYear);
       }
       focusOverlay.value = overlay ?? null;
       browseScroll = scrollContainer()?.scrollTop ?? 0;
-      focusAfterSwitch = editing.value !== code;
-      editing.value = code;
+      focusAfterSwitch = editing.value !== keyOf(entry);
+      editing.value = keyOf(entry);
     };
     const returnToLegend = () => {
       focusAfterSwitch = editing.value !== null;
@@ -150,7 +153,7 @@ export const ResourceLegend = defineComponent({
           return;
         }
         if (!code) {
-          const row = `[data-legend="${CSS.escape(previous ?? '')}"] [data-legend-settings-button]`;
+          const row = `[data-legend-key="${CSS.escape(previous ?? '')}"] [data-legend-settings-button]`;
           root.querySelector<HTMLElement>(row)?.focus({ preventScroll: true });
           return;
         }
@@ -172,7 +175,7 @@ export const ResourceLegend = defineComponent({
     watch(
       () => props.yieldCode,
       code => {
-        if (code !== null && editing.value === code) {
+        if (code !== null && editing.value !== null && codeOfKey(editing.value) === code) {
           editing.value = null;
         }
       },
@@ -209,7 +212,7 @@ export const ResourceLegend = defineComponent({
           key="themes"
           themes={entry.themes}
           theme={entry.theme}
-          onSelect={(theme: string | undefined) => props.symbols.setTheme(entry.code, theme)}
+          onSelect={(theme: string | undefined) => props.symbols.setTheme(entry.code, theme, entry.styleYear)}
         />
       );
 
@@ -224,7 +227,7 @@ export const ResourceLegend = defineComponent({
             excluded={entry.excluded}
             browse={landuseBrowse.value.get(entry.code) ?? INITIAL_LANDUSE_BROWSE}
             onUpdate:browse={(browse: LanduseBrowse) => setLanduseBrowse(entry.code, browse)}
-            onEdit={(item: string) => openSettings(entry.code, item)}
+            onEdit={(item: string) => openSettings(entry, item)}
           />
         );
       }
@@ -233,7 +236,7 @@ export const ResourceLegend = defineComponent({
           key="classes"
           code={entry.code}
           values={entry.values}
-          onEdit={(item: string) => openSettings(entry.code, item)}
+          onEdit={(item: string) => openSettings(entry, item)}
         />
       );
     };
@@ -244,7 +247,7 @@ export const ResourceLegend = defineComponent({
         <OverlayLegend
           key="overlays"
           overlays={entry.overlays}
-          onEdit={(id: string) => openSettings(entry.code, undefined, id)}
+          onEdit={(id: string) => openSettings(entry, undefined, id)}
         />
       );
 
@@ -254,9 +257,9 @@ export const ResourceLegend = defineComponent({
         symbols={props.symbols}
         entry={entry}
         focusOverlay={focusOverlay.value}
-        selected={selectedItems.selectedOf(entry.code)}
+        selected={selectedItems.selectedOf(entry.code, entry.styleYear)}
         onBack={returnToLegend}
-        onUpdate:selected={(key: string) => selectedItems.select(entry.code, key)}
+        onUpdate:selected={(key: string) => selectedItems.select(entry.code, key, entry.styleYear)}
       />
     );
 
@@ -265,6 +268,7 @@ export const ResourceLegend = defineComponent({
     const renderEntry = (entry: LegendEntry): VNode => {
       const classified = entry.kind !== 'symbol' && entry.mode === 'classified';
       const isOpen = classified && !collapsed.value.has(entry.code);
+      const edited = props.symbols.isEdited(entry.code, entry.styleYear);
       const symbolAndName = [
         <span class={[rowStyles.symbol, styles.symbol]}>
           <LegendPreview entry={entry} small />
@@ -277,6 +281,7 @@ export const ResourceLegend = defineComponent({
           class={styles.entry}
           style={{ '--legend-opacity': props.layers.state.value.displays.get(entry.code)?.opacity }}
           data-legend={entry.code}
+          data-legend-key={keyOf(entry)}
         >
           <div class={styles.row}>
             {classified ? (
@@ -294,7 +299,7 @@ export const ResourceLegend = defineComponent({
             ) : (
               <span class={styles.lead}>
                 <span class={styles.arrow} aria-hidden="true" />
-                <span class={styles.clickable} data-legend-open onClick={() => openSettings(entry.code)}>
+                <span class={styles.clickable} data-legend-open onClick={() => openSettings(entry)}>
                   {symbolAndName}
                 </span>
               </span>
@@ -302,11 +307,12 @@ export const ResourceLegend = defineComponent({
             <span class={styles.year}>{entry.year}</span>
             <button
               type="button"
-              class={styles.configure}
+              class={[styles.configure, edited && styles.configureEdited]}
               aria-label={`${entry.name}的样式设置`}
               title="样式设置"
               data-legend-settings-button
-              onClick={() => openSettings(entry.code)}
+              data-settings-edited={edited || undefined}
+              onClick={() => openSettings(entry)}
             >
               <SvgIcon name="symbol-settings" size={16} />
             </button>

@@ -85,10 +85,12 @@ describe('appConfig', () => {
     const ITEMS = [
       ['basemap', 'VITE_PREFERENCE_BASEMAP'],
       ['basemap-labels', 'VITE_PREFERENCE_BASEMAP_LABELS'],
-    ['basemap-terrain', 'VITE_PREFERENCE_BASEMAP_TERRAIN'],
+      ['basemap-terrain', 'VITE_PREFERENCE_BASEMAP_TERRAIN'],
       ['boundaries', 'VITE_PREFERENCE_BOUNDARIES'],
       ['resource-layers', 'VITE_PREFERENCE_RESOURCE_LAYERS'],
       ['resource-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],
+      // 按年份的样式没有自己的开关，跟着资源的样式
+      ['resource-year-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],
       ['resource-panel', 'VITE_PREFERENCE_RESOURCE_PANEL'],
       ['scene-models', 'VITE_PREFERENCE_SCENE_MODELS'],
       ['current-layers', 'VITE_PREFERENCE_CURRENT_LAYERS']
@@ -100,10 +102,11 @@ describe('appConfig', () => {
       expect((await loadAppConfig()).preferences).toStrictEqual(ALL_ON);
     });
 
-    it.each(ITEMS)('%s 的分项开关关闭时只有它不生效', async (name, variable) => {
+    it.each(ITEMS)('%s 的分项开关关闭时只有它（和共用这个开关的）不生效', async (_, variable) => {
       vi.stubEnv(variable, 'false');
 
-      expect((await loadAppConfig()).preferences).toStrictEqual({ ...ALL_ON, [name]: false });
+      const off = ITEMS.filter(([, other]) => other === variable).map(([name]) => [name, false]);
+      expect((await loadAppConfig()).preferences).toStrictEqual({ ...ALL_ON, ...Object.fromEntries(off) });
     });
 
     it('总开关关闭时每一项都不生效，分项开关打开也一样', async () => {

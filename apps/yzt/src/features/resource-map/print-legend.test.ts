@@ -637,6 +637,46 @@ describe('resourcePrintBlocks', () => {
   it('没有资源时没有组', () => {
     expect(resourcePrintBlocks([] as PrintEntry[])).toStrictEqual([]);
   });
+
+  it('画着两年以上时（ADR 0196）：统一符号的一行叠年份轮廓，按类别的组前多一行只画轮廓的"年份轮廓"', () => {
+    const twoYears = (code: string, years: readonly number[]) => {
+      const display = STATE.displays.get(code);
+      return display ? { ...display, years: years.map(year => ({ year, checked: true })) } : undefined;
+    };
+    const displays = new Map(STATE.displays);
+    for (const [code, years] of [['test_farmland', [2023, 2021]], ['bgdc_dltb', [2022, 2020]]] as const) {
+      const display = twoYears(code, years);
+      if (display) {
+        displays.set(code, display);
+      }
+    }
+    const entries = printEntries({ state: { ...STATE, displays }, invalid: NONE, overrideOf: noOverride, zoom: 13 }, new Map([
+      ['resources-bgdc_dltb@2022', new Set(['0101'])],
+      ['resources-test_farmland@2023', new Set()]
+    ]));
+
+    const [landuse, farmland] = entries;
+    const outlineRow = landuse?.kind === 'classes' ? landuse.items[0] : undefined;
+    expect(outlineRow).toMatchObject({ label: '年份轮廓', swatch: null, yearOutline: { dash: 'dashed', pixels: 1 } });
+    expect(farmland?.kind === 'symbol' && farmland.yearOutline).toMatchObject({ dash: 'dashed', pixels: 1 });
+    const blocks = resourcePrintBlocks(entries);
+    expect(blocks.map(block => block.rows.map(row => row.label))).toStrictEqual([
+      ['年份轮廓', '0101 水田'],
+      ['永久基本农田（2023）']
+    ]);
+
+    // 只画轮廓的一行：canvas 上只描一次，不填符号
+    const strokes: string[] = [];
+    const context = new Proxy({} as CanvasRenderingContext2D, {
+      get: (_, key) =>
+        typeof key === 'string' && ['stroke', 'fill'].includes(key)
+          ? () => strokes.push(key)
+          : () => undefined,
+      set: () => true
+    });
+    blocks[0]?.rows[0]?.drawSwatch(context, { x: 0, y: 0, width: 20, height: 14 });
+    expect(strokes).toStrictEqual(['stroke']);
+  });
 });
 
 describe('按数值分档配色的打印图例', () => {

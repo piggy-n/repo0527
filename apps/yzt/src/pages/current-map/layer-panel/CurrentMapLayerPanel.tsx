@@ -1296,6 +1296,7 @@ export const CurrentMapLayerPanel = defineComponent({
                       layers={props.resources}
                       symbols={props.symbols}
                       code={code}
+                      year={selectedYear.value}
                       configuring={current.configuring}
                       onUpdate:configuring={(configuring: boolean) => moveLegendFocus(configuring)}
                     />

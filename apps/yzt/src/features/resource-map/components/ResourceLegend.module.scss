@@ -116,6 +116,25 @@ button.clickable:focus-visible {
   }
 }
 
+// 改过样式的资源：样式设置常显、主色，右上角一个小点（丙方案，用户 2026-12-16）；列表里别处不标
+.configureEdited {
+  position: relative;
+  color: var(--color-primary);
+  opacity: 1;
+  pointer-events: auto;
+
+  &::after {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: var(--color-primary);
+    content: '';
+  }
+}
+
 // 触屏没有悬停：一直显示，点击区域和行一样高
 @media (hover: none) {
   .configure {
@@ -245,7 +264,9 @@ button.clickable:focus-visible {
   font-size: var(--font-size-xs);
 }
 
+// 恢复这一年、恢复整个图层：靠右一行
 .resetLayer {
+  display: flex;
   align-self: flex-end;
 }
 
@@ -265,6 +286,11 @@ button.clickable:focus-visible {
   color: var(--color-text-strong);
   font-size: var(--font-size-xs);
   font-weight: var(--font-weight-semibold);
+}
+
+// 年份轮廓（ADR 0196）：名称在左、开关在右
+.yearOutlineName {
+  justify-content: space-between;
 }
 
 // 三维时代替图例的说明（ADR 0080 第 5 节，和三维原型一致）

@@ -149,6 +149,28 @@ describe('useResourceSymbols', () => {
     expect(symbols.isCustomized('csxhjctb_gyssp')).toBe(false);
   });
 
+  it('年份轮廓（ADR 0196）：只记和默认不同的项，改回默认时删掉；算改过符号，恢复资源时一起恢复', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    const code = 'csxhjctb_gyssp';
+
+    expect(symbols.yearOutlineOf(code)).toStrictEqual({ visible: true, dash: 'dashed', width: 'S' });
+    symbols.setYearOutline(code, { width: 'L', dash: 'dashed' });
+    expect(symbols.overrides.value.get(code)).toStrictEqual({ yearOutline: { width: 'L' } });
+    expect(symbols.yearOutlineOf(code)).toStrictEqual({ visible: true, dash: 'dashed', width: 'L' });
+    expect(symbols.hasYearOutlineOverride(code)).toBe(true);
+    expect(symbols.isCustomized(code)).toBe(true);
+    expect(symbols.overrideOf(code)?.yearOutline).toStrictEqual({ width: 'L' });
+
+    symbols.setYearOutline(code, { width: 'S' });
+    expect(symbols.overrides.value.has(code)).toBe(false);
+
+    symbols.setYearOutline(code, { visible: false });
+    symbols.resetResource(code);
+    expect(symbols.yearOutlineOf(code).visible).toBe(true);
+    expect(() => symbols.setYearOutline('nope', { visible: false })).toThrow('不在目录里');
+  });
+
   it('值为 undefined 的字段不算改动；自定义大小按步长取整', () => {
     using ctx = setup();
     const { symbols } = ctx;

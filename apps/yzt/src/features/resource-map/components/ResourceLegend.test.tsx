@@ -933,6 +933,85 @@ describe('ResourceLegend', () => {
 const overlayRows = (wrapper: VueWrapper, code: string) =>
   wrapper.findAll(`[data-legend="${code}"] [data-overlay] button`).map(item => item.attributes('title'));
 
+describe('ResourceLegend：按年份的样式（ADR 0195 第 3 节）', () => {
+  it('画着两年时各年分开改：点 2023 那一条进的是 2023 年的设置，改了只影响这一年，恢复这一年回到跟着资源', async () => {
+    const { wrapper, owner, symbols } = mountLegend();
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+
+    const older = wrapper.get('[data-legend-key="csxhjctb_hydl@2023"]');
+    await older.get('[data-legend-settings-button]').trigger('click');
+    expect(wrapper.get('[data-settings-heading]').text()).toContain('水域线层（2023）');
+    const resetYear = () => wrapper.get('[data-reset-year]');
+    expect(resetYear().attributes('disabled')).toBeDefined();
+
+    await choose(wrapper.get('[data-legend-settings]'), '统一配色');
+    expect(symbols.modeOf('csxhjctb_hydl', 2023)).toBe('uniform');
+    expect(symbols.modeOf('csxhjctb_hydl', 2025)).toBe('classified');
+    expect(resetYear().attributes('disabled')).toBeUndefined();
+
+    await resetYear().trigger('click');
+    expect(symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(false);
+    expect(symbols.modeOf('csxhjctb_hydl', 2023)).toBe('classified');
+  });
+
+  it('只画一年时改的是资源，没有"恢复这一年的默认"', async () => {
+    const { wrapper, owner } = mountLegend();
+    owner.add(['csxhjctb_hydl']);
+    await nextTick();
+
+    await wrapper.get('[data-legend-key="csxhjctb_hydl"] [data-legend-settings-button]').trigger('click');
+    expect(wrapper.get('[data-settings-heading]').text()).not.toContain('（');
+    expect(wrapper.find('[data-reset-year]').exists()).toBe(false);
+  });
+});
+
+describe('ResourceLegend：改过样式的标记（丙方案）', () => {
+  it('改过的资源行尾的样式设置常显、带标记；画着几年时各年分开标，资源本身改过时每一年都标', async () => {
+    const { wrapper, owner, symbols } = mountLegend();
+    owner.add(['csxhjctb_hydl', 'bgdc_ccwjq']);
+    await nextTick();
+    const marked = (key: string) => wrapper.get(`[data-legend-key="${key}"] [data-legend-settings-button]`).attributes('data-settings-edited');
+    expect(marked('csxhjctb_hydl')).toBeUndefined();
+    expect(marked('bgdc_ccwjq')).toBeUndefined();
+
+    symbols.setSymbol({ code: 'bgdc_ccwjq' }, { fillColor: '#000' });
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    expect(marked('bgdc_ccwjq')).toBe('true');
+    expect(marked('csxhjctb_hydl@2023')).toBeUndefined();
+
+    symbols.setSymbol({ code: 'csxhjctb_hydl', year: 2023, item: '水渠' }, { width: 'XL' });
+    await nextTick();
+    expect(marked('csxhjctb_hydl@2023')).toBe('true');
+    expect(marked('csxhjctb_hydl@2025')).toBeUndefined();
+
+    symbols.setMode('csxhjctb_hydl', 'uniform');
+    await nextTick();
+    expect(marked('csxhjctb_hydl@2025')).toBe('true');
+  });
+
+  it('类别下拉里改过的类别标点：选项和选中的值', async () => {
+    const { wrapper, owner, symbols } = mountLegend({ attach: true });
+    owner.add(['csxhjctb_hydl']);
+    symbols.setSymbol({ code: 'csxhjctb_hydl', item: '水渠' }, { width: 'XL' });
+    await nextTick();
+    await button(wrapper, '水域线层的样式设置').trigger('click');
+    const select = required(picker(wrapper), '类别下拉');
+    await select.find('.el-select__wrapper').trigger('click');
+    await nextTick();
+
+    const marks = [...document.body.querySelectorAll('[data-class-option] [data-edited-mark]')];
+    expect(marks.map(mark => mark.closest('[data-class-option]')?.getAttribute('data-class-option'))).toStrictEqual(['水渠']);
+    expect(select.find('[data-edited-mark]').exists()).toBe(false);
+
+    select.vm.$emit('update:modelValue', '水渠');
+    await nextTick();
+    expect(select.find('[data-edited-mark]').exists()).toBe(true);
+  });
+});
+
 describe('ResourceLegend 的叠加项', () => {
   const OVERLAID = buildCatalog([
     {
