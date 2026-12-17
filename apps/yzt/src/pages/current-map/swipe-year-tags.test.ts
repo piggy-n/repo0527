@@ -26,7 +26,7 @@ describe('summaryYears', () => {
   });
 
   it('放不下时留一个位置写 +N', () => {
-    expect(summaryYears(years, 320)).toStrictEqual({ shown: [2019, 2020, 2021, 2022], more: 3 });
+    expect(summaryYears(years, 320)).toStrictEqual({ shown: [2019, 2020, 2021, 2022, 2023], more: 2 });
   });
 
   it('再窄也至少写一年', () => {

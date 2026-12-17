@@ -1,14 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
-import { yearColor } from '@/features/resource-map/year-styles';
 import { required } from '@/shared/testing/required';
 import { SwipeYearTags } from './SwipeYearTags';
-
-// jsdom 把内联的 HEX 颜色读成 rgb()
-const hexToRgb = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map(index => Number.parseInt(hex.slice(index, index + 2), 16));
-  return `rgb(${r}, ${g}, ${b})`;
-};
 
 const ENTRIES = {
   left: [
@@ -37,14 +30,13 @@ describe('SwipeYearTags', () => {
     expect(left.get('button').attributes('aria-expanded')).toBe('false');
   });
 
-  it('展开时每行 色块 · 年份 · 图层名，名称悬停看全名；点按钮发出切换', async () => {
+  it('展开时每行 年份 · 图层名，名称悬停看全名，没有色块（用户 2026-12-16）；点按钮发出切换', async () => {
     const wrapper = mountTags({ open: true });
     const rows = wrapper.get('[data-swipe-tags="left"]').findAll('li');
 
     expect(rows.map(row => row.text())).toStrictEqual(['2023甲', '2023名称很长的乙图层']);
     expect(required(rows[1], '第二行').get('[title]').attributes('title')).toBe('名称很长的乙图层');
-    const swatch = required(rows[0], '第一行').get('i').element as HTMLElement;
-    expect(swatch.style.backgroundColor).toBe(hexToRgb(yearColor(2023)));
+    expect(wrapper.find('i').exists()).toBe(false);
 
     await wrapper.get('[data-swipe-tags="right"] button').trigger('click');
     expect(wrapper.emitted('update:open')).toStrictEqual([[false]]);

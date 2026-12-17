@@ -1,13 +1,13 @@
 import { defineComponent, type PropType } from 'vue';
 import type { SwipeEntry, SwipeSideEntries } from '@/features/resource-map/composables/useYearCompare';
-import { yearColor } from '@/features/resource-map/year-styles';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { SWIPE_TAG_GAP, SWIPE_TAG_OPEN_MIN, type SwipeTagBounds, summaryYears, swipeTagRooms } from './swipe-year-tags';
 import styles from './SwipeYearTags.module.scss';
 
 /**
  * 卷帘的年份卡（ADR 0196 第 2 节）：地图左右两半的下角、状态栏上方，挨着分隔条。收起时一行年份，展开后列表往上长，
- * 每行 色块 · 年份 · 图层名；两侧一起展开、收起，状态由页面持有。这一侧没有对比的年份、放不下时不显示
+ * 每行 年份 · 图层名；两侧一起展开、收起，状态由页面持有。这一侧没有对比的年份、放不下时不显示。
+ * 不画色块：年份轮廓默认关、颜色能改，色块说不清是什么（用户 2026-12-16）
  */
 export const SwipeYearTags = defineComponent({
   name: 'SwipeYearTags',
@@ -49,7 +49,6 @@ export const SwipeYearTags = defineComponent({
             <ul class={styles.list} aria-label={side === 'left' ? '左侧对比的图层' : '右侧对比的图层'}>
               {items.map(item => (
                 <li key={`${item.code}@${item.year}`} class={styles.row}>
-                  <i class={styles.swatch} style={{ backgroundColor: yearColor(item.year) }} />
                   <span class={styles.year}>{item.year}</span>
                   <span class={styles.name} title={item.name}>
                     {item.name}
@@ -67,10 +66,7 @@ export const SwipeYearTags = defineComponent({
           >
             <span class={styles.years}>
               {shown.map(year => (
-                <span key={year} class={styles.chip}>
-                  <i class={styles.swatch} style={{ backgroundColor: yearColor(year) }} />
-                  {year}
-                </span>
+                <span key={year}>{year}</span>
               ))}
               {more > 0 && <span class={styles.more}>{`+${more}`}</span>}
             </span>

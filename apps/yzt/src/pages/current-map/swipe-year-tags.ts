@@ -6,11 +6,11 @@ export const SWIPE_TAG_GAP = 12;
 export const SWIPE_TAG_MIN = 96;
 /** 卡片最宽 */
 export const SWIPE_TAG_MAX = 320;
-/** 展开时至少这么宽，放得下 色块 · 年份 · 一段名称 */
+/** 展开时至少这么宽，放得下 年份 · 一段名称 */
 export const SWIPE_TAG_OPEN_MIN = 200;
 
-// 收起时一个年份（色块、间距、四位数字）约占的宽度，和左右内边距、展开按钮
-const YEAR_WIDTH = 52;
+// 收起时一个年份（四位数字和间距）约占的宽度，和左右内边距、展开按钮
+const YEAR_WIDTH = 40;
 const HEAD_EXTRA = 20 + 28;
 
 /** 地图上空出来的一段（页面坐标里的横向范围）：左边是资源面板的右边，右边是右侧面板或底图卡片的左边 */

@@ -50,12 +50,6 @@
   white-space: nowrap;
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
 .more {
   color: var(--color-text-secondary);
 }
@@ -65,7 +59,7 @@
   color: var(--color-text-secondary);
 }
 
-// 色块、年份、图层名三列，每行起点对齐；最多 7 行，超出在卡片里滚动
+// 年份、图层名两列，每行起点对齐；最多 7 行，超出在卡片里滚动
 .list {
   max-height: 168px;
   margin: 0;
@@ -77,18 +71,11 @@
 
 .row {
   display: grid;
-  grid-template-columns: 8px 36px minmax(0, 1fr);
+  grid-template-columns: 36px minmax(0, 1fr);
   align-items: center;
   gap: 6px;
   height: 24px;
   padding: 0 10px;
-}
-
-.swatch {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-xs);
 }
 
 .year {
