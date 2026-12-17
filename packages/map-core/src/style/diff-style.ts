@@ -66,6 +66,16 @@ function readdForRemovedZoomRange(
   ];
 }
 
+/**
+ * 两份样式里同 ID 图层的 metadata 都相同：style-spec 的 diff 不比较 metadata，只改了它时没有命令，
+ * 但适配器按它做事（如卷帘的一侧），快照还要交给视图
+ */
+export function sameLayerMetadata(before: StyleSpecification, after: StyleSpecification): boolean {
+  const previous = new Map(before.layers.map(layer => [layer.id, layer.metadata]));
+  // metadata 按样式规范是 JSON
+  return after.layers.every(layer => JSON.stringify(previous.get(layer.id)) === JSON.stringify(layer.metadata));
+}
+
 /** 对比两份样式快照：GeoJSON 数据按引用比较，其余交给 style-spec（ADR 0022） */
 export function diffStyle(before: StyleSpecification, after: StyleSpecification): StyleCommand[] {
   const commands: StyleCommand[] = [];

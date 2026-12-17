@@ -4009,6 +4009,12 @@ describe('MapLibreView 的卷帘（ADR 0195）', () => {
     ]
   };
 
+  // 第二年在 side 一侧，数据源不变
+  const sided = (side: string): StyleGroup => ({
+    sources: SIDED.sources,
+    layers: [SIDED.layers[0], { ...SIDED.layers[1], metadata: { 'mx:swipe': side } }]
+  });
+
   it('卷帘时标了一侧的图层前后插裁剪图层，不卷帘时撤下', async () => {
     const ctx = await readySetup();
     using _ = ctx;
@@ -4039,6 +4045,32 @@ describe('MapLibreView 的卷帘（ADR 0195）', () => {
       '-mx-swipe-0-end',
       '-mx-swipe-1-begin',
       '-mx-swipe-1-end'
+    ]);
+  });
+
+  it('只改了一侧（metadata）也按新的一侧重插裁剪图层', async () => {
+    const ctx = await readySetup();
+    using _ = ctx;
+    ctx.map.getLayersOrder = () => ['y2023', 'y2024'];
+    ctx.session.style.setGroups({ business: sided('right') });
+    await nextMicrotask();
+    ctx.view.setSwipe(0.5);
+
+    // 右 → 左：两年连成左边的一段
+    ctx.map.calls.length = 0;
+    ctx.session.style.setGroups({ business: sided('left') });
+    await nextMicrotask();
+    expect(swipeCalls(ctx.map.calls)).toStrictEqual(['+mx-swipe-0-begin', '+mx-swipe-0-end']);
+
+    // 左 → 右：又分成两段，右边的一年不再裁在左边
+    ctx.map.calls.length = 0;
+    ctx.session.style.setGroups({ business: sided('right') });
+    await nextMicrotask();
+    expect(swipeCalls(ctx.map.calls)).toStrictEqual([
+      '+mx-swipe-0-begin',
+      '+mx-swipe-0-end',
+      '+mx-swipe-1-begin',
+      '+mx-swipe-1-end'
     ]);
   });
 });

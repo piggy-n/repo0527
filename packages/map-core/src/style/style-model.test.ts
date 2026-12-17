@@ -158,6 +158,36 @@ describe('StyleModel', () => {
     expect(changes).toHaveLength(1);
   });
 
+  it('notifies a commit that only changes layer metadata: the view reads it from the snapshot', async () => {
+    using model = createModel();
+    const changes = listen(model);
+    const sources = { dltb: geojson() };
+    const tagged = (side: string): StyleGroup => ({
+      sources,
+      layers: [{ ...line('dltb-line', 'dltb'), metadata: { 'mx:swipe': side } }]
+    });
+    model.setGroup('business', tagged('left'));
+    await nextMicrotask();
+
+    // 只改了 metadata：style-spec 的 diff 没有命令，视图仍要拿到新的快照
+    model.setGroup('business', tagged('right'));
+    await nextMicrotask();
+    // 内容相同的新对象不通知
+    model.setGroup('business', tagged('right'));
+    await nextMicrotask();
+
+    expect(changes.map(change => [commandsOf(change), change.style.layers[0].metadata])).toStrictEqual([
+      [
+        [
+          ['addSource', 'dltb'],
+          ['addLayer', tagged('left').layers[0]]
+        ],
+        { 'mx:swipe': 'left' }
+      ],
+      [[], { 'mx:swipe': 'right' }]
+    ]);
+  });
+
   it('lets a listener commit during a notification', async () => {
     using model = createModel();
     const changes = listen(model);

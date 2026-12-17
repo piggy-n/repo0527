@@ -1,7 +1,7 @@
 import type { LayerSpecification, SourceSpecification, StyleSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Unsubscribe } from '../events';
 import { ModelEvents } from '../model-events';
-import { diffSnapshot, type StyleCommand, type StyleSnapshot } from './diff-style';
+import { diffSnapshot, sameLayerMetadata, type StyleCommand, type StyleSnapshot } from './diff-style';
 import { assertStyleImage, type StyleImage, type StyleImages } from './style-image';
 
 /** 一个拥有者负责的数据源、图层和样式图片：不可变，变化时整体替换（ADR 0022、0045） */
@@ -281,8 +281,12 @@ export class StyleModel<const G extends string> implements Disposable {
     // 先记下再通知：监听器里再次提交时，下一次通知从这里开始对比
     this.#notified = { revision: this.#revision, snapshot: this.#current };
     const commands = diffSnapshot(from.snapshot, this.#current);
-    // 只有模型层的位置变了也通知：视图收到空的命令时只挪模型层
-    if (commands.length === 0 && from.snapshot.sceneBefore === this.#current.sceneBefore) {
+    // 只有模型层的位置、图层的 metadata 变了也通知：视图收到空的命令时只挪模型层、换快照（卷帘的一侧在 metadata 里）
+    if (
+      commands.length === 0 &&
+      from.snapshot.sceneBefore === this.#current.sceneBefore &&
+      sameLayerMetadata(from.snapshot.style, this.#current.style)
+    ) {
       return;
     }
     this.#events.emit('change', {
