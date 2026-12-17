@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { shallowRef } from 'vue';
+import { nextTick, shallowRef } from 'vue';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
 import { required } from '@/shared/testing/required';
 import {
@@ -8,6 +8,7 @@ import {
   mergeDisplayState,
   type ResourceLayersState,
   withAdded,
+  withRemoved,
   withYearAdded
 } from '../resource-layers';
 import { useYearCompare } from './useYearCompare';
@@ -119,5 +120,25 @@ describe('useYearCompare', () => {
 
     blocked.value = false;
     expect(compare.swiping.value).toBe(true);
+  });
+
+  it('图层都移出后退出卷帘、回到叠加，再加图层时也是叠加；只是都隐藏时照旧卷帘', async () => {
+    const state = shallowRef(twoYears());
+    const compare = useYearCompare({ state: () => state.value });
+    compare.setMode('swipe');
+    const hydl = required(state.value.displays.get('hydl'), '水域线层的显示状态');
+    state.value = { ...state.value, displays: new Map([['hydl', { ...hydl, checked: false }]]) };
+    await nextTick();
+    expect(compare.swiping.value).toBe(true);
+
+    state.value = withRemoved(twoYears(), ['hydl']);
+    expect(compare.swiping.value).toBe(false);
+    expect(compare.clipPosition.value).toBeNull();
+    await nextTick();
+    expect(compare.mode.value).toBe('overlay');
+
+    state.value = twoYears();
+    await nextTick();
+    expect(compare.swiping.value).toBe(false);
   });
 });

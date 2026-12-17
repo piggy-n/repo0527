@@ -1,4 +1,4 @@
-import { computed, shallowRef } from 'vue';
+import { computed, shallowRef, watch } from 'vue';
 import {
   defaultSwipeSide,
   drawnYears,
@@ -45,8 +45,19 @@ export function useYearCompare(options: YearCompareOptions) {
   const overrides = shallowRef<ReadonlyMap<string, SwipeSide>>(new Map());
 
   const blocked = computed(() => options.blocked?.() ?? false);
-  // 实际在卷帘：选了卷帘、没被挡住
-  const swiping = computed(() => mode.value === 'swipe' && !blocked.value);
+  // 图层里有资源（隐藏的也算）：都移出后没有可对比的，退出卷帘、回到叠加，再加图层时从叠加开始（用户 2026-12-16）
+  const hasResources = computed(() => [...options.state().displays.values()].some(display => display.added));
+  // 选了卷帘以后才读资源：页面在资源图层之前创建它，建立时不能读状态
+  watch(
+    () => mode.value === 'swipe' && hasResources.value,
+    (now, before) => {
+      if (before && !now) {
+        mode.value = 'overlay';
+      }
+    }
+  );
+  // 实际在卷帘：选了卷帘、没被挡住、有资源
+  const swiping = computed(() => mode.value === 'swipe' && !blocked.value && hasResources.value);
 
   const sideOf: SwipeSideOf = (code, year) =>
     overrides.value.get(sideKey(code, year)) ?? defaultSwipeSide(options.state().displays.get(code), year);
