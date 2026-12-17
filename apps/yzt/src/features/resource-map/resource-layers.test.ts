@@ -132,6 +132,20 @@ function derive(state: ResourceLayersState, invalid: ReadonlyMap<string, unknown
   return resourcesGroup({ state, invalid, tileBase: TILE_BASE });
 }
 
+// 年份轮廓的图层
+const outlines = (derived: StyleGroup) => derived.layers.filter(({ id }) => id.endsWith('-year-outline')).map(({ id }) => id);
+
+// 打开年份轮廓（默认关，ADR 0197）的资源覆盖
+const OUTLINED = { yearOutline: { visible: true } } as const;
+function deriveOutlined(state: ResourceLayersState, codes: readonly string[]) {
+  return resourcesGroup({
+    state,
+    invalid: new Map(),
+    tileBase: TILE_BASE,
+    overrideOf: code => (codes.includes(code) ? OUTLINED : undefined)
+  });
+}
+
 // 水域线层的配色规则里取值重复：match 要求取值唯一，校验不通过
 function styleWithDuplicateValues(code: string) {
   if (code !== 'csxhjctb_hydl') {
@@ -881,20 +895,21 @@ describe('多个年份（ADR 0195）', () => {
     const moved = withYearMoved(withYearAdded(hydl, hydlResource, 2023), 2023, 0);
     const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', moved]]) };
 
-    const ids = derive(state).layers.map(({ id }) => id);
+    const ids = deriveOutlined(state, ['csxhjctb_hydl']).layers.map(({ id }) => id);
 
     expect(ids.indexOf('resources-csxhjctb_hydl@2025')).toBeLessThan(ids.indexOf('resources-csxhjctb_hydl@2023'));
+    expect(ids).toContain('resources-csxhjctb_hydl@2025-year-outline');
     expect(ids.indexOf('resources-csxhjctb_hydl@2025-year-outline')).toBeLessThan(
       ids.indexOf('resources-csxhjctb_hydl@2023')
     );
     expect(shownYear(moved)).toBe(2023);
   });
 
-  it('同时画几年时本体都用资源的样式，每一年接一层年份色的轮廓（ADR 0196）：默认细虚线，不是本体也不是叠加项', () => {
+  it('打开年份轮廓时每一年接一层年份色的轮廓（ADR 0196、0197）：本体都用资源的样式，细虚线，不是本体也不是叠加项', () => {
     const two = withYearAdded(hydl, hydlResource, 2023);
     const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', two]]) };
 
-    const group = derive(state);
+    const group = deriveOutlined(state, ['csxhjctb_hydl']);
     const ids = group.layers.map(({ id }) => id);
     const paintById = (id: string) => group.layers.find(item => item.id === id)?.paint;
 
@@ -914,18 +929,39 @@ describe('多个年份（ADR 0195）', () => {
       expect(overlayIdOfLayer('csxhjctb_hydl', id)).toBeNull();
     }
     expect(validateStyleMin({ version: 8, sources: group.sources, layers: [...group.layers] })).toStrictEqual([]);
-    // 只画一年、隐藏到只剩一年、关掉轮廓时都没有
-    expect(derive(initial).layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
+    // 默认不画；只画一年时打开了也画（ADR 0197）；隐藏的一年不画
+    expect(derive(state).layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
     const hidden = withYearChecked(two, 2023, false);
     const one = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', hidden]]) };
-    expect(derive(one).layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
-    const off = resourcesGroup({
+    expect(outlines(deriveOutlined(one, ['csxhjctb_hydl']))).toStrictEqual(['resources-csxhjctb_hydl@2025-year-outline']);
+  });
+
+  it('单独设过的一年用自己的轮廓（ADR 0197）：颜色、开关各年分开，没设过的跟着资源', () => {
+    const two = withYearAdded(hydl, hydlResource, 2023);
+    const state = { ...initial, displays: new Map([...initial.displays, ['csxhjctb_hydl', two]]) };
+    const group = resourcesGroup({
       state,
       invalid: new Map(),
       tileBase: TILE_BASE,
-      overrideOf: code => (code === 'csxhjctb_hydl' ? { yearOutline: { visible: false } } : undefined)
+      overrideOf: code =>
+        code === 'csxhjctb_hydl'
+          ? { yearOutline: { visible: true }, yearOutlines: { 2023: { visible: true, color: 'rgba(1, 2, 3, 1)' } } }
+          : undefined
     });
-    expect(off.layers.some(({ id }) => id.endsWith('-year-outline'))).toBe(false);
+    const paintById = (id: string) => group.layers.find(item => item.id === id)?.paint;
+
+    expect(paintById('resources-csxhjctb_hydl@2023-year-outline')).toMatchObject({ 'line-color': 'rgba(1, 2, 3, 1)' });
+    expect(paintById('resources-csxhjctb_hydl@2025-year-outline')).toMatchObject({ 'line-color': yearColor(2025) });
+
+    const only2023 = resourcesGroup({
+      state,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      overrideOf: code => (code === 'csxhjctb_hydl' ? { yearOutlines: { 2023: { visible: true } } } : undefined)
+    });
+    expect(only2023.layers.filter(({ id }) => id.endsWith('-year-outline')).map(({ id }) => id)).toStrictEqual([
+      'resources-csxhjctb_hydl@2023-year-outline'
+    ]);
   });
 
   it('年份轮廓的线型、线宽按资源的设置；面往里画', () => {
@@ -937,7 +973,7 @@ describe('多个年份（ADR 0195）', () => {
       state,
       invalid: new Map(),
       tileBase: TILE_BASE,
-      overrideOf: code => (code === 'bgdc_cjdcq' ? { yearOutline: { dash: 'solid', width: 'L' } } : undefined)
+      overrideOf: code => (code === 'bgdc_cjdcq' ? { yearOutline: { visible: true, dash: 'solid', width: 'L' } } : undefined)
     });
 
     expect(group.layers.find(({ id }) => id === 'resources-bgdc_cjdcq@2023-year-outline')?.paint).toStrictEqual({
@@ -962,7 +998,8 @@ describe('多个年份（ADR 0195）', () => {
       state,
       invalid: new Map(),
       tileBase: TILE_BASE,
-      sideOf: (code, year) => defaultSwipeSide(state.displays.get(code), year)
+      sideOf: (code, year) => defaultSwipeSide(state.displays.get(code), year),
+      overrideOf: code => (code === 'bgdc_cjdcq' ? OUTLINED : undefined)
     });
     const layerById = (id: string) => required(group.layers.find(item => item.id === id), id);
 

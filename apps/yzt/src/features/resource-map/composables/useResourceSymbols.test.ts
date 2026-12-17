@@ -12,6 +12,7 @@ import type { PointShape } from '../point-shapes';
 import type { ColorField, FillStyle, LineDash, SymbolField } from '../symbols';
 import { THEMED_CODE } from '../test-themes';
 import { OVERLAY_COLOR, POINT_BADGE_RADIUS } from '../value-overlays';
+import { yearColor } from '../year-styles';
 import { useResourceSymbols } from './useResourceSymbols';
 
 // 登记了专题的假资源的发布默认：用例里临时设一份（src/test-setup.ts 把真实的换成了空的）
@@ -149,26 +150,86 @@ describe('useResourceSymbols', () => {
     expect(symbols.isCustomized('csxhjctb_gyssp')).toBe(false);
   });
 
-  it('年份轮廓（ADR 0196）：只记和默认不同的项，改回默认时删掉；算改过符号，恢复资源时一起恢复', () => {
+  it('年份轮廓（ADR 0196、0197）：默认关；只记和默认不同的项，改回默认时删掉；算改过符号，恢复资源时一起恢复', () => {
     using ctx = setup();
     const { symbols } = ctx;
     const code = 'csxhjctb_gyssp';
 
-    expect(symbols.yearOutlineOf(code)).toStrictEqual({ visible: true, dash: 'dashed', width: 'S' });
-    symbols.setYearOutline(code, { width: 'L', dash: 'dashed' });
-    expect(symbols.overrides.value.get(code)).toStrictEqual({ yearOutline: { width: 'L' } });
-    expect(symbols.yearOutlineOf(code)).toStrictEqual({ visible: true, dash: 'dashed', width: 'L' });
+    expect(symbols.yearOutlineOf(code)).toStrictEqual({ visible: false, dash: 'dashed', width: 'S' });
+    expect(symbols.hasYearOutlineOverride(code)).toBe(false);
+    symbols.setYearOutline(code, { visible: true, width: 'L', dash: 'dashed' });
+    expect(symbols.overrides.value.get(code)).toStrictEqual({ yearOutline: { visible: true, width: 'L' } });
     expect(symbols.hasYearOutlineOverride(code)).toBe(true);
     expect(symbols.isCustomized(code)).toBe(true);
-    expect(symbols.overrideOf(code)?.yearOutline).toStrictEqual({ width: 'L' });
 
-    symbols.setYearOutline(code, { width: 'S' });
+    // 颜色规范化后记下；解析不了时抛错
+    symbols.setYearOutline(code, { color: '#FF0000' });
+    expect(symbols.yearOutlineOf(code).color).toBe('rgba(255, 0, 0, 1)');
+    expect(() => symbols.setYearOutline(code, { color: 'nope' })).toThrow('颜色解析不了');
+
+    symbols.resetYearOutline(code);
     expect(symbols.overrides.value.has(code)).toBe(false);
 
-    symbols.setYearOutline(code, { visible: false });
+    symbols.setYearOutline(code, { visible: true });
     symbols.resetResource(code);
-    expect(symbols.yearOutlineOf(code).visible).toBe(true);
+    expect(symbols.yearOutlineOf(code).visible).toBe(false);
     expect(() => symbols.setYearOutline('nope', { visible: false })).toThrow('不在目录里');
+  });
+
+  it('年份轮廓按年份（ADR 0197）：没设过的年份跟着资源；第一次改一年时从它当前的样子起步，之后独立，本体仍跟着资源', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    const code = 'csxhjctb_gyssp';
+
+    symbols.setYearOutline(code, { visible: true, width: 'M' });
+    expect(symbols.yearOutlineOf(code, 2023)).toStrictEqual({ visible: true, dash: 'dashed', width: 'M' });
+
+    symbols.setYearOutline(code, { color: '#00FF00' }, 2023);
+    expect(symbols.overrides.value.get(code)?.yearOutlines).toStrictEqual({
+      2023: { visible: true, width: 'M', color: 'rgba(0, 255, 0, 1)' }
+    });
+    // 这一年只改了轮廓：没有按年份的本体覆盖
+    expect(symbols.yearOverrideOf(code, 2023)).toBeUndefined();
+    expect(symbols.isCustomized(code, 2023)).toBe(true);
+    expect(symbols.isCustomized(code, 2025)).toBe(false);
+    expect(symbols.isEdited(code, 2025)).toBe(true);
+
+    // 资源再改，单独设过的这一年不跟着
+    symbols.setYearOutline(code, { visible: false });
+    expect(symbols.yearOutlineOf(code, 2023).visible).toBe(true);
+    expect(symbols.yearOutlineOf(code, 2025).visible).toBe(false);
+
+    // 恢复这一年的轮廓默认：不画，仍单独设置；恢复这一年才回到跟着资源
+    symbols.resetYearOutline(code, 2023);
+    expect(symbols.overrides.value.get(code)?.yearOutlines).toStrictEqual({ 2023: {} });
+    expect(symbols.hasYearOutlineOverride(code, 2023)).toBe(false);
+    expect(symbols.isCustomized(code, 2023)).toBe(true);
+    symbols.resetYear(code, 2023);
+    expect(symbols.overrides.value.get(code)?.yearOutlines).toBeUndefined();
+    expect(symbols.isCustomized(code, 2023)).toBe(false);
+  });
+
+  it('年份轮廓的颜色预览只参与推导，确认才保存；取消时报回确认的颜色清掉预览；恢复资源时丢弃', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    const code = 'csxhjctb_gyssp';
+    symbols.setYearOutline(code, { visible: true });
+
+    symbols.previewYearOutlineColor(code, '#0000FF', 2023);
+    expect(symbols.overrideOf(code)?.yearOutlines?.[2023]).toMatchObject({ visible: true, color: 'rgba(0, 0, 255, 1)' });
+    expect(symbols.overrides.value.get(code)?.yearOutlines).toBeUndefined();
+    // 没选过颜色时确认的是年份色
+    symbols.previewYearOutlineColor(code, yearColor(2023), 2023);
+    expect(symbols.overrideOf(code)?.yearOutlines).toBeUndefined();
+
+    symbols.previewYearOutlineColor(code, '#0000FF');
+    expect(symbols.overrideOf(code)?.yearOutline).toMatchObject({ color: 'rgba(0, 0, 255, 1)' });
+    symbols.clearYearOutlinePreview(code);
+    expect(symbols.overrideOf(code)?.yearOutline).toStrictEqual({ visible: true });
+
+    symbols.previewYearOutlineColor(code, '#0000FF');
+    symbols.resetResource(code);
+    expect(symbols.overrideOf(code)).toBeUndefined();
   });
 
   it('值为 undefined 的字段不算改动；自定义大小按步长取整', () => {

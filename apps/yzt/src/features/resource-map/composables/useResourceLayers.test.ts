@@ -477,12 +477,10 @@ describe('useResourceLayers：二维、三维各一套（ADR 0169）', () => {
     ctx.dimension.value = '2d';
 
     expect(ctx.owner.state.value).toBe(flat);
-    // 画着两年的资源每年接一层年份轮廓（ADR 0196）
+    // 年份轮廓默认关（ADR 0197）：画着两年的资源也只有本体
     expect(layerIds(ctx.owner)).toStrictEqual([
       'resources-csxhjctb_hydl@2023',
-      'resources-csxhjctb_hydl@2023-year-outline',
       'resources-csxhjctb_hydl@2025',
-      'resources-csxhjctb_hydl@2025-year-outline',
       'resources-bgdc_cjdcq@2024'
     ]);
     expect(ctx.owner.forSet('3d').state.value.displays.get('bgdc_dltb')).toMatchObject({ opacity: 0.5, years: [{ year: 2022, checked: true }] });

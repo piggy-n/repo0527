@@ -111,6 +111,8 @@ const FILTERED = withFilters({ bgdc_dltb: { [CLASS_FIELD]: ['0101'] } });
 const UNIFORM: ResourceSymbolOverride = { mode: 'uniform', uniform: { fillColor: '#ff0000' } };
 const NONE: ReadonlyMap<string, unknown> = new Map();
 const noOverride: SymbolOverrideOf = () => undefined;
+// 打开了年份轮廓（默认关，ADR 0197）
+const OUTLINED: SymbolOverrideOf = () => ({ yearOutline: { visible: true } });
 const codes = (items: readonly { readonly resource: { readonly code: string } }[]) =>
   items.map(({ resource }) => resource.code);
 
@@ -638,7 +640,7 @@ describe('resourcePrintBlocks', () => {
     expect(resourcePrintBlocks([] as PrintEntry[])).toStrictEqual([]);
   });
 
-  it('画着两年以上时（ADR 0196）：统一符号的一行叠年份轮廓，按类别的组前多一行只画轮廓的"年份轮廓"', () => {
+  it('打开年份轮廓时（ADR 0196、0197）：统一符号的一行叠年份轮廓，按类别的组前多一行只画轮廓的"年份轮廓"', () => {
     const twoYears = (code: string, years: readonly number[]) => {
       const display = STATE.displays.get(code);
       return display ? { ...display, years: years.map(year => ({ year, checked: true })) } : undefined;
@@ -650,7 +652,7 @@ describe('resourcePrintBlocks', () => {
         displays.set(code, display);
       }
     }
-    const entries = printEntries({ state: { ...STATE, displays }, invalid: NONE, overrideOf: noOverride, zoom: 13 }, new Map([
+    const entries = printEntries({ state: { ...STATE, displays }, invalid: NONE, overrideOf: OUTLINED, zoom: 13 }, new Map([
       ['resources-bgdc_dltb@2022', new Set(['0101'])],
       ['resources-test_farmland@2023', new Set()]
     ]));

@@ -5,24 +5,27 @@ import { yearOutlineMark } from './legend-swatch-geometry';
 import { DEFAULT_YEAR_OUTLINE, resolveYearOutline, yearColor, yearOutlineLook, yearOutlineParts } from './year-styles';
 
 describe('yearOutlineLook', () => {
-  it('画着两年以上时每一年都有，默认细虚线、颜色按年份', () => {
+  it('打开时画着的每一年都有（只画一年也有），默认细虚线、年份色；选了颜色用选的（ADR 0197）', () => {
     expect(resolveYearOutline(undefined)).toStrictEqual(DEFAULT_YEAR_OUTLINE);
-    expect(yearOutlineLook([2025, 2023], 2023, undefined)).toStrictEqual({
+    expect(yearOutlineLook([2025, 2023], 2023, { visible: true })).toStrictEqual({
       color: yearColor(2023),
       dash: 'dashed',
       pixels: 1
     });
-    expect(yearOutlineLook([2025, 2023], 2025, { width: 'L', dash: 'solid' })).toStrictEqual({
+    expect(yearOutlineLook([2025, 2023], 2025, { visible: true, width: 'L', dash: 'solid' })).toStrictEqual({
       color: yearColor(2025),
       dash: 'solid',
       pixels: 3
     });
+    expect(yearOutlineLook([2025], 2025, { visible: true, color: 'rgba(1, 2, 3, 1)' })).toMatchObject({
+      color: 'rgba(1, 2, 3, 1)'
+    });
   });
 
-  it('只画一年、关掉、这一年没画时没有', () => {
-    expect(yearOutlineLook([2025], 2025, undefined)).toBeNull();
+  it('默认关（ADR 0197）；关掉、这一年没画时没有', () => {
+    expect(yearOutlineLook([2025, 2023], 2025, undefined)).toBeNull();
     expect(yearOutlineLook([2025, 2023], 2025, { visible: false })).toBeNull();
-    expect(yearOutlineLook([2025, 2023], 2024, undefined)).toBeNull();
+    expect(yearOutlineLook([2025, 2023], 2024, { visible: true })).toBeNull();
   });
 });
 

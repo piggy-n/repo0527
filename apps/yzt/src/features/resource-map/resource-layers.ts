@@ -10,7 +10,12 @@ import { SOURCE_MAXZOOM } from '@/shared/resource-catalog/min-zooms';
 import { defaultFilterOf, type FeatureFilter, filterExpression, NO_FILTER, normalizedFilter } from './feature-filter';
 import { filterFieldsOf, type FilterFieldsOf } from './filter-fields';
 import { type LabelEmphasis, labelsGroupOf, type LabelTarget, pointReach, resourceLabelLayer } from './labels';
-import { noSymbolOverride, type ResourceSymbolOverride, type SymbolOverrideOf } from './resource-symbols';
+import {
+  noSymbolOverride,
+  type ResourceSymbolOverride,
+  type SymbolOverrideOf,
+  yearOutlineOverrideOf
+} from './resource-symbols';
 import {
   DEFAULT_OPACITY,
   fixedModeOf,
@@ -167,14 +172,15 @@ export function defaultSwipeSide(display: ResourceDisplay | undefined, year: num
 }
 
 /**
- * 资源一年的年份轮廓（ADR 0196 第 1 节）：画着两年以上时每一年都画，设置在资源的覆盖里；不画为 null
+ * 资源一年的年份轮廓（ADR 0196 第 1 节、0197）：画着的年份打开了轮廓时画（只画一年也算），设置在资源的覆盖里，
+ * 单独设过的年份用自己的；不画为 null
  */
 export function resourceYearOutline(
   display: ResourceDisplay | undefined,
   year: number,
   override: ResourceSymbolOverride | undefined
 ): YearOutlineLook | null {
-  return yearOutlineLook(drawnYears(display), year, override?.yearOutline);
+  return yearOutlineLook(drawnYears(display), year, yearOutlineOverrideOf(override, year));
 }
 
 // 资源的某一年要是这个资源的年份之一

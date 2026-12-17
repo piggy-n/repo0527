@@ -13,7 +13,13 @@ import {
   type SizeKind,
   type SymbolOverride
 } from './symbols';
-import { YEAR_OUTLINE_WIDTH_NAMES, type YearOutlineOverride } from './year-styles';
+import {
+  DEFAULT_YEAR_OUTLINE,
+  resolveYearOutline,
+  YEAR_OUTLINE_WIDTH_NAMES,
+  type YearOutline,
+  type YearOutlineOverride
+} from './year-styles';
 
 // 符号覆盖的数据（ADR 0044 第 3、5 节）：按资源记，只记和默认不同的字段；拥有者 useResourceSymbols 持有
 
@@ -99,15 +105,56 @@ export function codeOfKey(key: string): string {
 export const isYearKey = (key: string): boolean => key.includes('@');
 
 /**
- * 第一次改某一年时的起点：资源当前的覆盖，去掉按资源记的标注和年份轮廓。从这以后这一年不再跟着资源的样式变，
+ * 第一次改某一年时的起点：资源当前的覆盖，去掉按资源记的标注和年份轮廓（各年的轮廓也记在资源上）。从这以后这一年不再跟着资源的样式变，
  * 恢复这一年的默认时删掉、回到跟着资源（用户 2026-12-16）
  */
 export function yearBaseOverride(override: ResourceSymbolOverride | undefined): ResourceSymbolOverride | undefined {
   if (!override) {
     return undefined;
   }
-  const { label: _label, yearOutline: _outline, ...rest } = override;
+  const { label: _label, yearOutline: _outline, yearOutlines: _outlines, ...rest } = override;
   return rest;
+}
+
+/** 一年用的年份轮廓设置（ADR 0197）：单独设过的用它自己的，没有时用资源的；year 不传时是资源的 */
+export function yearOutlineOverrideOf(
+  override: ResourceSymbolOverride | undefined,
+  year?: number
+): YearOutlineOverride | undefined {
+  const own = year === undefined ? undefined : override?.yearOutlines?.[String(year)];
+  return own ?? override?.yearOutline;
+}
+
+// 只留和默认不同的项
+function yearOutlineDiff(outline: YearOutline): YearOutlineOverride | undefined {
+  const kept = Object.entries(outline).filter(
+    ([key, value]) => value !== undefined && DEFAULT_YEAR_OUTLINE[key as keyof YearOutline] !== value
+  );
+  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+}
+
+/**
+ * 改年份轮廓（ADR 0197）：year 不传时改资源的（没单独设过的年份都跟着）；传了时改这一年，第一次改时从这一年当前的样子起步，
+ * 之后不再跟着资源，改回全部默认时留一个空对象。reset 为 true 时恢复默认，不叠 patch
+ */
+export function withYearOutlinePatch(
+  override: ResourceSymbolOverride | undefined,
+  year: number | undefined,
+  patch: YearOutlineOverride,
+  reset = false
+): ResourceSymbolOverride {
+  const base = reset ? DEFAULT_YEAR_OUTLINE : resolveYearOutline(yearOutlineOverrideOf(override, year));
+  const next = yearOutlineDiff({ ...base, ...patch });
+  if (year === undefined) {
+    return { ...override, yearOutline: next };
+  }
+  return { ...override, yearOutlines: { ...override?.yearOutlines, [String(year)]: next ?? {} } };
+}
+
+/** 去掉一年单独的年份轮廓，回到跟着资源 */
+export function withoutYearOutline(override: ResourceSymbolOverride, year: number): ResourceSymbolOverride {
+  const { [String(year)]: _removed, ...rest } = override.yearOutlines ?? {};
+  return { ...override, yearOutlines: rest };
 }
 
 /** 基本专题以外的一个专题的覆盖：各取值按取值的键 */
@@ -136,8 +183,13 @@ export interface ResourceSymbolOverride {
   readonly themes?: Readonly<Record<string, ThemeSymbolOverride>>;
   /** 叠加项的覆盖，按叠加项的 id；和样式方式、专题无关，登记里已经没有的保留、不生效 */
   readonly overlays?: Readonly<Record<string, OverlayOverride>>;
-  /** 年份轮廓（ADR 0196）：显示、线型、线宽，和样式方式、专题无关；只在画着两年以上时起作用 */
+  /** 年份轮廓（ADR 0196、0197）：显示、线型、线宽、颜色，和样式方式、专题无关；没单独设过的年份用它 */
   readonly yearOutline?: YearOutlineOverride;
+  /**
+   * 单独设过年份轮廓的年份（ADR 0197），按年份；有这一项的年份不再跟着 yearOutline，空对象是改回了全部默认。
+   * 记在资源上而不是按年份的覆盖里：只改轮廓时这一年的本体仍跟着资源
+   */
+  readonly yearOutlines?: Readonly<Record<string, YearOutlineOverride>>;
 }
 
 export type SymbolOverrides = ReadonlyMap<string, ResourceSymbolOverride>;
@@ -233,7 +285,9 @@ export function pruneOverride(
     ...(theme === undefined ? {} : { theme }),
     ...(themes ? { themes } : {}),
     ...(overlays ? { overlays } : {}),
-    ...(isEmpty(override.yearOutline) ? {} : { yearOutline: override.yearOutline })
+    ...(isEmpty(override.yearOutline) ? {} : { yearOutline: override.yearOutline }),
+    // 各年的空对象要留着：这一年仍是单独设过的
+    ...(isEmpty(override.yearOutlines) ? {} : { yearOutlines: override.yearOutlines })
   };
   return Object.keys(pruned).length > 0 ? pruned : undefined;
 }
@@ -345,11 +399,13 @@ const overlaySchema = z.object({
   tint: overrideSchema.optional()
 } satisfies Record<OverlayPart, unknown>);
 
-// 年份轮廓（ADR 0196）是后加的可选字段，版本号不变；线宽的档以后只能增加，不能改名或删除
+// 年份轮廓（ADR 0196）是后加的可选字段，版本号不变；线宽的档以后只能增加，不能改名或删除；颜色、各年单独的设置
+// 比它晚加（ADR 0197），同样可选
 const yearOutlineSchema = z.object({
   visible: z.boolean().optional(),
   dash: z.enum(LINE_DASH_NAMES).optional(),
-  width: z.enum(YEAR_OUTLINE_WIDTH_NAMES).optional()
+  width: z.enum(YEAR_OUTLINE_WIDTH_NAMES).optional(),
+  color: colorSchema.optional()
 });
 
 /** 存下的符号覆盖：按资源的普通对象 */
@@ -363,7 +419,8 @@ export const storedSymbolsSchema = z.record(
     theme: z.string().optional(),
     themes: z.record(z.string(), themeSchema).optional(),
     overlays: z.record(z.string(), overlaySchema).optional(),
-    yearOutline: yearOutlineSchema.optional()
+    yearOutline: yearOutlineSchema.optional(),
+    yearOutlines: z.record(z.string(), yearOutlineSchema).optional()
   })
 );
 

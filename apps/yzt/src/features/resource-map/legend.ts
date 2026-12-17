@@ -466,8 +466,11 @@ export function yearLegendEntry(
   const shown = year ?? shownYear(display);
   const override = yearSymbolOverride(resource, shown, overrideOf, yearOverrideOf);
   const entry = legendEntry(resource, shown, override, display.filter);
-  // 资源行代表整个资源，不叠年份轮廓，改的是资源的样式
-  return year === undefined ? entry : asYearEntry(entry, display, resourceYearOutline(display, year, overrideOf(code)));
+  // 画着几年时资源行代表整个资源，不叠年份轮廓，改的是资源的样式；只画一年时资源行就是这一年，叠它的轮廓
+  const outlined = year ?? (drawnYears(display).length === 1 ? shown : undefined);
+  return outlined === undefined
+    ? entry
+    : asYearEntry(entry, display, resourceYearOutline(display, outlined, overrideOf(code)));
 }
 
 export interface LanduseLegendItem {

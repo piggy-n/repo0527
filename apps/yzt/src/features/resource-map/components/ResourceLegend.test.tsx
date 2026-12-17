@@ -1,7 +1,7 @@
 import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { type DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
-import { ElColorPicker, ElOption, ElSelect } from 'element-plus';
+import { ElColorPicker, ElOption, ElSelect, ElSwitch } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick, ref, shallowRef } from 'vue';
 import rowStyles from '@/shared/map/layer-panel/layer-row.module.scss';
@@ -11,6 +11,8 @@ import { required } from '@/shared/testing/required';
 import { type ResourceLayers, useResourceLayers } from '../composables/useResourceLayers';
 import { type ResourceSymbols, useResourceSymbols } from '../composables/useResourceSymbols';
 import { CLASS_FIELD } from '../filter-fields';
+import { colorLabel } from '../symbols';
+import { yearColor } from '../year-styles';
 import { type LegendModel, ResourceLegend } from './ResourceLegend';
 import { ResourceLegendReset } from './ResourceLegendReset';
 
@@ -954,6 +956,27 @@ describe('ResourceLegend：按年份的样式（ADR 0195 第 3 节）', () => {
     await resetYear().trigger('click');
     expect(symbols.isCustomized('csxhjctb_hydl', 2023)).toBe(false);
     expect(symbols.modeOf('csxhjctb_hydl', 2023)).toBe('classified');
+  });
+
+  it('年份轮廓（ADR 0197）：只画一年也有；在一年的设置里打开只影响这一年，没选过颜色时写这一年的年份色', async () => {
+    const { wrapper, owner, symbols } = mountLegend();
+    owner.add(['csxhjctb_hydl']);
+    await nextTick();
+    await wrapper.get('[data-legend-key="csxhjctb_hydl"] [data-legend-settings-button]').trigger('click');
+    expect(wrapper.find('[data-year-outline-settings]').exists()).toBe(true);
+    await back(wrapper);
+
+    owner.addYear('csxhjctb_hydl', 2023);
+    await nextTick();
+    await wrapper.get('[data-legend-key="csxhjctb_hydl@2023"] [data-legend-settings-button]').trigger('click');
+    const outline = wrapper.get('[data-year-outline-settings]');
+    expect(outline.get('[data-year-outline-color]').text()).toBe(colorLabel(yearColor(2023)));
+    outline.getComponent(ElSwitch).vm.$emit('update:modelValue', true);
+    await nextTick();
+
+    expect(symbols.yearOutlineOf('csxhjctb_hydl', 2023).visible).toBe(true);
+    expect(symbols.yearOutlineOf('csxhjctb_hydl', 2025).visible).toBe(false);
+    expect(symbols.yearOverrideOf('csxhjctb_hydl', 2023)).toBeUndefined();
   });
 
   it('只画一年时改的是资源，没有"恢复这一年的默认"', async () => {

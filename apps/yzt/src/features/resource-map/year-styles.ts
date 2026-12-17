@@ -2,7 +2,8 @@ import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { PointReachStop } from './labels';
 import { LINE_DASHES, type LineDash, type ResourceLayerPart } from './symbols';
 
-// 同一资源几个年份同时显示时怎样区分（ADR 0195 第 3 节、ADR 0196 第 1 节）：本体用资源的样式，每一年叠一层年份色的轮廓
+// 同一资源几个年份同时显示时怎样区分（ADR 0195 第 3 节、ADR 0196 第 1 节）：本体用资源的样式，每一年可以叠一层轮廓，
+// 默认关、颜色默认是年份色（ADR 0197）
 
 /** 年份色：同一年在各资源、各次打开都是同一种颜色 */
 export const YEAR_COLORS: Readonly<Record<number, string>> = {
@@ -35,24 +36,26 @@ export type YearOutlineWidth = keyof typeof YEAR_OUTLINE_WIDTHS;
 
 export const YEAR_OUTLINE_WIDTH_NAMES = Object.keys(YEAR_OUTLINE_WIDTHS) as [YearOutlineWidth, ...YearOutlineWidth[]];
 
-/** 资源的年份轮廓设置，只记和默认不同的项（符号覆盖的 yearOutline） */
+/** 年份轮廓的设置，只记和默认不同的项（符号覆盖的 yearOutline、yearOutlines）；颜色是规范化的，不写时用年份色 */
 export interface YearOutlineOverride {
   readonly visible?: boolean;
   readonly dash?: LineDash;
   readonly width?: YearOutlineWidth;
+  readonly color?: string;
 }
 
-export type YearOutline = Required<YearOutlineOverride>;
+/** 叠加默认后的设置：颜色没选时仍是 undefined（用年份色） */
+export type YearOutline = Required<Omit<YearOutlineOverride, 'color'>> & Pick<YearOutlineOverride, 'color'>;
 
-/** 默认：画、虚线、细（用户 2026-12-16） */
-export const DEFAULT_YEAR_OUTLINE: YearOutline = { visible: true, dash: 'dashed', width: 'S' };
+/** 默认：不画（ADR 0197，用户 2026-12-16）；打开时虚线、细，年份色 */
+export const DEFAULT_YEAR_OUTLINE: YearOutline = { visible: false, dash: 'dashed', width: 'S' };
 
 /** 叠加覆盖后的设置 */
 export function resolveYearOutline(override: YearOutlineOverride | undefined): YearOutline {
   return { ...DEFAULT_YEAR_OUTLINE, ...override };
 }
 
-/** 一年的轮廓画成什么样：年份色、线型和像素宽 */
+/** 一年的轮廓画成什么样：颜色、线型和像素宽 */
 export interface YearOutlineLook {
   readonly color: string;
   readonly dash: LineDash;
@@ -60,7 +63,7 @@ export interface YearOutlineLook {
 }
 
 /**
- * 一年要不要画轮廓、画成什么样：资源画着两年以上（drawn 是画着的年份）、这一年在里面、轮廓打开时画；不画为 null
+ * 一年要不要画轮廓、画成什么样：这一年画着（drawn 是画着的年份，只画一年也算）、轮廓打开时画；不画为 null
  */
 export function yearOutlineLook(
   drawn: readonly number[],
@@ -68,10 +71,10 @@ export function yearOutlineLook(
   override: YearOutlineOverride | undefined
 ): YearOutlineLook | null {
   const outline = resolveYearOutline(override);
-  if (!outline.visible || drawn.length < 2 || !drawn.includes(year)) {
+  if (!outline.visible || !drawn.includes(year)) {
     return null;
   }
-  return { color: yearColor(year), dash: outline.dash, pixels: YEAR_OUTLINE_WIDTHS[outline.width].pixels };
+  return { color: outline.color ?? yearColor(year), dash: outline.dash, pixels: YEAR_OUTLINE_WIDTHS[outline.width].pixels };
 }
 
 /** 年份轮廓图层的后缀：不是本体图层，也不是叠加项 */

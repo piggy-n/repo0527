@@ -42,8 +42,11 @@ import {
   type SymbolTarget,
   targetOverride,
   toStoredSymbols,
+  withoutYearOutline,
   withTargetOverride,
-  yearBaseOverride
+  withYearOutlinePatch,
+  yearBaseOverride,
+  yearOutlineOverrideOf
 } from '../resource-symbols';
 import {
   activeTheme,
@@ -62,7 +65,8 @@ import {
   DEFAULT_YEAR_OUTLINE,
   resolveYearOutline,
   type YearOutline,
-  type YearOutlineOverride
+  type YearOutlineOverride,
+  yearColor
 } from '../year-styles';
 import {
   COLOR_FIELDS,
@@ -126,18 +130,18 @@ export interface ResourceSymbols {
   readonly resetOverlay: (code: string, overlay: string, year?: number) => void;
   /** 恢复一个资源的全部默认：样式方式、专题、统一样式、各专题的取值和叠加项，单独改过的年份也回到跟着资源 */
   readonly resetResource: (code: string) => void;
-  /** 恢复这一年的默认：删掉这一年的覆盖，回到跟着资源的样式 */
+  /** 恢复这一年的默认：删掉这一年的覆盖和单独的年份轮廓，回到跟着资源 */
   readonly resetYear: (code: string, year: number) => void;
   /** 恢复全部资源的默认 */
   readonly resetAll: () => void;
   /**
    * 资源的符号有没有覆盖（选了统一样式、别的专题、改了叠加项、年份轮廓、单独改过哪一年都算），图例的"改过符号"按它；
-   * 只改了标注不算，标注在标注编辑器里恢复（ADR 0160）。带 year 时是这一年有没有单独改过
+   * 只改了标注不算，标注在标注编辑器里恢复（ADR 0160）。带 year 时是这一年有没有单独改过（本体或年份轮廓）
    */
   readonly isCustomized: (code: string, year?: number) => boolean;
   /**
-   * 图例行尾的样式设置要不要标"改过"（current-map-reference.md 的"图例的浏览与编辑"）：不带 year 同 isCustomized；带 year 时是这一年的样式设置里有没有改过的，
-   * 这一年单独改过，或者资源本身改过（没单独改的年份跟着它，年份轮廓按资源记）
+   * 图例行尾的样式设置要不要标"改过"（current-map-reference.md 的"图例的浏览与编辑"）：不带 year 同 isCustomized；
+   * 带 year 时是这一年的样式设置里有没有改过的：这一年单独改过，或者资源本身改过（没单独改的年份跟着它）
    */
   readonly isEdited: (code: string, year?: number) => boolean;
   /** 目标有没有覆盖 */
@@ -157,18 +161,42 @@ export interface ResourceSymbols {
   readonly resetLabel: (code: string) => void;
   /** 标注有没有覆盖 */
   readonly hasLabelOverride: (code: string) => boolean;
-  /** 资源的年份轮廓（ADR 0196）：叠加覆盖后的设置 */
-  readonly yearOutlineOf: (code: string) => YearOutline;
-  /** 改年份轮廓并保存，和默认相同的项不记；目录里没有这个资源时抛错 */
-  readonly setYearOutline: (code: string, patch: YearOutlineOverride) => void;
-  /** 年份轮廓有没有改过 */
-  readonly hasYearOutlineOverride: (code: string) => boolean;
+  /**
+   * 年份轮廓（ADR 0196、0197）：叠加覆盖后确认过的设置（不含预览）；year 不传时是资源的，传了时是这一年用的
+   * （单独设过的用自己的，没有时跟着资源）
+   */
+  readonly yearOutlineOf: (code: string, year?: number) => YearOutline;
+  /**
+   * 改年份轮廓并保存，和默认相同的项不记；year 传了时只改这一年（第一次改时从这一年当前的样子起步）。
+   * 颜色解析不了、目录里没有这个资源时抛错；同时清掉这个资源轮廓颜色的预览
+   */
+  readonly setYearOutline: (code: string, patch: YearOutlineOverride, year?: number) => void;
+  /** 恢复年份轮廓的默认（不画）；year 传了时只恢复这一年，这一年仍单独设置、不回到跟着资源 */
+  readonly resetYearOutline: (code: string, year?: number) => void;
+  /** 年份轮廓和默认不同（"恢复年份轮廓的默认"能不能点）；year 传了时看这一年用的，跟着资源的也算 */
+  readonly hasYearOutlineOverride: (code: string, year?: number) => boolean;
+  /** 拖动取色时轮廓颜色的预览，不保存；和确认的颜色相同时清掉预览；颜色解析不了时抛错 */
+  readonly previewYearOutlineColor: (code: string, color: string, year?: number) => void;
+  /** 丢弃这个资源轮廓颜色的预览（编辑器卸载、换了目标） */
+  readonly clearYearOutlinePreview: (code: string) => void;
 }
 
-// 只留和默认不同的项
-function yearOutlineDiff(outline: YearOutline): YearOutlineOverride | undefined {
-  const kept = Object.entries(outline).filter(([key, value]) => DEFAULT_YEAR_OUTLINE[key as keyof YearOutline] !== value);
-  return kept.length > 0 ? Object.fromEntries(kept) : undefined;
+const isEmptyRecord = (record: object | undefined) => !record || Object.keys(record).length === 0;
+
+// 轮廓颜色规范化；解析不了时抛错
+function outlineColor(color: string): string {
+  const normalized = normalizeColor(color);
+  if (normalized === null) {
+    throw new Error(`年份轮廓的颜色解析不了：${color}`);
+  }
+  return normalized;
+}
+
+// 拖动取色时轮廓颜色的预览：资源或它的一年
+interface YearOutlinePreview {
+  readonly code: string;
+  readonly year: number | undefined;
+  readonly color: string;
 }
 
 export interface ResourceSymbolsOptions {
@@ -293,6 +321,7 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
   const overrides = computed((): SymbolOverrides => new Map([...resourcePart.value, ...yearPart.value]));
   const preview = shallowRef<SymbolPreview | null>(null);
   const labelPreview = shallowRef<LabelPreview | null>(null);
+  const outlinePreview = shallowRef<YearOutlinePreview | null>(null);
   const resources = computed(() => toValue(options.catalog)?.resources);
 
   if (options.preferences) {
@@ -384,13 +413,18 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     part.value = map;
   };
 
-  // 资源本身的符号改过（标注不算）
+  // 资源本身的符号改过（标注不算；各年单独的年份轮廓也不算，它们只管那一年）
   const resourceCustomized = (code: string) => {
     const { uniform, mode, items, theme, themes, overlays, yearOutline } = resourcePart.value.get(code) ?? {};
     return Boolean(uniform ?? mode ?? items ?? theme ?? themes ?? overlays ?? yearOutline);
   };
+  // 这一年单独改过：本体或年份轮廓
+  const yearCustomized = (code: string, year: number) =>
+    yearPart.value.has(symbolKey(code, year)) || resourcePart.value.get(code)?.yearOutlines?.[String(year)] !== undefined;
   const customizedWithYears = (code: string) =>
-    resourceCustomized(code) || [...yearPart.value.keys()].some(key => codeOfKey(key) === code);
+    resourceCustomized(code) ||
+    !isEmptyRecord(resourcePart.value.get(code)?.yearOutlines) ||
+    [...yearPart.value.keys()].some(key => codeOfKey(key) === code);
 
   // 删掉一些键（恢复资源、恢复一年）
   const removeKeys = (matches: (key: string) => boolean) => {
@@ -491,12 +525,30 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       effectiveOverride(overrides.value, preview.value, code, defaultModeOf(code))
     );
     const previewing = labelPreview.value;
-    if (previewing?.code !== code) {
-      return override;
-    }
-    const color: Partial<Record<LabelColorField, string>> = { [previewing.field]: previewing.color };
-    return { ...override, label: { ...override?.label, ...color } };
+    const color: Partial<Record<LabelColorField, string>> =
+      previewing?.code === code ? { [previewing.field]: previewing.color } : {};
+    const labeled = previewing?.code === code ? { ...override, label: { ...override?.label, ...color } } : override;
+    const outline = outlinePreview.value;
+    return outline?.code === code ? withYearOutlinePatch(labeled, outline.year, { color: outline.color }) : labeled;
   };
+
+  const clearYearOutlinePreview = (code: string) => {
+    if (outlinePreview.value?.code === code) {
+      outlinePreview.value = null;
+    }
+  };
+  // 确认过的年份轮廓
+  const committedYearOutline = (code: string, year?: number) =>
+    resolveYearOutline(yearOutlineOverrideOf(resourcePart.value.get(code), year));
+  const writeYearOutline = (code: string, year: number | undefined, patch: YearOutlineOverride, reset: boolean) => {
+    if (!resources.value?.has(code)) {
+      throw new Error(`资源 ${code} 不在目录里`);
+    }
+    clearYearOutlinePreview(code);
+    const next = withYearOutlinePatch(resourcePart.value.get(code), year, patch, reset);
+    replace(code, pruneOverride(next, defaultModeOf(code)));
+  };
+
 
   // 单独改过的一年，或者正在预览这一年时（还没改过，从资源的抄一份再叠预览）
   const yearOverrideOf: YearOverrideOf = (code, year) => {
@@ -574,25 +626,27 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
     resetResource: code => {
       clearPreviewIf(previewing => previewing.code === code);
       clearLabelPreviewOf(code);
+      clearYearOutlinePreview(code);
       removeKeys(key => codeOfKey(key) === code);
     },
     resetYear: (code, year) => {
       clearPreviewIf(previewing => previewing.code === code && previewing.year === year);
+      clearYearOutlinePreview(code);
       removeKeys(key => key === symbolKey(code, year));
+      const override = resourcePart.value.get(code);
+      if (override?.yearOutlines?.[String(year)]) {
+        replace(code, pruneOverride(withoutYearOutline(override, year), defaultModeOf(code)));
+      }
     },
     resetAll: () => {
       preview.value = null;
       labelPreview.value = null;
+      outlinePreview.value = null;
       removeKeys(() => true);
     },
-    isCustomized: (code, year) => {
-      if (year !== undefined) {
-        return yearPart.value.has(symbolKey(code, year));
-      }
-      return customizedWithYears(code);
-    },
+    isCustomized: (code, year) => (year === undefined ? customizedWithYears(code) : yearCustomized(code, year)),
     isEdited: (code, year) =>
-      year === undefined ? customizedWithYears(code) : yearPart.value.has(symbolKey(code, year)) || resourceCustomized(code),
+      year === undefined ? customizedWithYears(code) : yearCustomized(code, year) || resourceCustomized(code),
     hasOverride: target => targetOverride(committedOverride(target.code, target.year), target) !== undefined,
     labelOf: committedLabel,
     setLabel,
@@ -606,15 +660,29 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       }
     },
     hasLabelOverride: code => overrides.value.get(code)?.label !== undefined,
-    yearOutlineOf: code => resolveYearOutline(overrides.value.get(code)?.yearOutline),
-    setYearOutline: (code, patch) => {
-      if (!resources.value?.has(code)) {
-        throw new Error(`资源 ${code} 不在目录里`);
-      }
-      const override = overrides.value.get(code);
-      const yearOutline = yearOutlineDiff({ ...resolveYearOutline(override?.yearOutline), ...patch });
-      replace(code, pruneOverride({ ...override, yearOutline }, defaultModeOf(code)));
+    yearOutlineOf: committedYearOutline,
+    setYearOutline: (code, patch, year) => {
+      const color = patch.color === undefined ? {} : { color: outlineColor(patch.color) };
+      writeYearOutline(code, year, { ...patch, ...color }, false);
     },
-    hasYearOutlineOverride: code => overrides.value.get(code)?.yearOutline !== undefined
+    resetYearOutline: (code, year) => writeYearOutline(code, year, {}, true),
+    hasYearOutlineOverride: (code, year) => {
+      const outline = committedYearOutline(code, year);
+      return Object.entries(DEFAULT_YEAR_OUTLINE).some(([key, value]) => outline[key as keyof YearOutline] !== value) ||
+        outline.color !== undefined;
+    },
+    previewYearOutlineColor: (code, color, year) => {
+      const normalized = outlineColor(color);
+      // 取色器取消时把颜色重置回确认的值并再报一次（ADR 0044 第 6 节）；没选过颜色时确认的是这一年的年份色，
+      // 资源的设置管着几年时没有确认的颜色
+      const chosen = committedYearOutline(code, year).color;
+      const current = chosen ?? (year === undefined ? null : normalizeColor(yearColor(year)));
+      if (current === normalized) {
+        clearYearOutlinePreview(code);
+        return;
+      }
+      outlinePreview.value = { code, year, color: normalized };
+    },
+    clearYearOutlinePreview
   };
 }

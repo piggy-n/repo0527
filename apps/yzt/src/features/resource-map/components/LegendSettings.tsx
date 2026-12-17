@@ -8,7 +8,9 @@ import { type LegendEntry, type LegendOverlay, landuseItemLabel, landuseLegendIt
 import type { SymbolMode, SymbolTarget } from '../resource-symbols';
 import { listedClassItems, resourceStyle, themeStyle } from '../style-registry';
 import type { ColorField } from '../symbols';
+import { drawnYears } from '../resource-layers';
 import { OVERLAY_FIELDS } from '../value-overlays';
+import { yearColor } from '../year-styles';
 import { LegendSwatchIcon } from './LegendSwatchIcon';
 import styles from './ResourceLegend.module.scss';
 import { SymbolEditor } from './SymbolEditor';
@@ -215,8 +217,11 @@ export const LegendSettings = defineComponent({
       const choices = classified ? choicesOf(entry) : [];
       const current = choices.find(choice => choice.key === props.selected) ?? choices[0];
       const target: SymbolTarget = current ? itemTarget(current.key) : { code: entry.code, ...yearOf() };
-      const multiYear = (props.layers.state.value.displays.get(entry.code)?.years.length ?? 0) > 1;
       const { styleYear } = entry;
+      // 年份轮廓没选过颜色时显示的年份色：这一年的；只画一年的资源是那一年的；资源的设置管着几年时没有
+      const drawn = drawnYears(props.layers.state.value.displays.get(entry.code));
+      const outlineYear = styleYear ?? (drawn.length === 1 ? drawn[0] : undefined);
+      const defaultOutlineColor = outlineYear === undefined ? null : yearColor(outlineYear);
       return (
         <div
           class={styles.configuration}
@@ -258,37 +263,38 @@ export const LegendSettings = defineComponent({
             {{ lead: () => current && renderPicker(choices, current) }}
           </SymbolEditor>
           {entry.overlays?.map(overlay => renderOverlay(entry.code, overlay))}
-          {/* 选了两年以上时才有年份轮廓（ADR 0196） */}
-          {multiYear && (
-            <YearOutlineSettings symbols={props.symbols} code={entry.code} />
-          )}
-          {(entry.kind !== 'symbol' || entry.overlays || multiYear) && (
-            <div class={styles.resetLayer}>
-              {styleYear !== undefined && (
-                <ElButton
-                  link
-                  type="primary"
-                  size="small"
-                  disabled={!props.symbols.isCustomized(entry.code, styleYear)}
-                  aria-label={`恢复${entry.name}${styleYear}年的默认符号`}
-                  data-reset-year
-                  onClick={() => props.symbols.resetYear(entry.code, styleYear)}
-                >
-                  恢复这一年的默认
-                </ElButton>
-              )}
+          {/* 年份轮廓都有，只画一年的资源也能开（ADR 0197） */}
+          <YearOutlineSettings
+            symbols={props.symbols}
+            code={entry.code}
+            year={styleYear}
+            defaultColor={defaultOutlineColor}
+          />
+          <div class={styles.resetLayer}>
+            {styleYear !== undefined && (
               <ElButton
                 link
                 type="primary"
                 size="small"
-                disabled={!props.symbols.isCustomized(entry.code)}
-                aria-label={`恢复${entry.name}整个图层的默认符号`}
-                onClick={() => props.symbols.resetResource(entry.code)}
+                disabled={!props.symbols.isCustomized(entry.code, styleYear)}
+                aria-label={`恢复${entry.name}${styleYear}年的默认符号`}
+                data-reset-year
+                onClick={() => props.symbols.resetYear(entry.code, styleYear)}
               >
-                恢复整个图层默认
+                恢复这一年的默认
               </ElButton>
-            </div>
-          )}
+            )}
+            <ElButton
+              link
+              type="primary"
+              size="small"
+              disabled={!props.symbols.isCustomized(entry.code)}
+              aria-label={`恢复${entry.name}整个图层的默认符号`}
+              onClick={() => props.symbols.resetResource(entry.code)}
+            >
+              恢复整个图层默认
+            </ElButton>
+          </div>
         </div>
       );
     };
