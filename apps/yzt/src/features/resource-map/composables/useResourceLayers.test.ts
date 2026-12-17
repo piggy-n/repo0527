@@ -717,4 +717,39 @@ describe('useResourceLayers：三维拉伸', () => {
       null
     ]);
   });
+
+  it('点资源按年份单独改样式后，选中高亮、点选命中尺寸与标注避让偏移都按该年份的覆盖计算', async () => {
+    const yearOverride: ResourceSymbolOverride = { mode: 'uniform', uniform: { shape: 'triangle', size: 'XL' } };
+    using ctx = setup({
+      yearOverrideOf: (code, year) => (code === 'csxhjctb_gyssp' && year === 2025 ? yearOverride : undefined)
+    });
+    ctx.catalog.value = catalogOf(DLTB, layer('csxhjctb_gyssp', 'Point', 2023, 2025));
+    await nextTick();
+    ctx.owner.add(['csxhjctb_gyssp']);
+    ctx.owner.addYear('csxhjctb_gyssp', 2023);
+    ctx.owner.setLabeled('csxhjctb_gyssp', true);
+
+    const group = ctx.owner.deriveGroup();
+    expect(group.images).toHaveProperty('resources-shape-triangle');
+
+    // 2025 年用单独改成的三角形 + XL；2023 年仍走资源默认样式
+    const highlight2025 = ctx.owner.pointHighlight('csxhjctb_gyssp', 2025)?.('#f5222d');
+    const highlight2023 = ctx.owner.pointHighlight('csxhjctb_gyssp', 2023)?.('#f5222d');
+    expect(highlight2025?.layout['icon-image']).toBe('resources-shape-triangle');
+    expect(highlight2023?.layout['icon-image']).not.toBe('resources-shape-triangle');
+
+    const mark2025 = ctx.owner.pointMark('csxhjctb_gyssp', 16, 2025)?.({});
+    const mark2023 = ctx.owner.pointMark('csxhjctb_gyssp', 16, 2023)?.({});
+    expect(mark2025?.shape).toBe('triangle');
+    expect(mark2025?.iconSize).toBeGreaterThan(mark2023?.iconSize ?? 0);
+
+    // 顶层显示年份为 2025 时，标注避让半径跟随 2025 的 XL 三角形（16 级下移 1.378 em），隐藏 2025 后回到 2023 的默认偏移
+    const reach2025 = ctx.owner.labelTarget('csxhjctb_gyssp', 2025)?.reach?.at(-1)?.down ?? 0;
+    const reach2023 = ctx.owner.labelTarget('csxhjctb_gyssp', 2023)?.reach?.at(-1)?.down ?? 0;
+    expect(reach2025).toBeGreaterThan(reach2023);
+    const offset2025 = JSON.stringify(ctx.owner.deriveLabelsGroup(null).layers[0]);
+    expect(offset2025).toContain('1.378');
+    ctx.owner.setYearChecked('csxhjctb_gyssp', 2025, false);
+    expect(JSON.stringify(ctx.owner.deriveLabelsGroup(null).layers[0])).toContain('0.708');
+  });
 });

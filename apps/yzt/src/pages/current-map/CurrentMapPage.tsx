@@ -283,10 +283,14 @@ export const CurrentMapPage = defineComponent({
       overModels: code => layerList.overModels.value.includes(code),
       // 三维的地形（ADR 0170）开着时面、线贴在地形上、被楼挡住，点在楼上先取楼；开关在底图浮层里（ADR 0193）
       terrain: () => hasTerrain && basemap.terrainVisible.value,
-      // 卷帘时单击只认点击那一侧的年份（ADR 0195）
+      // 卷帘时单击只认点击那一侧的年份，框选按分隔条裁剪两侧范围（ADR 0195）
       swipeSideAt: point =>
         compare.swiping.value && width.value > 0
           ? { side: point.x < compare.position.value * width.value ? 'left' : 'right', sideOf: compare.sideOf }
+          : null,
+      swipeBox: () =>
+        compare.swiping.value && width.value > 0
+          ? { dividerX: compare.position.value * width.value, sideOf: compare.sideOf }
           : null,
       onIdentifyStart: openDetail
     });
@@ -440,7 +444,8 @@ export const CurrentMapPage = defineComponent({
             view,
             size,
             scope: readyBoundary(region.state.value)?.geometry ?? null,
-            extruded: resources.extrudedInScene
+            extruded: resources.extrudedInScene,
+            swipe: compare.swiping.value ? { position: compare.position.value, sideOf: compare.sideOf } : null
           });
       const boundaryState = { visible: boundaries.visible.value, opacity: boundaries.opacity.value };
       return [
@@ -449,7 +454,12 @@ export const CurrentMapPage = defineComponent({
         boundaryPrintBlock(boundaryState)
       ].filter((block): block is PrintLegendBlock => block !== null);
     };
-    const print = useMapPrint(map, { name: '现状底图', omitGroups: PRINT_OMITTED_GROUPS, legend: printLegend });
+    const print = useMapPrint(map, {
+      name: '现状底图',
+      omitGroups: PRINT_OMITTED_GROUPS,
+      legend: printLegend,
+      divider: () => (compare.swiping.value ? compare.position.value : null)
+    });
     // 设置在这次打开页面期间记住，不进偏好；标题默认是系统名（用户 2026-11-25）
     const printSettings = shallowRef<PrintSettings>({ ...DEFAULT_PRINT_SETTINGS, title: appConfig.title });
     const changePrintOpen = (open: boolean) => {

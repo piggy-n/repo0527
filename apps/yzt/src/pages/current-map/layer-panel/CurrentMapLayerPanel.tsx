@@ -24,7 +24,7 @@ import { shownYear, type SwipeSide } from '@/features/resource-map/resource-laye
 import { filterFieldsOf } from '@/features/resource-map/filter-fields';
 import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { resourceLabelTarget } from '@/features/resource-map/label-target';
-import { fillOpacityOf } from '@/features/resource-map/legend';
+import { fillOpacityOf, legendEntry } from '@/features/resource-map/legend';
 import { MODEL_KIND_LABELS } from '@/features/scene-models/catalog';
 import { ModelKindSelect } from '@/features/scene-models/components/ModelKindSelect';
 import { ModelLayerRow } from '@/features/scene-models/components/ModelLayerRow';
@@ -305,9 +305,9 @@ export const CurrentMapLayerPanel = defineComponent({
         selected.value = null;
       }
     });
-    // 浮层跟着换到选中的一项；模型没有透明度和过滤，选中模型时关掉这两种（图例、标注照样，ADR 0194）；
+    // 浮层跟着换到选中的一项（含同一资源的年份子行与主行切换）；模型没有透明度和过滤，选中模型时关掉这两种（图例、标注照样，ADR 0194）；
     // 过滤换到没有可过滤字段的资源时关闭
-    watch(selected, key => {
+    watch([selected, selectedYear], ([key]) => {
       const code = selectedCode.value;
       const kind = popover.value?.kind;
       if (
@@ -356,15 +356,25 @@ export const CurrentMapLayerPanel = defineComponent({
     };
 
     const rowElement = (key: string) =>
-      floating?.list()?.querySelector<HTMLElement>(`[data-current-row="${CSS.escape(key)}"]`) ?? null;
-    // 浮层的箭头对着选中的行。读显示的行的顺序：上移下移、筛选、别的行加入移出只更新面板里面的一层，浮层的属性不变、
-    // 行还是那个元素，靠这里读到的状态让浮层重新放（2026-11-15、2026-11-14 审查发现）
+      floating
+        ?.list()
+        ?.querySelector<HTMLElement>(
+          `[data-current-row="${CSS.escape(key)}"], [data-sub-row="${CSS.escape(key)}"]`
+        ) ?? null;
+    // 浮层的箭头对着选中的行（含年份子行）。读显示的行的顺序与年份顺序：上移下移、子行排序、筛选、别的行加入移出只更新面板里面的一层，
+    // 浮层的属性不变、行还是那个元素，靠这里读到的状态让浮层重新放（2026-11-15、2026-11-14 审查发现）
     const popoverAnchor = (): HTMLElement | null => {
       const key = selected.value;
       if (key === null) {
         return null;
       }
       void shownKeys.value;
+      const code = selectedCode.value;
+      const year = selectedYear.value;
+      if (code !== null && year !== undefined) {
+        void state.value.displays.get(code)?.years;
+        return rowElement(resourceYearKey(code, year)) ?? rowElement(key);
+      }
       return rowElement(key);
     };
     const scrollToRow = async (key: string, block: 'nearest' | 'center' = 'nearest') => {
@@ -428,18 +438,26 @@ export const CurrentMapLayerPanel = defineComponent({
       props.current.remove([...removed]);
     };
 
-    // 目录里的定位（回车、右键菜单；2026-11-22 起单击是添加、移除，不再双击定位）：在图层里选中、滚到中间、闪两下；
-    // 被筛掉时回到"全部"
+    // 目录里的定位（回车、右键菜单）及请求状态明细点击：在图层里选中、滚到中间、闪两下；
+    // 多时相年份键定位到对应年份子行（单年时回退父行），被筛掉时回到"全部"
     const locateInList = (key: string) => {
-      if (!currentKeys.value.includes(key)) {
+      const yearRow = resourceYearOfKey(key);
+      const parentKey = yearRow ? resourceKey(yearRow.code) : key;
+      if (!currentKeys.value.includes(parentKey)) {
         return;
       }
-      if (!shownKeys.value.includes(key)) {
+      if (!shownKeys.value.includes(parentKey)) {
         currentView.value = 'all';
       }
-      choose(key);
-      void flash(key);
-      void scrollToRow(key, 'center');
+      if (yearRow !== null && subKeysOf(parentKey).includes(key)) {
+        chooseYear(yearRow.code, yearRow.year);
+        void flash(key);
+        void scrollToRow(key, 'center');
+        return;
+      }
+      choose(parentKey);
+      void flash(parentKey);
+      void scrollToRow(parentKey, 'center');
     };
 
     watch(
@@ -542,10 +560,25 @@ export const CurrentMapLayerPanel = defineComponent({
       };
     };
 
+    // 面板与图例浮层共用同一份条目口径（同 ResourceLayerRow 与 LayerLegend）：
+    // 年份子行取该年份（含单年覆盖与轮廓）；多时相主行取资源级样式；单年主行取该年份
+    const panelLegendEntry = (code: string, year: number | undefined) => {
+      if (year !== undefined) {
+        return props.resources.legendOf(code, year);
+      }
+      const resource = state.value.catalog?.resources.get(code);
+      const display = state.value.displays.get(code);
+      if (!resource || !display) {
+        return null;
+      }
+      return display.years.length > 1
+        ? legendEntry(resource, shownYear(display), props.symbols.overrideOf(code), display.filter)
+        : props.resources.legendOf(code);
+    };
+
     // 打开图例浮层：单一符号、统一配色没有子图例，一打开就是样式设置、按钮按下（用户 2026-11-24）；按类别配色先看子图例
     const legendPopover = (code: string | null) => {
-      const resource = code === null ? undefined : state.value.catalog?.resources.get(code);
-      const entry = resource ? props.resources.legendOf(resource.code, selectedYear.value) : null;
+      const entry = code === null ? null : panelLegendEntry(code, selectedYear.value);
       return { kind: 'legend', configuring: entry !== null && !hasLegendItems(entry) } as const;
     };
 
@@ -938,7 +971,8 @@ export const CurrentMapLayerPanel = defineComponent({
               statusKinds={statusKinds.value}
               covering={hintShown('covering') && coveringOf(code)}
               onLegend={() => {
-                const open = popover.value?.kind === 'legend' && selected.value === key;
+                const open =
+                  popover.value?.kind === 'legend' && selected.value === key && selectedYear.value === undefined;
                 choose(key);
                 popover.value = open ? null : legendPopover(code);
               }}
@@ -1237,7 +1271,7 @@ export const CurrentMapLayerPanel = defineComponent({
         return null;
       }
       const year = selectedYear.value ?? shownYear(display);
-      const entry = props.resources.legendOf(code, year);
+      const entry = panelLegendEntry(code, selectedYear.value);
       const legend = current.kind === 'legend';
       return (
         <LayerPopover

@@ -93,10 +93,10 @@ export const ResourceLegend = defineComponent({
     const focusOverlay = ref<string | null>(null);
     // 进入设置前的列表位置，返回时恢复
     let browseScroll = 0;
-    // 条目里的浏览状态，按资源：隐藏时条目卸载，状态留在这里（2026-10-16 评审发现切走再切回时被重置）
+    // 条目里的浏览状态，按条目键（多时相按年份分开）：隐藏时条目卸载，状态留在这里（2026-10-16 评审发现切走再切回时被重置）
     const landuseBrowse = ref<ReadonlyMap<string, LanduseBrowse>>(new Map());
-    const setLanduseBrowse = (code: string, browse: LanduseBrowse) => {
-      landuseBrowse.value = new Map([...landuseBrowse.value, [code, browse]]);
+    const setLanduseBrowse = (key: string, browse: LanduseBrowse) => {
+      landuseBrowse.value = new Map([...landuseBrowse.value, [key, browse]]);
     };
     // 画着几年的资源每年一条，样式同地图（ADR 0195）
     const entries = computed(() =>
@@ -197,10 +197,10 @@ export const ResourceLegend = defineComponent({
       emit('editingCode', null);
     });
 
-    const toggle = (code: string) => {
+    const toggle = (key: string) => {
       const next = new Set(collapsed.value);
-      if (!next.delete(code)) {
-        next.add(code);
+      if (!next.delete(key)) {
+        next.add(key);
       }
       collapsed.value = next;
     };
@@ -219,14 +219,15 @@ export const ResourceLegend = defineComponent({
     // 展开的子图例：点一类进这一类的样式设置（用户 2026-11-24）
     const renderClassified = (entry: Exclude<LegendEntry, { kind: 'symbol' }>): VNode => {
       if (entry.kind === 'landuse') {
+        const itemKey = keyOf(entry);
         return (
           <LanduseLegend
             key="classes"
             code={entry.code}
             swatches={entry.swatches}
             excluded={entry.excluded}
-            browse={landuseBrowse.value.get(entry.code) ?? INITIAL_LANDUSE_BROWSE}
-            onUpdate:browse={(browse: LanduseBrowse) => setLanduseBrowse(entry.code, browse)}
+            browse={landuseBrowse.value.get(itemKey) ?? INITIAL_LANDUSE_BROWSE}
+            onUpdate:browse={(browse: LanduseBrowse) => setLanduseBrowse(itemKey, browse)}
             onEdit={(item: string) => openSettings(entry, item)}
           />
         );
@@ -266,8 +267,9 @@ export const ResourceLegend = defineComponent({
     // 一行：箭头、符号、名称、年份，行尾是样式设置；符号和图层列表的行首一样（用户 2026-11-25）。只有箭头、符号、名称
     // 能点：按类别配色的是展开、收起的按钮，单一符号、统一配色的打开样式设置（键盘用行尾的样式设置）；空白和年份不能点
     const renderEntry = (entry: LegendEntry): VNode => {
+      const itemKey = keyOf(entry);
       const classified = entry.kind !== 'symbol' && entry.mode === 'classified';
-      const isOpen = classified && !collapsed.value.has(entry.code);
+      const isOpen = classified && !collapsed.value.has(itemKey);
       const edited = props.symbols.isEdited(entry.code, entry.styleYear);
       const symbolAndName = [
         <span class={[rowStyles.symbol, styles.symbol]}>
@@ -281,7 +283,7 @@ export const ResourceLegend = defineComponent({
           class={styles.entry}
           style={{ '--legend-opacity': props.layers.state.value.displays.get(entry.code)?.opacity }}
           data-legend={entry.code}
-          data-legend-key={keyOf(entry)}
+          data-legend-key={itemKey}
         >
           <div class={styles.row}>
             {classified ? (
@@ -289,7 +291,7 @@ export const ResourceLegend = defineComponent({
                 type="button"
                 class={[styles.lead, styles.clickable]}
                 aria-expanded={isOpen}
-                onClick={() => toggle(entry.code)}
+                onClick={() => toggle(itemKey)}
               >
                 <span class={styles.arrow} aria-hidden="true">
                   <ElIcon>{isOpen ? <ArrowDown /> : <ArrowRight />}</ElIcon>

@@ -21,6 +21,7 @@ import {
   BOX_ESTIMATE_LIMIT,
   type BoxTask,
   canShowAllFields,
+  clipBoxToSwipe,
   drawnTargets,
   featureAlert,
   featureBounds,
@@ -1930,5 +1931,48 @@ describe('区划范围（ADR 0051 第 3、4 节）', () => {
     ]);
     // 角点都打得中、框整个在区划外时照旧不识别
     expect(planBox([DLTB], { from: { x: 120, y: 20 }, to: { x: 160, y: 60 } }, 16, sky, SCOPE)).toBeNull();
+  });
+});
+
+describe('planBox 卷帘分侧裁剪', () => {
+  const DLTB_2025 = targetOf('bgdc_dltb', 2025);
+  const DLTB_2023 = targetOf('bgdc_dltb', 2023);
+  const swipe = {
+    dividerX: 100,
+    sideOf: (_code: string, year: number) => (year === 2025 ? ('right' as const) : ('left' as const))
+  };
+
+  it('clipBoxToSwipe 按所属一侧裁剪屏幕框，完全落在另一侧时返回 null', () => {
+    const straddle: ScreenBox = { from: { x: 150, y: 80 }, to: { x: 50, y: 20 } };
+    expect(clipBoxToSwipe(straddle, 'both', 100)).toBe(straddle);
+    expect(clipBoxToSwipe(straddle, 'left', 100)).toStrictEqual({ from: { x: 50, y: 20 }, to: { x: 100, y: 80 } });
+    expect(clipBoxToSwipe(straddle, 'right', 100)).toStrictEqual({ from: { x: 100, y: 20 }, to: { x: 150, y: 80 } });
+    expect(clipBoxToSwipe({ from: { x: 10, y: 10 }, to: { x: 80, y: 50 } }, 'right', 100)).toBeNull();
+    expect(clipBoxToSwipe({ from: { x: 120, y: 10 }, to: { x: 180, y: 50 } }, 'left', 100)).toBeNull();
+  });
+
+  it('左半屏拉框跳过只画在右侧的顶层年份，命中左侧年份；跨分隔条时各侧只查各自半框', () => {
+    const features = [
+      rendered(DLTB_2025.sourceId, { guid: guid('a') }, 0),
+      rendered(DLTB_2023.sourceId, { guid: guid('b') }, 0)
+    ];
+    const leftOnly = { from: { x: 20, y: 10 }, to: { x: 80, y: 60 } };
+    const { view: leftView, queries: leftQueries } = fakeView(features);
+    const leftTasks = planBox([DLTB_2025, DLTB_2023], leftOnly, 15, leftView, null, undefined, swipe);
+
+    expect(leftTasks).toHaveLength(1);
+    expect(leftTasks?.[0]?.target.year).toBe(2023);
+    expect(leftQueries).toStrictEqual([[leftOnly, { sources: [DLTB_2023.sourceId], withGeometry: false }]]);
+
+    // 跨分隔条拉框且右侧无命中时：先只查右侧半框，再只查左侧半框
+    const straddle = { from: { x: 60, y: 10 }, to: { x: 140, y: 60 } };
+    const { view: crossView, queries: crossQueries } = fakeView([rendered(DLTB_2023.sourceId, { guid: guid('b') }, 0)]);
+    const crossTasks = planBox([DLTB_2025, DLTB_2023], straddle, 15, crossView, null, undefined, swipe);
+
+    expect(crossTasks?.[0]?.target.year).toBe(2023);
+    expect(crossQueries).toStrictEqual([
+      [{ from: { x: 100, y: 10 }, to: { x: 140, y: 60 } }, { sources: [DLTB_2025.sourceId], withGeometry: false }],
+      [{ from: { x: 60, y: 10 }, to: { x: 100, y: 60 } }, { sources: [DLTB_2023.sourceId], withGeometry: false }]
+    ]);
   });
 });

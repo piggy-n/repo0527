@@ -268,11 +268,11 @@ function setup(
     hidden,
     hiddenInScene: computed(() => hidden.value),
     // 点资源按形状高亮的样式（ADR 0159）：默认没有，用例换成给定的样式
-    pointHighlight: vi.fn<(code: string) => PointHighlightOf | null>(() => null),
+    pointHighlight: vi.fn<(code: string, year?: number) => PointHighlightOf | null>(() => null),
     // 点画出的样子：默认没有，点选照旧按到点的距离
-    pointMark: vi.fn<(code: string, zoom: number) => PointMarkOf | null>(() => null),
+    pointMark: vi.fn<(code: string, zoom: number, year?: number) => PointMarkOf | null>(() => null),
     // 标注图层要用的（ADR 0160）：默认没开标注，用例换成给定的
-    labelTarget: vi.fn<(code: string) => LabelTarget | null>(() => null),
+    labelTarget: vi.fn<(code: string, year?: number) => LabelTarget | null>(() => null),
     // 三维里画成拉伸的面：默认没有，用例换成给定的
     extrudedInScene: vi.fn<(code: string) => boolean>(() => false),
     extrusionCap: vi.fn<(code: string) => ExpressionSpecification | null>(() => null)
@@ -1911,7 +1911,7 @@ describe('useFeaturePick：点资源（ADR 0159）', () => {
     await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
     const group = owner.deriveGroup();
 
-    expect(resources.pointHighlight).toHaveBeenCalledWith('csxhjctb_gyssp');
+    expect(resources.pointHighlight).toHaveBeenCalledWith('csxhjctb_gyssp', 2025);
     expect(group.layers.at(-1)).toMatchObject({
       id: 'selection-point',
       type: 'symbol',
@@ -1954,7 +1954,7 @@ describe('useFeaturePick：点资源（ADR 0159）', () => {
       layout: { 'icon-image': 'resources-shape-star' },
       paint: { 'icon-halo-color': '#f5222d' }
     });
-    expect(resources.pointHighlight).toHaveBeenCalledWith('csxhjctb_gyssp');
+    expect(resources.pointHighlight).toHaveBeenCalledWith('csxhjctb_gyssp', 2025);
   });
 
   it('面、线的单个选中不读点的高亮样式', async () => {
@@ -1986,7 +1986,7 @@ describe('useFeaturePick：点资源（ADR 0159）', () => {
       pointAt(3, 100, 125, '080901')
     ]);
 
-    expect(resources.pointMark).toHaveBeenCalledWith('csxhjctb_gyssp', 15);
+    expect(resources.pointMark).toHaveBeenCalledWith('csxhjctb_gyssp', 15, 2025);
     const candidates = candidatesOf(owner);
     expect(candidates.map(({ guid: id }) => id)).toStrictEqual([guid(1), guid(2)]);
     expect(candidates[0]?.distance).toBe(0);

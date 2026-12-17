@@ -17,14 +17,18 @@ const target = (id: string, name: string, label = DEFAULT_MODEL_LABEL): ModelLab
 });
 
 describe('三维模型的名称（ADR 0194）', () => {
-  it('默认中粗 14 号、15 级起、不限最大级别；覆盖只记和默认不同的项，级别反了时最大跟着最小', () => {
+  it('默认中粗 14 号、15 级起、不限最大级别；覆盖只记和默认不同的项，颜色按格式规范化，级别反了时最大跟着最小', () => {
     expect(resolveModelLabel(undefined)).toStrictEqual(DEFAULT_MODEL_LABEL);
     expect(DEFAULT_MODEL_LABEL).toMatchObject({ font: 'semibold', size: 14, minzoom: 15, maxzoom: 20 });
     expect(nextModelLabelOverride({ size: 18 }, { font: 'semibold', color: '#0B4A78' })).toStrictEqual({
       size: 18,
-      color: '#0B4A78'
+      color: 'rgba(11, 74, 120, 1)'
     });
     expect(nextModelLabelOverride({ size: 18 }, { size: 14 })).toStrictEqual({});
+    // 大小写或 rgb 写法和默认颜色相同时不记覆盖
+    expect(
+      nextModelLabelOverride({ color: 'rgba(11, 74, 120, 1)' }, { color: 'rgb(31, 41, 55)', haloColor: '#ffffff' })
+    ).toStrictEqual({});
     expect(resolveModelLabel({ minzoom: 17, maxzoom: 12 })).toMatchObject({ minzoom: 17, maxzoom: 17 });
   });
 

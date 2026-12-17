@@ -6,7 +6,8 @@ import {
   LABEL_ZOOM_RANGE,
   type LabelColorField,
   type LabelStyle,
-  labelZoomLimits
+  labelZoomLimits,
+  normalizeColor
 } from '@/shared/map/label-style';
 import type { SceneModel } from './catalog';
 
@@ -47,18 +48,27 @@ const LABEL_KEYS: readonly (keyof LabelStyle)[] = [
   'overlap'
 ];
 
-/** 覆盖改动后的样子：和默认相同的项不记，值为 undefined 的去掉；什么都不剩时是空对象 */
+const sameLabelValue = (a: unknown, b: unknown) =>
+  typeof a === 'string' && typeof b === 'string' ? (normalizeColor(a) ?? a) === (normalizeColor(b) ?? b) : a === b;
+
+/** 覆盖改动后的样子：颜色规范化，和默认相同的项不记，值为 undefined 的去掉；什么都不剩时是空对象 */
 export function nextModelLabelOverride(
   current: ModelLabelOverride | undefined,
   patch: ModelLabelOverride
 ): ModelLabelOverride {
   const merged: ModelLabelOverride = { ...current, ...patch };
-  return Object.fromEntries(
+  const next: ModelLabelOverride = Object.fromEntries(
     LABEL_KEYS.flatMap(key => {
       const value = merged[key];
-      return value === undefined || value === DEFAULT_MODEL_LABEL[key] ? [] : [[key, value]];
+      return value === undefined || sameLabelValue(value, DEFAULT_MODEL_LABEL[key]) ? [] : [[key, value]];
     })
   );
+  const { color, haloColor } = next;
+  return {
+    ...next,
+    ...(color === undefined ? {} : { color: normalizeColor(color) ?? color }),
+    ...(haloColor === undefined ? {} : { haloColor: normalizeColor(haloColor) ?? haloColor })
+  };
 }
 
 /** 取色器拖动时的预览：哪个模型的哪个颜色 */

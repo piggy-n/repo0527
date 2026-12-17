@@ -27,7 +27,12 @@ import {
   toValue,
   watch
 } from 'vue';
-import type { LabelColorField, LabelStyle } from '@/shared/map/label-style';
+import {
+  checkLabelStylePatch,
+  type LabelColorField,
+  type LabelStyle,
+  normalizeColor
+} from '@/shared/map/label-style';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
 import type { SceneModel } from '../catalog';
@@ -908,6 +913,7 @@ export function useSceneModels(
 
   const setLabel = (id: string, patch: ModelLabelOverride) => {
     assertAdded(id);
+    checkLabelStylePatch(labelOf(id), patch);
     const next = nextModelLabelOverride(labelOverrides.value.get(id), patch);
     clearLabelPreview(id);
     const others = [...labelOverrides.value].filter(([modelId]) => modelId !== id);
@@ -916,8 +922,18 @@ export function useSceneModels(
 
   const previewLabelColor = (id: string, field: LabelColorField, color: string) => {
     assertAdded(id);
+    const normalized = normalizeColor(color);
+    if (normalized === null) {
+      throw new Error(`${field} 不是颜色：${color}`);
+    }
     // 预览回到确认的颜色就是没有预览（同资源的标注，ADR 0044）
-    labelPreview.value = labelOf(id)[field] === color ? null : { id, field, color };
+    if (normalizeColor(labelOf(id)[field]) === normalized) {
+      if (labelPreview.value?.id === id && labelPreview.value.field === field) {
+        labelPreview.value = null;
+      }
+      return;
+    }
+    labelPreview.value = { id, field, color: normalized };
   };
 
   const resetLabel = (id: string) => {

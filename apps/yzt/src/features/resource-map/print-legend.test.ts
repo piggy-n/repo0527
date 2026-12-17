@@ -681,6 +681,9 @@ describe('resourcePrintBlocks', () => {
   });
 });
 
+const swipeSideOf = (code: string, year: number) =>
+  code === 'bgdc_dltb' ? (year === 2022 ? ('right' as const) : ('left' as const)) : ('both' as const);
+
 describe('按数值分档配色的打印图例', () => {
   const catalog = buildCatalog([
     { code: null, name: '测试', children: [{ code: RANGED_CODE, name: '分档', geoType: 'Polygon', yearList: [2025] }] }
@@ -712,5 +715,63 @@ describe('按数值分档配色的打印图例', () => {
       '60 以上',
       '没有值'
     ]);
+  });
+
+  it('卷帘模式下按各年份所属半屏裁剪查询范围，宽为 0 的隐藏侧跳过不查', () => {
+    const multiDisplays = new Map(STATE.displays);
+    const dltb = STATE.displays.get('bgdc_dltb');
+    if (dltb) {
+      multiDisplays.set('bgdc_dltb', {
+        ...dltb,
+        years: [{ year: 2022, checked: true }, { year: 2020, checked: true }]
+      });
+    }
+    const multiState: ResourceLayersState = { ...STATE, displays: multiDisplays };
+
+    const { view, queries } = fakeView({
+      'resources-bgdc_dltb@2022': [feature('resources-bgdc_dltb@2022', { dlbm: '0101' })],
+      'resources-bgdc_dltb@2020': [feature('resources-bgdc_dltb@2020', { dlbm: '1101' })]
+    });
+
+    const half = renderedClasses({
+      view,
+      state: multiState,
+      invalid: NONE,
+      overrideOf: noOverride,
+      zoom: 12,
+      size: SIZE,
+      scope: null,
+      swipe: { position: 0.5, sideOf: swipeSideOf }
+    });
+    expect(half.get('resources-bgdc_dltb@2022')).toStrictEqual(new Set(['0101']));
+    expect(half.get('resources-bgdc_dltb@2020')).toStrictEqual(new Set(['1101']));
+    expect(queries.slice(0, 2)).toStrictEqual([
+      {
+        area: { from: { x: 720, y: 0 }, to: { x: 1440, y: 800 } },
+        options: { sources: ['resources-bgdc_dltb@2022'], withGeometry: false }
+      },
+      {
+        area: { from: { x: 0, y: 0 }, to: { x: 720, y: 800 } },
+        options: { sources: ['resources-bgdc_dltb@2020'], withGeometry: false }
+      }
+    ]);
+
+    // 分隔条拉到最左（position: 0）时，左侧 2020 年完全隐藏，不查也不入图例
+    const { view: hiddenLeftView, queries: hiddenQueries } = fakeView({
+      'resources-bgdc_dltb@2022': [feature('resources-bgdc_dltb@2022', { dlbm: '0101' })],
+      'resources-bgdc_dltb@2020': [feature('resources-bgdc_dltb@2020', { dlbm: '1101' })]
+    });
+    const atZero = renderedClasses({
+      view: hiddenLeftView,
+      state: multiState,
+      invalid: NONE,
+      overrideOf: noOverride,
+      zoom: 12,
+      size: SIZE,
+      scope: null,
+      swipe: { position: 0, sideOf: swipeSideOf }
+    });
+    expect(atZero.has('resources-bgdc_dltb@2020')).toBe(false);
+    expect(hiddenQueries.some(item => item.options.sources?.includes('resources-bgdc_dltb@2020'))).toBe(false);
   });
 });

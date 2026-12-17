@@ -170,8 +170,8 @@ export const MapPrintPanel = defineComponent({
         return;
       }
       try {
-        const { snapshot, blocks } = captured.capture;
-        show(composePrintImage(snapshot, blocks, props.settings.legend, printTitle(props.settings)));
+        const { snapshot, blocks, divider } = captured.capture;
+        show(composePrintImage(snapshot, blocks, props.settings.legend, printTitle(props.settings), divider ?? null));
         previewError.value = '';
       } catch (reason) {
         fail(reason);

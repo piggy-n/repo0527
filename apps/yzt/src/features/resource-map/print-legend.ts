@@ -6,7 +6,7 @@ import { screenBoxPolygon } from '@mx/map-tools';
 import type { PrintLegendBlock, PrintLegendRow } from '@/shared/map/print/print-legend';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { clipToScope, intersectsScope, type RegionScope } from '@/shared/map/region/region-scope';
-import { type PickResource, pickResources } from './feature-query';
+import { clipBoxToSwipe, type PickResource, pickResources } from './feature-query';
 import { landuseItemLabel, landuseLegendItems, legendEntry, type LegendSwatch, type YearLegendOptions } from './legend';
 import { drawLegendSwatch, drawYearOutline } from './legend-canvas';
 import {
@@ -15,6 +15,8 @@ import {
   overlayIdOfLayer,
   type ResourceLayersState,
   resourceYearOutline,
+  type SwipeSide,
+  type SwipeSideOf,
   yearSymbolOverride
 } from './resource-layers';
 import type { ResourceSymbolOverride, SymbolOverrideOf } from './resource-symbols';
@@ -79,6 +81,8 @@ export interface RenderedClassesInput extends PrintLegendInput {
   readonly scope: RegionScope | null;
   /** 三维里拉伸的面（拥有者的 extrudedInScene）：按立体形状查到，足迹在画面以外、楼身露出来的也算，只看足迹在不在区划里 */
   readonly extruded?: (code: string) => boolean;
+  /** 卷帘时按分隔条位置（0～1）与年份所属一侧裁剪查询范围，只统计画在对应半屏里的要素 */
+  readonly swipe?: { readonly position: number; readonly sideOf: SwipeSideOf } | null;
 }
 
 // 外包框的四角，首尾相接
@@ -181,22 +185,52 @@ function drawnOf(
  * 命中的点不算它的取值
  */
 export function renderedLegend(input: RenderedClassesInput): RenderedLegend {
-  const { view, state, invalid, zoom, size, scope, extruded = () => false, overlaysOf = valueOverlaysOf } = input;
-  const box: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
-  const queried = printedResources(state, invalid, zoom).map(target => ({
-    target,
-    features: view.queryRendered(box, { sources: [target.sourceId], withGeometry: scope !== null })
-  }));
+  const {
+    view,
+    state,
+    invalid,
+    zoom,
+    size,
+    scope,
+    extruded = () => false,
+    overlaysOf = valueOverlaysOf,
+    swipe = null
+  } = input;
+  const fullBox: ScreenBox = { from: { x: 0, y: 0 }, to: { x: size.width, y: size.height } };
+  const dividerX = swipe ? Math.min(Math.max(swipe.position, 0), 1) * size.width : null;
+  const queried = printedResources(state, invalid, zoom).map(target => {
+    const side: SwipeSide = swipe ? swipe.sideOf(target.resource.code, target.year) : 'both';
+    const box = swipe && dividerX !== null ? clipBoxToSwipe(fullBox, side, dividerX) : fullBox;
+    const features = box ? view.queryRendered(box, { sources: [target.sourceId], withGeometry: scope !== null }) : [];
+    return { target, side, box, features };
+  });
   const classes = new Map<string, ReadonlySet<string>>();
   const overlays = new Map<string, ReadonlySet<string>>();
-  const area = scope && scopeInView(scope, box, view, queried.flatMap(({ features }) => features));
-  if (scope && !area) {
-    return { classes, overlays };
-  }
-  const [inView, inScope] = [within(area), within(scope)];
-  for (const { target, features } of queried) {
+  const areas = new Map<SwipeSide, RegionScope | null>();
+  const areaFor = (side: SwipeSide, box: ScreenBox): RegionScope | null => {
+    if (!scope) {
+      return null;
+    }
+    const cached = areas.get(side);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const sideFeatures = queried.filter(item => item.side === side).flatMap(({ features }) => features);
+    const resolved = scopeInView(scope, box, view, sideFeatures);
+    areas.set(side, resolved);
+    return resolved;
+  };
+  const inScope = within(scope);
+  for (const { target, side, box, features } of queried) {
+    if (!box || features.length === 0) {
+      continue;
+    }
+    const area = areaFor(side, box);
+    if (scope && !area) {
+      continue;
+    }
     const { resource } = target;
-    const inside = extruded(resource.code) ? inScope : inView;
+    const inside = extruded(resource.code) ? inScope : within(area);
     const tints = overlaysOf(resource.code)
       .filter(overlay => drawsTint(resource.geometry, overlay))
       .map(overlay => ({ id: overlay.id, matches: overlayMatcher(overlay) }));

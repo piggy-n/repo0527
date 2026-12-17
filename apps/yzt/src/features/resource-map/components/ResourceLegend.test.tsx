@@ -979,14 +979,43 @@ describe('ResourceLegend：按年份的样式（ADR 0195 第 3 节）', () => {
     expect(symbols.yearOverrideOf('csxhjctb_hydl', 2023)).toBeUndefined();
   });
 
-  it('只画一年时改的是资源，没有"恢复这一年的默认"', async () => {
-    const { wrapper, owner } = mountLegend();
+  it('只画一年时改的是资源，没有"恢复这一年的默认"；年份轮廓取色取消后不残留预览色', async () => {
+    const { wrapper, owner, symbols } = mountLegend();
     owner.add(['csxhjctb_hydl']);
     await nextTick();
 
     await wrapper.get('[data-legend-key="csxhjctb_hydl"] [data-legend-settings-button]').trigger('click');
     expect(wrapper.get('[data-settings-heading]').text()).not.toContain('（');
     expect(wrapper.find('[data-reset-year]').exists()).toBe(false);
+
+    const colorPicker = wrapper.get('[data-year-outline-settings]').getComponent(ElColorPicker);
+    colorPicker.vm.$emit('activeChange', '#ff0000');
+    expect(symbols.overrideOf('csxhjctb_hydl')?.yearOutline?.color).toBe('rgba(255, 0, 0, 1)');
+    // Esc / 点外部取消时，ElColorPicker 报回 modelValue（默认年份色）或 null
+    colorPicker.vm.$emit('activeChange', yearColor(2025));
+    expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
+    colorPicker.vm.$emit('activeChange', '#00ff00');
+    colorPicker.vm.$emit('activeChange', null);
+    expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
+  });
+
+  it('地类图斑画着两年时，各年的展开/收起与地类搜索相互独立', async () => {
+    const multiYearCatalog = buildCatalog([
+      { code: null, name: '测试', children: [layer('bgdc_dltb', '地类图斑', 'Polygon', [2022, 2023])] }
+    ]);
+    const { wrapper, owner } = mountLegend({ catalog: multiYearCatalog });
+    owner.addYear('bgdc_dltb', 2022);
+    await nextTick();
+
+    const item2023 = () => wrapper.get('[data-legend-key="bgdc_dltb@2023"]');
+    const item2022 = () => wrapper.get('[data-legend-key="bgdc_dltb@2022"]');
+    await item2023().get('input[aria-label="搜索地类编码或名称"]').setValue('水田');
+    expect(item2023().findAll('[data-landuse]')).toHaveLength(1);
+    expect(item2022().findAll('[data-landuse]')).toHaveLength(76);
+
+    await item2022().get('button[aria-expanded]').trigger('click');
+    expect(item2022().find('[data-landuse-section]').exists()).toBe(false);
+    expect(item2023().find('[data-landuse-section]').exists()).toBe(true);
   });
 });
 

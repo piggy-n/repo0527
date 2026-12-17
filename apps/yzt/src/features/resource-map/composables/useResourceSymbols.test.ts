@@ -907,4 +907,16 @@ describe('useResourceSymbols 的叠加项', () => {
     symbols.resetLabel('bgdc_gddb');
     expect(symbols.overrides.value.get('bgdc_gddb')).toStrictEqual({ overlays });
   });
+
+  it('年份轮廓单年取色取消：报回显示的默认年份色时清掉临时预览，不锁死资源级覆盖', () => {
+    using ctx = setup();
+    const { symbols } = ctx;
+    const shownDefault = yearColor(2025);
+
+    symbols.previewYearOutlineColor('csxhjctb_hydl', '#ff0000', undefined, shownDefault);
+    expect(symbols.overrideOf('csxhjctb_hydl')?.yearOutline?.color).toBe('rgba(255, 0, 0, 1)');
+
+    symbols.previewYearOutlineColor('csxhjctb_hydl', shownDefault, undefined, shownDefault);
+    expect(symbols.overrideOf('csxhjctb_hydl')).toBeUndefined();
+  });
 });

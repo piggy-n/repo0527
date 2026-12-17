@@ -11,10 +11,15 @@ import {
   useMapPrint
 } from './useMapPrint';
 
-// jsdom 没有 Canvas 2D：合成用的上下文换成什么也不画的假对象，量文字按字数；编码直接给出一个 PNG
+// jsdom 没有 Canvas 2D：合成用的上下文换成记录 fillRect 的假对象，量文字按字数；编码直接给出一个 PNG
+const fillRectCalls: [number, number, number, number][] = [];
 function stubCanvas(): void {
+  fillRectCalls.length = 0;
   const context = new Proxy(
-    { measureText: (text: string) => ({ width: text.length * 12 }) },
+    {
+      measureText: (text: string) => ({ width: text.length * 12 }),
+      fillRect: (x: number, y: number, w: number, h: number) => fillRectCalls.push([x, y, w, h])
+    },
     {
       get: (target, key) => (key in target ? target[key as keyof typeof target] : () => undefined),
       set: () => true
@@ -67,12 +72,12 @@ function fakeMap(viewport: MapViewport | null) {
 
 const BLOCKS: PrintLegendBlock[] = [{ title: null, rows: [{ label: '学校点层（2025）', drawSwatch: () => undefined }] }];
 
-function setup(viewport: MapViewport | null) {
+function setup(viewport: MapViewport | null, divider?: () => number | null) {
   const { map, completions } = fakeMap(viewport);
   const legend = vi.fn<MapPrintOptions['legend']>(() => BLOCKS);
   const scope = effectScope();
   const print = scope.run(() =>
-    useMapPrint(map, { name: '现状底图', omitGroups: ['measure', 'selection'], legend })
+    useMapPrint(map, { name: '现状底图', omitGroups: ['measure', 'selection'], legend, ...(divider ? { divider } : {}) })
   );
   if (!print) {
     throw new Error('没有创建打印');
@@ -257,6 +262,23 @@ describe('useMapPrint', () => {
     await settle();
     missing.completions[0]?.resolve();
     expect(await empty).toBeNull();
+  });
+
+  it('卷帘模式下记录分隔条比例并在合成画布时画出 2px 分隔竖线', async () => {
+    const { viewport } = fakeViewport();
+    const { print, completions } = setup(viewport, () => 0.4);
+
+    const capturing = print.capture(false, new AbortController().signal);
+    await settle();
+    completions[0]?.resolve();
+    expect((await capturing)?.divider).toBe(0.4);
+
+    const running = print.run(settings({ legend: 'none', double: false }));
+    await settle();
+    completions[1]?.resolve();
+    await running;
+    // 1440 * 0.4 = 576，2px 分隔线从 x = 575 起画满地图高度 800
+    expect(fillRectCalls).toContainEqual([575, 0, 2, 800]);
   });
 });
 

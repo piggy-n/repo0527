@@ -52,7 +52,8 @@ import {
   planBox,
   planIdentify,
   type QueryArea,
-  serverCandidates
+  serverCandidates,
+  type SwipeBoxClip
 } from '../feature-query';
 import { type LabelEmphasis, type LabelTarget, selectionLabelsGroup } from '../labels';
 import { pickHintLines, scenePickHintLines } from '../pick-hint';
@@ -216,9 +217,11 @@ export interface FeaturePickOptions {
   /** 三维开着地形（ADR 0193 起是页面的开关，每次识别时读）：面、线贴在地形上、被楼挡住，点在楼上时先取拉伸的面；不传时按面板的先后 */
   readonly terrain?: () => boolean;
   /**
-   * 卷帘（ADR 0195）：给出点在画布上的一侧时只认那一侧画着的年份（两侧都画的照样认）；框选认两侧。不传、返回 null 时不分侧
+   * 卷帘（ADR 0195）：给出点在画布上的一侧时只认那一侧画着的年份（两侧都画的照样认）；不传、返回 null 时不分侧
    */
   readonly swipeSideAt?: (point: ScreenPoint) => { readonly side: 'left' | 'right'; readonly sideOf: SwipeSideOf } | null;
+  /** 卷帘框选裁剪：按分隔条横坐标与年份所属一侧裁剪框选范围；不传、返回 null 时不分侧 */
+  readonly swipeBox?: () => SwipeBoxClip | null;
 }
 
 /** 后端识别还有没加载的页 */
@@ -406,7 +409,7 @@ export function useFeaturePick(
     if (!candidate || !isShown(resources.state.value, candidate.target, candidate.properties)) {
       return null;
     }
-    const target = resources.labelTarget(candidate.target.resource.code);
+    const target = resources.labelTarget(candidate.target.resource.code, candidate.target.year);
     return target && { target, guid: candidate.guid };
   });
 
@@ -587,9 +590,9 @@ export function useFeaturePick(
         zoom,
         view,
         area,
-        target => resources.pointMark(target.resource.code, zoom),
+        target => resources.pointMark(target.resource.code, zoom, target.year),
         target => overModels(target.resource.code),
-        target => resources.labelTarget(target.resource.code) !== null,
+        target => resources.labelTarget(target.resource.code, target.year) !== null,
         target => resources.extrudedInScene(target.resource.code),
         options.terrain?.() ?? false
       );
@@ -600,7 +603,15 @@ export function useFeaturePick(
   const identifyBox = (box: ScreenBox, view: ToolView) => {
     hintOpen.value = false;
     start((targets, zoom, area) => {
-      const tasks = planBox(targets, box, zoom, view, area, target => resources.extrudedInScene(target.resource.code));
+      const tasks = planBox(
+        targets,
+        box,
+        zoom,
+        view,
+        area,
+        target => resources.extrudedInScene(target.resource.code),
+        options.swipeBox?.() ?? null
+      );
       return tasks && { tasks, how: { mode: 'box', anchor: null } };
     });
   };
@@ -836,7 +847,7 @@ export function useFeaturePick(
       sourceLayer: sourceLayerOf(code, target.year),
       minzoom: target.resource.minzoom,
       guids: candidates.map(({ guid }) => guid),
-      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code) : null,
+      point: target.resource.geometry === 'circle' ? resources.pointHighlight(code, target.year) : null,
       cap: target.resource.geometry === 'fill' ? resources.extrusionCap(code) : null
     };
   };
@@ -872,13 +883,18 @@ export function useFeaturePick(
       const candidate = selected.value;
       // 只有点资源、面资源的高亮读资源的状态：点读符号，面读三维里拉伸的楼高（顶盖）；线的高亮不随透明度、取色预览重新推导
       const resource = feature ? candidate?.target.resource : undefined;
-      const point = resource?.geometry === 'circle' ? resources.pointHighlight(resource.code) : null;
+      const point =
+        resource?.geometry === 'circle' ? resources.pointHighlight(resource.code, candidate?.target.year) : null;
       const cap = resource?.geometry === 'fill' ? resources.extrusionCap(resource.code) : null;
       return selectionGroup(feature && { feature, point, cap }, flashing.value, batchHighlight());
     },
     labelEmphasis: computed(() => {
       const current = emphasis.value;
-      return current && { code: current.target.code, guid: current.guid };
+      if (!current) {
+        return null;
+      }
+      const { code, year } = current.target;
+      return year === undefined ? { code, guid: current.guid } : { code, year, guid: current.guid };
     }),
     deriveLabelsGroup: () => selectionLabelsGroup(emphasis.value?.target ?? null, emphasis.value?.guid ?? null)
   };

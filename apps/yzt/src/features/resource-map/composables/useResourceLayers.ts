@@ -38,13 +38,15 @@ import {
   resourceLabelsGroup,
   resourcesGroup,
   resourceTileBase,
+  shownYear,
   type SwipeSideOf,
   validateCatalog,
   withYearAdded,
   withYearChecked,
   withYearMoved,
   withYearRemoved,
-  type YearOverrideOf
+  type YearOverrideOf,
+  yearSymbolOverride
 } from '../resource-layers';
 import {
   fromStoredResourceLayers,
@@ -115,22 +117,22 @@ export interface ResourceLayers {
    * 资源的标注图层要用的（ADR 0160）：画出标注（看得见）、校验通过、有标注字段，三维里分组不为空时才有，
    * 加强标注按它画；其他时候为 null
    */
-  readonly labelTarget: (code: string) => LabelTarget | null;
+  readonly labelTarget: (code: string, year?: number) => LabelTarget | null;
   /**
    * 三维且三维引擎不画样式图层（能力 `styleLayers` 为 false；app 注入的是 true，现在走不到，ADR 0157）：分组为空，图例只有说明；
    * 引用资源数据源的推导（框选的批量高亮）这时也不能有图层
    */
   readonly hiddenInScene: ComputedRef<boolean>;
   /**
-   * 点资源的选中高亮按它的形状和大小画（ADR 0159）：读它的符号覆盖，图片在资源分组里；
+   * 点资源的选中高亮按它的形状和大小画（ADR 0159）：读该年份实际生效的符号覆盖，图片在资源分组里；
    * 不是点资源、没画在地图上（包括三维里分组为空、配置不合法）时为 null，高亮退回红色圆点
    */
-  readonly pointHighlight: (code: string) => PointHighlightOf | null;
+  readonly pointHighlight: (code: string, year?: number) => PointHighlightOf | null;
   /**
    * 点资源的要素在这一级画出的样子（形状、icon-size、描边，ADR 0159 第 3 节），点选按到它的距离过滤和排序；
    * 条件同 pointHighlight
    */
-  readonly pointMark: (code: string, zoom: number) => PointMarkOf | null;
+  readonly pointMark: (code: string, zoom: number, year?: number) => PointMarkOf | null;
   /**
    * 三维里画成拉伸的面：三维、登记了拉伸的面、画在地图上（三维里分组不为空、校验通过）；点选只取最前面一个（看得见的那栋）
    */
@@ -363,6 +365,7 @@ export function useResourceLayers(
     update(code, display => (sameFilter(next, display.filter) ? display : { ...display, filter: next }));
   };
 
+  const overrideOf = (code: string) => options.symbols?.overrideOf(code);
   const yearOverrideOf = options.yearOverrideOf ?? options.symbols?.yearOverrideOf;
   const yearLegendOptions = (): YearLegendOptions => ({ yearOverrideOf });
 
@@ -412,27 +415,36 @@ export function useResourceLayers(
     moveYear,
     setLabeled,
     setFilter,
-    labelTarget: code => {
+    labelTarget: (code, year) => {
       const current = state.value;
       const resource = current.catalog?.resources.get(code);
       const display = current.displays.get(code);
       if (!resource || !isLabelShown(display) || hiddenInScene.value || configErrors.value.has(code)) {
         return null;
       }
-      return labelTargetOf(resource, display, options.symbols?.overrideOf(code));
+      const targetYear = year ?? shownYear(display);
+      const symbolOverride = yearSymbolOverride(resource, targetYear, overrideOf, yearOverrideOf);
+      const side = options.swipeSideOf?.()?.(code, targetYear) ?? 'both';
+      return labelTargetOf(resource, display, overrideOf(code), undefined, targetYear, symbolOverride, side);
     },
     hiddenInScene,
-    pointHighlight: code => {
+    pointHighlight: (code, year) => {
       const resource = drawnPoint(code);
       if (!resource) {
         return null;
       }
-      const override = options.symbols?.overrideOf(code);
+      const override =
+        year === undefined ? overrideOf(code) : yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
       return color => resourceHighlightStyle(resource, color, override);
     },
-    pointMark: (code, zoom) => {
+    pointMark: (code, zoom, year) => {
       const resource = drawnPoint(code);
-      return resource && pointMarkOf(resource, zoom, options.symbols?.overrideOf(code));
+      if (!resource) {
+        return null;
+      }
+      const override =
+        year === undefined ? overrideOf(code) : yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
+      return pointMarkOf(resource, zoom, override);
     },
     yearLegendOptions,
     legendOf: (code, year) => yearLegendEntry(state.value, code, year, options.symbols?.overrideOf, yearLegendOptions()),
@@ -464,6 +476,8 @@ export function useResourceLayers(
             state: state.value,
             invalid: configErrors.value,
             overrideOf: options.symbols?.overrideOf,
+            yearOverrideOf,
+            sideOf: options.swipeSideOf?.(),
             emphasis
           })
   };

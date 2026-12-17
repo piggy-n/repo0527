@@ -50,6 +50,52 @@ export const LABEL_COLOR_FIELDS = ['color', 'haloColor'] as const;
 
 export type LabelColorField = (typeof LABEL_COLOR_FIELDS)[number];
 
+const channel = (component: number) => Math.round(component * 255);
+
+/** 颜色规范化成 rgba(r, g, b, a)：r、g、b 是 0～255 的整数，a 保留两位小数；解析不了时为 null */
+export function normalizeColor(value: string): string | null {
+  const parsed = Color.parse(value);
+  if (!parsed) {
+    return null;
+  }
+  const [r, g, b, a] = parsed.rgb;
+  return `rgba(${channel(r)}, ${channel(g)}, ${channel(b)}, ${Math.round(a * 100) / 100})`;
+}
+
+const LABEL_SIZE_VALUES: readonly number[] = LABEL_SIZES;
+const LABEL_HALO_VALUES: readonly number[] = LABEL_HALO_WIDTHS;
+
+const isLabelZoom = (value: number) =>
+  Number.isInteger(value) && value >= LABEL_ZOOM_RANGE.min && value <= LABEL_ZOOM_RANGE.max;
+
+/** 校验标注外观的改动（字体、字号、描边、颜色、级别顺序）；不合法时抛错 */
+export function checkLabelStylePatch(
+  current: Pick<LabelStyle, 'minzoom' | 'maxzoom'>,
+  patch: Partial<LabelStyle>
+): void {
+  const { font, size, color, haloColor, haloWidth, minzoom, maxzoom } = patch;
+  if (font !== undefined && !LABEL_FONT_NAMES.includes(font)) {
+    throw new Error(`没有字体 ${font}`);
+  }
+  if (size !== undefined && !LABEL_SIZE_VALUES.includes(size)) {
+    throw new RangeError(`字号只能是 ${LABEL_SIZES.join('、')}，收到 ${size}`);
+  }
+  if (haloWidth !== undefined && !LABEL_HALO_VALUES.includes(haloWidth)) {
+    throw new RangeError(`描边宽度只能是 ${LABEL_HALO_WIDTHS.join('、')}，收到 ${haloWidth}`);
+  }
+  for (const value of [color, haloColor]) {
+    if (value !== undefined && normalizeColor(value) === null) {
+      throw new Error(`不是颜色：${value}`);
+    }
+  }
+  const from = minzoom ?? current.minzoom;
+  const to = maxzoom ?? current.maxzoom;
+  if (!isLabelZoom(from) || !isLabelZoom(to) || from > to) {
+    const { min, max } = LABEL_ZOOM_RANGE;
+    throw new RangeError(`显示级别应是 ${min}～${max} 之间的整数、从小到大，收到 ${from}～${to}`);
+  }
+}
+
 const labelZoomSchema = z.number().int().min(LABEL_ZOOM_RANGE.min).max(LABEL_ZOOM_RANGE.max);
 
 const labelColorSchema = z.string().refine(value => Boolean(Color.parse(value)), '颜色解析不了');

@@ -8,6 +8,7 @@ import {
   type SymbolLayerSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleImages } from '@mx/map-core';
+import { normalizeColor } from '@/shared/map/label-style';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { ClassItem, SymbolClasses } from './classification';
 import {
@@ -190,15 +191,7 @@ export function isColorField(field: SymbolField): field is ColorField {
 // 0～1 的颜色分量换成 0～255 的整数
 const channel = (component: number) => Math.round(component * 255);
 
-/** 颜色规范化成 rgba(r, g, b, a)：r、g、b 是 0～255 的整数，a 保留两位小数；解析不了时为 null */
-export function normalizeColor(value: string): string | null {
-  const parsed = Color.parse(value);
-  if (!parsed) {
-    return null;
-  }
-  const [r, g, b, a] = parsed.rgb;
-  return `rgba(${channel(r)}, ${channel(g)}, ${channel(b)}, ${Math.round(a * 100) / 100})`;
-}
+export { normalizeColor };
 
 /** 编辑器里写出的色值：#RRGGBB，半透明时后面加百分比，如"#C74F98 35%"；解析不了时原样返回 */
 export function colorLabel(value: string): string {

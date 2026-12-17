@@ -1727,6 +1727,83 @@ describe('CurrentMapLayerPanel', () => {
     scope.stop();
   });
 
+  it('多年份资源在明细中点年份条目时选中并定位对应年份子行；单年份回退定位到父行', async () => {
+    const { wrapper, owner, reveal } = await mountPanel();
+    owner.addYear('bgdc_dltb', 2023);
+    await nextTick();
+
+    reveal.value = { key: 'resource:bgdc_dltb@2023' };
+    await nextTick();
+    await nextTick();
+
+    const subRow = wrapper.get('[data-sub-row="resource:bgdc_dltb@2023"]');
+    expect(subRow.attributes('aria-selected')).toBe('true');
+    await vi.waitFor(() => expect(subRow.element.className).toContain('flash'));
+
+    // 移除 2023 只剩单年份后，点带年份的键回退选中父行
+    owner.removeYear('bgdc_dltb', 2023);
+    await nextTick();
+    reveal.value = { key: 'resource:bgdc_dltb@2024' };
+    await nextTick();
+    await nextTick();
+    expect(selectedRow(wrapper)).toBe('bgdc_dltb');
+  });
+
+  it('多年份主行图例按资源级打开、不与顶层年份覆盖错位；子行开着图例时点主行符号切回主行，子行选中时浮层箭头对着子行', async () => {
+    const { wrapper, owner, symbols } = await mountPanel();
+    owner.add(['csxhjctb_hydl']);
+    owner.addYear('csxhjctb_hydl', 2023);
+    // 资源级改为统一配色，顶层 2024 年单独改为按类别配色
+    symbols.setMode('csxhjctb_hydl', 'uniform');
+    symbols.setMode('csxhjctb_hydl', 'classified', 2024);
+    await nextTick();
+
+    // 点主行符号：主行编辑资源级统一配色，标题与内容一致进入样式设置
+    await row(wrapper, 'csxhjctb_hydl').get('[data-row-symbol]').trigger('click');
+    await nextTick();
+    expect(legendShown()).toStrictEqual(LEGEND_SETTINGS);
+    expect(legendHeader()).toStrictEqual(['svg', '水域线层', '2 年', '样式设置', '关闭']);
+
+    // 点 2024 子行符号切到 2024（分类配色浏览态），再点 2023 子行空白切换选中刷新为 2023（继承资源级统一配色）
+    const sub2024 = () => wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2024"]');
+    const sub2023 = () => wrapper.get('[data-sub-row="resource:csxhjctb_hydl@2023"]');
+    await sub2024().get('[data-row-symbol]').trigger('click');
+    await nextTick();
+    expect(legendShown()).toStrictEqual(LEGEND_BROWSING);
+    expect(legendHeader()).toStrictEqual(['svg', '水域线层', '2024', '样式设置', '关闭']);
+
+    // 选中子行时浮层箭头对着该子行，且子行改序时重新读取
+    const anchor = wrapper.getComponent(LayerPopover).props('anchor');
+    expect(anchor()).toBe(sub2024().element);
+    const scope = effectScope();
+    let reads = 0;
+    scope.run(() =>
+      watchEffect(() => {
+        anchor();
+        reads++;
+      })
+    );
+    reads = 0;
+    owner.moveYear('csxhjctb_hydl', 2023, 0);
+    await nextTick();
+    expect(reads).toBeGreaterThan(0);
+    scope.stop();
+
+    // 切到 2023 子行：随 selectedYear 更新浮层（2023 继承资源级统一配色，进入样式设置）
+    await sub2023().trigger('click');
+    await nextTick();
+    expect(legendHeader()).toStrictEqual(['svg', '水域线层', '2023', '样式设置', '关闭']);
+    expect(legendShown()).toStrictEqual(LEGEND_SETTINGS);
+    expect(anchor()).toBe(sub2023().element);
+
+    // 子行图例开着时点击主行符号：切回主行图例而不是直接关闭
+    await row(wrapper, 'csxhjctb_hydl').get('[data-row-symbol]').trigger('click');
+    await nextTick();
+    expect(popover()).not.toBeNull();
+    expect(selectedRow(wrapper)).toBe('csxhjctb_hydl');
+    expect(anchor()).toBe(row(wrapper, 'csxhjctb_hydl').element);
+  });
+
   describe('三维里先体现三维模型（用户 2026-11-15 选的方案乙；2026-11-16 选的丁：搜索行下面带数量的标签）', () => {
     it('标签依次是全部、二维资源、三维模型，带各自显示的项数（用户 2026-11-16）；二维默认"全部"、模型在最后；进入三维是"三维模型"，各市展开、能按类型筛选；三维里的"全部"模型在最上面；回到二维又是"全部"', async () => {
       const { wrapper, map } = await mountPanel();

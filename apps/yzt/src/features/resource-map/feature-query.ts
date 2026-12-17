@@ -31,7 +31,9 @@ import {
   isResourceBodyLayer,
   overlayIdOfLayer,
   type ResourceLayersState,
-  resourceSourceId
+  resourceSourceId,
+  type SwipeSide,
+  type SwipeSideOf
 } from './resource-layers';
 import { type PointMarkOf, resourceStyle, tilesetOf } from './style-registry';
 
@@ -564,13 +566,36 @@ function screenBounds(area: RegionScope, project: (lngLat: LngLat) => ScreenPoin
   return { from: { x: Math.min(...xs), y: Math.min(...ys) }, to: { x: Math.max(...xs), y: Math.max(...ys) } };
 }
 
+/** 卷帘模式下按所属一侧裁剪屏幕框；完全落在另一侧时返回 null */
+export function clipBoxToSwipe(box: ScreenBox, side: SwipeSide, dividerX: number): ScreenBox | null {
+  if (side === 'both') {
+    return box;
+  }
+  const left = Math.min(box.from.x, box.to.x);
+  const right = Math.max(box.from.x, box.to.x);
+  const top = Math.min(box.from.y, box.to.y);
+  const bottom = Math.max(box.from.y, box.to.y);
+  if (side === 'left') {
+    const clippedRight = Math.min(right, dividerX);
+    return clippedRight > left ? { from: { x: left, y: top }, to: { x: clippedRight, y: bottom } } : null;
+  }
+  const clippedLeft = Math.max(left, dividerX);
+  return clippedLeft < right ? { from: { x: clippedLeft, y: top }, to: { x: right, y: bottom } } : null;
+}
+
+/** 卷帘框选裁剪参数：分隔条在地图画布上的 CSS 横坐标与各年份所属一侧 */
+export interface SwipeBoxClip {
+  readonly dividerX: number;
+  readonly sideOf: SwipeSideOf;
+}
+
 /**
  * 松手时定下框选怎样识别（ADR 0049 第 2 节、ADR 0050 第 1 节）：资源从上到下，识别方式同点选，先定方式再计数。
  * 查后端的资源用加权估数；只用渲染要素的按有效 guid 计数，为 0 时跳过。遇到渲染要素的结果、超过估数的上限
  * 或范围太复杂时停下。有区划范围时（ADR 0051 第 3 节）：框先和区划求交，框整个在区划外时为 null，不识别；
  * 渲染要素只留和求交范围相交的，估数只数求交范围在屏幕上的外包框里的。三维里框的四角只打地面，落在模型上时取模型后面的
  * 地面，和渲染要素查的是同一块（ADR 0157）。三维里拉伸的面（extruded 认可的）按立体形状查到，楼身在框里、足迹在框的地面
- * 以外的也是框里的楼，只看足迹和整个区划相不相交
+ * 以外的也是框里的楼，只看足迹和整个区划相不相交。卷帘开启时，按各年份所属一侧裁剪查询框
  */
 export function planBox(
   targets: readonly PickResource[],
@@ -584,7 +609,8 @@ export function planBox(
   zoom: number,
   view: Pick<ToolView, 'kind' | 'pick' | 'project' | 'queryRendered'>,
   scope: RegionScope | null,
-  extruded?: (target: PickResource) => boolean
+  extruded?: (target: PickResource) => boolean,
+  swipe?: SwipeBoxClip | null
 ): BoxTask[] | null;
 export function planBox(
   targets: readonly PickResource[],
@@ -592,31 +618,66 @@ export function planBox(
   zoom: number,
   view: Pick<ToolView, 'kind' | 'pick' | 'project' | 'queryRendered'>,
   scope: RegionScope | null = null,
-  extruded: (target: PickResource) => boolean = () => false
+  extruded: (target: PickResource) => boolean = () => false,
+  swipe: SwipeBoxClip | null = null
 ): BoxTask[] | null {
   const pick = groundPicker(view);
-  const polygon = screenBoxPolygon(box, pick);
-  const clipped = scope && polygon && clipToScope(polygon, scope);
-  if (scope && polygon && !clipped) {
+  const fullPolygon = screenBoxPolygon(box, pick);
+  const fullClipped = scope && fullPolygon && clipToScope(fullPolygon, scope);
+  if (scope && fullPolygon && !fullClipped) {
     return null;
   }
-  // 三维里框的角落在天空上、拾取不到时，渲染要素按整个区划过滤（不查后端）
-  const area = polygon ? clipped : scope;
-  const estimateArea = (clipped && screenBounds(clipped, lngLat => view.project(lngLat))) ?? box;
-  const center = { x: (box.from.x + box.to.x) / 2, y: (box.from.y + box.to.y) / 2 };
-  const prepared = clipped && once(() => queryGeometry(clipped, pixelSizeAt(center, pick)));
+  interface BoxGeometry {
+    readonly box: ScreenBox;
+    readonly polygon: Polygon | null;
+    readonly area: RegionScope | null;
+    readonly estimateArea: ScreenBox;
+    readonly prepared: (() => ReturnType<typeof queryGeometry>) | null;
+  }
+  const cache = new Map<SwipeSide, BoxGeometry | null>();
+  const geometryFor = (side: SwipeSide): BoxGeometry | null => {
+    const cached = cache.get(side);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const targetBox = swipe ? clipBoxToSwipe(box, side, swipe.dividerX) : box;
+    if (!targetBox) {
+      cache.set(side, null);
+      return null;
+    }
+    const polygon = side === 'both' || !swipe ? fullPolygon : screenBoxPolygon(targetBox, pick);
+    const clipped = side === 'both' || !swipe ? fullClipped : scope && polygon && clipToScope(polygon, scope);
+    if (scope && polygon && !clipped) {
+      cache.set(side, null);
+      return null;
+    }
+    // 三维里框的角落在天空上、拾取不到时，渲染要素按整个区划过滤（不查后端）
+    const area = polygon ? clipped : scope;
+    const estimateArea = (clipped && screenBounds(clipped, lngLat => view.project(lngLat))) ?? targetBox;
+    const center = { x: (targetBox.from.x + targetBox.to.x) / 2, y: (targetBox.from.y + targetBox.to.y) / 2 };
+    const prepared = clipped ? once(() => queryGeometry(clipped, pixelSizeAt(center, pick))) : null;
+    const value: BoxGeometry = { box: targetBox, polygon, area, estimateArea, prepared };
+    cache.set(side, value);
+    return value;
+  };
+
   const tasks: BoxTask[] = [];
   for (const target of targets) {
+    const side: SwipeSide = swipe ? swipe.sideOf(target.resource.code, target.year) : 'both';
+    const boxGeom = geometryFor(side);
+    if (!boxGeom) {
+      continue;
+    }
     const { code } = target.resource;
     const sources = [target.sourceId];
     if (usesBackend(queryCapabilityOf(code), view.kind, zoom)) {
-      const estimate = weightedEstimate(code, view.queryRendered(estimateArea, { sources }));
+      const estimate = weightedEstimate(code, view.queryRendered(boxGeom.estimateArea, { sources }));
       if (estimate > BOX_ESTIMATE_LIMIT) {
         tasks.push({ kind: 'too-many', target, estimate });
         return tasks;
       }
-      if (polygon) {
-        const task = serverTask(target, polygon, prepared);
+      if (boxGeom.polygon) {
+        const task = serverTask(target, boxGeom.polygon, boxGeom.prepared);
         tasks.push(task);
         if (task.kind === 'too-complex') {
           return tasks;
@@ -628,10 +689,10 @@ export function planBox(
     const points = target.resource.geometry === 'circle';
     // 标注图层（ADR 0160）、叠加项的图层不算：查到的是文字、徽标碰到框，不是要素在框里
     const rendered = view
-      .queryRendered(box, { sources, withGeometry: area !== null || points })
+      .queryRendered(boxGeom.box, { sources, withGeometry: boxGeom.area !== null || points })
       .filter(({ layerId }) => !isLabelLayer(layerId) && overlayIdOfLayer(code, layerId) === null);
-    const inBox = points ? pointsInBox(rendered, box, lngLat => view.project(lngLat)) : rendered;
-    const features = withinScope(inBox, extruded(target) ? scope : area);
+    const inBox = points ? pointsInBox(rendered, boxGeom.box, lngLat => view.project(lngLat)) : rendered;
+    const features = withinScope(inBox, extruded(target) ? scope : boxGeom.area);
     const count = new Set(features.flatMap(({ properties: { guid } }) => (isFeatureGuid(guid) ? [guid] : []))).size;
     if (count > BOX_ESTIMATE_LIMIT) {
       tasks.push({ kind: 'too-many', target, estimate: count });

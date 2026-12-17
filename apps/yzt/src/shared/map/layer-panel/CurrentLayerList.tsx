@@ -253,12 +253,19 @@ export const CurrentLayerList = defineComponent({
     // 子行不进 Tab 顺序：方向键、空格这些在资源行上用；点了选中子行；手柄只在这一组里排
     const renderSubRow = (key: string, parent: string, siblings: readonly string[]): VNode => {
       const selected = props.selected === key;
+      const animation = props.animationOf(key);
       const visible = props.visibleOf(key);
       const name = props.nameOf(key);
       return (
         <li
           key={key}
-          class={[styles.row, styles.subRow, selected && styles.selected, !visible && styles.off]}
+          class={[
+            styles.row,
+            styles.subRow,
+            selected && styles.selected,
+            !visible && styles.off,
+            animation === 'flash' && styles.flash
+          ]}
           role="option"
           aria-selected={selected}
           aria-level={2}

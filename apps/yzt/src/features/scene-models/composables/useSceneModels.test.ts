@@ -1059,12 +1059,15 @@ describe('useSceneModels：模型的名称（ADR 0194）', () => {
     expect(ctx.owner.labelOf('city')).toMatchObject({ size: 18, font: 'semibold' });
 
     ctx.owner.previewLabelColor('city', 'color', '#D9433F');
-    expect(ctx.owner.deriveLabelsGroup().layers[0]).toMatchObject({ paint: { 'text-color': '#D9433F' } });
+    expect(ctx.owner.deriveLabelsGroup().layers[0]).toMatchObject({ paint: { 'text-color': 'rgba(217, 67, 63, 1)' } });
     expect(ctx.owner.labelOf('city').color).toBe('#1F2937');
-    ctx.owner.previewLabelColor('city', 'color', '#1F2937');
+    // 小写或不同写法的默认色都能清掉预览，选回默认色也不留覆盖
+    ctx.owner.previewLabelColor('city', 'color', '#1f2937');
     expect(ctx.owner.deriveLabelsGroup().layers[0]).toMatchObject({ paint: { 'text-color': '#1F2937' } });
 
     ctx.owner.resetLabel('city');
+    expect(ctx.owner.hasLabelOverride('city')).toBe(false);
+    ctx.owner.setLabel('city', { haloColor: '#ffffff' });
     expect(ctx.owner.hasLabelOverride('city')).toBe(false);
 
     ctx.owner.setLabel('city', { size: 18 });
@@ -1073,6 +1076,20 @@ describe('useSceneModels：模型的名称（ADR 0194）', () => {
     ctx.owner.add(['city']);
     expect(ctx.owner.hasLabelOverride('city')).toBe(false);
     expect(ctx.owner.labeledOf('city')).toBe(true);
+  });
+
+  it('外观参数不合法时抛错且不改已有覆盖', () => {
+    using ctx = setup();
+    ctx.owner.add(['city']);
+    ctx.owner.setLabel('city', { size: 16 });
+
+    expect(() => ctx.owner.setLabel('city', { color: '不是颜色' })).toThrow('不是颜色');
+    expect(() => ctx.owner.setLabel('city', { haloColor: '坏色' })).toThrow('不是颜色');
+    expect(() => ctx.owner.setLabel('city', { size: 99 as never })).toThrow(RangeError);
+    expect(() => ctx.owner.setLabel('city', { haloWidth: -1 as never })).toThrow(RangeError);
+    expect(() => ctx.owner.setLabel('city', { minzoom: 18, maxzoom: 16 })).toThrow(RangeError);
+    expect(() => ctx.owner.previewLabelColor('city', 'color', '不是颜色')).toThrow('不是颜色');
+    expect(ctx.owner.labelOf('city').size).toBe(16);
   });
 
   it('没加入的模型不能改名称', () => {

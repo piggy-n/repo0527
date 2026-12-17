@@ -1,5 +1,5 @@
 import type { ExpressionSpecification, SymbolLayerSpecification } from '@maplibre/maplibre-gl-style-spec';
-import type { StyleGroup } from '@mx/map-core';
+import { type StyleGroup, SWIPE_METADATA_KEY } from '@mx/map-core';
 import {
   DEFAULT_LABEL_MINZOOM,
   LABEL_FONTS,
@@ -231,6 +231,8 @@ export function pointReach(looks: readonly PointLook[]): readonly PointReachStop
 /** 推导一个资源的标注图层要用的：数据源、瓦片图层名、几何过滤和级别来自资源，样式来自标注 */
 export interface LabelTarget {
   readonly code: string;
+  /** 标注所属年份（用于按年份核对加强标注与卷帘分侧） */
+  readonly year?: number;
   readonly geometry: ResourceGeometry;
   /** 资源分组里的数据源：推导方要保证它此刻在资源分组里 */
   readonly source: string;
@@ -243,6 +245,8 @@ export interface LabelTarget {
   readonly reach: readonly PointReachStop[] | null;
   /** 图层的透明度，0～1 */
   readonly opacity: number;
+  /** 卷帘时标注所属一侧；both 或不传时两侧都画 */
+  readonly side?: 'left' | 'right' | 'both';
 }
 
 // 文字离开点的间隔（像素）
@@ -325,12 +329,14 @@ export function resourceLabelLayer(target: LabelTarget, hidden: string | null = 
   const { label } = target;
   const filter: ExpressionSpecification =
     hidden === null ? target.filter : ['all', target.filter, ['!=', guidOf, hidden]];
+  const swipe = target.side && target.side !== 'both' ? { metadata: { [SWIPE_METADATA_KEY]: target.side } } : {};
   return {
     id: resourceLabelLayerId(target.code),
     type: 'symbol',
     source: target.source,
     'source-layer': target.sourceLayer,
     ...zoomRange(target),
+    ...swipe,
     filter,
     layout: {
       'text-field': labelText(label.field),
@@ -363,12 +369,14 @@ const EMPHASIS_SIZE_STEP = 2;
 export function emphasisLabelLayer(target: LabelTarget, guid: string): SymbolLayerSpecification {
   const { label } = target;
   const size = label.size + EMPHASIS_SIZE_STEP;
+  const swipe = target.side && target.side !== 'both' ? { metadata: { [SWIPE_METADATA_KEY]: target.side } } : {};
   return {
     id: `${SELECTION_LABELS_GROUP}-${target.code}`,
     type: 'symbol',
     source: target.source,
     'source-layer': target.sourceLayer,
     ...zoomRange(target),
+    ...swipe,
     filter: ['all', target.filter, ['==', guidOf, guid]],
     layout: {
       'text-field': labelText(label.field),
@@ -391,9 +399,10 @@ export function emphasisLabelLayer(target: LabelTarget, guid: string): SymbolLay
 // 碰撞时上面的图层先放：从下到上是面、线、点（点 > 线 > 面），同一种几何按面板的先后
 const GEOMETRY_ORDER: readonly ResourceGeometry[] = ['fill', 'line', 'circle'];
 
-/** 正在加强标注的要素：资源和 guid */
+/** 正在加强标注的要素：资源、年份和 guid */
 export interface LabelEmphasis {
   readonly code: string;
+  readonly year?: number;
   readonly guid: string;
 }
 
@@ -406,7 +415,12 @@ export function labelsGroupOf(targets: readonly LabelTarget[], emphasis: LabelEm
   const layers = GEOMETRY_ORDER.flatMap(geometry =>
     bottomUp
       .filter(target => target.geometry === geometry)
-      .map(target => resourceLabelLayer(target, emphasis?.code === target.code ? emphasis.guid : null))
+      .map(target => {
+        const sameTarget =
+          emphasis?.code === target.code &&
+          (emphasis.year === undefined || target.year === undefined || emphasis.year === target.year);
+        return resourceLabelLayer(target, sameTarget ? emphasis.guid : null);
+      })
   );
   return { sources: {}, layers };
 }

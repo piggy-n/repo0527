@@ -1,12 +1,6 @@
 import type { ViewKind } from '@mx/map-core';
 import { computed, type ComputedRef, type MaybeRefOrGetter, type ShallowRef, shallowReadonly, shallowRef, toValue } from 'vue';
-import {
-  LABEL_FONT_NAMES,
-  LABEL_HALO_WIDTHS,
-  LABEL_SIZES,
-  LABEL_ZOOM_RANGE,
-  type LabelColorField
-} from '@/shared/map/label-style';
+import { checkLabelStylePatch, type LabelColorField } from '@/shared/map/label-style';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import { usePreference } from '@/shared/storage/use-preference';
@@ -175,8 +169,13 @@ export interface ResourceSymbols {
   readonly resetYearOutline: (code: string, year?: number) => void;
   /** 年份轮廓和默认不同（"恢复年份轮廓的默认"能不能点）；year 传了时看这一年用的，跟着资源的也算 */
   readonly hasYearOutlineOverride: (code: string, year?: number) => boolean;
-  /** 拖动取色时轮廓颜色的预览，不保存；和确认的颜色相同时清掉预览；颜色解析不了时抛错 */
-  readonly previewYearOutlineColor: (code: string, color: string, year?: number) => void;
+  /** 拖动取色时轮廓颜色的预览，不保存；和确认的颜色或默认色相同时清掉预览；颜色解析不了时抛错 */
+  readonly previewYearOutlineColor: (
+    code: string,
+    color: string,
+    year?: number,
+    defaultColor?: string | null
+  ) => void;
   /** 丢弃这个资源轮廓颜色的预览（编辑器卸载、换了目标） */
   readonly clearYearOutlinePreview: (code: string) => void;
 }
@@ -209,8 +208,6 @@ export interface ResourceSymbolsOptions {
 }
 
 const STROKE_WIDTHS: readonly number[] = POINT_STROKE_WIDTHS;
-const LABEL_SIZE_VALUES: readonly number[] = LABEL_SIZES;
-const LABEL_HALO_VALUES: readonly number[] = LABEL_HALO_WIDTHS;
 
 // 拖动取色时标注颜色的临时预览，同符号的预览（ADR 0044 第 6 节）
 interface LabelPreview {
@@ -219,37 +216,15 @@ interface LabelPreview {
   readonly color: string;
 }
 
-const isZoom = (value: number) =>
-  Number.isInteger(value) && value >= LABEL_ZOOM_RANGE.min && value <= LABEL_ZOOM_RANGE.max;
-
 // 标注的改动按资源校验（界面先校验，这里是最后一道）；合并后最小级别不能比最大级别大
 function checkLabelPatch(resource: Resource, current: ResourceLabel, patch: LabelOverride): void {
-  const { field, font, size, color, haloColor, haloWidth, placement, minzoom, maxzoom } = patch;
+  const { field, placement } = patch;
   if (field !== undefined && !labelFieldsOf(resource.code).some(option => option.field === field)) {
     throw new Error(`资源 ${resource.code} 的标注没有字段 ${field}`);
   }
-  if (font !== undefined && !LABEL_FONT_NAMES.includes(font)) {
-    throw new Error(`没有字体 ${font}`);
-  }
-  if (size !== undefined && !LABEL_SIZE_VALUES.includes(size)) {
-    throw new RangeError(`字号只能是 ${LABEL_SIZES.join('、')}，收到 ${size}`);
-  }
-  if (haloWidth !== undefined && !LABEL_HALO_VALUES.includes(haloWidth)) {
-    throw new RangeError(`描边宽度只能是 ${LABEL_HALO_WIDTHS.join('、')}，收到 ${haloWidth}`);
-  }
-  for (const value of [color, haloColor]) {
-    if (value !== undefined && normalizeColor(value) === null) {
-      throw new Error(`不是颜色：${value}`);
-    }
-  }
+  checkLabelStylePatch(current, patch);
   if (placement !== undefined && !PLACEMENTS_OF[resource.geometry].includes(placement)) {
     throw new Error(`资源 ${resource.code} 的标注不能放在${placement}`);
-  }
-  const from = minzoom ?? current.minzoom;
-  const to = maxzoom ?? current.maxzoom;
-  if (!isZoom(from) || !isZoom(to) || from > to) {
-    const { min, max } = LABEL_ZOOM_RANGE;
-    throw new RangeError(`显示级别应是 ${min}～${max} 之间的整数、从小到大，收到 ${from}～${to}`);
   }
 }
 
@@ -671,12 +646,18 @@ export function useResourceSymbols(options: ResourceSymbolsOptions): ResourceSym
       return Object.entries(DEFAULT_YEAR_OUTLINE).some(([key, value]) => outline[key as keyof YearOutline] !== value) ||
         outline.color !== undefined;
     },
-    previewYearOutlineColor: (code, color, year) => {
+    previewYearOutlineColor: (code, color, year, defaultColor = null) => {
       const normalized = outlineColor(color);
       // 取色器取消时把颜色重置回确认的值并再报一次（ADR 0044 第 6 节）；没选过颜色时确认的是这一年的年份色，
-      // 资源的设置管着几年时没有确认的颜色
+      // 单年资源改资源级设置时回退为取色器展示的默认色（该年的年份色）
       const chosen = committedYearOutline(code, year).color;
-      const current = chosen ?? (year === undefined ? null : normalizeColor(yearColor(year)));
+      const fallback =
+        year === undefined
+          ? defaultColor === null
+            ? null
+            : normalizeColor(defaultColor)
+          : normalizeColor(yearColor(year));
+      const current = chosen ?? fallback;
       if (current === normalized) {
         clearYearOutlinePreview(code);
         return;

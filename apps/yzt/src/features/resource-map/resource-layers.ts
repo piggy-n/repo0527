@@ -484,7 +484,9 @@ export function labelTargetOf(
   display: ResourceDisplay,
   override: ResourceSymbolOverride | undefined,
   style: ResourceStyle = resourceStyle(resource.code),
-  year: number = shownYear(display)
+  year: number = shownYear(display),
+  symbolOverride: ResourceSymbolOverride | undefined = override,
+  side: SwipeSide = 'both'
 ): LabelTarget | null {
   const label = resourceLabel(resource, override, style);
   if (!label) {
@@ -494,14 +496,16 @@ export function labelTargetOf(
   const { code, geometry, minzoom } = resource;
   return {
     code,
+    year,
     geometry,
     source: resourceSourceId(code, year),
     sourceLayer: sourceLayerOf(code, year),
     filter: featureFilterOf(resource, filter),
     minzoom,
     label,
-    reach: geometry === 'circle' ? pointReach(pointLooks(resource, override, style)) : null,
-    opacity
+    reach: geometry === 'circle' ? pointReach(pointLooks(resource, symbolOverride, style)) : null,
+    opacity,
+    side
   };
 }
 
@@ -603,8 +607,8 @@ const SWIPE_MAX_OPACITY = 0.999;
 export function yearSymbolOverride(
   resource: Resource,
   year: number,
-  overrideOf: SymbolOverrideOf,
-  yearOverrideOf: YearOverrideOf
+  overrideOf: SymbolOverrideOf = noSymbolOverride,
+  yearOverrideOf: YearOverrideOf = noYearOverride
 ): ResourceSymbolOverride | undefined {
   return yearOverrideOf(resource.code, year) ?? overrideOf(resource.code);
 }
@@ -677,6 +681,10 @@ export interface ResourceLabelsInput {
   readonly invalid: ReadonlyMap<string, unknown>;
   /** 用户调整的符号和标注；不传时都用默认 */
   readonly overrideOf?: SymbolOverrideOf;
+  /** 单独改过一年的符号覆盖（ADR 0195）：点标注按该年实际点尺寸让开，标注文本仍读资源级 */
+  readonly yearOverrideOf?: YearOverrideOf;
+  /** 卷帘时各年份的一侧（ADR 0195）：标注跟随所属年份一侧裁剪，不跨过分隔条画到另一侧 */
+  readonly sideOf?: SwipeSideOf;
   /** 正在加强标注的要素：它所在资源的标注滤掉它（ADR 0160） */
   readonly emphasis?: LabelEmphasis | null;
 }
@@ -689,6 +697,8 @@ export function resourceLabelsGroup({
   state,
   invalid,
   overrideOf = noSymbolOverride,
+  yearOverrideOf = noYearOverride,
+  sideOf,
   emphasis = null
 }: ResourceLabelsInput): StyleGroup {
   const targets = state.order.flatMap(code => {
@@ -697,7 +707,10 @@ export function resourceLabelsGroup({
     if (!resource || !display || !isLabelShown(display) || invalid.has(code)) {
       return [];
     }
-    const target = labelTargetOf(resource, display, overrideOf(code));
+    const year = shownYear(display);
+    const symbolOverride = yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
+    const side = sideOf?.(code, year) ?? 'both';
+    const target = labelTargetOf(resource, display, overrideOf(code), undefined, year, symbolOverride, side);
     return target ? [target] : [];
   });
   return labelsGroupOf(targets, emphasis);

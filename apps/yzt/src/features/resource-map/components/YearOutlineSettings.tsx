@@ -58,7 +58,9 @@ export const YearOutlineSettings = defineComponent({
                 ariaLabel="年份轮廓的颜色"
                 onActiveChange={(value: string | null) => {
                   if (value) {
-                    symbols.previewYearOutlineColor(code, value, year);
+                    symbols.previewYearOutlineColor(code, value, year, props.defaultColor);
+                  } else {
+                    symbols.clearYearOutlinePreview(code);
                   }
                 }}
                 onChange={(value: string | null) => {

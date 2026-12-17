@@ -268,13 +268,15 @@ export function scaledPixels(
 
 /**
  * 地图、图例和标题合成一张图（ADR 0174）：像素比同截图（图片的像素 ÷ 地图的 CSS 尺寸），地图原样放在左上角，
- * 有顶部一栏的标题时往下让出这一栏；右侧一栏的图例和地图之间有一条分隔线，右下角的图例有半透明的底和边框
+ * 有顶部一栏的标题时往下让出这一栏；卷帘时在地图的 divider 比例处补画 2px 分隔竖线（ADR 0195）；
+ * 右侧一栏的图例和地图之间有一条分隔线，右下角的图例有半透明的底和边框
  */
 export function composePrintImage(
   snapshot: MapSnapshot,
   blocks: readonly PrintLegendBlock[],
   placement: LegendPlacement,
-  title: PrintTitle | null = null
+  title: PrintTitle | null = null,
+  divider: number | null = null
 ): PrintImage {
   const { image, width, height } = snapshot;
   const ratio = width > 0 ? image.width / width : 1;
@@ -298,6 +300,15 @@ export function composePrintImage(
   context.fillStyle = COLORS.background;
   context.fillRect(0, 0, arrangement.width, arrangement.height);
   context.drawImage(image, 0, top, width, height);
+  if (divider !== null) {
+    const x = Math.round(Math.min(Math.max(divider, 0), 1) * width);
+    context.save();
+    context.shadowColor = 'rgba(0, 0, 0, 0.25)';
+    context.shadowBlur = 4;
+    context.fillStyle = COLORS.background;
+    context.fillRect(x - 1, top, 2, height);
+    context.restore();
+  }
   const { legend } = arrangement;
   if (legend) {
     const side = arrangement.placement === 'side';

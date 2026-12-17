@@ -46,12 +46,16 @@ export interface MapPrintOptions {
    * 和截下的画面是同一个状态
    */
   readonly legend: (view: MapViewport, size: { readonly width: number; readonly height: number }) => PrintLegendBlock[];
+  /** 卷帘时分隔竖线在地图宽度上的比例（0～1），不卷帘时返回 null（ADR 0195） */
+  readonly divider?: () => number | null;
 }
 
 /** 截下的画面和这一刻的图例；不带图例时没有查，是空的 */
 export interface PrintCapture {
   readonly snapshot: MapSnapshot;
   readonly blocks: readonly PrintLegendBlock[];
+  /** 截图那一刻卷帘分隔线的位置（0～1）；不卷帘时为 null */
+  readonly divider?: number | null;
 }
 
 /** 空闲、等地图加载完、截图和合成 */
@@ -120,7 +124,8 @@ export function useMapPrint(map: MapContext, options: MapPrintOptions): MapPrint
   // 截一帧，紧接着推导这一刻的图例；不带图例时不查
   const captureOf = (view: MapViewport, legend: boolean, pixelRatio?: number): PrintCapture => {
     const snapshot = view.snapshot({ omitGroups: options.omitGroups, ...(pixelRatio ? { pixelRatio } : {}) });
-    return { snapshot, blocks: legend ? options.legend(view, snapshot) : [] };
+    const divider = options.divider?.() ?? null;
+    return { snapshot, blocks: legend ? options.legend(view, snapshot) : [], divider };
   };
 
   // 等到画面完整；"不等了"时直接往下走。视图卸下、切换二三维时照常以 AbortError 结束
@@ -160,8 +165,8 @@ export function useMapPrint(map: MapContext, options: MapPrintOptions): MapPrint
       }
       phase.value = 'composing';
       const double = settings.double && view.kind === '2d';
-      const { snapshot, blocks } = captureOf(view, settings.legend !== 'none', double ? 2 : undefined);
-      const image = composePrintImage(snapshot, blocks, settings.legend, printTitle(settings));
+      const { snapshot, blocks, divider } = captureOf(view, settings.legend !== 'none', double ? 2 : undefined);
+      const image = composePrintImage(snapshot, blocks, settings.legend, printTitle(settings), divider ?? null);
       const blob = await canvasBlob(image.canvas);
       signal.throwIfAborted();
       const { width, height } = image.canvas;

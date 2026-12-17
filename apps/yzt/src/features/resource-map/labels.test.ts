@@ -6,6 +6,7 @@ import {
   validateStyleMin,
   type VectorSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
+import { SWIPE_METADATA_KEY } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
 import { LABEL_FONT_NAMES } from '@/shared/map/label-style';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
@@ -327,6 +328,16 @@ describe('标注图层', () => {
     expect(selectionLabelsGroup(target(XXP), 'b'.repeat(32)).layers.map(layer => layer.id)).toStrictEqual([
       'selection-labels-csxhjctb_xxp'
     ]);
+  });
+
+  it('卷帘模式下只在单侧显示的标注和加强标注写入分侧标记，两侧显示的省略标记', () => {
+    const rightTarget: LabelTarget = { ...target(DLTB), year: 2025, side: 'right' };
+    const bothTarget: LabelTarget = { ...target(XXP), year: 2025, side: 'both' };
+
+    expect(resourceLabelLayer(rightTarget).metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'right' });
+    expect(emphasisLabelLayer(rightTarget, 'a'.repeat(32)).metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'right' });
+    expect(resourceLabelLayer(bothTarget).metadata).toBeUndefined();
+    expect(emphasisLabelLayer(bothTarget, 'b'.repeat(32)).metadata).toBeUndefined();
   });
 });
 
