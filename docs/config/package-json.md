@@ -170,7 +170,7 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
     "d3-geo": "3.1.1",
     "d3-polygon": "3.0.1",
     "docx-preview": "0.4.1",
-    "dompurify": "^3.4.17",
+    "dompurify": "^3.5.1",
     "echarts": "^6.1.0",
     "element-plus": "catalog:",
     "fflate": "^0.8.3",
@@ -298,24 +298,30 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
 
 ## 暂不修复的安全告警
 
-下面两个中危告警（2026-11-04 用 `pnpm audit` 和官方公告核对，2026-11-14 复核）只来自开发依赖，`pnpm audit --prod` 没有公告，受影响的代码在这个项目里不会执行，所以不强制覆盖版本，等上游换大版本：
+2026-12-17 用 `pnpm audit` 和官方公告核对：在声明范围内升级后（`vite` 8.4.3、`dompurify` 3.5.1、`cross-spawn` 7.1.2、`ws` 8.23.2、`semver` 7.8.6 / 6.3.2、`eslint` 10.17.0、`glob` 13.0.7）还剩下面 7 个中危告警。受影响的代码在这个项目里不会执行，或者输入只有仓库里自己的文件，所以不强制覆盖版本，等上游换大版本：
 
 | 告警 | 安装的版本 → 修复版本 | 谁依赖它 | 为什么不受影响 |
 |---|---|---|---|
-| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)，`minimatch` 处理构造的模式时占用大量 CPU 和内存 | 10.2.6 → 11.0.1 | `eslint`、`@eslint/config-array`（`eslint-plugin-boundaries` 的 peer）；`editorconfig`、`glob`（`js-beautify` 的命令行） | 项目不运行 ESLint（ADR 0006），boundaries 和它用到的解析器都不加载 `eslint`、`minimatch`；`js-beautify` 只有命令行（`js/src/cli.js`、`js/lib/cli.js`）加载 `glob`、`editorconfig`，项目不用它的命令行，`@vue/test-utils` 的产物只在注释里提到 `js-beautify`。触发还要攻击者能传入 glob 模式 |
-| [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)，`glob` 取消后仍在后台遍历目录 | 13.0.6 → 14.0.2 | `js-beautify`（`@vue/test-utils` 的依赖） | 同上，只有命令行加载。触发还要给 `glob` 传 `AbortSignal` 并依赖它限制开销 |
+| [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249)，`minimatch` 处理构造的模式时占用大量 CPU 和内存 | 10.2.6 → 11.0.1 | `editorconfig`、`glob`（`js-beautify` 的命令行，`@vue/test-utils` 的依赖） | `js-beautify` 只有命令行（`js/src/cli.js`、`js/lib/cli.js`）加载 `glob`、`editorconfig`，项目不用它的命令行，`@vue/test-utils` 的产物只在注释里提到 `js-beautify`。触发还要攻击者能传入 glob 模式 |
+| [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4)，`minimatch.escape()` 的结果和原文匹配不一致 | 10.2.6 → 11.0.8 | 同上 | 同上，只有命令行加载 |
+| [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c)，`glob` 的 `ignore` 没有花括号展开的上限 | 13.0.7 → 14.0.6 | `js-beautify` | 同上，只有命令行加载 |
+| [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)，路径带花括号时 `glob` 的绝对 `ignore` 失效 | 13.0.7 → 14.0.6 | `js-beautify` | 同上，只有命令行加载 |
+| [GHSA-4x64-245j-54h4](https://github.com/advisories/GHSA-4x64-245j-54h4)，`css-what` 原样输出选择器里的结构分隔符 | 7.0.0 → 8.1.0 | `svgo`、`css-select`（`@mx/icons` 的依赖） | `svgo` 只在图标同步（`packages/icons/tools/sync.ts` → `normalize.ts`）时处理仓库里自己的 SVG，输入不是外部可控的，不进浏览器产物 |
+| [GHSA-2xp8-p559-r942](https://github.com/advisories/GHSA-2xp8-p559-r942)，`css-what` 解析层层嵌套的选择器时栈溢出 | 7.0.0 → 8.1.0 | 同上 | 同上 |
+| [GHSA-9j36-46c5-8qff](https://github.com/advisories/GHSA-9j36-46c5-8qff)，`css-what` 序列化层层嵌套的选择器时栈溢出 | 7.0.0 → 8.1.0 | 同上 | 同上 |
 
-项目代码也没有直接导入这两个包。GitHub 上对应的 Dependabot 告警按"Vulnerable code is not actually used"关闭，备注指向本节。
+`pnpm audit --prod` 只报 `css-what` 三条（`svgo` 写在 `@mx/icons` 的 `dependencies` 里）。项目代码不直接导入这些包。GitHub 上对应的 Dependabot 告警按"Vulnerable code is not actually used"关闭，备注指向本节。
 
-**为什么不用 `pnpm.overrides`**：`js-beautify` 的最新版 2.0.3 仍声明 `glob` ^13.0.6、`editorconfig` ^3.0.2，`minimatch` 10 也没有修复版本，不覆盖就去不掉。强制覆盖要同时跨两个大版本：`minimatch` 11 删了 `makeRe()`、`regexp`、`AST` 等接口，模式的内部结构也变了，`glob` 13 不能直接配它，`glob` 14 也改了接口。这些代码不执行，所以既消除不了实际风险，测试也验证不了覆盖后是否还能用。
+已经消除的：2026-11-04 记下的 `glob` [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) 在 13.0.7 修复、公告范围随之收窄；`eslint` 10.15.0 起改用 `minimatch` 11，`eslint-plugin-boundaries` 那条路径不再带进 `minimatch` 10。2026-12-17 升级掉的几条（`vite` 暴露到网络的开发服务器可执行代码、`dompurify` 的 `SAFE_FOR_TEMPLATES` 绕过、`cross-spawn` 在 Windows 上的命令注入、`ws` 的 pong 耗尽内存、`semver` 的正则拒绝服务）在这个项目里同样触发不了：开发服务器没设 `server.host`，`dompurify` 只设 `ALLOWED_TAGS`、`ALLOWED_ATTR`，项目不运行 ESLint（ADR 0006）。
 
-**上游已有的修复（2026-11-14 核对）**：
+**为什么不用 `pnpm.overrides`**：`js-beautify` 的最新版 2.0.3 仍声明 `glob` ^13.0.6、`editorconfig` ^3.0.2；`svgo` 的最新版 4.1.0 和它用的 `css-select` 6 仍声明 `css-what` ^7.0.0（`css-select` 7 才用 `css-what` 8，`svgo` 还没跟进）。强制覆盖都要跨大版本：`minimatch` 11 删了 `makeRe()`、`regexp`、`AST` 等接口，`glob` 13 不能直接配它，`glob` 14 也改了接口；`css-what` 8 改了解析结果。`js-beautify` 那几条的代码不执行，覆盖既消除不了实际风险，测试也验证不了覆盖后是否还能用；`css-what` 覆盖后要靠图标同步的测试兜底，收益同样很小。
 
-- `glob` 13.0.7（`v13-legacy` 标签）补上了这个修复，在 `js-beautify` 的版本范围内；但公告的受影响范围仍是 `<=14.0.1`，装上后 `pnpm audit` 和 Dependabot 照样会报
-- `eslint` 10.15.0、`@eslint/config-array` 0.23.6 改用 `minimatch` 11，2026-11-13 发布，2026-11-16 过冷却期；`eslint` 是 boundaries 的 peer，在范围内升级就能换上
-- `editorconfig` 4.0.0 也改用 `minimatch` 11，但 `js-beautify` 还没跟进
+**上游的进展（2026-12-17 核对）**：
 
-**什么时候再看**：2026-11-16 之后的那次 `pnpm deps:check` 在范围内升级，换上 `eslint` 10.15.0 和 `glob` 13.0.7，`eslint` 那条路径不再带进 `minimatch` 10，但 `js-beautify` 那条还在，两个告警都不会消失；`js-beautify` 换到 `glob` 14 或 `editorconfig` 4 后正常升级，并删掉这一节。平时每月 `pnpm deps:check` 时跑一次 `pnpm audit`。以下情况要提前处理：项目开始运行 ESLint 或 `js-beautify` 的命令行、直接使用这两个包，或者出现新的告警。
+- `editorconfig` 4.0.0 已改用 `minimatch` 11，`js-beautify` 还没跟进
+- `css-select` 7.0.0（2026-03）已改用 `css-what` 8，`svgo` 4.1.0 还没跟进
+
+**什么时候再看**：`js-beautify` 换到 `glob` 14 或 `editorconfig` 4、`svgo` 换到 `css-select` 7 或 `css-what` 8 后正常升级，删掉表里对应的几行，都删完时删掉这一节。平时每月 `pnpm deps:check` 时跑一次 `pnpm audit`。以下情况要提前处理：项目开始运行 ESLint 或 `js-beautify` 的命令行、直接使用这几个包、`svgo` 处理外部来的 SVG，或者出现新的告警。
 
 ## 修改时的检查清单
 
