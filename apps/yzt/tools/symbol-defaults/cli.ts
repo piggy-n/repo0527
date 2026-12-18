@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { runnerImport } from 'vite';
+import { type Plugin, runnerImport } from 'vite';
 import type { ImportSymbolDefaults } from '../../src/features/resource-map/symbol-defaults/contract.ts';
 import { parseCommand, USAGE } from './args.ts';
 
@@ -10,6 +10,25 @@ import { parseCommand, USAGE } from './args.ts';
 const APP_DIR = fileURLToPath(new URL('../..', import.meta.url));
 const DEFAULTS_FILE = 'src/features/resource-map/resource-symbol-defaults.json';
 const IMPORT_MODULE = 'src/features/resource-map/symbol-defaults/import.ts';
+
+// geographiclib-geodesic 是压缩过的 CommonJS，Node 认不出它的具名导出；import.ts 经 @mx/map-core 的入口间接加载它
+// （labels.ts 从 map-core 导入值以后，2026-12-16），换成一个 ESM 包装。runnerImport 把裸导入全部外部化，插件之前就
+// 交给 Node，所以这个包要写进 noExternal
+const GEODESIC = 'geographiclib-geodesic';
+const GEODESIC_WRAPPER = '\0geographiclib-geodesic-esm';
+const geodesicAsEsm: Plugin = {
+  name: 'symbols-import-geodesic-esm',
+  enforce: 'pre',
+  resolveId: id => (id === GEODESIC ? GEODESIC_WRAPPER : null),
+  load: id =>
+    id === GEODESIC_WRAPPER
+      ? [
+          "import { createRequire } from 'node:module';",
+          `const { Geodesic } = createRequire(${JSON.stringify(resolve(APP_DIR, 'package.json'))})('${GEODESIC}');`,
+          'export { Geodesic };'
+        ].join('\n')
+      : null
+};
 
 async function main(): Promise<void> {
   const command = parseCommand(process.argv.slice(2));
@@ -26,7 +45,9 @@ async function main(): Promise<void> {
       root: APP_DIR,
       logLevel: 'error',
       // runnerImport 不加载 vite.config.ts，应用的路径别名仍需从 tsconfig 读取
-      resolve: { tsconfigPaths: true }
+      resolve: { tsconfigPaths: true },
+      plugins: [geodesicAsEsm],
+      environments: { inline: { resolve: { noExternal: [GEODESIC] } } }
     }
   );
   const result = module.importSymbolDefaults({
