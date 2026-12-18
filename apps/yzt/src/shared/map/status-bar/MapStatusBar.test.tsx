@@ -242,5 +242,10 @@ describe('MapStatusBar 放不下时', () => {
     observed.get(required(before, '插槽'))?.(120);
     await resize(wrapper, 500, [443, 322, 133]);
     expect(shown(wrapper)).toBe('118.789800, 32.06140010 km');
+    // 看得见的内容宽度：插槽、间距和当前排法的量尺，卷帘的年份卡据此让位
+    expect(wrapper.emitted('contentWidth')?.at(-1)).toStrictEqual([120 + 8 + 322]);
+
+    await resize(wrapper, 200, [443, 322, 133]);
+    expect(wrapper.emitted('contentWidth')?.at(-1)).toStrictEqual([200]);
   });
 });

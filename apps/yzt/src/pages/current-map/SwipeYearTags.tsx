@@ -5,8 +5,8 @@ import { SWIPE_TAG_GAP, SWIPE_TAG_OPEN_MIN, type SwipeTagBounds, summaryYears, s
 import styles from './SwipeYearTags.module.scss';
 
 /**
- * 卷帘的年份卡（ADR 0196 第 2 节）：地图左右两半的下角、状态栏上方，挨着分隔条。收起时一行年份，展开后列表往上长，
- * 每行 年份 · 图层名；两侧一起展开、收起，状态由页面持有。这一侧没有对比的年份、放不下时不显示。
+ * 卷帘的年份卡（ADR 0196 第 2 节）：地图左右两半的下角、底边和状态栏齐平，挨着分隔条。收起时一行年份，展开后列表往上长，
+ * 每行 年份 · 图层名；两侧以分隔条为轴镜像（用户 2026-12-17）；两侧一起展开、收起，状态由页面持有。这一侧没有对比的年份、放不下时不显示。
  * 不画色块：年份轮廓默认关、颜色能改，色块说不清是什么（用户 2026-12-16）
  */
 export const SwipeYearTags = defineComponent({
@@ -35,7 +35,7 @@ export const SwipeYearTags = defineComponent({
       return (
         <div
           key={side}
-          class={[styles.tags, open && styles.open]}
+          class={[styles.tags, open && styles.open, side === 'left' && styles.left]}
           style={{
             ...(side === 'left'
               ? { right: `${props.width - divider + SWIPE_TAG_GAP}px` }

@@ -941,11 +941,24 @@ describe('CurrentMapLayerPanel', () => {
     expect(select.props('popperClass')).toBe('select-dropdown-checkbox');
     expect(select.findAllComponents(ElOption).map(option => option.findComponent(ElCheckbox).props('modelValue'))).toStrictEqual([true, false]);
     expect(all().props('indeterminate')).toBe(true);
+    // 只剩的一年灰着，悬停说明至少保留一个年份（用户 2026-12-17）
+    // 提示包住整个选项：选项里的复选框不接鼠标
+    const tips = () => select.findAllComponents(ElTooltip).filter(tip => tip.props('content') === '至少保留一个年份');
+    const lastYear = () =>
+      select.findAllComponents(ElOption).map((option, index) => [option.props('disabled'), tips()[index]?.props('disabled')]);
+    expect(lastYear()).toStrictEqual([
+      [true, false],
+      [false, true]
+    ]);
 
     all().vm.$emit('update:modelValue', true);
     await nextTick();
     expect(years()).toStrictEqual([2024, 2023]);
     expect(all().props('modelValue')).toBe(true);
+    expect(lastYear()).toStrictEqual([
+      [false, true],
+      [false, true]
+    ]);
 
     owner.moveYear('csxhjctb_hydl', 2023, 0);
     await nextTick();

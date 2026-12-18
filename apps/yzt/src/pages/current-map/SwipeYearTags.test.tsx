@@ -28,6 +28,9 @@ describe('SwipeYearTags', () => {
     expect(right.attributes('style')).toContain('left: 732px');
     expect(wrapper.find('li').exists()).toBe(false);
     expect(left.get('button').attributes('aria-expanded')).toBe('false');
+    // 左侧以分隔条为轴镜像（用户 2026-12-17）：箭头在外侧、年份靠分隔条，由样式排
+    expect(left.classes().some(name => name.includes('_left_'))).toBe(true);
+    expect(right.classes().some(name => name.includes('_left_'))).toBe(false);
   });
 
   it('展开时每行 年份 · 图层名，名称悬停看全名，没有色块（用户 2026-12-16）；点按钮发出切换', async () => {

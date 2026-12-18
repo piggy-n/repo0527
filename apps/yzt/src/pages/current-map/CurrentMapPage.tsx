@@ -254,14 +254,19 @@ export const CurrentMapPage = defineComponent({
       rightOpen: () => functions.state.value.open.length > 0 || basemapOpen.value || printOpen.value || detailOpen.value
     });
 
-    // 卷帘年份卡能放的横向范围（ADR 0196 第 2 节）：左边到资源面板的右边，右边到右侧的功能面板、详情（开着时）或底图卡片的
-    // 左边，各留一个间距；按网格里的位置量，跟着画布宽度和面板宽度重新量
+    // 卷帘年份卡能放的横向范围（ADR 0196 第 2 节）：卡片和状态栏、底图卡片底边齐平（用户 2026-12-17），左边到资源面板
+    // 和状态栏内容里靠右的那个，右边到右侧的功能面板、详情（开着时）或底图卡片的左边，各留一个间距；按网格里的位置量，
+    // 跟着画布宽度、面板宽度和状态栏的排法重新量
     const { width: leftWidth } = useShownElementSize(left);
     const cards = ref<HTMLElement>();
+    const statusBottom = ref<HTMLElement>();
+    const statusWidth = ref(0);
     const swipeTagBounds = computed((): SwipeTagBounds => {
       const origin = overlay.value?.offsetLeft ?? 0;
       const gap = 12;
-      const leftEdge = left.value ? origin + left.value.offsetLeft + leftWidth.value + gap : 0;
+      const panelEdge = left.value ? origin + left.value.offsetLeft + leftWidth.value + gap : 0;
+      const statusEdge = statusBottom.value ? origin + statusBottom.value.offsetLeft + statusWidth.value + gap : 0;
+      const leftEdge = Math.max(panelEdge, statusEdge);
       const rightPanels = sides.right.value && (functions.state.value.open.length > 0 || detailOpen.value);
       const edges = [
         width.value,
@@ -670,8 +675,15 @@ export const CurrentMapPage = defineComponent({
             )}
             {/* 状态栏在左下角、左侧面板下面（ADR 0095）；请求状态是前面定宽的按钮，状态变了读数不动（ADR 0171） */}
             {!underground && (
-              <div key="bottom" class={styles.bottom}>
-                <MapStatusBar class={styles.status} readout={readout} format={location.state.value.format}>
+              <div key="bottom" ref={statusBottom} class={styles.bottom}>
+                <MapStatusBar
+                  class={styles.status}
+                  readout={readout}
+                  format={location.state.value.format}
+                  onContentWidth={(contentWidth: number) => {
+                    statusWidth.value = contentWidth;
+                  }}
+                >
                   {{
                     before: () => [
                       <RequestStatusChip

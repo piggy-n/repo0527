@@ -1,7 +1,7 @@
-// 卷帘的年份卡（ADR 0196 第 2 节）：在状态栏上方（地图的四周留白 + 状态栏 24 + 间距），样式同地图上的浮层
+// 卷帘的年份卡（ADR 0196 第 2 节）：底边和状态栏、底图卡片齐平（地图的四周留白，用户 2026-12-17），样式同地图上的浮层
 .tags {
   position: absolute;
-  bottom: calc(var(--space-lg) + 24px + var(--space-md));
+  bottom: var(--space-lg);
   display: flex;
   flex-direction: column;
   border-radius: var(--radius-sm);
@@ -87,4 +87,29 @@
   color: var(--color-text-regular);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// 左侧的卡片以分隔条为轴镜像（用户 2026-12-17）：箭头在外侧、年份靠分隔条，展开的每行 图层名 · 年份，靠右对齐
+.left {
+  .head {
+    flex-direction: row-reverse;
+    padding: 0 10px 0 6px;
+  }
+
+  .years {
+    justify-content: flex-end;
+  }
+
+  .row {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .year {
+    order: 1;
+    text-align: right;
+  }
+
+  .name {
+    text-align: right;
+  }
 }

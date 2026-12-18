@@ -1,6 +1,6 @@
 import { useShownElementSize } from '@mx/map-vue';
 import { ElTooltip } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, type SlotsType, type VNode, type VNodeChild } from 'vue';
+import { computed, defineComponent, type PropType, ref, type SlotsType, type VNode, type VNodeChild, watch } from 'vue';
 import { type IconName, SvgIcon } from '../../icons/SvgIcon';
 import { type CoordinateFormat, formatLngLat } from '../location/coordinate-format';
 import { MAP_TOOLTIP_PROPS } from '../tooltip';
@@ -123,7 +123,11 @@ export const MapStatusBar = defineComponent({
     format: { type: String as PropType<CoordinateFormat>, required: true }
   },
   slots: Object as SlotsType<{ before?: () => VNode[] }>,
-  setup(props, { slots }) {
+  emits: {
+    /** 看得见的内容（插槽和状态栏）有多宽：按当前排法的量尺，不随读数抖动；同一行的浮层据此让位 */
+    contentWidth: (width: number) => typeof width === 'number'
+  },
+  setup(props, { slots, emit }) {
     const root = ref<HTMLElement>();
     const before = ref<HTMLElement>();
     const fullRuler = ref<HTMLElement>();
@@ -143,6 +147,10 @@ export const MapStatusBar = defineComponent({
         available.value - (slots.before ? beforeWidth.value + BEFORE_GAP : 0)
       )
     );
+    const contentWidth = computed(() =>
+      Math.min(available.value, (slots.before ? beforeWidth.value + BEFORE_GAP : 0) + widths[layout.value].value)
+    );
+    watch(contentWidth, width => emit('contentWidth', width), { immediate: true });
 
     const positionSegment = ({ lngLat, center }: ReadoutPosition, tip: boolean) => {
       const hint = center ? CENTER_HINT : POINTER_HINT;

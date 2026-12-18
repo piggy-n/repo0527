@@ -16,6 +16,8 @@ import styles from './ResourceLayerRow.module.scss';
 // "盖住模型"（ADR 0161 的 S4）：图标的提示和读屏名称是同一句；提示在悬停和键盘聚焦时都显示
 const COVER_TIP = '盖住模型：调低透明度可以透出模型';
 const COVER_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
+// 年份框里只剩一年时那一项的提示
+const LAST_YEAR_TIP = '至少保留一个年份';
 
 /**
  * 当前图层里一个资源的行内容（ADR 0157），放在图层列表的手柄、复选框后面：符号（点了选中并打开图例）、名称、
@@ -173,13 +175,26 @@ export const ResourceLayerRow = defineComponent({
                   </ElCheckbox>
                 ),
                 default: () =>
-                  years.map(year => (
-                    <ElOption key={year} label={String(year)} value={year}>
-                      <ElCheckbox modelValue={selected.includes(year)} tabindex={-1}>
-                        {year}
-                      </ElCheckbox>
-                    </ElOption>
-                  )),
+                  years.map(year => {
+                    // 只剩这一年时灰着、悬停说明（用户 2026-12-17）：去掉资源用行尾的移除
+                    const last = selected.length === 1 && selected[0] === year;
+                    // 提示挂在整个选项上：选项里的复选框不接鼠标
+                    return (
+                      <ElTooltip
+                        key={year}
+                        {...MAP_TOOLTIP_PROPS}
+                        content={LAST_YEAR_TIP}
+                        placement="right"
+                        disabled={!last}
+                      >
+                        <ElOption label={String(year)} value={year} disabled={last}>
+                          <ElCheckbox modelValue={selected.includes(year)} disabled={last} tabindex={-1}>
+                            {year}
+                          </ElCheckbox>
+                        </ElOption>
+                      </ElTooltip>
+                    );
+                  }),
                 tag: () => (
                   <span class={styles.yearsText} data-row-text>
                     {selected.length > 1 ? `已选${selected.length}年` : selected[0]}
