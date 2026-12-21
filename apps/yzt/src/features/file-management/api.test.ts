@@ -86,6 +86,60 @@ describe('fetchFilePage', () => {
     );
   });
 
+  it('上传人（createdName）为 null 时正常解析', async () => {
+    mockFilePage({
+      success: true,
+      code: 200,
+      msg: '请求成功',
+      data: {
+        pageNo: 1,
+        pageSize: 20,
+        totalElements: 1,
+        totalPages: 1,
+        content: [
+          {
+            id: '4de526aa09f9cfda1859f197c1d58141',
+            name: 'requirements.txt',
+            size: 65,
+            type: 'txt',
+            objectKey: '18bf4fb4e60e4da3bd74ef4aa51fd08d',
+            bucket: null,
+            year: '2026',
+            tag: '土地（耕地）',
+            remark: null,
+            createdId: null,
+            createdName: null,
+            categoryId: 'technical-standard-current-survey',
+            createdTime: '2026-12-21 08:33:57'
+          }
+        ],
+        hasPreviousPage: false,
+        hasNextPage: false,
+        currentPageNum: 1,
+        nextPageNum: 1,
+        prePageNum: 1
+      }
+    });
+
+    const page = await fetchFilePage({ categoryId: 'technical-standard-current-survey', pageNo: 1, pageSize: 20 });
+
+    expect(page.content).toEqual([
+      {
+        id: '4de526aa09f9cfda1859f197c1d58141',
+        categoryId: 'technical-standard-current-survey',
+        name: 'requirements.txt',
+        type: 'txt',
+        size: 65,
+        year: '2026',
+        tag: '土地（耕地）',
+        remark: null,
+        objectKey: '18bf4fb4e60e4da3bd74ef4aa51fd08d',
+        createdName: null,
+        createdTime: '2026-12-21 08:33:57'
+      }
+    ]);
+  });
+
   it('缺少 categoryId 时后端返回 400，抛出 ApiError', async () => {
     server.use(
       mock.get('/backend/file/page', () =>

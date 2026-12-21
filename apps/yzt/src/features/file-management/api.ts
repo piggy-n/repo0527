@@ -17,7 +17,8 @@ const fileRecordSchema = z.object({
   tag: z.string(),
   remark: z.string().nullable(),
   objectKey: z.string(),
-  createdName: z.string(),
+  // 上传接口不传上传人，后端可能返回 null
+  createdName: z.string().nullable(),
   // YYYY-MM-DD HH:mm:ss
   createdTime: z.string()
 });
