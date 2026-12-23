@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { type CatalogModel, composeSiteManifest, missingIds, parseCatalog } from './compose.ts';
-import { SiteError } from './errors.ts';
-import type { Site, Sites } from './sites.ts';
+import { CheckError } from './errors.ts';
 
-// 对一台服务器核对按站点发布的清单（ADR 0164）：部署的清单是不是这个站点的组合、每个模型的入口在不在、
-// LCC2 的数据块是否支持 Range（docs/deployment.md"LCC2（高斯泼溅）模型的转发"）。只读，不写文件
+// 核对一台服务器部署的 3DT 清单和模型数据（ADR 0198）：清单是否与仓库全集一致、每个模型的入口能否取到、
+// 可达 LCC2 的数据块是否支持 Range（docs/deployment.md"LCC2（高斯泼溅）模型的转发"）。只读，不写文件
+
+const catalogSchema = z.object({ models: z.array(z.looseObject({ id: z.string() })) });
+
+export type CatalogModel = z.infer<typeof catalogSchema>['models'][number];
 
 const entrySchema = z.looseObject({
   id: z.string(),
@@ -22,6 +24,23 @@ export interface Entry {
   /** 相对清单的地址，和清单里一样按段编码 */
   readonly path: string;
   readonly lcc2: boolean;
+}
+
+/** 解析三维模型清单文本（全集或服务器上部署的），去掉开头的 BOM；格式不对时抛错 */
+export function parseCatalog(text: string): readonly CatalogModel[] {
+  let data: unknown;
+  try {
+    data = JSON.parse(text.replace(/^\uFEFF/, ''));
+  } catch (error) {
+    throw new CheckError(`三维模型清单不是合法的 JSON：${error instanceof Error ? error.message : String(error)}`, {
+      cause: error
+    });
+  }
+  const parsed = catalogSchema.safeParse(data);
+  if (!parsed.success) {
+    throw new CheckError('三维模型清单的格式不对：要有 models 数组，每个模型有 id');
+  }
+  return parsed.data.models;
 }
 
 /** 模型的入口文件：瓦片集的 tileset.json（白膜每种效果一个）、高斯泼溅的 .lcc2 索引 */
@@ -53,7 +72,7 @@ export interface ManifestDiff {
   readonly changed: readonly { readonly id: string; readonly keys: readonly string[] }[];
 }
 
-/** 服务器上的清单和这个站点的组合差在哪里 */
+/** 服务器上的清单和仓库全集差在哪里 */
 export function diffModels(server: readonly CatalogModel[], expected: readonly CatalogModel[]): ManifestDiff {
   const serverById = new Map(server.map(model => [model.id, model]));
   const expectedIds = new Set(expected.map(model => model.id));
@@ -75,17 +94,6 @@ export function diffModels(server: readonly CatalogModel[], expected: readonly C
     onlyExpected: expected.filter(model => !serverById.has(model.id)).map(model => model.id),
     changed
   };
-}
-
-export interface Candidate {
-  /** "全集"或站点名 */
-  readonly name: string;
-  readonly models: readonly CatalogModel[];
-}
-
-/** 服务器上的清单等于哪几份（全集、各个站点的组合） */
-export function identify(server: readonly CatalogModel[], candidates: readonly Candidate[]): string[] {
-  return candidates.filter(candidate => isDeepStrictEqual(candidate.models, server)).map(candidate => candidate.name);
 }
 
 export interface RangeReply {
@@ -164,13 +172,10 @@ export function reason(error: unknown): string {
 }
 
 export interface CheckOptions {
-  readonly siteName: string;
-  readonly site: Site;
-  readonly sites: Sites;
   readonly catalogText: string;
   readonly origin: string;
-  /** 探测全集里的每个模型，打印这台服务器缺的模型 */
-  readonly suggest: boolean;
+  /** 允许服务器上只部署了全集里的部分模型（如测试服 1.166）；全部缺失时仍判定失败 */
+  readonly allowMissing: boolean;
   /** 每个请求的超时（毫秒） */
   readonly timeout: number;
   readonly log: (line: string) => void;
@@ -244,27 +249,15 @@ async function checkRange(indexUrl: URL, label: string, timeout: number): Promis
   }
 }
 
-function candidatesOf(options: CheckOptions, catalog: readonly CatalogModel[]): Candidate[] {
-  const candidates: Candidate[] = [{ name: '全集', models: catalog }];
-  for (const [name, site] of Object.entries(options.sites)) {
-    try {
-      candidates.push({ name: `站点 ${name}`, models: composeSiteManifest(options.catalogText, name, site).models });
-    } catch {
-      // 写错的站点在 sites.test.ts 里拦，这里不用它比
-    }
-  }
-  return candidates;
-}
-
-// 部署的清单：是不是这个站点的组合，不是时说出它等于哪一份、差在哪里
-async function checkManifest(options: CheckOptions, expected: readonly CatalogModel[], catalog: readonly CatalogModel[]): Promise<boolean> {
-  const { siteName, timeout, log } = options;
+// 部署的清单：是不是仓库的全集，不是时列出差异
+async function checkManifest(options: CheckOptions, expected: readonly CatalogModel[]): Promise<boolean> {
+  const { timeout, log } = options;
   const manifest = manifestUrl(options.origin);
   let response: Response;
   try {
     response = await request(manifest, {}, timeout);
   } catch (error) {
-    throw new SiteError(`连不上 ${manifest.origin}：${reason(error)}`);
+    throw new CheckError(`连不上 ${manifest.origin}：${reason(error)}`);
   }
   if (!response.ok) {
     await response.body?.cancel();
@@ -279,13 +272,10 @@ async function checkManifest(options: CheckOptions, expected: readonly CatalogMo
     return false;
   }
   if (isDeepStrictEqual(deployed, expected)) {
-    log(`  ✓ 就是站点 ${siteName} 的组合（${deployed.length} 个模型）`);
+    log(`  ✓ 与仓库全集一致（${deployed.length} 个模型）`);
     return true;
   }
-  const matches = identify(deployed, candidatesOf(options, catalog));
-  log(
-    `  ✗ 不是站点 ${siteName} 的组合：${matches.length > 0 ? `它等于${matches.join('、')}` : '不等于全集，也不等于任何站点（可能是旧版本，要重新发布前端）'}`
-  );
+  log('  ✗ 与仓库全集不一致（可能是旧版本，要重新发布前端）');
   const diff = diffModels(deployed, expected);
   if (diff.onlyOnServer.length > 0) {
     log(`    服务器上多出：${diff.onlyOnServer.join('、')}`);
@@ -304,32 +294,27 @@ async function checkManifest(options: CheckOptions, expected: readonly CatalogMo
 
 /** 核对一台服务器，逐行打印结果；全部通过时返回 true */
 export async function runCheck(options: CheckOptions): Promise<boolean> {
-  const { siteName, site, timeout, log } = options;
+  const { timeout, log, allowMissing } = options;
   const catalog = parseCatalog(options.catalogText);
-  const expected = composeSiteManifest(options.catalogText, siteName, site);
   const manifest = manifestUrl(options.origin);
-  const missing = new Set(missingIds(site));
   let ok = true;
 
-  log(`站点 ${siteName}（${site.label}），清单 ${manifest.href}`);
-  const reasons = site.missing.map(item => `${item.id}（${item.reason}）`).join('、');
-  log(`应当发布全集 ${expected.total} 个中的 ${expected.models.length} 个${reasons ? `，缺 ${reasons}` : ''}`);
+  log(`清单 ${manifest.href}（仓库全集 ${catalog.length} 个模型${allowMissing ? '，允许部分模型未部署' : ''}）`);
 
   log('');
   log('== 部署的清单');
-  if (!(await checkManifest(options, expected.models, catalog))) {
+  if (!(await checkManifest(options, catalog))) {
     ok = false;
   }
 
   log('');
-  log(options.suggest ? '== 全集里每个模型的入口' : '== 每个模型的入口');
-  const models = options.suggest ? catalog : expected.models;
-  for (const model of models.filter(item => entriesOf(item).length === 0)) {
+  log('== 每个模型的入口');
+  for (const model of catalog.filter(item => entriesOf(item).length === 0)) {
     log(`  ✗ ${model.id}：清单里没有入口（tileset、effects、lcc2）`);
     ok = false;
   }
   // 一起请求、按清单的先后打印：服务器慢或者连不上时不用逐个等超时
-  const targets = models.flatMap(model => entriesOf(model).map(entry => ({ model, entry, url: new URL(entry.path, manifest) })));
+  const targets = catalog.flatMap(model => entriesOf(model).map(entry => ({ model, entry, url: new URL(entry.path, manifest) })));
   const probes = await Promise.all(targets.map(({ url }) => probe(url, timeout)));
   const absent: string[] = [];
   const undecided: string[] = [];
@@ -348,30 +333,24 @@ export async function runCheck(options: CheckOptions): Promise<boolean> {
     if (!list.includes(model.id)) {
       list.push(model.id);
     }
-    // --suggest 时站点已经写了缺的模型取不到是对的，不算没通过
-    if (options.suggest && missing.has(model.id) && result.kind === 'absent') {
-      log(`  － ${entry.label}：站点写了缺（${result.text}）  ${path}`);
+    if (allowMissing && result.kind === 'absent') {
+      log(`  － ${entry.label}：未部署（${result.text}）  ${path}`);
       continue;
     }
     log(`  ✗ ${entry.label}：${result.kind === 'unknown' ? `没法判断，${result.text}` : result.text}  ${path}`);
     ok = false;
   }
-  if (options.suggest) {
+  const probed = catalog.filter(model => entriesOf(model).length > 0).length;
+  if (allowMissing && probed > 0 && absent.length === probed) {
     log('');
-    const probed = models.filter(model => entriesOf(model).length > 0).length;
-    if (probed > 0 && absent.length === probed) {
-      log('全集里的模型在这台服务器上都取不到：先检查 nginx 的 /3dt/ alias 和模型目录，不要把它们都写进 missing');
-    } else {
-      const suggestion = absent.map(id => ({ id, reason: site.missing.find(item => item.id === id)?.reason ?? '原因' }));
-      log(`这台服务器缺的模型（入口 404 或回退成网页），可以写进 tools/site/sites.json 的 missing，原因要改成真实的：${JSON.stringify(suggestion)}`);
-      const supplied = [...missing].filter(id => !absent.includes(id) && !undecided.includes(id));
-      if (supplied.length > 0) {
-        log(`站点写了缺、服务器上却都能取到：${supplied.join('、')}（数据补齐了的话从 missing 删掉）`);
-      }
-    }
-    if (undecided.length > 0) {
-      log(`没法判断的模型（别的状态码、请求失败），没有算进上面：${undecided.join('、')}`);
-    }
+    log('  ✗ 全集里的模型在这台服务器上都取不到：先检查 nginx 的 /3dt/ alias 和模型目录');
+    ok = false;
+  } else if (absent.length > 0) {
+    log('');
+    log(`未部署的模型（${absent.length}/${probed}）：${absent.join('、')}`);
+  }
+  if (undecided.length > 0) {
+    log(`没法判断的模型（别的状态码、请求失败）：${undecided.join('、')}`);
   }
 
   log('');

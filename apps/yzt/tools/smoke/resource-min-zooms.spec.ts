@@ -3,9 +3,9 @@ import type { BrowserContext, Page } from 'playwright/test';
 import { loadEnv } from 'vite';
 import { CURRENT_MAP_URL, expect, test } from './fixtures.ts';
 
-// 开关在构建时写进产物，这里和内网构建读同一份配置，验证产物实际的行为（ADR 0132）
+// 开关在构建时写进产物，这里和生产构建读同一份配置，验证产物实际的行为（ADR 0132、0198）
 const appRoot = fileURLToPath(new URL('../..', import.meta.url));
-const limited = loadEnv('intranet', appRoot, 'VITE_').VITE_RESOURCE_MIN_ZOOM_ENABLED === 'true';
+const limited = loadEnv('production', appRoot, 'VITE_').VITE_RESOURCE_MIN_ZOOM_ENABLED === 'true';
 
 // 内置层级是 9，默认视角到不了
 const LIMITED = 'csxhjctb_lrdl';

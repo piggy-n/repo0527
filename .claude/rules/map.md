@@ -19,7 +19,7 @@ paths:
 - 二维地图用 MapLibre GL JS 6，只用具名导入；`setWorkerUrl`、CSS 这类全局设置由 app 懒加载完成（登录页空闲时预加载，或首次进入地图时）；禁止引入 `mapbox-gl`（2.0 起为专有许可）（ADR 0002、0019、0023、0061）
 - 距离和面积用 geographiclib-geodesic 按椭球面计算，不另写公式（ADR 0035）；其他几何计算按需安装 turf v7 的单个包，不用 `@turf/turf` 全家桶（ADR 0037）
 - 地图内核的事件用 nanoevents；资源释放用标准的 `Disposable` / `DisposableStack`，运行时由 `app/main.ts` 全局引入的 core-js 补齐（ADR 0023）
-- 天地图只通过 `appConfig.tianditu`（`{ key } | null`）使用；为 `null` 时不发任何公网请求，界面上也不出现依赖天地图的选项（ADR 0031）；这时底图是"静态底图""无底图"（ADR 0133），加上进入地图页前探测到的服务器底图（标准、影像、黑色、极夜蓝），二维默认有标准时是标准、没有时是静态（ADR 0165）
+- 天地图配置（`TiandituConfig | null`）在运行时从 `/runtime-config.json` 读取（`shared/config/runtime-config.ts`，ADR 0198），经 `withMapRuntime` 的 `TIANDITU_CONFIG` 注入 `useBasemap`；为 `null` 时不发任何公网请求，界面上也不出现依赖天地图的选项（ADR 0031）；这时底图是"静态底图""无底图"（ADR 0133），加上进入地图页前探测到的服务器底图（标准、影像、黑色、极夜蓝），二维默认有标准时是标准、没有时是静态（ADR 0165）；开启天地图时不探测 `/basemap/`
 
 ## 会话、样式与分层
 

@@ -6,7 +6,7 @@
 
 | 类别 | 放在哪 | 谁改 | 怎么生效 | 详细说明 |
 |---|---|---|---|---|
-| 构建时的环境变量 | `apps/yzt/.env`，内网的差异写在 `.env.intranet`；只在 `shared/config/app-config.ts` 读取和校验 | 部署方，按部署环境取值 | 重新构建 | [env.md](env.md) |
+| 构建时的环境变量 | `apps/yzt/.env`；只在 `shared/config/app-config.ts` 读取和校验 | 部署方，按部署环境取值 | 重新构建 | [env.md](env.md) |
 | 代码里的产品开关 | `apps/yzt/src/shared/config/*-options.ts` | 开发者，按产品决定 | 改代码、提交、重新构建 | 本页"代码里的产品开关" |
 | 运行时文件 | 发布目录里的 JSON | 运维 | 替换文件，用户刷新页面 | [deployment.md](../deployment.md) |
 | 开发和工具用的环境变量 | `.env` 里不带 `VITE_` 的项，或进程环境变量 | 开发者，只影响本机 | 重启开发服务器或工具 | [env.md](env.md)"不放进 `.env` 的变量"、[local-files.md](local-files.md) |
@@ -22,9 +22,8 @@
 | 用途 | 变量 | ADR |
 |---|---|---|
 | 部署地址与密钥 | `VITE_APP_TITLE`、`VITE_API_BASE_URL`、`VITE_AI_API_BASE_URL`、`VITE_LOGIN_PUBLIC_KEY` | 0008、0015 |
-| 天地图（内网关闭） | `VITE_TIANDITU_ENABLED`、`VITE_TIANDITU_KEY` | 0031、0032 |
-| 离开页面后是否重置 | `VITE_PAGE_STATE_RESET` | 0114、0138 |
-| 偏好存哪些 | `VITE_PREFERENCES_ENABLED`（总开关）和 8 个 `VITE_PREFERENCE_*`（分项） | 0140、0167 |
+| 离开页面后是否重置 | `VITE_PAGE_STATE_RESET` | 0114、0189 |
+| 偏好存哪些 | `VITE_PREFERENCES_ENABLED`（总开关）和 9 个 `VITE_PREFERENCE_*`（分项） | 0140、0167、0193 |
 | 图层的行内提示显示哪几类 | `VITE_LAYER_HINTS_ENABLED`（总开关）和 6 个 `VITE_LAYER_HINT_*`（每类） | 0167 |
 | 资源的最小显示级别 | `VITE_RESOURCE_MIN_ZOOM_ENABLED` | 0132、0137 |
 | 二维、三维的鼠标操作方式 | `VITE_MAP_MOUSE_2D`、`VITE_MAP_MOUSE_3D` | 0168 |
@@ -52,7 +51,8 @@
 
 | 文件 | 发布位置 | 仓库里的来源 | 作用 | ADR |
 |---|---|---|---|---|
-| 三维模型清单 | `dist/3dt/manifest.json` | `apps/yzt/public/3dt/manifest.json`（全集）；构建时设了部署站点 `YZT_SITE` 的，去掉 `apps/yzt/tools/site/sites.json` 里这台服务器缺的模型 | 资源图层面板的目录里列出哪些三维模型、在哪个市、什么类型；格式由代码里的 zod 校验，逐项说明和按站点发布见 [3dt-manifest.md](3dt-manifest.md) | 0081、0149、0164 |
+| 运行时底图配置 | `dist/runtime-config.json` | `apps/yzt/public/runtime-config.json`（默认 `{ "tianditu": null }`） | 决定这台服务器是否启用公网天地图（`tianditu: { key } \| null`）；产物默认内网安全态，不发任何外网请求，公网服务器用 nginx 覆盖该路径启用天地图；读不到或格式非法时警告并安全回退为 `null` | 0198 |
+| 三维模型清单 | `dist/3dt/manifest.json` | `apps/yzt/public/3dt/manifest.json`（全集） | 资源图层面板的目录里列出哪些三维模型、在哪个市、什么类型；所有服务器统一发布完整全集，格式由代码里的 zod 校验，逐项说明见 [3dt-manifest.md](3dt-manifest.md) | 0081、0149、0198 |
 | 三维的设备档位 | `dist/scene-tier.json` | `apps/yzt/public/scene-tier.json` | 瓦片缓存、每帧上传、泼溅预算用哪一档：`auto`（按型号查显存定档，仓库发布的就是它）、`low`、`standard`、`high`、`workstation`，读不到时按 `auto`；一个浏览器可以用地址栏的 `?scene-tier=` 自己设定、代替这个文件；逐项说明见 [scene-tier.md](scene-tier.md) | 0155、0166 |
 | 资源的最小显示级别 | `dist/resource-min-zooms.json` | `apps/yzt/src/shared/resource-catalog/resource-min-zooms.json` | 每个资源放大到几级才显示；读不到或格式不对时用构建时带上的，`VITE_RESOURCE_MIN_ZOOM_ENABLED=false` 时不读 | 0132、0137 |
 
@@ -61,16 +61,16 @@
 | 变量 | 在哪设 | 作用 |
 |---|---|---|
 | `PROXY_TARGET`、`AI_PROXY_TARGET` | `.env`（不带 `VITE_`，不进产物） | 开发服务器和 `vite preview` 的接口代理目标 |
+| `DEV_TIANDITU_KEY` | `.env`（不带 `VITE_`，不进产物） | 本地开发服务器用天地图预览的 key，仅在非 `intranet`、`test`、`preview` 模式下由开发中间件拦截 `/runtime-config.json` 注入（ADR 0198）；产物检查禁止它泄漏进 `dist/` |
 | `YZT_LOCAL_DIR` | 进程环境变量 | 未入库的本地文件放在哪里（ADR 0141） |
 | `YZT_3DT_PROXY` | 进程环境变量 | 开发服务器把 `/3dt/` 整个代理到别的服务器，用来看服务器上的大模型；`measure:3d`、`lcc2:register` 也改从 `<它>/3dt/` 读模型 |
 | `YZT_BASEMAP_PROXY` | 进程环境变量 | 开发服务器和 `vite preview` 把 `/basemap/` 整个代理到别的服务器，读它的服务器底图（ADR 0165）；不设时开发服务器从 `local/basemap/` 提供，缺的文件回 404 |
-| `YZT_SITE` | 进程环境变量（`vite.config.ts` 用 `process.env` 读，写在 `.env` 里不生效） | 部署站点（ADR 0164）：构建时三维模型清单去掉这台服务器缺的模型，开发服务器的清单来自工作区的组合；会改变产物，但不是 `.env` 的变量：不同服务器只差"有没有这个模型"，站点的内容入库在 `tools/site/sites.json` |
 
 ## 新增一个开关时放哪
 
 按下面的顺序判断，第一个符合的就是它的类别：
 
-1. **不同部署环境要取不同的值**（地址、密钥、内网和公网的差异、某个部署要关掉的功能）：构建时的环境变量。写进 `.env`，内网的差异写进 `.env.intranet`；在 `app-config.ts` 读取和校验，在 `import-meta-env.ts` 声明类型，在 [env.md](env.md) 加一行。例外：只是各台服务器有没有某个三维模型的，不加 `.env` 文件或 Vite 模式，写进部署站点 `tools/site/sites.json`，构建时由进程环境变量 `YZT_SITE` 选（ADR 0164）。
+1. **不同部署环境要取不同的值**（地址、密钥、某个部署要关掉的功能）：如果希望单份产物在部署期按服务器切换（如内网/公网天地图差异），按第 3 条放进运行时文件（ADR 0198）；否则放构建时的环境变量，写进 `.env`，在 `app-config.ts` 读取和校验，在 `import-meta-env.ts` 声明类型，在 [env.md](env.md) 加一行。
 2. **所有部署都一样的产品决定，只是以后可能改**：代码里的产品开关。新建或扩充 `shared/config/<主题>-options.ts`，导出接口和常量，在本页登记一行。
 3. **部署以后要由运维调整、不想重新构建的数据**：运行时文件。写清楚格式、校验，以及读不到时退回什么（参照最小显示级别），写进 [deployment.md](../deployment.md) 和本页。
 4. **只影响本机开发或工具**：不带 `VITE_` 的变量或进程环境变量，写进 [env.md](env.md)"不放进 `.env` 的变量"。

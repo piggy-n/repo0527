@@ -110,7 +110,7 @@ const { goToDefaultView } = useDefaultView(map);
 
 ## 底图（ADR 0031）
 
-公网用天地图；内网用本地数据画的静态底图（ADR 0133），加上这台服务器探测到的服务器底图（ADR 0165）。按 `appConfig.tianditu` 和探测结果决定能选哪些，内网按下表的顺序，没有的不占位：
+公网用天地图；内网用本地数据画的静态底图（ADR 0133），加上这台服务器探测到的服务器底图（ADR 0165）。按运行时注入的天地图配置（`TIANDITU_CONFIG`，来自 `/runtime-config.json`，ADR 0198）和探测结果决定能选哪些，内网按下表的顺序，没有的不占位：
 
 | 底图 | 环境 | `basemap` 分组 | `basemap-labels` 分组 |
 |---|---|---|---|
@@ -129,7 +129,7 @@ const basemap = useBasemap({ preferences: usePreferenceScope() });
 map.bindStyle({ basemap: basemap.deriveGroup, 'basemap-labels': basemap.deriveLabelsGroup });
 
 // 面板通过 props 拿到 basemap，只显示和调用
-basemap.options;          // 可选的底图（按 appConfig.tianditu 和探测结果），每项带 labels：标注开关的作用
+basemap.options;          // 可选的底图（按运行时天地图配置和探测结果），每项带 labels：标注开关的作用
 basemap.selected.value;   // 当前底图
 basemap.opacity.value;    // 当前底图的透明度（0～1），无底图时为 null
 basemap.select('imagery');
@@ -141,7 +141,7 @@ basemap.setLabelsVisible(false);
 
 - `selectForDimension(kind)`（ADR 0078 第 2 节、ADR 0165 第 1 节）：三维选影像，二维选二维的默认（`defaultBasemap`：公网矢量，内网有标准时标准、没有时静态，和进入页面时一样）；没有影像（内网服务器没有影像缓存）时两个方向都不变。页面切换 `map.setDimension` 后调用。它只换显示的底图，偏好只存用户自己用 `select` 选的（ADR 0114）
 
-- `useBasemap()` 默认读取 `appConfig.tianditu` 和注入的探测结果（`SERVER_BASEMAPS`），测试时传入 `{ tianditu, servers }`；没有注入上下文（测试的 `effectScope`）或没有提供时（开发页）没有服务器底图。不传偏好的范围时不依赖组件的生命周期，没有要清理的东西。推导用的是 `createBasemapStyles(tianditu, servers)` 的两个纯函数
+- `useBasemap()` 默认读取运行时注入的天地图配置（`TIANDITU_CONFIG`，ADR 0198）和探测结果（`SERVER_BASEMAPS`），测试时传入 `{ tianditu, servers }`；没有注入上下文（测试的 `effectScope`）或没有提供时（开发页）默认无天地图、无服务器底图。不传偏好的范围时不依赖组件的生命周期，没有要清理的东西。推导用的是 `createBasemapStyles(tianditu, servers)` 的两个纯函数
 - 标注开关的作用写在选项上（`BasemapOption.labels`，服务器底图的由选项表的地名来源得出，面板和样式读同一处）：`switchable` 跟着开关（天地图的注记、静态底图的地名，内网的影像、两种部署的无底图也叠静态地名）；`baked` 地名印在底图上（标准、黑色、极夜蓝），开关不起作用，面板置灰（ADR 0165 第 7 节）。开关的值不因此改变，切回能开关的底图时照旧
 - 不用 Pinia：状态只在一个页面里共享，不带到其他地图页，同一页面上的两张地图互不影响（ADR 0031）
 - 状态是一个 `shallowRef`，变化时整体替换；选择或透明度没变时不替换，推导函数包在 `computed` 里（提交器就是这样做的）时不会重新推导。滑块拖动时会重复给出相同的值
@@ -153,13 +153,13 @@ basemap.setLabelsVisible(false);
 - 背景是 `basemap-background`（`#F3F5F8`，静态底图时是省外底色 `#E6EAF0`），无论选哪种底图都在最底下：无底图时显示它，瓦片加载中和调低透明度时与它混合
 - 天地图的数据源设 `minzoom: 1`、`maxzoom: 18`：2026-10-10 实测 `vec`、`cva`、`img`、`cia` 只有 1～18 级有数据，0 级和 19 级也返回 200，内容是占位图；超过 18 级时放大使用 18 级的瓦片
 - 没选中的底图，数据源不在样式里；改透明度只产生 `setPaintProperty`。这一点由 style-spec 的 `diff` 对数据源做深比较保证，与数据源是不是同一个对象无关（改坏验证时发现，见"测试"）
-- 关闭天地图（`appConfig.tianditu` 为 `null`，内网部署）时能选"静态底图""无底图"和探测到的服务器底图，进入时有标准是标准、没有是静态；工厂不建天地图的数据源，无论状态是什么，推导结果里都没有天地图。公网不看探测结果，不建服务器底图的数据源
+- 关闭天地图（`TIANDITU_CONFIG` 为 `null`，内网默认）时能选"静态底图""无底图"和探测到的服务器底图，进入时有标准是标准、没有是静态；工厂不建天地图的数据源，无论状态是什么，推导结果里都没有天地图。公网（`/runtime-config.json` 配置了天地图 key）不探测服务器底图，不建服务器底图的数据源
 - 瓦片地址里的 `{z}`、`{x}`、`{y}` 由 MapLibre 替换，地址用模板字符串拼，不经过 `URLSearchParams`（会把花括号转义）
 
 ### 服务器底图（ADR 0165）
 
 - 可能有的 4 套写在 `shared/config/server-basemap-options.ts`（ID、地址前缀、7～18 级、`conf.cdi` 的范围、地名的来源），所有部署一样；每台服务器有哪几套运行时探测
-- 探测：`app/map-framework.ts` 的 `serverBasemapsOnce()` 放在 `withMapRuntime` 的 `Promise.all` 里，和运行时、页面一起加载，整个文档一次，登录页的预加载也会触发；公网构建（开启天地图）不探测，也不加载探测的分块。结果由 `withRuntimeLoader` 用 `SERVER_BASEMAPS` 提供给页面，拥有者创建时就确定可选的底图
+- 探测：`app/map-framework.ts` 的 `basemapRuntimeOnce()` 放在 `withMapRuntime` 的 `Promise.all` 里，和运行时、页面一起加载，整个文档一次，登录页的预加载也会触发；先读 `/runtime-config.json`（ADR 0198），只有 `tianditu` 为 `null`（内网态）时才动态加载并探测 `/basemap/`，启用天地图时不探测也不加载探测的分块。结果由 `withRuntimeLoader` 用 `TIANDITU_CONFIG` 和 `SERVER_BASEMAPS` 提供给页面，拥有者创建时就确定可选的底图
 - `probeServerBasemaps()` 用 map-core 的读取器读每套的缩略图瓦片（z10 的 849/415，同天地图的缩略图），4 套并行，总共最多等 3 秒；读到图片才算有。不拒绝：404、这块没有瓦片、回落成网页都算没有、不记警告；网络错误、超时、5xx 也算没有，合起来记一条 `console.warn`。读取器自己的错误分不出是不是服务器的问题，所以探测在交给读取器的 `fetch` 上记下网络错误和 5xx
 - 根目录是 `<BASE_URL>basemap/<前缀>/` 的绝对地址（`serverBasemapRoot`），探测结果里带着它，数据源的瓦片地址模板由它得出（`arcgis-compact://<根目录>{z}/{x}/{y}`，`tileSize: 256`、`minzoom`、`maxzoom`、`bounds` 按表）；协议由 `app/map-runtime.ts` 的 `setupMapRuntime()` 注册一次
 - 缩略图是探测读到的那块瓦片做成的 data URL（类型按读到的 JPEG、PNG），没有注记，`focus` 同天地图的缩略图；不另外请求。影像那块约 167 KB，data URL 约 223 KB

@@ -40,8 +40,7 @@ jobs:
       - run: pnpm --filter yzt exec playwright install --with-deps --only-shell chromium
       - run: pnpm test
       - run: pnpm build
-      - run: pnpm build:intranet
-      # 使用刚生成的生产产物和本地固定数据，不访问真实后端或天地图
+      # 使用刚生成的生产产物（默认内网安全态）和本地固定数据，不访问真实后端或公网天地图
       - run: pnpm --filter yzt test:smoke
         timeout-minutes: 10
         env:

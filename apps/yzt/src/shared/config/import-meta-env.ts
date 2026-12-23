@@ -10,8 +10,6 @@ declare global {
     readonly VITE_APP_TITLE?: string;
     readonly VITE_API_BASE_URL?: string;
     readonly VITE_LOGIN_PUBLIC_KEY?: string;
-    readonly VITE_TIANDITU_ENABLED?: string;
-    readonly VITE_TIANDITU_KEY?: string;
     readonly VITE_AI_API_BASE_URL?: string;
     readonly VITE_PAGE_STATE_RESET?: string;
     readonly VITE_PREFERENCES_ENABLED?: string;

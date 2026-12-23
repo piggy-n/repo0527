@@ -1,7 +1,7 @@
 # vite.config.ts 配置说明
 
 对应文件：`apps/yzt/vite.config.ts`
-相关决策：ADR 0165 第 6 节（服务器底图的开发映射、代理和构建检查）、ADR 0164（按部署站点发布三维模型清单）、ADR 0001（TSX）、ADR 0008（接口同源代理）、ADR 0010（测试）、ADR 0016（@mx/ui 的 Sass 入口）、ADR 0143（libs 搬成包）、ADR 0137（资源的最小显示级别）、ADR 0141（未入库的本地文件）、ADR 0149 第 8 节（gaussian-splat-lite 的 LICENSE、NOTICE）
+相关决策：ADR 0198（单一产物、开发运行时配置中间件与统一模型清单，取代 ADR 0032、0164）、ADR 0165 第 6 节（服务器底图的开发映射、代理和构建检查）、ADR 0001（TSX）、ADR 0008（接口同源代理）、ADR 0010（测试）、ADR 0016（@mx/ui 的 Sass 入口）、ADR 0143（libs 搬成包）、ADR 0137（资源的最小显示级别）、ADR 0141（未入库的本地文件）、ADR 0149 第 8 节（gaussian-splat-lite 的 LICENSE、NOTICE）
 
 ## 整体结构
 
@@ -13,7 +13,7 @@
 
 | 配置 | 值 | 说明 |
 |---|---|---|
-| `plugins` | `vueJsx()`、`systemTitlePlugin()`、`iconsPlugin()`、`staticFiles`、`site`、`localFiles`、`thirdPartyNoticesPlugin()`、`buildOutputPlugin()` | `vueJsx` 用 Babel 编译 Vue 的 TSX（ADR 0001）；两个 generators 在测试模式下不启用：`systemTitlePlugin` 同步系统名称的 SVG 轮廓（见 [modules/system-title.md](../modules/system-title.md)），`iconsPlugin` 规范化图标并更新注册表（见 [modules/icons.md](../modules/icons.md)）；`staticFiles` 把资源的最小显示级别复制到产物，`site` 按部署站点发布三维模型清单，`localFiles` 只在开发服务器上提供未入库的模型、服务器底图和原型，`thirdPartyNoticesPlugin` 构建时随附第三方包的 LICENSE、NOTICE，`buildOutputPlugin` 只在构建时检查产物，都见下文 |
+| `plugins` | `vueJsx()`、`systemTitlePlugin()`、`iconsPlugin()`、`staticFiles`、`runtimeConfigDev`、`localFiles`、`thirdPartyNoticesPlugin()`、`buildOutputPlugin()` | `vueJsx` 用 Babel 编译 Vue 的 TSX（ADR 0001）；两个 generators 在测试模式下不启用：`systemTitlePlugin` 同步系统名称的 SVG 轮廓（见 [modules/system-title.md](../modules/system-title.md)），`iconsPlugin` 规范化图标并更新注册表（见 [modules/icons.md](../modules/icons.md)）；`staticFiles` 把资源的最小显示级别复制到产物，`runtimeConfigDev` 在本地非内网开发服务器拦截 `/runtime-config.json` 返回 `DEV_TIANDITU_KEY`，`localFiles` 只在开发服务器上提供未入库的模型、服务器底图和原型，`thirdPartyNoticesPlugin` 构建时随附第三方包的 LICENSE、NOTICE，`buildOutputPlugin` 只在构建时检查产物，都见下文 |
 | `resolve.tsconfigPaths` | `true` | 直接读取 tsconfig 的 `paths`，路径别名只在一处定义 |
 | `build.rolldownOptions.output.chunkFileNames` | 函数 | 包入口所在的分块按包名命名，见下文"分块的名字" |
 | `server.port`、`server.strictPort` | 有 `PORT` 环境变量时取它，并且端口被占用时直接失败 | 见下文"开发服务器的端口" |
@@ -70,29 +70,27 @@ const localFiles = localFilesPlugin({
 
 只写目录的映射，目录里没有的文件交给后面的中间件（`/3dt/manifest.json` 这样继续从 public 提供）。`/basemap` 写成 `fallthrough: false`：缺的文件由 sirv 直接回 404，不会被 Vite 的单页回落改写成 `index.html` 并回 200。读取器靠 404 认"这一块没有"，探测靠它认"这台没有这套底图"，和线上 nginx 的 `location /basemap/ { return 404; }` 一样（ADR 0165 第 5、6 节）。
 
-### 按部署站点发布的清单
+### 本地开发的运行时配置中间件
 
 ```ts
-const site = sitePlugin(process.env.YZT_SITE);
+const runtimeConfigDev = runtimeConfigDevPlugin(env.DEV_TIANDITU_KEY);
 ```
 
-`tools/site/vite-plugin.ts` 的 `sitePlugin`（ADR 0164，站点和用法见 [3dt-manifest.md](3dt-manifest.md)"按站点发布"）：
+`tools/runtime-config/vite-plugin.ts` 的 `runtimeConfigDevPlugin`（ADR 0198）：
 
-- 站点名直接读进程环境变量 `YZT_SITE`，不经过 `loadEnv`：写在 `.env`、`.env.local` 里不生效，忘了删的本地文件不会把构建悄悄绑到某台服务器
-- 站点从 `tools/site/sites.json` 用 fs 读，不 import：它不是配置的依赖，改它时 `test:changed` 不会把全部测试都选上（Vitest 改到配置的依赖时全选）
-- 构建：设了站点时 `configResolved` 校验站点和缺的模型（写错时打包之前就失败），日志写一行站点、模型数和缺的原因；全集不是合法的 JSON 时也在这里失败，写明 `public/3dt/manifest.json`；`writeBundle` 把全集去掉缺的模型、写到产物的 `3dt/manifest.json`，覆盖 Vite 从 public 复制的全集（Vite 8 在 `renderStart` 复制 public，`vite:prepare-out-dir`）；`closeBundle` 再读一遍，以后 Vite 改了复制的时机、产物被盖回全集时构建失败。没设站点时不改清单，日志写一行"发布全集"
-- 开发服务器：设了站点时在 `configureServer` 里直接注册中间件回答 `/3dt/manifest.json`。Vite 8 先调各插件的 `configureServer`，再挂代理和 public 的中间件，所以它排在 `YZT_3DT_PROXY` 的代理、`localFiles`（插件也排在它前面）和 public 之前，清单来自工作区；每次请求重新读全集和站点，改了都不用重启
-- 测试里不启用（`mode === 'test'`），`vite preview` 里也不启用（`isPreview`，它只提供构建好的产物）；`buildOutputPlugin` 不用改，`3dt/` 下仍然只有清单
+- 只在 `command === 'serve'` 且 `mode !== 'test'`、`mode !== 'intranet'`、`isPreview !== true` 时启用：`pnpm --filter yzt dev` 时生效，`dev:intranet`、Vitest、`vite preview` 和生产构建都不启用
+- 读取 `.env`（或 `.env.local`）中不带 `VITE_` 前缀的 `DEV_TIANDITU_KEY`：留空时不注册中间件，直接回退到 `public/runtime-config.json`（`{ "tianditu": null }`）；填了非 32 位十六进制值时在开发服务器启动阶段即报错
+- 拦截 `/runtime-config.json`（含 `?t=...` 查询参数），返回 `{ "tianditu": { "key": "..." } }` 并带 `Cache-Control: no-store`；其他请求放行
 
 ### 构建产物检查
 
-`tools/build-output/vite-plugin.ts` 的 `buildOutputPlugin` 只在 `build` 生效，每次公网、内网构建都会执行，不需要另跑命令：
+`tools/build-output/vite-plugin.ts` 的 `buildOutputPlugin` 只在 `build` 生效，每次生产构建都会执行，不需要另跑命令：
 
 - 检查全部分块的模块清单，禁止包含 `src/pages/dev/`；再检查磁盘文件，禁止残留 `Dev*Page` 文件、`design.local`、`3dt/` 下清单以外的内容、顶层的 `basemap/` 目录和任何 `.bundle`、`.bundlx` 文件（服务器底图，ADR 0165）。只检查、不清理：原型、模型数据和服务器底图不放在 `public/`（[local-files.md](local-files.md)），放错了构建失败，错误信息写明该放到哪里
 - 从入口分块沿静态 `imports` 检查依赖，禁止包含 MapLibre（`maplibre-gl`）和 Three.js（`three`、`3d-tiles-renderer`，驾驶舱和 `@mx/map-three` 都只能在动态分块里，ADR 0147 第 7 节）；不遍历动态导入，地图运行时仍可按需加载、预加载。map-vue 的上下文会连带 maplibre-gl，所以给地图页包的那一层（注入预加载三维模块的函数和三维引擎的能力）也放在地图页的分块里（ADR 0079 第 2 节）
-- 关闭天地图时，有效的 `VITE_TIANDITU_KEY` 必须为空；扫描文本产物，禁止残留按 `production` 模式读取的公网 key，错误只报告文件名。未调用的天地图地址模板允许保留，不以域名字符串代替运行时开关
+- 检查 `dist/runtime-config.json` 必须存在且严格等于 `{ "tianditu": null }`（确保产物默认内网安全态，ADR 0198）；扫描全部文本产物，禁止残留 `DEV_TIANDITU_KEY` 或个人覆盖里误配的 `VITE_TIANDITU_KEY`，错误只报告文件名。未调用的天地图地址模板允许保留，不以域名字符串代替运行时配置
 
-检查失败会让构建失败。本机部署构建和 CI 使用同一套检查；CI 同时执行公网和内网构建。
+检查失败会让构建失败。本机部署构建和 CI 使用同一套检查。
 
 ### 第三方许可
 

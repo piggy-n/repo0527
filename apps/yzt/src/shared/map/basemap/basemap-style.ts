@@ -4,7 +4,7 @@ import type {
   RasterSourceSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import { compactTileTemplate, type StyleGroup } from '@mx/map-core';
-import type { TiandituConfig } from '../../config/app-config';
+import type { TiandituConfig } from '../../config/runtime-config';
 import {
   SERVER_BASEMAP_OPTIONS,
   type ServerBasemapId,

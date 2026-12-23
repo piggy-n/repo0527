@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { loadEnv, normalizePath, type Plugin, type ResolvedConfig, type Rolldown } from 'vite';
 
@@ -8,6 +8,8 @@ const MAP_ENGINES = [
   { name: 'Three.js', path: '/node_modules/three/' },
   { name: '3d-tiles-renderer', path: '/node_modules/3d-tiles-renderer/' }
 ];
+
+const RUNTIME_CONFIG_FILE = 'runtime-config.json';
 
 /** 只检查入口的静态依赖，地图运行时的动态导入不在此范围 */
 function checkEntryImports(bundle: Rolldown.OutputBundle): void {
@@ -29,6 +31,30 @@ function checkEntryImports(bundle: Rolldown.OutputBundle): void {
         pending.push(dependency);
       }
     }
+  }
+}
+
+/** 产物自带的运行时配置必须是内网安全默认值 { "tianditu": null }，公网部署由 nginx 覆写（ADR 0198） */
+function checkRuntimeConfig(outputDir: string): void {
+  const file = resolve(outputDir, RUNTIME_CONFIG_FILE);
+  if (!existsSync(file)) {
+    throw new Error(`[build-output] 产物缺少默认的运行时配置：${RUNTIME_CONFIG_FILE}（应放在 public/${RUNTIME_CONFIG_FILE}）`);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, 'utf8'));
+  } catch {
+    throw new Error(`[build-output] 产物里的 ${RUNTIME_CONFIG_FILE} 不是合法的 JSON`);
+  }
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    Object.keys(parsed).length !== 1 ||
+    !('tianditu' in parsed) ||
+    parsed.tianditu !== null
+  ) {
+    throw new Error(`[build-output] 产物里的 ${RUNTIME_CONFIG_FILE} 必须是 {"tianditu":null}，不能把公网天地图 key 打进产物`);
   }
 }
 
@@ -56,13 +82,13 @@ function checkFiles(directory: string, keys: readonly string[], prefix = ''): vo
       const content = readFileSync(path, 'utf8');
       if (keys.some(key => content.includes(key))) {
         // 只报告文件名，不把 key 写进日志
-        throw new Error(`[build-output] 关闭天地图的产物仍包含 key：${name}`);
+        throw new Error(`[build-output] 构建产物包含天地图 key：${name}`);
       }
     }
   }
 }
 
-/** 构建完成时检查产物：没有开发页、本地设计稿、3DT 模型数据和服务器底图，入口依赖不含地图引擎，关闭天地图时没有 key */
+/** 构建完成时检查产物：没有开发页、本地设计稿、3DT 模型数据和服务器底图，入口依赖不含地图引擎，运行时配置默认内网且不含天地图 key */
 export function buildOutputPlugin(): Plugin {
   let config: ResolvedConfig;
   let forbiddenKeys: string[] = [];
@@ -72,14 +98,12 @@ export function buildOutputPlugin(): Plugin {
     apply: 'build',
     configResolved(resolved) {
       config = resolved;
-      if (config.env.VITE_TIANDITU_ENABLED === 'false') {
-        if (config.env.VITE_TIANDITU_KEY) {
-          throw new Error('[build-output] 关闭天地图时必须同时清空 VITE_TIANDITU_KEY');
-        }
-        // 公网配置的 key 不应出现在内网文件中，包括从 public 复制的文件
-        const publicKey = loadEnv('production', config.envDir, 'VITE_TIANDITU_').VITE_TIANDITU_KEY;
-        forbiddenKeys = publicKey ? [publicKey] : [];
-      }
+      // 生产产物不携带天地图 key：开发用的 DEV_TIANDITU_KEY 或个人覆盖里残留的 VITE_TIANDITU_KEY 都不能出现在产物中（ADR 0198）
+      const env = loadEnv('production', config.envDir, '');
+      const candidates = [env.DEV_TIANDITU_KEY, env.VITE_TIANDITU_KEY, config.env.VITE_TIANDITU_KEY].filter(
+        (value): value is string => typeof value === 'string' && value.trim().length > 0
+      );
+      forbiddenKeys = [...new Set(candidates.map(value => value.trim()))];
     },
     writeBundle: {
       order: 'post',
@@ -93,6 +117,7 @@ export function buildOutputPlugin(): Plugin {
           }
         }
         checkEntryImports(bundle);
+        checkRuntimeConfig(outputDir);
         checkFiles(outputDir, forbiddenKeys);
         config.logger.info('[build-output] 产物检查通过');
       }

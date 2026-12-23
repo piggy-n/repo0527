@@ -35,6 +35,7 @@ import { setupServer } from 'msw/node';
 import { createPinia } from 'pinia';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type ComponentPublicInstance, defineComponent, KeepAlive, nextTick, ref } from 'vue';
+import { TIANDITU_CONFIG } from '@/shared/map/basemap/tianditu-config';
 import cityFile from '@/shared/map/boundary/data/jiangsu-city.json?raw';
 import countyFile from '@/shared/map/boundary/data/jiangsu-county.json?raw';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
@@ -407,21 +408,25 @@ function fakeRenderer() {
   return { renderer, ready, hitModel };
 }
 
+const TEST_TIANDITU = { key: '0123456789abcdef0123456789abcdef' } as const;
+
 interface PageModules {
   readonly page: typeof CurrentMapPage;
   readonly canvas: typeof MapCanvas;
+  readonly tiandituKey: typeof TIANDITU_CONFIG;
 }
 
-const STATIC_MODULES: PageModules = { page: CurrentMapPage, canvas: MapCanvas };
+const STATIC_MODULES: PageModules = { page: CurrentMapPage, canvas: MapCanvas, tiandituKey: TIANDITU_CONFIG };
 
 // 区划边界的加载器是整个应用共用的，同一个文件只解析一次：重新导入页面，边界从没有缓存开始，像第一次打开页面
 async function freshModules(): Promise<PageModules> {
   vi.resetModules();
-  const [{ CurrentMapPage: page }, { MapCanvas: canvas }] = await Promise.all([
+  const [{ CurrentMapPage: page }, { MapCanvas: canvas }, { TIANDITU_CONFIG: tiandituKey }] = await Promise.all([
     import('./CurrentMapPage'),
-    import('@mx/map-vue')
+    import('@mx/map-vue'),
+    import('@/shared/map/basemap/tianditu-config')
   ]);
-  return { page, canvas };
+  return { page, canvas, tiandituKey };
 }
 
 /**
@@ -484,8 +489,11 @@ function mountPage({
     global: {
       plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
       stubs: { MapCanvas: CanvasWithFakeMap },
-      // 像 app 一样在地图页外面提供三维引擎
-      provide: { [MAP_SCENE_ENGINE as symbol]: engine },
+      // 像 app 一样在地图页外面提供三维引擎和运行时天地图配置
+      provide: {
+        [MAP_SCENE_ENGINE as symbol]: engine,
+        [modules.tiandituKey as symbol]: TEST_TIANDITU
+      },
       mixins: [
         {
           updated(this: ComponentPublicInstance) {

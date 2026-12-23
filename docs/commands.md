@@ -13,14 +13,13 @@
 | 本地开发 | `pnpm --filter yzt dev` |
 | 本地开发（内网配置，不请求天地图） | `pnpm --filter yzt dev:intranet` |
 | 改完代码的常规检查（级别 1，见 ADR 0139） | `pnpm typecheck` → `pnpm lint` → `pnpm test:changed` |
-| 全量检查（级别 3，和 CI 相同，需已安装浏览器） | `pnpm typecheck` → `pnpm lint` → `pnpm test` → `pnpm build` → `pnpm build:intranet` → `pnpm --filter yzt test:smoke` |
+| 全量检查（级别 3，和 CI 相同，需已安装浏览器） | `pnpm typecheck` → `pnpm lint` → `pnpm test` → `pnpm build` → `pnpm --filter yzt test:smoke` |
 | 自动修复 lint 问题 | `pnpm lint:fix` |
 | 写代码时持续运行测试 | `pnpm --filter yzt test:watch` |
 | 只跑单元测试 / 只跑浏览器测试 | `pnpm --filter yzt test:unit` / `pnpm --filter yzt test:browser` |
-| 生产产物的浏览器冒烟（只跑某个文件时后面加文件名） | `pnpm build:intranet` → `pnpm --filter yzt test:smoke` |
-| 内网部署的构建 | `pnpm build:intranet` |
-| 给某台服务器构建（三维模型清单按部署站点去掉缺的模型，ADR 0164） | `$env:YZT_SITE = '15-111'; pnpm build:intranet; Remove-Item Env:YZT_SITE` |
-| 发布后核对服务器上的三维模型清单和模型 | `pnpm --filter yzt site:check <站点>` |
+| 生产产物的浏览器冒烟（只跑某个文件时后面加文件名） | `pnpm build` → `pnpm --filter yzt test:smoke` |
+| 生产构建（单一产物，所有服务器通用，ADR 0198） | `pnpm build` |
+| 发布后核对服务器上的三维模型清单和模型（允许部分缺失加 `--allow-missing`） | `pnpm --filter yzt 3dt:check --origin <服务器地址>` |
 | 预览构建产物 | `pnpm --filter yzt preview` |
 | 实测"点击登录 → 地图第一次加载完成"、"第一次切到三维" | `pnpm --filter yzt measure:map-load` |
 | 三维的性能实测、高斯泼溅的预算（显卡机器上，ADR 0149 L.3） | `pnpm --filter yzt measure:3d` |
@@ -139,7 +138,7 @@ pnpm add -Dw -E some-tool
 
 **什么时候用**：开发或检查内网环境下的行为，例如没有天地图的矢量和影像，底图只有静态底图、无底图和探测到的服务器底图；`local/basemap` 或 `YZT_BASEMAP_PROXY` 提供了标准时默认标准，否则默认静态底图（ADR 0133、0165）。
 
-**执行了什么**：运行 `vite --mode intranet`，在 `.env` 之上加载 `.env.intranet`（ADR 0032）。
+**执行了什么**：运行 `vite --mode intranet`。`runtimeConfigDevPlugin` 在 `intranet` 模式下跳过拦截，页面直接读取 `public/runtime-config.json`（`{ "tianditu": null }`，ADR 0198）。
 
 **注意事项**：和 `dev` 用同一个默认端口，同时运行两个时用 `--port` 指定另一个端口。
 
@@ -151,7 +150,7 @@ pnpm add -Dw -E some-tool
 
 **执行了什么**：用 `vite preview` 托管 `apps/yzt/dist`。
 
-**注意事项**：必须先运行 `pnpm build` 或 `pnpm build:intranet`，预览的是最近一次构建的产物；它只用于本地检查，不能当生产服务器。
+**注意事项**：必须先运行 `pnpm build`，预览的是最近一次构建的产物（默认内网安全态）；它只用于本地检查，不能当生产服务器。
 
 ### `pnpm --filter yzt title:generate`
 
@@ -242,24 +241,23 @@ pnpm --filter yzt measure:3d --only jkq-z16-tilt --repeat 1 --upload-mb none --c
   - 比例尺、指北针和图例。正北朝上（按摆放的 `heading` 把局部系转过来），和 `/dev/nav-grid` 的平面图同一个方向；高度是局部系的 z，不是椭球高
 - 楚王山1号（17 个网格文件）约 1 秒，彭城广场的样例（79 个、1565 万个三角形）约 25 秒；土山墓的平面图约 230 KB；proj4 只是这个工具的开发依赖，运行时代码不能导入（lint 检查）
 
-### `pnpm --filter yzt site:check <站点>`
+### `pnpm --filter yzt 3dt:check --origin <服务器地址>`
 
-**作用**：核对一台服务器上按部署站点发布的三维模型清单（ADR 0164，[config/3dt-manifest.md](config/3dt-manifest.md)"按站点发布"），只读、不写文件：
+**作用**：核对一台服务器上发布的三维模型清单与模型数据（ADR 0198，[config/3dt-manifest.md](config/3dt-manifest.md)"统一发布与核对"），只读、不写文件：
 
-1. 服务器上的 `/3dt/manifest.json` 是不是这个站点的组合；不是时说出它等于全集、别的站点，还是都不是（旧版本），并列出多出、少了、字段不同的模型；
-2. 每个模型的入口（`tileset.json`，白膜的每种效果，`.lcc2` 索引）能取到：404、回退成网页的说服务器上没有，别的状态码、连不上的说没法判断；
+1. 服务器上的 `/3dt/manifest.json` 是否与仓库中的完整全集一致；不一致时列出多出、少了、字段不同的模型；
+2. 每个模型的入口（`tileset.json`，白膜的每种效果，`.lcc2` 索引）能否取到：404、回退成网页的报缺失，别的状态码、连不上的报检查出错；
 3. 每个能取到的 LCC2 的第一个数据块按 [deployment.md](deployment.md) 的验收发两段 Range：206、有 `Content-Range`、不压缩、两次的 `ETag` 相同。
 
 全部通过时退出码 0，否则 1（pnpm 还会打印 `ELIFECYCLE`）。
 
-**什么时候用**：给一台服务器发布前端以后；新加服务器、服务器上的数据有变化时加 `--suggest`，探测全集里的每个模型，打印这台服务器缺的模型（入口 404 或回退成网页的，可以抄进站点的 `missing`，`reason` 要改成真实的原因），站点写了缺、服务器上却都能取到的也列出来；站点已经写了缺的模型标"－"，不算没通过；全集都取不到时不给建议，提示先查 nginx 的 `/3dt/`。
+**什么时候用**：给一台服务器发布前端或上传新模型以后。对于只部署了部分模型的服务器（如 `192.168.1.166`），加 `--allow-missing`：单模型入口 404/回落记为缺失但不算失败（但若全集一个模型都不可达，仍判失败以拦截 nginx `/3dt/` 配错的情况，且所有可达的 LCC2 必须全部通过 Range 检查）。
 
-**执行了什么**：Node 运行 `tools/site/cli.ts`（核对在 `check.ts`，组合在 `compose.ts`，站点在 `sites.json`、由 `sites.ts` 校验）。入口一起请求、按清单的先后打印，GET 只读响应头就断开，不下载内容。
+**执行了什么**：Node 运行 `tools/3dt-check/cli.ts`（核对在 `check.ts`）。入口并发请求、按清单先后打印，GET 只读响应头就断开，不下载内容。
 
 **注意事项**：
-- 站点名见 `tools/site/sites.json`（现在是 `15-111`、`153-194`、`1-180`）；地址默认用站点的 `origin`，`--origin <地址>` 指定别的（前端部署在子路径下时连路径一起写）；`--timeout <秒>` 是每个请求的超时，默认 15
-- 本机连不到 `192.168.153.194`，要在能访问它的机器上运行
-- 站点名写错、连不上服务器时只打印一行原因
+- `--origin <地址>` 指定服务器前端地址（如 `http://192.168.15.111:5173` 或 `http://192.168.1.166:5173`），不写时回退读取环境变量 `YZT_3DT_PROXY`；`--timeout <秒>` 是每个请求的超时，默认 15
+- 参数写错、连不上服务器时只打印一行原因
 
 ### `pnpm --filter yzt 3dt:ground [模型 ID ...] --origin <服务器>`
 
@@ -349,7 +347,6 @@ pnpm typecheck
 pnpm lint
 pnpm test
 pnpm build
-pnpm build:intranet
 pnpm --filter yzt test:smoke
 ```
 
@@ -464,11 +461,11 @@ pnpm --filter yzt test:smoke
 
 **作用**：用真实 Chromium 访问生产构建，检查登录到地图、页面缓存与尺寸恢复、三个分块的失败提示与刷新恢复（ADR 0065）；三维（`scene.spec.ts`，3D.5c、ADR 0147）检查二维稳定后预加载了 map-three、切到三维还是同一块画布、画面稳定，三维里画出静态底图、测距和坐标定位可用，加载一个生成的测试模型并定位、点"漫游"步行进站（导航网格的 Worker 分块，左侧换成漫游面板）、漫游时没有状态栏和视图控件（ADR 0095、0097），Esc 退出漫游回到地面；再加载一份生成的高斯泼溅并画出来（ADR 0149），最后回到二维复用画布。服务器底图（`server-basemap.spec.ts`，ADR 0165）用生成的紧凑缓存提供标准、影像两套，检查底图面板按顺序只出现探测到的、二维默认标准、三维换影像再切回标准，瓦片按 Range 读出来画在画布上。
 
-**什么时候用**：先运行 `pnpm build:intranet`；修改加载、路由或页面缓存后运行，CI 在内网构建后自动执行。只跑某个文件时在命令后面加文件名，如 `pnpm --filter yzt test:smoke system-management`。
+**什么时候用**：先运行 `pnpm build`；修改加载、路由、运行时配置或页面缓存后运行，CI 在生产构建后自动执行。只跑某个文件时在命令后面加文件名，如 `pnpm --filter yzt test:smoke runtime-config`。
 
 **执行了什么**：已有 Playwright Test 从 `tools/smoke/playwright.config.ts` 读取配置，自动启动并关闭 4173 端口上的产物预览；接口在浏览器中替换为固定响应，地图使用本地省界和真实引擎，未知接口与公网请求使测试失败。
 
-**注意事项**：需要已安装 Chromium；4173 端口须空闲，不复用已有服务。三维的模型数据不入库，冒烟拦下清单和瓦片，换成自己生成的一间 12 米见方的屋子（`tools/smoke/scene-model.ts`）；软件渲染下这个用例约 30 秒，用例的时限放到 3 分钟。服务器底图的瓦片也不入库：公共夹具让 `/basemap/` 一律回 404（同没配的 nginx，不用预览服务器的回落，也不受 `YZT_BASEMAP_PROXY` 影响），要用的用例自己 `page.route` 生成的 bundle。地形瓦片（ADR 0183）同样不进产物：公共夹具对 `/terrain/` 下的 TileJSON 一律回一份 0 米的平地（瓦片在 `/terrain/smoke/`，画面和没有地形一样），`scene.spec.ts` 按内网配置检查三维读了配置的 TileJSON 和瓦片、二维不读。不会自动构建，不能在公网产物上运行；输出写入已忽略的 `local/smoke-results/`，不依赖账号、私有字体或真实后端，不设毫秒性能门槛。`pnpm test` 不包含这组 `*.spec.ts` 用例。
+**注意事项**：需要已安装 Chromium；4173 端口须空闲，不复用已有服务。三维的模型数据不入库，冒烟拦下清单和瓦片，换成自己生成的一间 12 米见方的屋子（`tools/smoke/scene-model.ts`）；软件渲染下这个用例约 30 秒，用例的时限放到 3 分钟。服务器底图的瓦片也不入库：公共夹具让 `/basemap/` 一律回 404（同没配的 nginx，不用预览服务器的回落，也不受 `YZT_BASEMAP_PROXY` 影响），要用的用例自己 `page.route` 生成的 bundle。地形瓦片（ADR 0183）同样不进产物：公共夹具对 `/terrain/` 下的 TileJSON 一律回一份 0 米的平地（瓦片在 `/terrain/smoke/`，画面和没有地形一样），`scene.spec.ts` 检查三维读了配置的 TileJSON 和瓦片、二维不读。`runtime-config.spec.ts` 在同一份产物上分别验证默认内网态、nginx 覆盖 `/runtime-config.json` 启用公网天地图（拦截天地图瓦片返回本地图片、确认跳过 `/basemap/` 探测）以及文件损坏时的安全回退。不会自动构建；输出写入已忽略的 `local/smoke-results/`，不依赖账号、私有字体或真实后端，不设毫秒性能门槛。`pnpm test` 不包含这组 `*.spec.ts` 用例。
 
 构建时决定的开关，冒烟和构建读同一份配置，只验证这次构建的取值（如 `resource-min-zooms.spec.ts`：`.env` 的 `VITE_RESOURCE_MIN_ZOOM_ENABLED` 现在是 `false`，打开时的用例被跳过；`application.spec.ts` 的底图偏好同样按 `VITE_PREFERENCES_ENABLED`、`VITE_PREFERENCE_BASEMAP` 选用例，见 ADR 0140）。要验证另一个取值，不改 `.env`，在同一个终端设环境变量后构建和冒烟（`loadEnv` 优先取环境变量），PowerShell 里写 `$env:VITE_RESOURCE_MIN_ZOOM_ENABLED = 'true'`，结束后 `Remove-Item Env:VITE_RESOURCE_MIN_ZOOM_ENABLED`，再按原来的配置构建一次。
 
@@ -480,34 +477,20 @@ pnpm --filter yzt test:smoke
 
 ### `pnpm build`
 
-**作用**：生产构建。
+**作用**：唯一的生产构建，产出所有内网、公网服务器通用的 `apps/yzt/dist`（ADR 0198）。
 
 **什么时候用**：提交前确认能构建成功；需要部署产物时。
 
 **执行了什么**：根目录的 `pnpm -r build` 在 `apps/yzt` 里执行 `vite build`：Rolldown 打包、压缩，输出到 `apps/yzt/dist`。文件名带内容哈希，CSS Modules 的类名也会哈希化。
 
-构建内置产物检查：检查没有开发页面、原型和模型数据，MapLibre 没有进入入口的静态依赖；失败时构建也失败，具体规则见 [config/vite-config.md](config/vite-config.md) 的“构建产物检查”。构建还把带 NOTICE 的依赖的 LICENSE、NOTICE 放进 `dist/licenses/`；产物里有带 NOTICE 却没列出的包、或列出的文件不存在时构建失败，见同一文档的“第三方许可”。
+构建内置产物检查：检查没有开发页面、原型和模型数据，MapLibre / Three.js 没有进入入口的静态依赖，检查 `dist/runtime-config.json` 严格等于 `{ "tianditu": null }` 且文本产物不含 `DEV_TIANDITU_KEY` 或 `VITE_TIANDITU_KEY`；失败时构建也失败，具体规则见 [config/vite-config.md](config/vite-config.md) 的"构建产物检查"。构建还把带 NOTICE 的依赖的 LICENSE、NOTICE 放进 `dist/licenses/`；产物里有带 NOTICE 却没列出的包、或列出的文件不存在时构建失败，见同一文档的"第三方许可"。
 
 **注意事项**：
 
 - **构建不做类型检查**，类型错误的代码也能构建成功，所以 `pnpm typecheck` 要单独跑
 - `dist/` 已被 `.gitignore` 忽略
-- 这是公网部署的构建；内网部署用 `pnpm build:intranet`
-
-### `pnpm build:intranet`
-
-**作用**：内网部署（不能访问公网）的生产构建。
-
-**什么时候用**：给内网环境出部署产物时。
-
-**执行了什么**：根目录的 `pnpm -r build:intranet` 在 `apps/yzt` 里执行 `vite build --mode intranet`，在 `.env` 之上加载 `.env.intranet`，其余和 `pnpm build` 相同（ADR 0032）。没有这个脚本的包被跳过。
-
-**注意事项**：
-
-- 和 `pnpm build` 输出到同一个 `apps/yzt/dist`，后一次构建覆盖前一次；部署前确认执行的是对应环境的命令
-- 仍是生产构建（`import.meta.env.PROD` 为真），开发页面同样被剔除
-- `.env.intranet` 同时关闭天地图并清空 key；构建检查会拒绝有效 key 非空的关闭配置，以及文本产物中残留的公网 key
-- 给某台服务器构建时先设部署站点（ADR 0164）：`$env:YZT_SITE = '15-111'; pnpm build:intranet; Remove-Item Env:YZT_SITE`，产物里的三维模型清单去掉这台服务器缺的模型，日志里 `[site]` 那一行写明站点和模型数；不设时发布全集。`$env:` 设的变量在整个窗口里一直有效，构建完清掉，否则后面的构建、开发服务器也按这个站点。站点见 [config/3dt-manifest.md](config/3dt-manifest.md)"按站点发布"，发布后用 `site:check` 核对
+- 产物自带默认内网安全态的 `dist/runtime-config.json`（`{ "tianditu": null }`），内网服务器直接部署无需改 nginx；公网服务器只需在 nginx 中精确覆盖 `/runtime-config.json`（见 [deployment.md](deployment.md)"运行时配置"）
+- `dist/3dt/manifest.json` 统一发布完整模型清单全集，不再按服务器拆分构建；发布后可用 `pnpm --filter yzt 3dt:check --origin <服务器地址>` 核对（允许部分缺失加 `--allow-missing`）
 
 ---
 

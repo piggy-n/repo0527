@@ -4,9 +4,9 @@ import type { Locator, Page } from 'playwright/test';
 import { loadEnv } from 'vite';
 import { CURRENT_MAP_URL, expect, test } from './fixtures.ts';
 
-// 开关在构建时写进产物，这里和内网构建读同一份配置，验证产物实际的行为（ADR 0114、0140）
+// 开关在构建时写进产物，这里和生产构建读同一份配置，验证产物实际的行为（ADR 0114、0140、0198）
 const appRoot = fileURLToPath(new URL('../..', import.meta.url));
-const env = loadEnv('intranet', appRoot, 'VITE_');
+const env = loadEnv('production', appRoot, 'VITE_');
 const pageStateReset = env.VITE_PAGE_STATE_RESET === 'true';
 const basemapPreference = env.VITE_PREFERENCES_ENABLED === 'true' && env.VITE_PREFERENCE_BASEMAP === 'true';
 const labelsPreference = env.VITE_PREFERENCES_ENABLED === 'true' && env.VITE_PREFERENCE_BASEMAP_LABELS === 'true';

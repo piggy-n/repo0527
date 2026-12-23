@@ -6,6 +6,8 @@ import type { ResolvedConfig } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { buildOutputPlugin } from './vite-plugin.ts';
 
+const SAMPLE_KEY = '0123456789abcdef0123456789abcdef';
+
 // 钩子可能写成 { handler }，测试只关心处理函数
 function handlerOf<T>(hook: T | { handler: T } | undefined): T {
   if (hook === undefined) {
@@ -18,10 +20,10 @@ describe('buildOutputPlugin 检查磁盘上的产物', () => {
   let root: string;
   let info: Mock<(message: string) => void>;
 
-  const write = (path: string) => {
+  const write = (path: string, content = '') => {
     const file = join(root, 'dist', path);
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, '');
+    writeFileSync(file, content);
   };
 
   // 照 Vite 的顺序调钩子：configResolved，写完产物后 writeBundle；分块清单是空的，只看磁盘上的文件
@@ -38,6 +40,7 @@ describe('buildOutputPlugin 检查磁盘上的产物', () => {
     write('index.html');
     write('assets/index-abc.js');
     write('3dt/manifest.json');
+    write('runtime-config.json', '{ "tianditu": null }\n');
   });
 
   afterEach(() => {
@@ -66,4 +69,26 @@ describe('buildOutputPlugin 检查磁盘上的产物', () => {
       await expect(check()).rejects.toThrow(`[build-output] 产物包含紧凑缓存的瓦片：${path}（底图放在 local/basemap`);
     }
   );
+
+  it('缺少 runtime-config.json 时构建失败', async () => {
+    rmSync(join(root, 'dist', 'runtime-config.json'));
+    await expect(check()).rejects.toThrow('[build-output] 产物缺少默认的运行时配置：runtime-config.json');
+  });
+
+  it.each([
+    ['带着天地图 key', JSON.stringify({ tianditu: { key: SAMPLE_KEY } })],
+    ['空对象', '{}'],
+    ['带多余字段', JSON.stringify({ tianditu: null, extra: 1 })]
+  ])('runtime-config.json 不是 {"tianditu":null}（%s）时构建失败', async (_, content) => {
+    write('runtime-config.json', content);
+    await expect(check()).rejects.toThrow('[build-output] 产物里的 runtime-config.json 必须是 {"tianditu":null}');
+  });
+
+  it('文本产物里残留 .env 中的 DEV_TIANDITU_KEY 时构建失败且不把 key 写进错误消息', async () => {
+    writeFileSync(join(root, '.env'), `DEV_TIANDITU_KEY=${SAMPLE_KEY}\n`);
+    write('assets/leaked.js', `const k = "${SAMPLE_KEY}";`);
+
+    await expect(check()).rejects.toThrow('[build-output] 构建产物包含天地图 key：assets/leaked.js');
+    await expect(check()).rejects.not.toThrow(SAMPLE_KEY);
+  });
 });

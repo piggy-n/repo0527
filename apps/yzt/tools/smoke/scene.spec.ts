@@ -5,9 +5,9 @@ import { CURRENT_MAP_URL, expect, SMOKE_TERRAIN_TILE, test } from './fixtures.ts
 import { roomB3dm, roomManifest, roomTileset, splatFiles } from './scene-model.ts';
 import { SCENE_TIER_SETTINGS } from './scene-tiers.ts';
 
-// 开关在构建时写进产物，这里和内网构建读同一份配置（ADR 0169）
+// 开关在构建时写进产物，这里和生产构建读同一份配置（ADR 0169、0198）
 const appRoot = fileURLToPath(new URL('../..', import.meta.url));
-const env = loadEnv('intranet', appRoot, 'VITE_');
+const env = loadEnv('production', appRoot, 'VITE_');
 const perDimension = env.VITE_LAYERS_PER_DIMENSION === 'true';
 
 // 静态底图陆地的颜色（src/shared/map/basemap/static-palette.ts），同 static-basemap.spec.ts；冒烟不导入应用源码

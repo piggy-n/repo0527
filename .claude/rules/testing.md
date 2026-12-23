@@ -14,7 +14,7 @@ paths:
 
 - 测试用 Vitest 5 + jsdom + `@vue/test-utils`，应用的配置写在 `vite.config.ts` 的 `test` 字段（ADR 0010），每个包有自己的 `vitest.config.ts`（ADR 0143）；依赖真实引擎或布局的测试用 Vitest 浏览器模式（Playwright 驱动的 Chromium 无界面版，ADR 0040）
 - 测试文件和源文件放在一起，命名 `*.test.ts` / `*.test.tsx`；显式从 `vitest` 导入 `describe`、`it`、`expect`，不开 `globals`
-- 生产产物冒烟在 `tools/smoke/*.spec.ts`，用已有的 `playwright/test` 独立运行；先做内网构建，只用本地固定接口，不访问后端或天地图，不导入应用源码（ADR 0065）
+- 生产产物冒烟在 `tools/smoke/*.spec.ts`，用已有的 `playwright/test` 独立运行；在唯一的生产构建产物（默认内网安全态，ADR 0198）上运行，只用本地固定接口，不访问真实后端或天地图，不导入应用源码（ADR 0065）
 - 浏览器测试命名 `*.browser.test.{ts,tsx}`（ADR 0040）：只写依赖真实引擎或真实布局的行为，能用假对象测的仍写普通测试；只用本地数据，不请求后端和天地图；`whenReady()` 只表示整体加载完成，验证画面要等渲染条件（如 `idle` 之后查到目标要素）；要等的事件在触发操作前登记，可能挂起的等待和超时赛跑，结束后清理监听和定时器；只持续几秒的过渡状态不轮询（慢的机器上会错过），在写进 DOM 的同一轮微任务里接住（写法见 `DashboardEntrance.browser.test.tsx` 的 `whenEntered`）；每个用例自己创建容器、会话和视图，结束时释放并移除容器（同一文件的用例共用一个页面）
 - 不用 DOM 的测试文件（纯逻辑、包里的会话与 Worker 通信层、`tools/` 脚本）第一行写 `// @vitest-environment node`：默认的 jsdom 每个文件要多花约 1 秒创建（见 `docs/config/vite-config.md` 的"测试耗时"）；运行时经入口导入连着 TSX 组件的包（如 `@mx/map-tools`）时不能写：node 环境走 SSR 转换，plugin-vue-jsx 注入的 `__vue-jsx-ssr-register-helper` 在 Vitest 里解析不了，整个文件报 `The argument 'filename' must be a file URL`
 - 工具函数、鉴权、HTTP 错误处理这类纯逻辑要写测试；页面和组件测试关键交互

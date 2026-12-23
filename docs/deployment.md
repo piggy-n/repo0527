@@ -4,16 +4,35 @@
 
 ## 构建产物
 
-构建后，`apps/yzt/dist/` 是纯静态文件，由 nginx 等静态服务器提供。按部署环境选择构建命令（ADR 0032）：
+构建后，`apps/yzt/dist/` 是纯静态文件，由 nginx 等静态服务器提供。自 ADR 0198 起，不再区分公网/内网或按服务器拆包，所有环境共用**同一条构建命令和同一份构建产物**：
 
-| 环境 | 命令 | 区别 |
-|---|---|---|
-| 能访问公网 | `pnpm build` | 地图使用天地图底图 |
-| 内网（不能访问公网） | `pnpm build:intranet` | 不向天地图发任何请求，底图是"静态底图"（数据随产物发布，ADR 0133）和"无底图"，加上这台服务器 nginx 配了的服务器底图：标准、影像、黑色、极夜蓝（数据不进产物，见下面"服务器底图单独部署"，ADR 0165）。二维默认有标准时是标准，没有时是静态 |
+```bash
+pnpm build
+```
 
-两条命令输出到同一个目录，后一次覆盖前一次；nginx 配置相同。
+- **默认内网安全态**：产物自带 `dist/runtime-config.json`，内容固定为 `{ "tianditu": null }`，且不含任何天地图 key。直接部署到内网服务器（如 `192.168.15.111`）时无需改动 nginx，页面不会向天地图发任何外网请求，底图使用"静态底图"（数据随产物发布，ADR 0133）、"无底图"，以及这台服务器 nginx 配了的服务器底图（标准、影像、黑色、极夜蓝，ADR 0165；二维默认有标准时是标准、没有时是静态）。
+- **公网服务器启用天地图**：只需在公网服务器的 nginx 中对 `/runtime-config.json` 做精确匹配覆盖，返回天地图 key（见下面"运行时配置（`/runtime-config.json`）"）；页面进入地图页前读到有效 key 后启用天地图底图，同时跳过 `/basemap/` 探测。
+- **三维模型清单全集**：`dist/3dt/manifest.json` 始终随产物发布完整清单全集（不再按服务器裁剪，ADR 0198）。某台服务器未部署的模型仅在被勾选加载时单个提示加载失败，不影响其他模型或页面就绪。
 
-两种构建都检查产物里没有原型、模型数据和服务器底图的缓存（`basemap/` 目录、`.bundle`、`.bundlx` 文件；`public/` 只放要发布的文件，见 [config/local-files.md](config/local-files.md)）、开发页没有进入产物、MapLibre 没有成为入口的静态依赖；内网构建还检查天地图 key 已清空且未残留在文本产物中。检查失败时不能使用该次产物部署，规则见 [config/vite-config.md](config/vite-config.md) 的“构建产物检查”。
+构建内置产物检查：拒绝开发页进入产物、拒绝 MapLibre / Three.js 成为入口的静态依赖、拒绝产物中出现开发原型（`design.local`）、`3dt/` 下 `manifest.json` 以外的模型数据和服务器底图的缓存（顶层 `basemap/`、`.bundle`、`.bundlx`，ADR 0165；`public/` 只放要发布的文件，见 [config/local-files.md](config/local-files.md)），并强制确认 `dist/runtime-config.json` 严格等于 `{ "tianditu": null }` 且文本产物中不残留 `DEV_TIANDITU_KEY` 或 `VITE_TIANDITU_KEY`。检查失败时构建中止、不能使用该次产物部署，规则见 [config/vite-config.md](config/vite-config.md) 的"构建产物检查"。
+
+### 运行时配置（`/runtime-config.json`）
+
+`dist/runtime-config.json` 决定当前部署环境是否启用公网天地图（ADR 0198）：
+
+- 仓库内 `apps/yzt/public/runtime-config.json` 固定为 `{ "tianditu": null }`，内网服务器直接部署 `dist/` 即可，**无需任何额外配置**。
+- 公网服务器（如 `192.168.1.166`）在提供前端的 nginx `server` 块内加一次性的 3 行精确覆盖，以后每次更新 `dist/` 仍可直接整体覆盖，无需手工改产物文件：
+
+```nginx
+location = /runtime-config.json {
+    default_type application/json;
+    add_header Cache-Control "no-store";
+    return 200 '{"tianditu":{"key":"<32位十六进制天地图key>"}}';
+}
+```
+
+- 前端每次进入地图页（或登录页空闲预加载）读取一次 `/runtime-config.json?t=<时间戳>` 并做 zod 严格校验；文件缺失、404、回落成 `index.html`、含未知字段或 key 非 32 位十六进制时，在控制台打印一条 `[runtime-config]` 警告并安全回退为 `{ "tianditu": null }`（绝不发外网请求）。
+- 验收：`curl -s -D - http://<主机>/runtime-config.json`，公网应返回 200、`application/json` 和带 `key` 的 JSON；内网应返回 `{ "tianditu": null }`。
 
 ### 第三方许可
 
@@ -61,13 +80,12 @@
          └─ ……
 ```
 
-- 地址不变：页面请求同源的 `/3dt/manifest.json`，清单里的 `tileset` 写相对清单的路径，每一段按 URL 编码（如 `xuzhou/3dtiles/%E5%BD%AD%E5%9F%8E%E5%B9%BF%E5%9C%BA/tileset.json`，即 `xuzhou/3dtiles/彭城广场/tileset.json`），不写服务器地址，开发和各台服务器用同一套地址；发布的清单是入库的全集按部署站点去掉这台服务器缺的模型（见下面"每台服务器各构建一次"）
+- 地址不变：页面请求同源的 `/3dt/manifest.json`，清单里的 `tileset` 写相对清单的路径，每一段按 URL 编码（如 `xuzhou/3dtiles/%E5%BD%AD%E5%9F%8E%E5%B9%BF%E5%9C%BA/tileset.json`，即 `xuzhou/3dtiles/彭城广场/tileset.json`），不写服务器地址，开发和各台服务器用同一套地址；所有服务器统一发布入库的完整全集（ADR 0198）
 - 清单从 `dist` 取、模型数据从模型目录取（nginx 配置见下）：清单的格式由代码里的 zod 校验，跟着代码一起发布
 - 内网 Windows 服务器 `192.168.15.111`（2026-11-17 加入，数据齐全）：nginx 1.24（Windows 版），5173 端口提供前端 `D:/01Project/front/dist/`、把 `/backend/` 转到 `192.168.15.111:18010`，`/3dt/` 的 alias 是模型根目录 `D:/02Data/3dtiles/models/`，加了 `Cache-Control: no-cache`；`/basemap/` 下 4 个前缀的 alias 是 `D:/02Data/3dtiles/天地图3857/` 里 4 套底图缓存的 `Layers/`（2026-11-17 配好并验收，见下面"服务器底图单独部署"）。模型数据原来是数据方的目录名，2026-11-17 用户用 `rename-15-111.ps1`（`local/server-setup/`，不入库，改完在服务器上留了撤销脚本）按这个层级改了名（`SZ_3DT` → `星海广场站`、`JKQ` → `经开区`、`XWQ02` → `新吴区02` 等，`城下城` 挪进 `城下城（测试）\lcc2-sog-result\`），新接入的宿迁、徐州模型又按用户定的名称用 `rename-15-111-names.ps1` 改了一轮（`sq01` → `宿豫区01`、`1` → `模型一` 等）；`wuxi\无锡优化` 用户定不用，没有清单引用它。8080 端口另有 `/tiles/` 指向 `D:/02Data/map/bingmaps_satellite/`，应用没有用它。Windows 版 nginx 的配置文件存成 UTF-8 不带 BOM，路径写 `/`，在 nginx 的目录里运行 `.\nginx.exe -t`、`.\nginx.exe -s reload`；中文路径上线前按下面"验收"的 curl 确认
-- 内网 `192.168.153.194`（2026-11-11 按这个层级整理）：前端在 `/opt/front/dcjcxzt/`，模型在 `/opt/front/3dt/`，5173 端口的 nginx 把 `/3dt/` alias 到模型目录、不开 gzip，那里的清单要换成 2026-11-11 以后入库的版本，旧清单的路径对不上新的目录
-- 测试服务器 `192.168.1.180`（站点 `1-180`，用 `pnpm build` 构建）：前端在 `/opt/front/dist/`，模型在 `/opt/front/3dt/`，5173 端口的 nginx 把 `/3dt/` alias 到模型目录、`/3dt/manifest.json` 另有一个 `location` 从前端取，不开 gzip。模型目录原来是平铺的（`SZ_3DT/`、`XZ_GC_3DT/`、`楚王山1号/` 等），2026-11-18 用户用 `rename-180.sh`（`local/server-setup/`，不入库，只用 `mkdir -p` 和 `mv`，撤销脚本在服务器上的 `/root/undo-rename-180-20261119-103350.sh`）按这个层级挪好：`SZ_3DT` → `suzhou/3dtiles/星海广场站`、`SZ_WhiteModel` → `星海广场站周边建筑白模`、`XZ_GC_3DT` → `xuzhou/3dtiles/彭城广场`、`宿豫区01` → `suqian/3dtiles/宿豫区01`（从 15.111 拷来的），LCC2 原名挪进 `xuzhou/lcc2/`；清单外的楚王山4号、北洞山楚王墓也挪进了 `xuzhou/lcc2/`，根目录留着用户上传的 `宿豫区01.zip`。同日发布按站点构建的前端，`site:check 1-180` 全部通过（13 个模型、15 个入口、9 个 LCC2 的 Range）
-- 每台服务器各构建一次（ADR 0164）：部署站点在 `apps/yzt/tools/site/sites.json`，只记这台缺哪些模型（[config/3dt-manifest.md](config/3dt-manifest.md)"按站点发布"）。PowerShell 里 `$env:YZT_SITE = '15-111'; pnpm build:intranet; Remove-Item Env:YZT_SITE`，看构建日志里 `[site]` 那一行的站点和模型数；不设时发布全集。发布后在开发机上运行 `pnpm --filter yzt site:check 15-111` 核对：服务器上的清单是这个站点的组合，每个模型的入口都在，LCC2 的 Range 合格
-- 新增模型：先把目录上传到模型目录，再改清单（数据不在某台服务器上时写进那个站点的 `missing`）、按站点构建、发布前端；LCC2 模型重新上传时，转发上有缓存的先清空缓存（见下面"重新上传以后"）。清单里有、服务器上没有的模型，加入以后在面板的图层列表里显示加载失败，其他模型不受影响。显存放不下的模型可以给它写 `maximumScreenSpaceError`（像素，不写是 8，放不下的写 16），取值见 [config/3dt-manifest.md](config/3dt-manifest.md)
+- 公网/测试服务器 `192.168.1.166`（由原 `192.168.1.180` 迁移，后端端口同为 `18010`）：使用同一份 `pnpm build` 产物，在 nginx 中配好 `/runtime-config.json` 覆盖以启用天地图（见上面"运行时配置"）；`/3dt/` 下只部署了部分模型，未部署的模型不再单独拆包裁剪，勾选时单个显示加载失败、不阻塞其他模型或页面就绪。发布后用 `pnpm --filter yzt 3dt:check --origin http://192.168.1.166:5173 --allow-missing` 核对清单与已部署模型的入口及 LCC2 Range
+- 统一构建与发布后核对（ADR 0198）：所有服务器均执行 `pnpm build` 输出同一份 `dist/`；发布后在开发机上运行 `pnpm --filter yzt 3dt:check --origin <服务器前端地址>` 核对：服务器上的清单与仓库全集一致，每个模型的入口都在，LCC2 的 Range 合格（只部署了部分模型的服务器如 `1.166` 加 `--allow-missing`，允许单模型 404 但要求至少有 1 个模型可达且可达 LCC2 全部 Range 合格）
+- 新增模型：先把目录上传到模型目录，再改清单、重新 `pnpm build` 发布前端；LCC2 模型重新上传时，转发上有缓存的先清空缓存（见下面"重新上传以后"）。清单里有、服务器上没有的模型，加入以后在面板的图层列表里显示加载失败，其他模型不受影响。显存放不下的模型可以给它写 `maximumScreenSpaceError`（像素，不写是 8，放不下的写 16），取值见 [config/3dt-manifest.md](config/3dt-manifest.md)
 - 模型的文件多（彭城广场的倾斜摄影有 1000 多个），打成压缩包上传后在服务器上解压；目录名有中文，打包用 `tar`，不用 `zip`（见下面"中文文件名"）
 
 ### LCC2（高斯泼溅）模型的转发
@@ -134,7 +152,7 @@ curl -s -o /dev/null -D - -r 2097152-2101247 "http://<主机>/3dt/xuzhou/lcc2/%E
 | `night-blue` | 极夜蓝 | 印在图上 | `江苏省2026年极夜蓝版3857L7_18/Layers/` |
 
 - 前缀写在代码里（`apps/yzt/src/shared/config/server-basemap-options.ts`，所有部署一样），中文目录名和年份只出现在 nginx 的 `alias` 里：数据方换了目录只改 nginx，不用重新构建
-- 每台服务器有哪几套不写进部署站点（`sites.json`），也不用重新构建：进入地图页前，页面读每套南京那块 10 级瓦片（`_alllayers/L10/R0180C0300.bundlx`，再 Range 读同名的 `.bundle`），读到图片的才出现在底图面板里。漏配的只是少一张卡片；一套都没配时只有"静态底图""无底图"，和以前一样
+- 每台服务器有哪几套不写进代码或配置文件，也不用重新构建：进入地图页前读到 `/runtime-config.json` 为内网态时，页面读每套南京那块 10 级瓦片（`_alllayers/L10/R0180C0300.bundlx`，再 Range 读同名的 `.bundle`），读到图片的才出现在底图面板里。漏配的只是少一张卡片；一套都没配时只有"静态底图""无底图"，和以前一样
 - 二维默认有标准时是标准、没有时是静态；切到三维时有影像就选影像，切回二维选二维默认（ADR 0165 第 1 节）
 - 服务器挂住时进入地图页最多多等 3 秒，这次浏览没有服务器底图，浏览器控制台有一条 `[basemap]` 开头的警告，刷新重试；404 和回落成 `index.html` 不警告，没有这些底图的服务器本来就这样
 - 只支持第一代紧凑缓存、Web 墨卡托、256 像素的瓦片。数据方换数据时先看缓存的 `Layers/conf.xml`（可以在浏览器里打开 `/basemap/<前缀>/conf.xml`）：`StorageFormat` 是 `esriMapCacheStorageModeCompact`（不是 `…CompactV2`）、`PacketSize` 128、`TileCols` 和 `TileRows` 256、`WKID` 102100 或 3857、`TileOrigin` 是 (-20037508.34, 20037508.34)；有不一样的要改代码（ADR 0165 第 2 节），范围（`conf.cdi`）或级别变了要改那个表
@@ -183,8 +201,8 @@ curl -s -o /dev/null -w "%{http_code}\n" "http://<主机>/basemap/nothing/conf.x
 
 三维的地形是静态的 terrarium 瓦片（ADR 0183），地址写在 `.env` 的 `VITE_SCENE_TERRAIN_URL=/terrain/jiangsu-alos/tiles.json`，公网、内网都有；开不开是页面上的开关，默认开（ADR 0193）。2026-12-14 起生成时先平滑 DEM（ADR 0192），新瓦片同一个地址直接覆盖。瓦片不入库、不进产物，由 `pnpm --filter yzt terrain:tiles` 生成（[commands.md](commands.md)），本机放在 `local/terrain/`。
 
-- **先部署瓦片，再发布前端**：前端读不到瓦片时三维里报数据源错误，贴了地的模型按 0 米摆。每台服务器（180、15.111、内网 153.194）各放一份
-- 几千个小文件直接拷太慢，先打成一个包：在 `local/` 下 `tar -cf terrain.tar terrain`（目录名后面不加 `/`：Windows 自带的 tar 遇到 `terrain/` 报"Couldn't visit directory"，打出 1 KB 的空包），打完用 `tar -tf terrain.tar` 看一眼条目数，传到服务器后在前端目录的同级解开，例如 180 上 `scp terrain.tar root@192.168.1.180:/opt/front/`，再 `tar -xf terrain.tar -C /opt/front/`
+- **先部署瓦片，再发布前端**：前端读不到瓦片时三维里报数据源错误，贴了地的模型按 0 米摆。每台服务器（1.166、15.111）各放一份
+- 几千个小文件直接拷太慢，先打成一个包：在 `local/` 下 `tar -cf terrain.tar terrain`（目录名后面不加 `/`：Windows 自带的 tar 遇到 `terrain/` 报"Couldn't visit directory"，打出 1 KB 的空包），打完用 `tar -tf terrain.tar` 看一眼条目数，传到服务器后在前端目录的同级解开，例如 1.166 上 `scp terrain.tar root@192.168.1.166:/opt/front/`，再 `tar -xf terrain.tar -C /opt/front/`
 - nginx（提供前端的那个 server，同 `/3dt/` 的写法）加下面的 `location`，然后 `nginx -t && nginx -s reload`（Windows 版在 nginx 的目录里运行 `.\nginx.exe -t`、`.\nginx.exe -s reload`）。和页面同源，不用跨域头；静态文件不校验 token
 
   ```nginx
@@ -277,6 +295,13 @@ server {
     location / {
         try_files $uri $uri/ /index.html;
     }
+
+    # 公网服务器可选：覆盖产物默认的 /runtime-config.json（内网默认 { "tianditu": null }，内网不写这一段，ADR 0198）
+    # location = /runtime-config.json {
+    #     default_type application/json;
+    #     add_header Cache-Control "no-store";
+    #     return 200 '{"tianditu":{"key":"<32位十六进制天地图key>"}}';
+    # }
 
     # 3DT 清单随前端发布，从 root 取；精确匹配优先于下面的 /3dt/
     location = /3dt/manifest.json {

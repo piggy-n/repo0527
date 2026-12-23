@@ -10,7 +10,7 @@
 每次推送到 `main`，或者有 Pull Request 时，GitHub 会在一台干净的 Linux 机器上从零执行：
 
 ```
-检出代码 → 安装 pnpm → 安装 Node → pnpm install --frozen-lockfile → 类型检查 → lint → 安装 Chromium → 测试 → 公网构建及产物检查 → 内网构建及产物检查 → 生产冒烟
+检出代码 → 安装 pnpm → 安装 Node → pnpm install --frozen-lockfile → 类型检查 → lint → 安装 Chromium → 测试 → 生产构建及产物检查 → 生产冒烟
 ```
 
 任何一步失败，这次运行就标红。它回答的问题是："在一台没有任何本地缓存和个人配置的机器上，这份代码还能不能通过所有检查？"
@@ -102,7 +102,6 @@ pnpm/action-setup 必须排在 setup-node 前面，因为 setup-node 的 pnpm �
 - run: pnpm --filter yzt exec playwright install --with-deps --only-shell chromium
 - run: pnpm test
 - run: pnpm build
-- run: pnpm build:intranet
 - run: pnpm --filter yzt test:smoke
   timeout-minutes: 10
   env:
@@ -116,9 +115,8 @@ pnpm/action-setup 必须排在 setup-node 前面，因为 setup-node 的 pnpm �
 | `pnpm lint` | oxlint，包括类型感知规则和依赖方向检查 |
 | `playwright install --with-deps --only-shell chromium` | 安装浏览器测试用的 Chromium 无界面版和它在 Linux 上需要的系统库（ADR 0040）。不缓存：Playwright 不建议缓存浏览器，系统库也缓存不了 |
 | `pnpm test` | 逐个包执行 `vitest run`（ADR 0010、0143），依赖在前、web 最后，不同包的浏览器测试不会同时运行；有浏览器测试的包分 `unit`、`browser` 两个项目（ADR 0040）。GitHub Actions 会设置 `CI` 环境变量，Vitest 检测到后会拒绝带 `.only` 的测试，避免其他用例被悄悄跳过（已验证） |
-| `pnpm build` | 公网生产构建，检查没有开发页、入口没有静态引入地图引擎（MapLibre、Three.js、3d-tiles-renderer），产物里有开发原型（`design.local`）、`3dt/` 下 `manifest.json` 以外的模型数据，或者服务器底图的缓存（顶层 `basemap/`、任何 `.bundle`、`.bundlx`，ADR 0165）时失败（只检查、不清理，它们放在 `local/design`、`local/3dt`、`local/basemap`；`3dt/manifest.json` 照常发布）；把带 NOTICE 的依赖的许可文件放进 `dist/licenses/`，有带 NOTICE 却没列出的包时失败（[vite-config.md](vite-config.md)"第三方许可"） |
-| `pnpm build:intranet` | 内网生产构建，执行同样的产物检查，并检查关闭天地图时没有携带 key；输出覆盖上一份公网产物 |
-| `pnpm --filter yzt test:smoke` | Playwright 访问刚生成的内网生产产物，以本地固定接口验证登录、地图就绪、缓存恢复与分块失败恢复（ADR 0065），以及三维的预加载、切换、模型加载和步行进站（生成的测试模型，`scene.spec.ts`），服务器底图的探测、默认和二三维切换（生成的紧凑缓存，`server-basemap.spec.ts`）；不访问真实后端和天地图，预览进程由测试自动关闭 |
+| `pnpm build` | 唯一生产构建（默认内网安全态，ADR 0198），检查没有开发页、入口没有静态引入地图引擎（MapLibre、Three.js、3d-tiles-renderer），检查 `dist/runtime-config.json` 严格等于 `{ "tianditu": null }` 且文本产物不含 `DEV_TIANDITU_KEY` 或 `VITE_TIANDITU_KEY`，产物里有开发原型（`design.local`）、`3dt/` 下 `manifest.json` 以外的模型数据，或者服务器底图的缓存（顶层 `basemap/`、任何 `.bundle`、`.bundlx`，ADR 0165）时失败（只检查、不清理，它们放在 `local/design`、`local/3dt`、`local/basemap`；`3dt/manifest.json` 照常发布）；把带 NOTICE 的依赖的许可文件放进 `dist/licenses/`，有带 NOTICE 却没列出的包时失败（[vite-config.md](vite-config.md)"第三方许可"） |
+| `pnpm --filter yzt test:smoke` | Playwright 访问刚生成的生产产物，以本地固定接口验证登录、地图就绪、缓存恢复与分块失败恢复（ADR 0065）、运行时配置（默认内网安全态、公网覆盖 `/runtime-config.json` 与异常回退，`runtime-config.spec.ts`，ADR 0198），以及三维的预加载、切换、模型加载和步行进站（生成的测试模型，`scene.spec.ts`），服务器底图的探测、默认和二三维切换（生成的紧凑缓存，`server-basemap.spec.ts`）；不访问真实后端和天地图，预览进程由测试自动关闭 |
 
 ### 冒烟收尾卡住的排查
 

@@ -12,7 +12,8 @@ import {
 import { type Component, defineComponent, h, provide } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
 import { reportMapError } from '@/shared/map/backend-request';
-import { SERVER_BASEMAPS, type ServerBasemaps } from '@/shared/map/basemap/server-basemaps';
+import { SERVER_BASEMAPS } from '@/shared/map/basemap/server-basemaps';
+import { type MapBasemapRuntime, TIANDITU_CONFIG } from '@/shared/map/basemap/tianditu-config';
 import {
   createSceneTierSource,
   SCENE_TIER_NOTICE,
@@ -65,10 +66,10 @@ const preloadScene = () => Promise.all([MAPLIBRE_ENGINE.loadRenderer(), pageScen
  * 随地图页的分块动态加载：map-vue 连带 maplibre-gl 不进入口包（ADR 0061）；路由的 props、页面缓存都照常经过这一层。
  * 地图错误的报告器也从这里提供：瓦片的 401 按登录过期处理，页面不用各写一遍。
  * 三维引擎和它的能力也在这里注入（ADR 0147 第 3 节），页面和拥有者只看能力；三维降档的提示从这里取（ADR 0155）；
- * 服务器底图的探测结果也从这里提供，底图的拥有者创建时就确定可选的底图（ADR 0165 第 4 节）；
+ * 运行时天地图配置和服务器底图的探测结果也从这里提供，底图的拥有者创建时就确定可选的底图（ADR 0165 第 4 节、ADR 0198）；
  * 二维、三维各用哪种鼠标操作、三维的地形按部署的 .env（ADR 0168、0170）
  */
-export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader, servers: ServerBasemaps): Component {
+export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader, basemap: MapBasemapRuntime): Component {
   return defineComponent({
     name: 'MapRuntimeProvider',
     setup() {
@@ -76,7 +77,8 @@ export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader,
       provide(MAP_ERROR_REPORTER, reportMapError);
       provide(MAP_SCENE_ENGINE, SCENE_ENGINE);
       provide(SCENE_TIER_NOTICE, pageSceneTier());
-      provide(SERVER_BASEMAPS, servers);
+      provide(TIANDITU_CONFIG, basemap.tianditu);
+      provide(SERVER_BASEMAPS, basemap.servers);
       provide(MAP_MOUSE_SCHEMES, appConfig.mapMouse);
       provide(MAP_TERRAIN, pageTerrain());
       return () => h(page);

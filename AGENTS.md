@@ -25,7 +25,7 @@ Claude Code 读写匹配的文件时自动加载 `.claude/rules/` 里对应的�
 | `state.md` | `features/*/store.ts`、`shared/storage/` | Pinia、偏好的持久化与开关 |
 | `packages.md` | `packages/`、`tsconfig.package*`、`vitest.shared.ts` | 拆包规则、包之间的依赖方向、依赖声明、包的测试 |
 | `map.md` | 地图的包、`shared/map/`、用到地图的 feature 和页面、`*.worker.ts` | 会话、样式分组、拥有者、相机操作、工具、地图页、Worker |
-| `map-3d.md` | `map-three`、`map-core/scene`、`map-core/maplibre/roam`、地形（`map-core/maplibre/terrain`、`tiles/terrarium-tiles`、`tools/terrain-tiles`）、`scene-models`、`shared/map/scene-tier`、现状底图页、`tools/site`、`tools/3dt-ground` | 三维、二三维切换、设备档位、贴地与地形、漫游、导航网格、清单的部署站点 |
+| `map-3d.md` | `map-three`、`map-core/scene`、`map-core/maplibre/roam`、地形（`map-core/maplibre/terrain`、`tiles/terrarium-tiles`、`tools/terrain-tiles`）、`scene-models`、`shared/map/scene-tier`、现状底图页、`tools/3dt-check`、`tools/3dt-ground` | 三维、二三维切换、设备档位、贴地与地形、漫游、导航网格、清单与服务器校验 |
 | `resource-map.md` | `resource-map`、`shared/resource-catalog`、现状底图页、`probe-resource-classes`、`symbol-defaults` | 年份、分类、最小显示级别、发布的默认符号、已确认的界面细节 |
 | `indicator-simulation.md` | 指标 AI 计算 | 叫法、引擎、流程图、自定义范围 |
 | `city-dashboard.md` | 城市体检、综合分析两个驾驶舱，`shared/city-indicators`、`shared/dashboard` | 范围、入场、保存图片 |
@@ -122,7 +122,7 @@ JSX 标签：属性少、值简单、不超过 120 列的保持单行（如 `<El
 - 异步操作在每个等待点（`await`）返回后都要重新确认自己仍然有效（信号没有中止、仍是最新的请求），再继续执行：等待会因中止而结束，不等于返回时一定没中止
 - 命名：状态快照的序号叫 revision（只增不减，比较新旧）；一次意图用信号表示（operation，只能作废，不比较大小）；version 只用于外部格式（样式规范的 `version: 8`、依赖版本）（ADR 0039）
 - 跳转写 `{ name: RouteName.xxx }`，不写路径字符串；结束会话统一调用 `app/session-end.ts` 的 `endSession()`；需要持久化的状态只走 `shared/storage`，不直接调用 idb-keyval 或 localStorage。细则见 `pages.md`、`state.md`
-- 自定义环境变量只在 `shared/config/app-config.ts` 中读取和校验，其他代码使用 `appConfig`；内网与公网的差异只写在 `.env.intranet`，代码不判断模式名；`VITE_` 开头的变量会写进构建产物，不能放密钥。细则见 `deps-config.md`
+- 自定义环境变量只在 `shared/config/app-config.ts` 中读取和校验，其他代码使用 `appConfig`；公网与内网的唯一构建差异在运行时文件 `/runtime-config.json`（默认内网 `{ "tianditu": null }`，公网由 nginx 覆盖，ADR 0198），代码不判断模式名；`VITE_` 开头的变量会写进构建产物，不能放密钥。细则见 `deps-config.md`
 
 ### 写法的来源
 
@@ -141,7 +141,7 @@ JSX 标签：属性少、值简单、不超过 120 列的保持单行（如 `<El
 |---|---|---|
 | 0 | 只改文档、注释 | 不运行 |
 | 1 | 局部改动：单个 feature、页面、组件，使用方很少的 shared 模块 | `pnpm typecheck`、`pnpm lint`、`pnpm test:changed` |
-| 2 | 影响面大：packages、shared 的公共能力或接口（`test:changed` 选中几十个文件）、全局样式、路由、页面的加载或缓存 | 级别 1，加 `pnpm build:intranet` 和相关的冒烟用例（`pnpm --filter yzt test:smoke <文件名>`） |
+| 2 | 影响面大：packages、shared 的公共能力或接口（`test:changed` 选中几十个文件）、全局样式、路由、页面的加载或缓存 | 级别 1，加 `pnpm build` 和相关的冒烟用例（`pnpm --filter yzt test:smoke <文件名>`） |
 | 3 | 依赖、Vite、tsconfig、lint、CI、构建插件、`.env`，鉴权、会话、HTTP 的核心；发布前 | 和 CI 相同的全量（`docs/commands.md` 的"质量检查"） |
 
 - `test:changed` 只沿 import 关系选测试：`.module.scss` 和被 import 的 JSON 选得到；全局样式（`packages/theme`、`app/styles`）一个也选不到，`.env`、运行时才请求的文件同样查不到，不能因为它没选中测试就算通过
@@ -168,5 +168,5 @@ JSX 标签：属性少、值简单、不超过 120 列的保持单行（如 `<El
 - `pnpm --filter yzt dev`：启动开发服务器；`dev:intranet` 用内网配置
 - `pnpm typecheck`、`pnpm lint`（`lint:fix` 自动修复）、`pnpm test:changed`（只跑相关测试）
 - `pnpm test`：所有包的测试，逐个包串行；`pnpm --filter @mx/<name> test` 只跑一个包；`pnpm --filter yzt test:unit`、`test:browser` 只跑一个项目；第一次跑浏览器测试前运行 `test:browser:install`
-- `pnpm build`、`pnpm build:intranet`（内网，不请求天地图）；`pnpm --filter yzt test:smoke <文件名>`：生产冒烟
+- `pnpm build`（单一产物，默认内网安全态，不请求天地图，公网由 nginx 覆盖 `/runtime-config.json`，ADR 0198）；`pnpm --filter yzt test:smoke <文件名>`：生产冒烟
 - 其余命令（实测、探查、依赖更新）见 `docs/commands.md`；要账号或 token 的脚本由用户在自己的终端运行

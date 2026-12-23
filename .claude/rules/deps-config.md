@@ -37,9 +37,9 @@ paths:
 - 自定义环境变量只在 `shared/config/app-config.ts` 中读取和校验，其他代码使用 `appConfig`；Vite 内置的 `DEV`、`PROD`、`MODE`、`BASE_URL` 可以直接读取。新增变量要在 `shared/config/import-meta-env.ts` 中声明类型
 - `VITE_` 开头的变量会写进构建产物，不能放密钥；只给 `vite.config.ts` 用的变量不加 `VITE_` 前缀
 - 新增开关先按 `docs/config/overview.md` 的"新增一个开关时放哪"选类别，并在总览登记；所有部署都一样的产品开关只放 `shared/config/<主题>-options.ts`，只写类型和常量、不导入别的模块（Node 直接运行的工具也会读），不进 `.env`，也不散放在页面、feature 或包里
-- 内网与公网的差异只写在 `.env.intranet`（`pnpm build:intranet`、`dev:intranet`），代码只读 `appConfig`，不判断模式名；区分生产与开发用 `PROD` / `DEV`，不用 `MODE`（ADR 0032）
+- 不再分公网/内网构建（无 `.env.intranet` 和 `build:intranet`，ADR 0198，取代 ADR 0032）：生产只有唯一构建 `pnpm build`，自带 `public/runtime-config.json`（`{ "tianditu": null }`，内网安全态），公网服务器通过 nginx 覆盖 `/runtime-config.json` 启用天地图；本地开发通过 `.env` 的 `DEV_TIANDITU_KEY`（无 `VITE_` 前缀，仅 dev 中间件注入）启用天地图，`dev:intranet`（`vite --mode intranet`）跳过该中间件以在本地预览内网态；区分生产与开发用 `PROD` / `DEV`，不用 `MODE`
 - tsconfig 不开启 `incremental`：TS 7.0.2 的增量检查在 `declare global` 文件变化后会给出过期结果（ADR 0009）
 
 ## CI
 
-- CI 用 GitHub Actions：冻结安装 → 类型检查 → lint → 安装浏览器 → 测试 → 公网、内网构建 → 生产产物冒烟（ADR 0005、0040、0065）；构建检查开发页、入口静态依赖和天地图 key，并拒绝 `public/` 里的开发原型、`3dt/` 下 `manifest.json` 以外的模型数据和服务器底图的缓存（顶层 `basemap/`、`.bundle`、`.bundlx`，ADR 0165；只检查、不清理，放错构建失败，原型放 `local/design`、模型放 `local/3dt`、底图放 `local/basemap`；`3dt/manifest.json` 照常发布），见 docs/config/vite-config.md
+- CI 用 GitHub Actions：冻结安装 → 类型检查 → lint → 安装浏览器 → 测试 → 生产构建及产物检查 → 生产产物冒烟（ADR 0005、0040、0065、0198）；构建检查开发页、入口静态依赖、`dist/runtime-config.json` 为 `{ "tianditu": null }` 且无天地图 key 泄漏，并拒绝 `public/` 里的开发原型、`3dt/` 下 `manifest.json` 以外的模型数据和服务器底图的缓存（顶层 `basemap/`、`.bundle`、`.bundlx`，ADR 0165；只检查、不清理，放错构建失败，原型放 `local/design`、模型放 `local/3dt`、底图放 `local/basemap`；`3dt/manifest.json` 照常发布），见 docs/config/vite-config.md

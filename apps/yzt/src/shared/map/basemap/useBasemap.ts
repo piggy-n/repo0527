@@ -1,6 +1,6 @@
 import type { StyleGroup, ViewKind } from '@mx/map-core';
 import { computed, type ComputedRef, hasInjectionContext, inject, shallowRef } from 'vue';
-import { appConfig, type TiandituConfig } from '../../config/app-config';
+import type { TiandituConfig } from '../../config/runtime-config';
 import type { PreferenceScope } from '../../storage/preference-scope';
 import { usePreference } from '../../storage/use-preference';
 import {
@@ -22,9 +22,10 @@ import {
   initialLabelsVisible
 } from './basemap-style';
 import { NO_SERVER_BASEMAPS, SERVER_BASEMAPS, type ServerBasemaps } from './server-basemaps';
+import { TIANDITU_CONFIG } from './tianditu-config';
 
 export interface UseBasemapOptions {
-  /** 默认读取 appConfig.tianditu；测试时传入 */
+  /** 默认注入地图页读取的运行时天地图配置（ADR 0198），没有注入时为 null（不请求天地图）；测试、开发页时传入 */
   readonly tianditu?: TiandituConfig | null;
   /** 这台服务器有的服务器底图（ADR 0165）：默认注入地图页加载时探测的结果，没有注入时（测试、开发页）没有 */
   readonly servers?: ServerBasemaps;
@@ -64,7 +65,7 @@ export interface Basemap {
 
 /** 创建底图的拥有者，在页面的 setup 中调用；先用默认值，存下的偏好读到后替换一次（ADR 0042 第 5 节） */
 export function useBasemap({
-  tianditu = appConfig.tianditu,
+  tianditu = injectedTiandituConfig(),
   servers = injectedServerBasemaps(),
   preferences
 }: UseBasemapOptions = {}): Basemap {
@@ -183,7 +184,11 @@ export function useBasemap({
   };
 }
 
-// 地图页由 app 提供探测结果；在组件外（测试的 effectScope）调用时没有注入上下文，不调 inject，免得 Vue 警告
+// 地图页由 app 提供运行时配置和探测结果；在组件外（测试的 effectScope）调用时没有注入上下文，不调 inject，免得 Vue 警告
+function injectedTiandituConfig(): TiandituConfig | null {
+  return hasInjectionContext() ? inject(TIANDITU_CONFIG, null) : null;
+}
+
 function injectedServerBasemaps(): ServerBasemaps {
   return hasInjectionContext() ? inject(SERVER_BASEMAPS, NO_SERVER_BASEMAPS) : NO_SERVER_BASEMAPS;
 }

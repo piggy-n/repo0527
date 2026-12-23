@@ -13,9 +13,9 @@ const MIN_LAND_SHARE = 0.05;
 const LEGEND_COLUMN = 232;
 // 标题在顶部一栏时这一栏的高度（src/shared/map/print/print-image.ts 的 TITLE_METRICS）
 const TITLE_BAR = 56;
-// 默认标题是系统名：和内网构建读同一份配置（用户 2026-11-25）
+// 默认标题是系统名：和生产构建读同一份配置（用户 2026-11-25、ADR 0198）
 const appRoot = fileURLToPath(new URL('../..', import.meta.url));
-const SYSTEM_TITLE = loadEnv('intranet', appRoot, 'VITE_').VITE_APP_TITLE;
+const SYSTEM_TITLE = loadEnv('production', appRoot, 'VITE_').VITE_APP_TITLE;
 
 /** 通过真实登录表单提交，只替换接口响应 */
 async function login(page: Page): Promise<void> {

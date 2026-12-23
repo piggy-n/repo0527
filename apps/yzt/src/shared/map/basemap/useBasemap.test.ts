@@ -2,11 +2,11 @@
 import type { StyleGroup } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
 import { computed, createApp } from 'vue';
-import { appConfig } from '../../config/app-config';
 import type { ServerBasemapId } from '../../config/server-basemap-options';
 import { type BasemapId, basemapOptions } from './basemap-style';
 import { SERVER_BASEMAPS, type ServerBasemaps } from './server-basemaps';
 import { staticLabelsGroup } from './static-basemap';
+import { TIANDITU_CONFIG } from './tianditu-config';
 import { useBasemap } from './useBasemap';
 
 const TIANDITU = { key: '0123456789abcdef0123456789abcdef' };
@@ -24,8 +24,15 @@ function opacities(group: StyleGroup) {
 }
 
 describe('useBasemap', () => {
-  it('默认读取 appConfig.tianditu', () => {
-    expect(useBasemap().options).toStrictEqual(basemapOptions(appConfig.tianditu));
+  it('默认注入地图页提供的天地图配置；没有注入上下文时按内网默认（null），传入的优先（ADR 0198）', () => {
+    expect(useBasemap().options).toStrictEqual(basemapOptions(null));
+
+    const app = createApp({}).provide(TIANDITU_CONFIG, TIANDITU);
+    const injected = app.runWithContext(() => useBasemap());
+    const passed = app.runWithContext(() => useBasemap({ tianditu: null }));
+
+    expect(injected.options.map(option => option.id)).toStrictEqual(['vector', 'imagery', 'none']);
+    expect(passed.options.map(option => option.id)).toStrictEqual(['static', 'none']);
   });
 
   it('开启天地图：三种底图可选，进入时是矢量底图，透明度 1', () => {

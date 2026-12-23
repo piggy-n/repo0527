@@ -31,8 +31,7 @@ pnpm workspace 里，每个目录都是一个独立的"包"，各自声明自己
 
 | 脚本 | 内容 | 说明 |
 |---|---|---|
-| `build` | `pnpm -r build` | 构建所有包（公网部署） |
-| `build:intranet` | `pnpm -r build:intranet` | 内网部署的构建，没有这个脚本的包被跳过（ADR 0032） |
+| `build` | `pnpm -r build` | 构建所有包（单一产物，默认内网安全态，ADR 0198） |
 | `typecheck` | `pnpm -r typecheck` | 检查所有包的类型 |
 | `lint` | `oxlint` | 从根目录检查整个仓库 |
 | `lint:fix` | `oxlint --fix` | 自动修复可以安全修复的问题 |
@@ -122,7 +121,6 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
     "dev": "vite",
     "dev:intranet": "vite --mode intranet",
     "build": "vite build",
-    "build:intranet": "vite build --mode intranet",
     "preview": "vite preview",
     "typecheck": "tsc -b",
     "test": "vitest run",
@@ -138,7 +136,7 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
     "measure:map-load": "vite build && node tools/measure-map-load/cli.ts",
     "measure:3d": "node tools/measure-3d/cli.ts",
     "lcc2:register": "node tools/lcc2-register/cli.ts",
-    "site:check": "node tools/site/cli.ts",
+    "3dt:check": "node tools/3dt-check/cli.ts",
     "probe:resource-classes": "node tools/probe-resource-classes/cli.ts",
     "scope-files:generate": "node tools/scope-test-files/cli.ts",
     "symbols:import": "node tools/symbol-defaults/cli.ts",
@@ -217,7 +215,7 @@ pnpm 会把 `eslint` 当作 `eslint-plugin-boundaries` 的 peer 依赖自动装�
 }
 ```
 
-新增的 `test:smoke` 使用已有 `playwright` 包提供的 `playwright/test`，访问内网生产构建；与 Vitest 分开运行，不增加依赖。运行前先执行 `pnpm build:intranet`，用法见 [commands.md](../commands.md)，范围见 ADR 0065。
+新增的 `test:smoke` 使用已有 `playwright` 包提供的 `playwright/test`，访问唯一生产构建产物（默认内网安全态，ADR 0198）；与 Vitest 分开运行，不增加依赖。运行前先执行 `pnpm build`，用法见 [commands.md](../commands.md)，范围见 ADR 0065。
 
 `test:changed` 只跑和改动相关的测试，基准固定为 `main`，供验证分级的级别 1、2 使用（ADR 0139）；`--passWithNoTests` 让没有选中测试的改动不算失败。平时用根目录的 `pnpm test:changed`，它在每个包里各执行一次，改包里的代码时包自己的测试和依赖它的包、web 的测试都能选中（ADR 0143）。
 
