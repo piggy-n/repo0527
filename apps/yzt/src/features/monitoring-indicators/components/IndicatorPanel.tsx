@@ -3,7 +3,6 @@ import { MxPanel, MxTitle } from '@mx/ui';
 import { ElButton, ElCascader, ElDatePicker, ElMessageBox, ElTooltip } from 'element-plus';
 import { computed, defineComponent, onBeforeUnmount, type PropType, ref } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
-import { districtsOf, JIANGSU_CITIES } from '@/shared/map/region/region-catalog';
 import type { CalculationRequest } from '../calculation';
 import type { IndicatorCalculation } from '../composables/useIndicatorCalculation';
 import type { IndicatorConditions } from '../composables/useIndicatorConditions';
@@ -19,13 +18,6 @@ const TABS: readonly { readonly id: IndicatorTab; readonly label: string }[] = [
   { id: 'calculation', label: '指标计算' },
   { id: 'result', label: '指标展示' }
 ];
-
-// 监测范围从市开始，可以只选市，也可以选到区县（同旧页面，没有全省）
-const REGION_OPTIONS = JIANGSU_CITIES.map(city => ({
-  value: city.code,
-  label: city.name,
-  children: districtsOf(city.code).map(district => ({ value: district.code, label: district.name }))
-}));
 
 const REGION_PROPS = { checkStrictly: true, expandTrigger: 'hover', emitPath: false } as const;
 
@@ -134,7 +126,7 @@ export const IndicatorPanel = defineComponent({
           <ElCascader
             class={styles.control}
             modelValue={props.conditions.region.value?.code ?? null}
-            options={REGION_OPTIONS}
+            options={props.conditions.regionOptions.value}
             props={REGION_PROPS}
             clearable
             placeholder="请选择市或区县"

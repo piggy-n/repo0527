@@ -2,7 +2,8 @@ import { bbox } from '@turf/bbox';
 import type { ViewBounds } from '@mx/map-core';
 import { computed, type ComputedRef, type ShallowRef, shallowReadonly, shallowRef } from 'vue';
 import { type DrawnShape, queryGeometry, type ShapeDraw, type ShapeKind, useShapeDraw } from '@mx/map-tools';
-import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import { PROVINCE_CODE } from '../result-layers';
 
 /** 上传的 shp：id 每选一次加 1，查询缓存按它区分不同的文件 */
@@ -66,6 +67,7 @@ const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选区
 export const PROVINCE_NAME = '江苏省';
 
 export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QueryScopeOwner {
+  const regionCatalog = useRegionCatalogQuery();
   const file = shallowRef<ShpFile | null>(null);
   const region = shallowRef<string | null>(null);
   // 选了 shp 但还没选文件
@@ -135,8 +137,9 @@ export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QuerySco
     if (current.kind === 'shp') {
       return { option: 'shp', text: current.file.file.name };
     }
-    const found = findRegion(current.code);
-    return { option: 'region', text: found ? regionPath(found) : current.code };
+    const catalog = regionCatalog.catalog.value ?? LOCAL_REGION_CATALOG;
+    const found = catalog.find(current.code);
+    return { option: 'region', text: found ? catalog.pathOf(found) : current.code };
   });
 
   return {

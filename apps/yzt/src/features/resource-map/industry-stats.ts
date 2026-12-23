@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
+import { LOCAL_REGION_CATALOG, type RegionCatalog } from '@/shared/map/region/region-catalog';
 import { INDUSTRY_SPACE_TYPES } from './class-dictionaries';
 import { LANDUSE_FALLBACK_COLOR } from './landuse';
 
@@ -54,12 +54,12 @@ export type SpaceRow = IndustryStats['spaces'][number];
 export const PROVINCE_XZQDM = '320000';
 
 /** 范围的名称："江苏省""南京市""南京市 / 玄武区"；区划目录里没有的代码原样 */
-export function scopeName(xzqdm: string): string {
-  if (xzqdm === PROVINCE_XZQDM) {
-    return '江苏省';
+export function scopeName(xzqdm: string, catalog: RegionCatalog = LOCAL_REGION_CATALOG): string {
+  if (xzqdm === PROVINCE_XZQDM || xzqdm === catalog.province.code) {
+    return catalog.province.name;
   }
-  const region = findRegion(xzqdm);
-  return region ? regionPath(region) : xzqdm;
+  const region = catalog.find(xzqdm);
+  return region ? catalog.pathOf(region) : xzqdm;
 }
 
 /** 面板显示什么 */

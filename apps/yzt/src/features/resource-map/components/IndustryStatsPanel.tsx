@@ -1,4 +1,5 @@
 import { computed, defineComponent, type PropType } from 'vue';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
 import { industryStatsState, PROVINCE_XZQDM } from '../industry-stats';
 import { useIndustryStatsQuery } from '../queries';
 import { IndustryStatsView } from './IndustryStatsView';
@@ -15,11 +16,12 @@ export const IndustryStatsPanel = defineComponent({
   },
   setup(props) {
     const xzqdm = computed(() => props.region ?? PROVINCE_XZQDM);
+    const regionCatalog = useRegionCatalogQuery();
     const query = useIndustryStatsQuery(xzqdm);
     const state = computed(() => industryStatsState(xzqdm.value, query.data.value, query.error.value));
     const retry = () => {
       void query.refetch();
     };
-    return () => <IndustryStatsView state={state.value} onRetry={retry} />;
+    return () => <IndustryStatsView state={state.value} catalog={regionCatalog.catalog.value} onRetry={retry} />;
   }
 });

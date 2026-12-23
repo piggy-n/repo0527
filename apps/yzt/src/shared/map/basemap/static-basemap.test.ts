@@ -2,10 +2,8 @@
 import { type Feature, featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import { StyleModel } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
-import cityFile from '../boundary/data/jiangsu-city.json?raw';
-import countyFile from '../boundary/data/jiangsu-county.json?raw';
 import { districtsOf, JIANGSU_CITIES } from '../region/region-catalog';
-import { boundaryCode } from '../region/region-geometry';
+import cityFile from './data/jiangsu-static-city.json?raw';
 import labelsFile from './data/jiangsu-labels.json?raw';
 import thumbnailFile from './images/static-thumbnail.svg?raw';
 import { STATIC_LAND_COLOR, STATIC_OUTSIDE_COLOR } from './static-palette';
@@ -31,7 +29,6 @@ interface LabelFile {
 }
 
 const cities = JSON.parse(cityFile) as RegionFile;
-const counties = JSON.parse(countyFile) as RegionFile;
 const labels = JSON.parse(labelsFile) as LabelFile;
 
 const polygonsOf = ({ geometry }: RegionFile['features'][number]): readonly (readonly Ring[])[] =>
@@ -51,12 +48,12 @@ function pointInRings(rings: readonly Ring[], [lng, lat]: readonly [number, numb
   return inside;
 }
 
-// 某一级地名的代码和名称，代码换算成区划目录的 6 位
+// 某一级地名的代码和名称
 const labelEntries = (level: string) =>
   new Map(
     labels.features
       .filter(({ properties }) => properties.level === level)
-      .map(({ properties }) => [boundaryCode(properties.code), properties.name])
+      .map(({ properties }) => [properties.code, properties.name])
   );
 
 const channels = (hex: string) => [1, 3, 5].map(start => Number.parseInt(hex.slice(start, start + 2), 16));
@@ -110,7 +107,7 @@ describe('面、线和透明度', () => {
       ['basemap-static-land', 'fill'],
       ['basemap-static-line', 'line']
     ]);
-    expect(source?.type === 'geojson' ? source.data : '').toMatch(/^(?!https?:).*jiangsu-city[^/]*\.json/);
+    expect(source?.type === 'geojson' ? source.data : '').toMatch(/^(?!https?:).*jiangsu-static-city[^/]*\.json/);
   });
 
   it('颜色已经换算好，滑块 100% 时面完全不透明', () => {
@@ -162,11 +159,21 @@ describe('陆地的颜色', () => {
 });
 
 describe('地名数据', () => {
-  it('和区划目录逐条对应：13 个市、95 个区县，代码和名称都相同', () => {
+  it('包含全量市级与区县级地名：市级与静态底图市界逐条对应，包含全部 13 个设区市、江苏省岛屿及 95 个区县和功能区', () => {
+    const cityLabels = labelEntries('city');
+    const countyLabels = labelEntries('county');
+    const staticCities = new Map(cities.features.map(({ properties }) => [properties.code, properties.name]));
     const districts = JIANGSU_CITIES.flatMap(city => districtsOf(city.code));
 
-    expect(labelEntries('city')).toStrictEqual(new Map(JIANGSU_CITIES.map(({ code, name }) => [code, name])));
-    expect(labelEntries('county')).toStrictEqual(new Map(districts.map(({ code, name }) => [code, name])));
+    expect(cityLabels).toStrictEqual(staticCities);
+    for (const { code, name } of JIANGSU_CITIES) {
+      expect(cityLabels.get(code)).toBe(name);
+    }
+    expect(cityLabels.get('329999')).toBe('江苏省岛屿');
+    for (const { code, name } of districts) {
+      expect(countyLabels.get(code)).toBe(name);
+    }
+    expect(countyLabels.get('320513')).toBe('苏州工业园区');
   });
 
   it('地名用页面已加载的普惠体在本地画，不写 glyphs，名称里有数字、字母也不请求字形（ADR 0160）', () => {
@@ -178,20 +185,36 @@ describe('地名数据', () => {
     expect(validateStyleMin({ version: 8, sources: { ...sources }, layers: [...layers] })).toStrictEqual([]);
   });
 
-  it('每个地名都落在自己的行政区里面', () => {
-    const regions = new Map<string, (readonly Ring[])[]>();
-    for (const feature of [...cities.features, ...counties.features]) {
-      regions.set(feature.properties.code, [...(regions.get(feature.properties.code) ?? []), ...polygonsOf(feature)]);
+  it('每个市级地名落在对应市界内，每个区县地名落在省内静态市界范围内', () => {
+    const byCode = new Map<string, (readonly Ring[])[]>();
+    const allPolygons: (readonly Ring[])[] = [];
+    for (const feature of cities.features) {
+      const polygons = polygonsOf(feature);
+      byCode.set(feature.properties.code, [...(byCode.get(feature.properties.code) ?? []), ...polygons]);
+      allPolygons.push(...polygons);
     }
 
-    const outside = labels.features
+    const outsideCities = labels.features
       .filter(({ properties, geometry }) => {
-        const polygons = regions.get(properties.code) ?? [];
+        if (properties.level !== 'city') {
+          return false;
+        }
+        const polygons = byCode.get(properties.code) ?? [];
         return !polygons.some(rings => pointInRings(rings, geometry.coordinates));
       })
       .map(({ properties }) => properties.name);
 
-    expect(outside).toStrictEqual([]);
+    const outsideCounties = labels.features
+      .filter(({ properties, geometry }) => {
+        if (properties.level !== 'county') {
+          return false;
+        }
+        return !allPolygons.some(rings => pointInRings(rings, geometry.coordinates));
+      })
+      .map(({ properties }) => properties.name);
+
+    expect(outsideCities).toStrictEqual([]);
+    expect(outsideCounties).toStrictEqual([]);
   });
 
   it('区县的地名在 8.5 级才出现，市名一直在；各图层只取自己这一级', () => {

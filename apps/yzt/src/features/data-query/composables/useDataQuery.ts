@@ -3,7 +3,8 @@ import type { MapContext } from '@mx/map-vue';
 import { computed, type ComputedRef, type Ref, ref, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
 import { isFeatureGuid } from '@/shared/map/feature-detail/api';
-import { findRegion, regionPath } from '@/shared/map/region/region-catalog';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
@@ -130,6 +131,7 @@ function requestOf(layerCode: string, conditions: string, target: ScopeTarget): 
 
 export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const catalogQuery = useResourceCatalogQuery();
+  const regionCatalog = useRegionCatalogQuery();
   const catalog = computed(() => catalogQuery.data.value ?? null);
   const catalogStatus = computed(() => {
     if (catalog.value) {
@@ -325,7 +327,8 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
         : rule.year;
     const key = layerCodeOf(rule.code, year);
     const condition = rule.condition;
-    const region = findRegion(rule.region);
+    const activeRegions = regionCatalog.catalog.value ?? LOCAL_REGION_CATALOG;
+    const region = activeRegions.find(rule.region);
     return {
       ...mapLayerOf(key, rule.code),
       code: rule.code,
@@ -340,7 +343,7 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
         conditions: condition ? `${condition.field} IN (${condition.values.map(quoteValue).join(',')})` : ''
       },
       summary: {
-        scope: { option: 'region', text: region ? regionPath(region) : PROVINCE_NAME },
+        scope: { option: 'region', text: region ? activeRegions.pathOf(region) : PROVINCE_NAME },
         match: 'AND',
         clauses: condition
           ? [

@@ -4,9 +4,12 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { nextTick } from 'vue';
+import { regionTreeResponse } from '@/shared/map/region/test-data';
 import { IndustryStatsPanel } from './IndustryStatsPanel';
 
-const server = setupServer();
+const server = setupServer(
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse()))
+);
 
 beforeAll(() => {
   server.listen({ onUnhandledRequest: 'error' });

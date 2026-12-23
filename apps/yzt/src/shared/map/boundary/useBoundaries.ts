@@ -1,7 +1,9 @@
 import type { StyleGroup } from '@mx/map-core';
-import { computed, type ComputedRef, shallowRef } from 'vue';
+import { MAP_RUNTIME_PRELOAD } from '@mx/map-vue';
+import { computed, type ComputedRef, hasInjectionContext, inject, shallowRef } from 'vue';
 import type { PreferenceScope } from '../../storage/preference-scope';
 import { usePreference } from '../../storage/use-preference';
+import { tryUseQueryClient, useRegionGeometryQuery } from '../region/queries';
 import { storedBoundariesSchema } from './boundary-preference';
 import {
   BOUNDARY_OPTIONS,
@@ -28,12 +30,26 @@ export interface Boundaries {
 export interface UseBoundariesOptions {
   /** 页面提供时记住上次的级别和透明度（ADR 0042）；不提供时不读不写 */
   readonly preferences?: PreferenceScope | null;
+  /** 初始显示的级别；不传时只显示省界 */
+  readonly initialVisible?: Partial<Record<BoundaryLevel, boolean>>;
+  /** 数据来源：有查询缓存时默认走区划边界接口（api）；开发页与纯本地模块传 local 沿用本地静态文件 */
+  readonly source?: 'api' | 'local';
 }
 
-/** 创建行政区边界的拥有者，在页面的 setup 中调用；进入页面时只显示省界，存下的偏好读到后替换一次 */
-export function useBoundaries({ preferences }: UseBoundariesOptions = {}): Boundaries {
+/** 创建行政区边界的拥有者，在页面的 setup 中调用；进入页面时按初始级别显示，存下的偏好读到后替换一次 */
+export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
+  const { preferences, initialVisible, source = 'api' } = options;
+  const initial: BoundaryState = initialVisible
+    ? { visible: { ...INITIAL_BOUNDARY_STATE.visible, ...initialVisible }, opacity: INITIAL_BOUNDARY_STATE.opacity }
+    : INITIAL_BOUNDARY_STATE;
   // 状态不可变，变化时整体替换；值没变时不替换，推导不会重新执行
-  const state = shallowRef<BoundaryState>(INITIAL_BOUNDARY_STATE);
+  const state = shallowRef<BoundaryState>(initial);
+
+  // 有查询缓存时接入全量区划几何：带地图预加载器时等画面稳定后空闲预加载，用户提前手动勾选边界时立即拉取
+  const queryClient = source === 'local' ? null : tryUseQueryClient();
+  const hasPreloader = hasInjectionContext() && inject(MAP_RUNTIME_PRELOAD, null) !== null;
+  const eager = shallowRef(!hasPreloader);
+  const geometryQuery = queryClient ? useRegionGeometryQuery(() => eager.value) : null;
 
   if (preferences) {
     usePreference(preferences, {
@@ -51,6 +67,9 @@ export function useBoundaries({ preferences }: UseBoundariesOptions = {}): Bound
 
   const setVisible = (level: BoundaryLevel, visible: boolean) => {
     const current = state.value;
+    if (visible && !eager.value) {
+      eager.value = true;
+    }
     if (current.visible[level] !== visible) {
       state.value = { ...current, visible: { ...current.visible, [level]: visible } };
     }
@@ -71,6 +90,7 @@ export function useBoundaries({ preferences }: UseBoundariesOptions = {}): Bound
     opacity: computed(() => state.value.opacity),
     setVisible,
     setOpacity,
-    deriveGroup: () => boundaryGroup(state.value)
+    deriveGroup: () =>
+      geometryQuery ? boundaryGroup(state.value, geometryQuery.data.value?.collections ?? null) : boundaryGroup(state.value)
   };
 }

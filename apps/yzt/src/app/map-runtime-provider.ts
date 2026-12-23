@@ -9,7 +9,7 @@ import {
   type MapRuntimePreloader,
   type SceneEngine
 } from '@mx/map-vue';
-import { type Component, defineComponent, h, provide } from 'vue';
+import { type Component, defineComponent, h, onScopeDispose, provide } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
 import { reportMapError } from '@/shared/map/backend-request';
 import { SERVER_BASEMAPS } from '@/shared/map/basemap/server-basemaps';
@@ -69,7 +69,12 @@ const preloadScene = () => Promise.all([MAPLIBRE_ENGINE.loadRenderer(), pageScen
  * 运行时天地图配置和服务器底图的探测结果也从这里提供，底图的拥有者创建时就确定可选的底图（ADR 0165 第 4 节、ADR 0198）；
  * 二维、三维各用哪种鼠标操作、三维的地形按部署的 .env（ADR 0168、0170）
  */
-export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader, basemap: MapBasemapRuntime): Component {
+export function withRuntimeLoader(
+  page: Component,
+  preload: MapRuntimePreloader,
+  basemap: MapBasemapRuntime,
+  fallbackPreload?: () => void
+): Component {
   return defineComponent({
     name: 'MapRuntimeProvider',
     setup() {
@@ -81,6 +86,11 @@ export function withRuntimeLoader(page: Component, preload: MapRuntimePreloader,
       provide(SERVER_BASEMAPS, basemap.servers);
       provide(MAP_MOUSE_SCHEMES, appConfig.mapMouse);
       provide(MAP_TERRAIN, pageTerrain());
+      // 若外部底图或慢瓦片拖慢首次 settled，2 秒后兜底预加载区划几何；已通过 settled 触发时由查询缓存直接跳过
+      if (fallbackPreload) {
+        const timer = setTimeout(fallbackPreload, 2000);
+        onScopeDispose(() => clearTimeout(timer));
+      }
       return () => h(page);
     }
   });

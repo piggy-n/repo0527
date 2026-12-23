@@ -6,6 +6,7 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
+import { regionTreeResponse } from '@/shared/map/region/test-data';
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
 import { EMPTY_CONDITIONS, withValue } from '../conditions';
@@ -15,6 +16,7 @@ import { DataQueryPanel } from './DataQueryPanel';
 const server = setupServer(
   mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
   mock.get('*/resource-min-zooms.json', () => HttpResponse.json({})),
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse())),
   mock.get('/backend/resource-management/layer/attribute-dict', () =>
     HttpResponse.json({
       code: 200,

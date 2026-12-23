@@ -17,6 +17,7 @@ import { useBasemap } from '@/shared/map/basemap/useBasemap';
 import { useBoundaries } from '@/shared/map/boundary/useBoundaries';
 import { JIANGSU_CAMERA, JIANGSU_ZOOM_RANGE } from '@/shared/map/jiangsu';
 import { MapStatusNotice } from '@/shared/map/MapStatusNotice';
+import { sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { useSideExclusion } from '@/shared/map/panel-group/useSideExclusion';
 import { useDefaultView } from '@/shared/map/useDefaultView';
 import { MapViewControls } from '@/shared/map/view-controls/MapViewControls';
@@ -34,7 +35,9 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
     /** 默认是真实接口；组件样例传入固定数据的实现 */
     api: { type: Object as PropType<IndicatorApi>, default: () => indicatorApi },
     /** 默认按登录会话核对写操作；组件样例不登录，传入总是有效的核对 */
-    sessionGuard: { type: Object as PropType<SessionGuard>, default: undefined }
+    sessionGuard: { type: Object as PropType<SessionGuard>, default: undefined },
+    /** 组件样例仅使用本地静态区划和边界，不请求后端区划接口 */
+    localRegions: { type: Boolean, default: false }
   },
   setup(props) {
     // 注记、边界压在成果上面：成果里的区划范围是不透明的面，地名和边界不被盖住（同现状底图的叠放，ADR 0033）
@@ -45,13 +48,14 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
     const { goToDefaultView } = useDefaultView(map);
     // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认省、市、县界都显示（同旧页面）
     const basemap = useBasemap({ preferences: usePreferenceScope() });
-    const boundaries = useBoundaries();
-    boundaries.setVisible('city', true);
-    boundaries.setVisible('county', true);
+    const boundaries = useBoundaries({
+      initialVisible: { province: true, city: true, county: true },
+      source: props.localRegions ? 'local' : 'api'
+    });
 
     const { api } = props;
     const tab = ref<IndicatorTab>('calculation');
-    const conditions = useIndicatorConditions();
+    const conditions = useIndicatorConditions({ localRegions: props.localRegions });
     const calculationTree = useIndicatorTree({ api, source: 'calculation', mode: 'multiple', conditions });
     const resultTree = useIndicatorTree({ api, source: 'result', mode: 'single', conditions });
     const calculation = useIndicatorCalculation({ api, sessionGuard: props.sessionGuard });
@@ -61,7 +65,8 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
       api,
       indicator: () => resultTree.picked.value[0] ?? null,
       region: () => conditions.region.value,
-      map
+      map,
+      ...(props.localRegions ? { loader: sharedRegionBoundaryLoader() } : {})
     });
 
     map.bindStyle({

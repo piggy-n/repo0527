@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { diffStyle, type StyleGroup, StyleModel } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
+import type { BoundaryCollections } from '../region/api';
 import {
   BOUNDARY_OPTIONS,
   boundaryGroup,
@@ -194,5 +195,22 @@ describe('行政区边界的推导', () => {
       ['removeLayer', 'boundaries-county'],
       ['removeSource', 'boundaries-county']
     ]);
+  });
+
+  it('接口边界：加载中（null）返回空分组；就绪时直接使用 GeoJSON 对象，改透明度仍只产生 setPaintProperty', () => {
+    const empty = { type: 'FeatureCollection' as const, features: [] };
+    const collections: BoundaryCollections = { province: empty, city: empty, county: empty };
+
+    expect(boundaryGroup(INITIAL_BOUNDARY_STATE, null)).toStrictEqual({ sources: {}, layers: [] });
+    expect(boundaryGroup(INITIAL_BOUNDARY_STATE, collections)).toStrictEqual({
+      sources: { 'boundaries-province': { type: 'geojson', data: collections.province } },
+      layers: PROVINCE
+    });
+
+    const commands = diffStyle(
+      compose(boundaryGroup(state({ province: true }), collections)),
+      compose(boundaryGroup(state({ province: true }, 0.5), collections))
+    );
+    expect(commands.every(({ command }) => command === 'setPaintProperty')).toBe(true);
   });
 });

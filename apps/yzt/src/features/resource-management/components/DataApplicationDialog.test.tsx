@@ -8,12 +8,15 @@ import { defineComponent, nextTick } from 'vue';
 import { Role } from '@/shared/auth/roles';
 import { useSessionStore } from '@/shared/auth/session-store';
 import { createTestJwtExpiringAt } from '@/shared/auth/testing';
+import { regionTreeResponse } from '@/shared/map/region/test-data';
 import { required } from '@/shared/testing/required';
 import { type DataApplicationOwner, useDataApplication } from '../composables/useDataApplication';
 import { resourceRow } from '../test-data';
 import { DataApplicationDialog } from './DataApplicationDialog';
 
-const server = setupServer();
+const server = setupServer(
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse()))
+);
 const clients: QueryClient[] = [];
 const releases = new Set<() => void>();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));

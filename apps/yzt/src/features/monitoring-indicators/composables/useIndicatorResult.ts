@@ -3,8 +3,9 @@ import type { MapContext } from '@mx/map-vue';
 import { LatestController } from '@mx/utils';
 import { computed, type ComputedRef, getCurrentScope, onScopeDispose, shallowRef, watch } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
+import { resolveRegionBoundaryLoader } from '@/shared/map/region/queries';
 import type { Region } from '@/shared/map/region/region-catalog';
-import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
+import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { IndicatorApi } from '../api';
 import type { IndicatorLeaf } from '../indicator-tree';
 import { useIndicatorResultQuery } from '../queries';
@@ -77,7 +78,7 @@ export function useIndicatorResult(options: IndicatorResultOptions): IndicatorRe
     throw new Error('useIndicatorResult 只能在组件的 setup 或 effectScope 中调用');
   }
   const { api, map } = options;
-  const loader = options.loader ?? sharedRegionBoundaryLoader();
+  const loader = options.loader ?? resolveRegionBoundaryLoader();
   const tileBase = resultTileBase(appConfig.apiBaseUrl, window.location.origin);
   const indicator = computed(() => options.indicator());
   const query = useIndicatorResultQuery(api, () => indicator.value?.dataId ?? null);

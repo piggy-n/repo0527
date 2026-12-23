@@ -68,8 +68,8 @@ export const IndicatorSimulationPage = defineComponent({
     });
     const { goToDefaultView } = useDefaultView(map);
     const basemap = useBasemap({ preferences: usePreferenceScope() });
-    const boundaries = useBoundaries();
-    boundaries.setVisible('city', true);
+    // 指标 AI 计算沿用本地 13 市 95 区县数据，不走区划接口
+    const boundaries = useBoundaries({ initialVisible: { province: true, city: true }, source: 'local' });
     const composing = computed(() => run.state.value.status === 'idle');
     const scopeEditor = useScopeEditor(map, {
       model,

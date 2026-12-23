@@ -2,6 +2,7 @@ import { MxSection } from '@mx/ui';
 import { vLoading } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import type { RegionCatalog } from '@/shared/map/region/region-catalog';
 import {
   barShare,
   floorAreaShares,
@@ -158,7 +159,8 @@ export const IndustryStatsView = defineComponent({
   name: 'IndustryStatsView',
   directives: { loading: vLoading },
   props: {
-    state: { type: Object as PropType<IndustryStatsState>, required: true }
+    state: { type: Object as PropType<IndustryStatsState>, required: true },
+    catalog: { type: Object as PropType<RegionCatalog | null>, default: null }
   },
   emits: { retry: () => true },
   setup(props, { emit }) {
@@ -220,7 +222,7 @@ export const IndustryStatsView = defineComponent({
     const renderStats = (stats: IndustryStats, stale: boolean) => (
       <div key="stats" class={styles.body} v-loading={updating.value} aria-busy={stale}>
         <p class={styles.scope}>
-          {scopeName(stats.xzqdm)} · {stats.year}
+          {scopeName(stats.xzqdm, props.catalog ?? undefined)} · {stats.year}
         </p>
         {stats.parcels.count === 0 ? (
           <PanelState key="empty" text="没有产业用地" />

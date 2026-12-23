@@ -4,13 +4,16 @@ import { createPinia } from 'pinia';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { regionGeometryResponse, regionTreeResponse } from '@/shared/map/region/test-data';
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { DataQueryPage } from './DataQueryPage';
 
-// 查询面板请求资源目录
+// 查询面板请求资源目录和区划目录/边界
 const server = setupServer(
   mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
-  mock.get('*/resource-min-zooms.json', () => HttpResponse.json({}))
+  mock.get('*/resource-min-zooms.json', () => HttpResponse.json({})),
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse())),
+  mock.get('/backend/api/query/region/tree/geometry', () => HttpResponse.json(regionGeometryResponse()))
 );
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());

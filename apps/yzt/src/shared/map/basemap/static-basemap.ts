@@ -7,8 +7,8 @@ import type {
   SymbolLayerSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
-import cityUrl from '../boundary/data/jiangsu-city.json?url';
 import { MAP_FONT_STACKS } from '../map-fonts';
+import cityUrl from './data/jiangsu-static-city.json?url';
 import labelsUrl from './data/jiangsu-labels.json?url';
 import { STATIC_CITY_LINE_COLOR, STATIC_LAND_COLOR, STATIC_OUTSIDE_COLOR } from './static-palette';
 
@@ -18,7 +18,7 @@ const BACKGROUND: BackgroundLayerSpecification = {
   paint: { 'background-color': STATIC_OUTSIDE_COLOR }
 };
 
-// 和行政区边界同一份市界：面和线与边界严格重合，文件也只下载一次（ADR 0133）
+// 静态底图专用市界（与 /api/query/region/tree/geometry 同步生成），面和线与在线边界严格重合（ADR 0133）
 const CITY_SOURCE_ID = 'basemap-static';
 const CITY_SOURCE: GeoJSONSourceSpecification = { type: 'geojson', data: cityUrl };
 

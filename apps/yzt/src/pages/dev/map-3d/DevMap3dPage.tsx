@@ -100,7 +100,7 @@ const MapPrototype = defineComponent({
     const models = useSceneModels(map, []);
     const layerList = useCurrentLayers(resources, models);
     const panelLayout = useResourcePanelLayout();
-    const boundaries = useBoundaries();
+    const boundaries = useBoundaries({ source: 'local' });
     const modelsCollapsed = ref(false);
 
     // 漫游中（2026-10-28 的漫游原型）：左侧换成漫游面板，工具栏、功能面板、底图、视图控件和状态栏都隐藏，

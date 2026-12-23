@@ -1,4 +1,5 @@
 import type { Component } from 'vue';
+import { useSessionStore } from '@/shared/auth/session-store';
 import {
   DEFAULT_RUNTIME_CONFIG,
   fetchRuntimeConfig,
@@ -8,8 +9,10 @@ import {
 import { NO_SERVER_BASEMAPS, type ServerBasemaps } from '@/shared/map/basemap/server-basemaps';
 import type { MapBasemapRuntime } from '@/shared/map/basemap/tianditu-config';
 import { loginToMap } from '@/shared/perf/login-to-map';
-import { preloadRuntimeWhenIdle } from './map-preload';
+import { preloadRuntimeWhenIdle, whenBrowserIdle } from './map-preload';
 import { markMapPage, preloadPagesAfterMap } from './page-preload';
+import { pinia } from './pinia';
+import { queryClient } from './query-client';
 
 /** 地图的运行时（MapLibre，二三维共用，ADR 0147）：模块加载后先做全局设置，地图页分块也到了再预热 */
 export interface MapRuntime {
@@ -74,6 +77,18 @@ export function basemapRuntimeOnce(
   return pageBasemapRuntime;
 }
 
+// 地图首次稳定后在空闲时预加载全量区划几何：不阻塞首屏，不跳过省流量，仅登录态触发，动态导入不进入口包
+function preloadRegionGeometryAfterMap(): void {
+  whenBrowserIdle(() => {
+    if (!useSessionStore(pinia).isActive()) {
+      return;
+    }
+    void import('@/shared/map/region/queries').then(({ prefetchRegionGeometry }) =>
+      prefetchRegionGeometry(queryClient)
+    );
+  });
+}
+
 /**
  * 地图页的加载函数（ADR 0061 第 2 节）：同时加载运行时、页面和底图运行时（配置 + 按需探测），都到了以后设置运行时、预热，
  * 再返回包了一层的页面（页面里的画布从这一层取预加载三维模块的函数和三维引擎，ADR 0079 第 2 节、ADR 0091；
@@ -96,14 +111,16 @@ export function withMapRuntime(
     // 两个分块都下完再预热：Worker 脚本不和它们抢带宽（实验里提前预热让 Slow 4G 的视图就绪晚了 0.8 秒）
     runtime.prewarm();
     loginToMap.mark('runtime');
-    // 画布交来要预加载的内容（MapLibre 引擎的三维模块），这里只决定时机；别的页面的分块也在这时预加载（ADR 0184）
+    // 画布交来要预加载的内容（MapLibre 引擎的三维模块），这里只决定时机；别的页面的分块和区划边界几何也在这时预加载（ADR 0184）
     return withRuntimeLoader(
       page,
       load => {
         preloadRuntimeWhenIdle(load);
         preloadPagesAfterMap();
+        preloadRegionGeometryAfterMap();
       },
-      basemap
+      basemap,
+      preloadRegionGeometryAfterMap
     );
   });
 }

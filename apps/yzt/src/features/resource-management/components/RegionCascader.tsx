@@ -1,5 +1,6 @@
 import { ElCascader } from 'element-plus';
-import { defineComponent, type PropType } from 'vue';
+import { computed, defineComponent, type PropType } from 'vue';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
 import { REGION_OPTIONS } from '../data-request';
 import styles from './RegionCascader.module.scss';
 
@@ -14,12 +15,16 @@ export const RegionCascader = defineComponent({
     'update:modelValue': (_value: string[]) => true
   },
   setup(props, { emit }) {
+    const regionCatalog = useRegionCatalogQuery();
+    const options = computed(
+      () => regionCatalog.catalog.value?.cascaderOptions({ includeProvince: true }) ?? REGION_OPTIONS
+    );
     return () => (
       <ElCascader
         class={styles.cascader}
         modelValue={props.modelValue}
         onUpdate:modelValue={value => emit('update:modelValue', Array.isArray(value) ? value.map(String) : [])}
-        options={REGION_OPTIONS}
+        options={options.value}
         props={{ checkStrictly: true }}
         popperClass={styles.popup}
         placeholder={props.placeholder}

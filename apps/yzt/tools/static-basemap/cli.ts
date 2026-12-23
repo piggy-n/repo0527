@@ -5,24 +5,38 @@ import {
   STATIC_LAND_COLOR,
   STATIC_OUTSIDE_COLOR
 } from '../../src/shared/map/basemap/static-palette.ts';
-import { labelCollection, type RegionCollection, thumbnailSvg } from './generate.ts';
+import {
+  collectionsFromRegionTree,
+  labelCollection,
+  type RegionCollection,
+  type RegionTreeGeometryNode,
+  thumbnailSvg
+} from './generate.ts';
 
-// 由边界数据生成静态底图的地名点和缩略图：在 apps/yzt 下运行 pnpm basemap:generate（ADR 0133、0134）
-const dataDir = resolve(process.cwd(), 'src/shared/map/boundary/data');
+// 由边界数据生成静态底图的市界、地名点和缩略图：在 apps/yzt 下运行
+// - pnpm basemap:generate <区划几何JSON路径>（从 /api/query/region/tree/geometry 导出生成市界、地名和缩略图）
+// - pnpm basemap:generate（按现有市界重新生成缩略图，改配色后用）
 const outputDir = resolve(process.cwd(), 'src/shared/map/basemap');
-const read = (name: string) => JSON.parse(readFileSync(resolve(dataDir, name), 'utf8')) as RegionCollection;
+const treeSourcePath = process.argv[2];
 
-const cities = read('jiangsu-city.json');
-const counties = read('jiangsu-county.json');
+const outputs: Record<string, string> = {};
+let cities: RegionCollection;
 
-const outputs = {
-  'data/jiangsu-labels.json': JSON.stringify(labelCollection(cities, counties)),
-  'images/static-thumbnail.svg': thumbnailSvg(cities, {
-    landColor: STATIC_LAND_COLOR,
-    outsideColor: STATIC_OUTSIDE_COLOR,
-    lineColor: STATIC_CITY_LINE_COLOR
-  })
-};
+if (treeSourcePath) {
+  const tree = JSON.parse(readFileSync(resolve(process.cwd(), treeSourcePath), 'utf8')) as RegionTreeGeometryNode[];
+  const extracted = collectionsFromRegionTree(tree);
+  cities = extracted.cities;
+  outputs['data/jiangsu-static-city.json'] = JSON.stringify(extracted.cities);
+  outputs['data/jiangsu-labels.json'] = JSON.stringify(labelCollection(extracted.cities, extracted.counties));
+} else {
+  cities = JSON.parse(readFileSync(resolve(outputDir, 'data/jiangsu-static-city.json'), 'utf8')) as RegionCollection;
+}
+
+outputs['images/static-thumbnail.svg'] = thumbnailSvg(cities, {
+  landColor: STATIC_LAND_COLOR,
+  outsideColor: STATIC_OUTSIDE_COLOR,
+  lineColor: STATIC_CITY_LINE_COLOR
+});
 
 for (const [name, content] of Object.entries(outputs)) {
   const path = resolve(outputDir, name);

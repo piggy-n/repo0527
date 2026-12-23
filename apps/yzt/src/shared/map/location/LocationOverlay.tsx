@@ -5,6 +5,7 @@ import { MxTitle } from '@mx/ui';
 import { PointerHint } from '@mx/map-tools';
 import { computed, defineComponent, onScopeDispose, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '../../icons/SvgIcon';
+import { useRegionCatalogQuery } from '../region/queries';
 import { type CoordinateFormat, formatLngLat } from './coordinate-format';
 import { describeLocationRegion, placeLocationInfo } from './location-info';
 import { createPressGesture, type PressPhase } from './press-gesture';
@@ -39,6 +40,7 @@ export const LocationOverlay = defineComponent({
   },
   setup(props) {
     const map = useMap();
+    const regionCatalog = useRegionCatalogQuery();
     const root = ref<HTMLElement>();
     const info = ref<HTMLElement>();
     const canvasSize = useShownElementSize(root);
@@ -186,7 +188,9 @@ export const LocationOverlay = defineComponent({
           })}
           <div class={styles.row}>
             <span class={styles.key}>所在区划</span>
-            <span class={styles.value}>{describeLocationRegion(props.location.region.value)}</span>
+            <span class={styles.value}>
+              {describeLocationRegion(props.location.region.value, regionCatalog.catalog.value)}
+            </span>
           </div>
           <div class={styles.footer}>
             <button type="button" class={styles.remove} onClick={props.location.remove}>

@@ -1,7 +1,13 @@
 // @vitest-environment node
 import type { Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
-import { labelCollection, labelPoint, type RegionCollection, thumbnailSvg } from './generate.ts';
+import {
+  collectionsFromRegionTree,
+  labelCollection,
+  labelPoint,
+  type RegionCollection,
+  thumbnailSvg
+} from './generate.ts';
 
 const square = (west: number, south: number, size: number): Position[] => [
   [west, south],
@@ -100,5 +106,41 @@ describe('thumbnailSvg', () => {
 
     expect(Math.min(...coordinates)).toBeCloseTo(42, 0);
     expect(Math.max(...coordinates)).toBeCloseTo(158, 0);
+  });
+});
+
+describe('collectionsFromRegionTree', () => {
+  it('提取全量第一级和第二级几何，保留无下级的特殊节点（如江苏省岛屿）和功能区', () => {
+    const { cities, counties } = collectionsFromRegionTree([
+      {
+        code: '320000',
+        name: '江苏省',
+        geometry: { type: 'Polygon', coordinates: [square(118, 31, 4)] },
+        children: [
+          {
+            code: '320500',
+            name: '苏州市',
+            geometry: { type: 'Polygon', coordinates: [square(120, 31, 1)] },
+            children: [
+              { code: '320513', name: '苏州工业园区', geometry: { type: 'Polygon', coordinates: [square(120.5, 31.2, 0.2)] } }
+            ]
+          },
+          {
+            code: '329999',
+            name: '江苏省岛屿',
+            geometry: { type: 'MultiPolygon', coordinates: [[square(121.5, 34, 0.1)]] },
+            children: []
+          }
+        ]
+      }
+    ]);
+
+    expect(cities.features.map(feature => feature.properties)).toStrictEqual([
+      { code: '320500', name: '苏州市' },
+      { code: '329999', name: '江苏省岛屿' }
+    ]);
+    expect(counties.features.map(feature => feature.properties)).toStrictEqual([
+      { code: '320513', name: '苏州工业园区' }
+    ]);
   });
 });

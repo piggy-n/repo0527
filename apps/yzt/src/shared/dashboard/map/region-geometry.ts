@@ -2,8 +2,7 @@ import { geoMercator } from 'd3-geo';
 import { simplify } from '@turf/simplify';
 import { Path, Shape, Vector2 } from 'three';
 import type { Feature, FeatureCollection, MultiPolygon, Polygon, Position } from 'geojson';
-import { sharedRegionBoundaryLoader } from '../../map/region/region-geometry';
-import { JIANGSU_CITIES } from '../../map/region/region-catalog';
+import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '../../map/region/region-geometry';
 import { DASHBOARD_CITIES } from '../cities';
 import type { MapRegion } from './types';
 
@@ -93,11 +92,15 @@ export function prepareRegions(entries: readonly RegionGeometry[]): DashboardReg
   };
 }
 
-/** 复用已校验的本地市界与共享下载，不复制第二份地理资产 */
-export async function loadDashboardRegions(signal: AbortSignal): Promise<DashboardRegions> {
+/** 按驾驶舱 13 市清单取市界边界：业务页走共享区划几何查询缓存，脱离插件的浏览器测试回退到本地市界 */
+export async function loadDashboardRegions(
+  signal: AbortSignal,
+  loader: Pick<RegionBoundaryLoader, 'load'> = sharedRegionBoundaryLoader()
+): Promise<DashboardRegions> {
   signal.throwIfAborted();
-  const loader = sharedRegionBoundaryLoader();
-  const entries = await Promise.all(JIANGSU_CITIES.map(city => loader.load(city)));
+  const entries = await Promise.all(
+    DASHBOARD_CITIES.map(city => loader.load({ code: city.code, name: city.name, level: 'city', cityCode: city.code }))
+  );
   signal.throwIfAborted();
   return prepareRegions(entries);
 }

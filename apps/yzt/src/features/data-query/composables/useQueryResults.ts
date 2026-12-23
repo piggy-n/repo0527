@@ -21,13 +21,19 @@ import {
 } from 'vue';
 import { appConfig } from '@/shared/config/app-config';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
+import {
+  fetchRegionGeometry,
+  resolveRegionBoundaryLoader,
+  tryUseQueryClient,
+  useRegionCatalogQuery
+} from '@/shared/map/region/queries';
 import { findRegion } from '@/shared/map/region/region-catalog';
-import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '@/shared/map/region/region-geometry';
+import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage, TableFieldMeta } from '../api';
 import { useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
 import { buildResultColumns, type ResultColumn } from '../resource-fields';
-import { featureCollection, type LayerShape, queryTileBase, resultGroup } from '../result-layers';
+import { featureCollection, type LayerShape, PROVINCE_CODE, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
 import type { ScopeSummary, ScopeTarget } from './useQueryScope';
 
@@ -156,12 +162,15 @@ async function fitAfterRender(
 
 export function useQueryResults({
   map,
-  loader = sharedRegionBoundaryLoader(),
+  loader: injectedLoader,
   allFieldsOf
 }: QueryResultsOptions): QueryResults {
   if (!getCurrentScope()) {
     throw new Error('useQueryResults 只能在组件的 setup 或 effectScope 中调用');
   }
+  const queryClient = tryUseQueryClient();
+  const loader = resolveRegionBoundaryLoader(injectedLoader);
+  const regionCatalog = useRegionCatalogQuery();
   const runs = shallowRef<readonly LayerRun[]>([]);
   const activeKey = shallowRef<string | null>(null);
   const revision = ref(0);
@@ -260,8 +269,20 @@ export function useQueryResults({
     const signal = focuses.next();
     const operation = map.beginCameraOperation();
     if (target.kind === 'attribute') {
-      const region = findRegion(target.xzqdm);
-      const bounds = async () => (region ? (await loader.load(region)).bounds : JIANGSU_BOUNDS);
+      const region = regionCatalog.catalog.value?.find(target.xzqdm) ?? findRegion(target.xzqdm);
+      const bounds = async () => {
+        if (target.xzqdm === PROVINCE_CODE) {
+          return JIANGSU_BOUNDS;
+        }
+        if (region) {
+          return (await loader.load(region)).bounds;
+        }
+        if (!injectedLoader && queryClient) {
+          const data = await fetchRegionGeometry(queryClient);
+          return data.boundaryOf(target.xzqdm)?.bounds ?? JIANGSU_BOUNDS;
+        }
+        return JIANGSU_BOUNDS;
+      };
       void fitAfterRender(operation, signal, bounds);
       return;
     }

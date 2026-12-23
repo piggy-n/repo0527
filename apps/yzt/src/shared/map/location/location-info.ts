@@ -1,6 +1,6 @@
 import type { ScreenPoint } from '@mx/map-core';
 import type { OverlayPadding } from '@mx/map-vue';
-import { regionPath } from '../region/region-catalog';
+import { LOCAL_REGION_CATALOG, type RegionCatalog } from '../region/region-catalog';
 import type { LocationRegion } from './useLocationPoint';
 
 export interface Size {
@@ -43,10 +43,10 @@ export function placeLocationInfo(
 }
 
 /** 位置信息里"所在区划"的文字 */
-export function describeLocationRegion(region: LocationRegion): string {
+export function describeLocationRegion(region: LocationRegion, catalog?: RegionCatalog | null): string {
   switch (region.kind) {
     case 'ready':
-      return region.region ? regionPath(region.region) : '不在江苏省内';
+      return region.region ? (catalog ?? LOCAL_REGION_CATALOG).pathOf(region.region) : '不在江苏省内';
     case 'loading':
       return '正在判断…';
     case 'failed':

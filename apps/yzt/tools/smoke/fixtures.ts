@@ -1,6 +1,104 @@
+import { readFileSync } from 'node:fs';
 import { expect, test as base } from 'playwright/test';
 import { encodePngRgb } from '../terrain-tiles/png.ts';
 import { terrariumRgb } from '../terrain-tiles/tiles.ts';
+
+// 冒烟不导入应用源码，直接读取仓库边界 JSON 组装与真实接口结构一致的区划树与全量几何响应（无信封数组）
+interface SmokePolygonGeometry {
+  readonly type: 'Polygon' | 'MultiPolygon';
+  readonly coordinates: unknown[];
+}
+interface SmokeFeature {
+  readonly properties: { readonly code: string; readonly name: string };
+  readonly geometry: SmokePolygonGeometry;
+}
+interface SmokeCitySeed {
+  readonly code: string;
+  readonly name: string;
+  readonly districts: readonly { readonly code: string; readonly name: string }[];
+}
+
+const boundaryCode = (code: string) => (code.length === 9 && code.startsWith('156') ? code.slice(3) : code).slice(0, 6);
+
+function mergePolygons(features: readonly SmokeFeature[]): Map<string, SmokePolygonGeometry> {
+  const grouped = new Map<string, unknown[]>();
+  for (const { properties, geometry } of features) {
+    const code = boundaryCode(properties.code);
+    const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates;
+    grouped.set(code, [...(grouped.get(code) ?? []), ...polygons]);
+  }
+  return new Map(
+    [...grouped].map(([code, polygons]) => [
+      code,
+      polygons.length === 1
+        ? { type: 'Polygon', coordinates: polygons[0] as unknown[] }
+        : { type: 'MultiPolygon', coordinates: polygons }
+    ])
+  );
+}
+
+function readSmokeJson(relative: string): unknown {
+  return JSON.parse(readFileSync(new URL(relative, import.meta.url), 'utf8')) as unknown;
+}
+
+let cachedRegionTreeBody: Buffer | undefined;
+let cachedRegionGeometryBody: Buffer | undefined;
+
+function smokeRegionFixtures() {
+  if (!cachedRegionTreeBody || !cachedRegionGeometryBody) {
+    const regions = readSmokeJson('../../src/shared/map/region/data/jiangsu-regions.json') as SmokeCitySeed[];
+    const province = readSmokeJson('../../src/shared/map/boundary/data/jiangsu-province.json') as {
+      features: SmokeFeature[];
+    };
+    const cities = readSmokeJson('../../src/shared/map/boundary/data/jiangsu-city.json') as {
+      features: SmokeFeature[];
+    };
+    const counties = readSmokeJson('../../src/shared/map/boundary/data/jiangsu-county.json') as {
+      features: SmokeFeature[];
+    };
+    const provincePolygons = province.features.flatMap(({ geometry }) =>
+      geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates
+    );
+    const cityMap = mergePolygons(cities.features);
+    const countyMap = mergePolygons(counties.features);
+    cachedRegionTreeBody = Buffer.from(
+      JSON.stringify([
+        {
+          code: '320000',
+          name: '江苏省',
+          children: regions.map(city => ({
+            code: city.code,
+            name: city.name,
+            children: city.districts.map(district => ({ code: district.code, name: district.name, children: [] }))
+          }))
+        }
+      ]),
+      'utf8'
+    );
+    cachedRegionGeometryBody = Buffer.from(
+      JSON.stringify([
+        {
+          code: '320000',
+          name: '江苏省',
+          geometry: { type: 'MultiPolygon', coordinates: provincePolygons },
+          children: regions.map(city => ({
+            code: city.code,
+            name: city.name,
+            geometry: cityMap.get(city.code) ?? null,
+            children: city.districts.map(district => ({
+              code: district.code,
+              name: district.name,
+              geometry: countyMap.get(district.code) ?? null,
+              children: []
+            }))
+          }))
+        }
+      ]),
+      'utf8'
+    );
+  }
+  return { tree: cachedRegionTreeBody, geometry: cachedRegionGeometryBody };
+}
 
 // 测试 JWT 的头部和载荷共用 Base64URL 编码
 const encode = (value: unknown) => Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
@@ -63,6 +161,14 @@ export const test = base.extend<{ localBackend: undefined }>({
       }
       if (!url.pathname.startsWith('/backend/')) {
         await route.continue();
+        return;
+      }
+      if (url.pathname === '/backend/api/query/region/tree' && request.method() === 'GET') {
+        await route.fulfill({ contentType: 'application/json', body: smokeRegionFixtures().tree });
+        return;
+      }
+      if (url.pathname === '/backend/api/query/region/tree/geometry' && request.method() === 'GET') {
+        await route.fulfill({ contentType: 'application/json', body: smokeRegionFixtures().geometry });
         return;
       }
       let data: unknown;

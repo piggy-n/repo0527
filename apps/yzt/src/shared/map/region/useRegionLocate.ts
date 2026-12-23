@@ -1,9 +1,10 @@
 import type { FitBoundsOptions, StyleGroup } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
 import { LatestController } from '@mx/utils';
-import { getCurrentScope, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef } from 'vue';
-import { findRegion, type Region } from './region-catalog';
-import { type RegionBoundary, type RegionBoundaryLoader, sharedRegionBoundaryLoader } from './region-geometry';
+import { computed, type ComputedRef, getCurrentScope, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef } from 'vue';
+import { resolveRegionBoundaryLoader, useRegionCatalogQuery } from './queries';
+import type { Region, RegionCatalog } from './region-catalog';
+import type { RegionBoundary, RegionBoundaryLoader } from './region-geometry';
 import { regionGroup } from './region-style';
 
 /** 选中区划的边界：全省没有边界；加载失败时记下原因，可以重试 */
@@ -23,6 +24,11 @@ export interface RegionLocateState {
 /** 区划定位的拥有者（ADR 0036）：页面绑定 region 分组，面板通过 props 拿到它 */
 export interface RegionLocate {
   readonly state: Readonly<ShallowRef<RegionLocateState>>;
+  /** 区划目录（来自轻量目录接口，加载中或失败时为 null） */
+  readonly catalog: ComputedRef<RegionCatalog | null>;
+  readonly catalogStatus: ComputedRef<'loading' | 'ready' | 'failed'>;
+  /** 目录加载失败后重试 */
+  readonly retryCatalog: () => void;
   /** 选择市或区县并定位；null 回到全省。选的就是当前的区划时什么也不做，不认识的代码抛错 */
   readonly select: (code: string | null) => void;
   /** 边界加载失败后重新加载；其他时候什么也不做 */
@@ -34,8 +40,10 @@ export interface RegionLocate {
 export interface RegionLocateOptions {
   /** 从市或区县回到全省时调用，现状底图传入 useDefaultView 的 goToDefaultView */
   readonly goToDefaultView: () => void;
-  /** 默认用整个应用共用的加载器（和位置点共用），同一个文件只下载、解析一次；测试时注入 */
+  /** 默认在有查询缓存时走区划几何接口，脱离插件环境沿用本地共享加载器；测试时注入 */
   readonly loader?: Pick<RegionBoundaryLoader, 'load'>;
+  /** 测试时注入固定目录；默认通过轻量目录接口加载 */
+  readonly catalog?: RegionCatalog;
 }
 
 // 与旧项目一致；四边的留白由登记的悬浮元素决定（ADR 0029），俯角归零（ADR 0036 第 3 条）
@@ -73,7 +81,15 @@ export function useRegionLocate(
   if (!getCurrentScope()) {
     throw new Error('useRegionLocate 只能在组件的 setup 或 effectScope 中调用');
   }
-  const loader = options.loader ?? sharedRegionBoundaryLoader();
+  const loader = options.loader ?? resolveRegionBoundaryLoader();
+  const catalogQuery = options.catalog ? null : useRegionCatalogQuery();
+  const catalog = computed(() => options.catalog ?? catalogQuery?.catalog.value ?? null);
+  const catalogStatus = computed((): 'loading' | 'ready' | 'failed' =>
+    options.catalog ? 'ready' : (catalogQuery?.status.value ?? 'loading')
+  );
+  const retryCatalog = () => {
+    catalogQuery?.retry();
+  };
   const state = shallowRef<RegionLocateState>(NONE);
   // 每次选择一个信号：换选、回到全省、作用域销毁时中止，晚到的结果不写入状态
   const selections = new LatestController();
@@ -101,7 +117,7 @@ export function useRegionLocate(
   };
 
   const select = (code: string | null) => {
-    const region = code === null ? null : findRegion(code);
+    const region = code === null ? null : catalog.value?.find(code);
     if (region === undefined) {
       throw new Error(`区划目录里没有 ${code}`);
     }
@@ -129,6 +145,9 @@ export function useRegionLocate(
 
   return {
     state: shallowReadonly(state),
+    catalog,
+    catalogStatus,
+    retryCatalog,
     select,
     retry,
     deriveGroup: () => regionGroup(readyBoundary(state.value))

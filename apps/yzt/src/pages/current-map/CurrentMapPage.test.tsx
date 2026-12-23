@@ -36,10 +36,9 @@ import { createPinia } from 'pinia';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { type ComponentPublicInstance, defineComponent, KeepAlive, nextTick, ref } from 'vue';
 import { TIANDITU_CONFIG } from '@/shared/map/basemap/tianditu-config';
-import cityFile from '@/shared/map/boundary/data/jiangsu-city.json?raw';
-import countyFile from '@/shared/map/boundary/data/jiangsu-county.json?raw';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import { formatCoordinate, formatLngLat } from '@/shared/map/location/coordinate-format';
+import { regionGeometryResponse, regionTreeResponse } from '@/shared/map/region/test-data';
 import { builtInMinZooms } from '@/shared/resource-catalog/min-zooms';
 import { byIdFields, resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { createMemoryStore } from '@/shared/storage/key-value-store';
@@ -516,7 +515,9 @@ const server = setupServer(
   mock.get(TREE_URL, () => HttpResponse.json(resourceTreeResponse())),
   mock.get('*/3dt/manifest.json', () => HttpResponse.json({ models: [] })),
   mock.get('*/3dt/*/tileset.json', () => HttpResponse.json(TILESET_JSON)),
-  mock.get('*/resource-min-zooms.json', () => HttpResponse.json(builtInMinZooms()))
+  mock.get('*/resource-min-zooms.json', () => HttpResponse.json(builtInMinZooms())),
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse())),
+  mock.get('/backend/api/query/region/tree/geometry', () => HttpResponse.json(regionGeometryResponse()))
 );
 
 beforeAll(() => {
@@ -632,33 +633,21 @@ async function resizePage(wrapper: PageWrapper, width: number, height: number) {
   await nextTick();
 }
 
-// 边界文件按地址给出：县界或市界
-function stubBoundaryFetch() {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<(url: string) => Promise<Response>>(url =>
-      // 三维视图下载 tileset.json 也用 fetch
-      Promise.resolve(
-        url.endsWith('/tileset.json')
-          ? Response.json(TILESET_JSON)
-          : new Response(url.includes('county') ? countyFile : cityFile)
-      )
-    )
-  );
-}
-
-// 边界文件的请求先挂起，由用例决定什么时候返回
+// 全量区划几何的请求先挂起，由用例决定什么时候返回
 function deferBoundaryFetch() {
-  const pending: { readonly url: string; readonly resolve: (response: Response) => void }[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<(url: string) => Promise<Response>>(url => new Promise(resolve => pending.push({ url, resolve })))
+  let resolve: (() => void) | undefined;
+  const gate = new Promise<void>(done => {
+    resolve = done;
+  });
+  server.use(
+    mock.get('/backend/api/query/region/tree/geometry', async () => {
+      await gate;
+      return HttpResponse.json(regionGeometryResponse());
+    })
   );
   return {
-    release(file: 'city' | 'county') {
-      for (const request of pending.filter(({ url }) => url.includes(file))) {
-        request.resolve(new Response(file === 'county' ? countyFile : cityFile));
-      }
+    release(_file?: 'city' | 'county') {
+      resolve?.();
     }
   };
 }
@@ -876,21 +865,24 @@ async function chooseNoBasemap(wrapper: PageWrapper) {
 }
 
 describe('CurrentMapPage', () => {
-  it('绑定底图、注记和边界，从下到上是底图、注记、省界', () => {
+  it('绑定底图、注记和边界，从下到上是底图、注记、省界', async () => {
     const { maps } = mountPage();
-    const style = maps[0]?.options.style;
-    if (!style || typeof style === 'string') {
+    const map = maps[0];
+    if (!map) {
       throw new Error('没有用会话的样式创建地图');
     }
+    map.fire('style.load');
 
-    expect(style.layers.map(layer => layer.id)).toStrictEqual([
-      'basemap-background',
-      'basemap-vector',
-      'basemap-labels-vector',
-      'boundaries-province-band',
-      'boundaries-province-casing',
-      'boundaries-province'
-    ]);
+    await vi.waitFor(() =>
+      expect(map.layerOrder.filter(id => !id.startsWith('resources-'))).toStrictEqual([
+        'basemap-background',
+        'basemap-vector',
+        'basemap-labels-vector',
+        'boundaries-province-band',
+        'boundaries-province-casing',
+        'boundaries-province'
+      ])
+    );
   });
 
   it('底图 Popover 只包含底图，缩略图同步选择；关闭功能组不清空底图选择', async () => {
@@ -1275,7 +1267,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('选中区划后地图上方显示可点击的各级，点"江苏省"或"回到全省"清除选择；没选时不显示', async () => {
-    stubBoundaryFetch();
     const { wrapper } = await readyPage();
     expect(wrapper.find('[data-region-scope]').exists()).toBe(false);
 
@@ -1297,7 +1288,6 @@ describe('CurrentMapPage', () => {
 
   it('业务组始终只显示图标、底图在基础组下方；手机宽度资源面板展开时不显示区划条', async () => {
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
-    stubBoundaryFetch();
     const { wrapper } = await readyPage();
     expect(wrapper.get('[data-map-page]').attributes('data-map-page')).toBe('wide');
     expect(wrapper.get('button[aria-label="测距"]').text()).toBe('');
@@ -1353,10 +1343,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('区划定位：工具栏开关面板；选中南京后高亮叠在边界之上并定位，再点回到全省和默认视角；关面板不清选择', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn<typeof fetch>(() => Promise.resolve(new Response(cityFile)))
-    );
     const { wrapper, maps } = mountPage();
     const map = maps[0];
     if (!map) {
@@ -1367,6 +1353,7 @@ describe('CurrentMapPage', () => {
 
     await button(wrapper, '区划定位').trigger('click');
     expect(button(wrapper, '区划定位').attributes('aria-pressed')).toBe('true');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('南京'));
     await button(wrapper, '南京').trigger('click');
     await settle();
 
@@ -1461,7 +1448,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('输入坐标定位：规范写法，放下图钉并飞过去；单击图钉看位置信息，两种格式和所在区划', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
 
@@ -1487,7 +1473,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('拾取：按钮显示为按下，鼠标旁有提示；单击一次放下图钉、打开位置信息、填入输入框并退出拾取', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
     const { lng, lat } = map.getCenter();
@@ -1509,7 +1494,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('长按 0.5 秒拖动图钉，输入框跟着变；拖动中按 Esc 回到原位；关闭面板时取消拾取', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
     await button(wrapper, '拾取').trigger('click');
@@ -1544,8 +1528,7 @@ describe('CurrentMapPage', () => {
 
   describe('页面被缓存（ADR 0063）', () => {
     it('拖动图钉时切走：回来后图钉回到拖动前的位置', async () => {
-      stubBoundaryFetch();
-      const { wrapper, map, pageShown } = await readyCachedPage();
+        const { wrapper, map, pageShown } = await readyCachedPage();
       await button(wrapper, '坐标定位').trigger('click');
       await button(wrapper, '拾取').trigger('click');
       map.mouse('click', 100, 50);
@@ -1589,7 +1572,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('测量时图钉不响应鼠标；"清除"连同位置点一起清掉', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
     await button(wrapper, '拾取').trigger('click');
@@ -1606,7 +1588,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('图钉随相机移动；单击开关位置信息，右键不算；画布重建时先隐藏，就绪后重新显示', async () => {
-    stubBoundaryFetch();
     const { wrapper, map, maps, canvasKey } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
     await button(wrapper, '拾取').trigger('click');
@@ -1635,7 +1616,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('拖动时把视口坐标换成画布上的位置', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '坐标定位').trigger('click');
     await button(wrapper, '拾取').trigger('click');
@@ -2118,7 +2098,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('区划裁剪：选中南京后，点在遮罩上不识别、关闭结果，点在南京里照常（ADR 0051）', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
     await button(wrapper, '区划定位').trigger('click');
@@ -2322,8 +2301,7 @@ describe('CurrentMapPage', () => {
     it('漫游地下的模型（ADR 0084、0095、0097）：在地下空间，隐藏工具栏、功能面板、底图、区划条、视图控件和状态栏，切回移动；退出漫游回到地面、原样显示', async () => {
       mockManifest();
       failNavigation();
-      stubBoundaryFetch();
-      const page = await readyPage();
+        const page = await readyPage();
       const { wrapper } = page;
       const labels = () => wrapper.findAll('button').map(item => item.attributes('aria-label') ?? item.text());
       // 进入前：选了南京，开着区划定位和图例（图例在前），底图浮层打开，正在测距
@@ -2580,7 +2558,6 @@ describe('CurrentMapPage', () => {
   });
 
   it('画布尺寸变化后（相机不变、投影变了），测量标签和图钉立即重新投影', async () => {
-    stubBoundaryFetch();
     const { wrapper, map } = await readyPage();
     await button(wrapper, '测距').trigger('click');
     drawLine(map);
@@ -2800,6 +2777,7 @@ describe('CurrentMapPage', () => {
         throw new Error('没有创建地图');
       }
       await button(wrapper, '区划定位').trigger('click');
+      await vi.waitFor(() => expect(wrapper.text()).toContain('南京'));
       await button(wrapper, '南京').trigger('click');
       boundaries.release('city');
       await settle();
@@ -2813,10 +2791,10 @@ describe('CurrentMapPage', () => {
     it('引擎失败期间选中区划，重试成功后定位到区划：等待中的定位不因视图失败放弃（ADR 0039）', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       try {
-        stubBoundaryFetch();
         const { wrapper, maps } = mountPage({ failFirstCreation: true, modules: await freshModules() });
         await nextTick();
         await button(wrapper, '区划定位').trigger('click');
+        await vi.waitFor(() => expect(wrapper.text()).toContain('南京'));
         await button(wrapper, '南京').trigger('click');
         await settle();
 

@@ -4,6 +4,7 @@ import type {
   LineLayerSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleGroup } from '@mx/map-core';
+import type { BoundaryCollections } from '../region/api';
 import cityUrl from './data/jiangsu-city.json?url';
 import countyUrl from './data/jiangsu-county.json?url';
 import provinceUrl from './data/jiangsu-province.json?url';
@@ -119,11 +120,22 @@ function lineLayer(level: BoundaryLevel, style: LineStyle, opacity: number): Lin
   };
 }
 
-/** 推导 boundaries 分组：每个打开的级别一个数据源和几条线 */
-export function boundaryGroup({ visible, opacity }: BoundaryState): StyleGroup {
+/**
+ * 推导 boundaries 分组：每个打开的级别一个数据源和几条线。
+ * collections 为对象时使用接口返回的 GeoJSON 数据，为 null 时（接口加载中）返回空分组，不传时沿用本地静态边界文件
+ */
+export function boundaryGroup(
+  { visible, opacity }: BoundaryState,
+  collections?: BoundaryCollections | null
+): StyleGroup {
+  if (collections === null) {
+    return { sources: {}, layers: [] };
+  }
   const levels = BOTTOM_UP.filter(level => visible[level]);
+  const sourceOf = (level: BoundaryLevel): GeoJSONSourceSpecification =>
+    collections ? { type: 'geojson', data: collections[level] } : SOURCES[level];
   return {
-    sources: Object.fromEntries(levels.map(level => [sourceId(level), SOURCES[level]])),
+    sources: Object.fromEntries(levels.map(level => [sourceId(level), sourceOf(level)])),
     layers: levels.flatMap(level => LEVEL_STYLES[level].map(style => lineLayer(level, style, opacity)))
   };
 }

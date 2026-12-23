@@ -1,5 +1,5 @@
 import { defineComponent, type PropType } from 'vue';
-import { regionTrail } from './region-catalog';
+import { LOCAL_REGION_CATALOG } from './region-catalog';
 import type { RegionLocate } from './useRegionLocate';
 import styles from './RegionTrail.module.scss';
 
@@ -14,7 +14,8 @@ export const RegionTrail = defineComponent({
   },
   setup(props) {
     return () => {
-      const trail = regionTrail(props.region.state.value.selected);
+      const catalog = props.region.catalog.value ?? LOCAL_REGION_CATALOG;
+      const trail = catalog.trailOf(props.region.state.value.selected);
       return (
         <nav class={styles.crumbs} aria-label="当前区划" data-region-current>
           {trail.map((item, index) => {

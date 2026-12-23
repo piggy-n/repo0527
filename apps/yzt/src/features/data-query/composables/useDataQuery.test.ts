@@ -9,12 +9,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { defineComponent, nextTick, ref, shallowRef } from 'vue';
 import { JIANGSU_BOUNDS } from '@/shared/map/jiangsu';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
+import { regionTreeResponse } from '@/shared/map/region/test-data';
 import { resourceTreeData, resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
 import { EMPTY_CONDITIONS, withValue } from '../conditions';
 import { type DataQuery, useDataQuery } from './useDataQuery';
 
-const server = setupServer();
+const server = setupServer(
+  mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse()))
+);
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());

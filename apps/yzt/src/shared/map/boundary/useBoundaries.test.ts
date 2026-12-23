@@ -1,15 +1,27 @@
-// @vitest-environment node
-import { describe, expect, it } from 'vitest';
-import { computed } from 'vue';
+import { MAP_RUNTIME_PRELOAD } from '@mx/map-vue';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
+import { mount } from '@vue/test-utils';
+import { HttpResponse, http as mock } from 'msw';
+import { setupServer } from 'msw/node';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { computed, defineComponent } from 'vue';
+import { REGION_TREE_GEOMETRY_ENDPOINT } from '../region/api';
+import { prefetchRegionGeometry } from '../region/queries';
+import { regionGeometryResponse } from '../region/test-data';
 import { BOUNDARY_OPTIONS } from './boundary-style';
-import { useBoundaries } from './useBoundaries';
+import { type Boundaries, useBoundaries } from './useBoundaries';
+
+const server = setupServer();
+beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+afterEach(() => server.resetHandlers());
+afterAll(() => server.close());
 
 // 每个打开的级别一个数据源，从下到上
-function levelSources(boundaries: ReturnType<typeof useBoundaries>) {
+function levelSources(boundaries: Boundaries) {
   return Object.keys(boundaries.deriveGroup().sources);
 }
 
-function opacities(boundaries: ReturnType<typeof useBoundaries>) {
+function opacities(boundaries: Boundaries) {
   return boundaries.deriveGroup().layers.map(layer => (layer.type === 'line' ? layer.paint?.['line-opacity'] : undefined));
 }
 
@@ -88,5 +100,80 @@ describe('useBoundaries', () => {
     first.setVisible('city', true);
 
     expect(second.visible.value.city).toBe(false);
+  });
+
+  it('有查询缓存与地图预加载器时等待预加载而不阻塞首屏，预加载到位或用户提前勾选后渲染接口边界', async () => {
+    const hits = vi.fn<() => void>();
+    server.use(
+      mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
+        hits();
+        return HttpResponse.json(regionGeometryResponse());
+      })
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries();
+      return () => null;
+    });
+    mount(Host, {
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        provide: { [MAP_RUNTIME_PRELOAD as symbol]: () => undefined }
+      }
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(hits).not.toHaveBeenCalled();
+    expect(owner?.deriveGroup()).toStrictEqual({ sources: {}, layers: [] });
+
+    await prefetchRegionGeometry(queryClient);
+    await vi.waitFor(() => expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']));
+    expect(hits).toHaveBeenCalledOnce();
+  });
+
+  it('预加载尚未触发时，用户手动打开边界立即拉取接口几何', async () => {
+    const hits = vi.fn<() => void>();
+    server.use(
+      mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
+        hits();
+        return HttpResponse.json(regionGeometryResponse());
+      })
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries();
+      return () => null;
+    });
+    mount(Host, {
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        provide: { [MAP_RUNTIME_PRELOAD as symbol]: () => undefined }
+      }
+    });
+
+    await new Promise(resolve => setTimeout(resolve, 10));
+    expect(hits).not.toHaveBeenCalled();
+
+    owner?.setVisible('city', true);
+    await vi.waitFor(() =>
+      expect(owner && levelSources(owner)).toStrictEqual(['boundaries-city', 'boundaries-province'])
+    );
+    expect(hits).toHaveBeenCalledOnce();
+  });
+
+  it('传 source: local 时不请求后端区划几何接口，始终使用本地静态边界', async () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries({ source: 'local' });
+      return () => null;
+    });
+    mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+
+    expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']);
   });
 });

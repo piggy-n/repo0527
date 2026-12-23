@@ -15,6 +15,67 @@ export interface LabelProperties extends RegionProperties {
   readonly level: LabelLevel;
 }
 
+/** 区划几何接口（/api/query/region/tree/geometry）的树节点 */
+export interface RegionTreeGeometryNode {
+  readonly code: string;
+  readonly name: string;
+  readonly geometry?: Polygon | MultiPolygon | string | null;
+  readonly children?: readonly RegionTreeGeometryNode[] | null;
+}
+
+function parseTreeGeometry(raw: Polygon | MultiPolygon | string | null | undefined): Polygon | MultiPolygon | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+  const parsed = typeof raw === 'string' ? (JSON.parse(raw) as unknown) : raw;
+  if (
+    typeof parsed === 'object' &&
+    parsed !== null &&
+    'type' in parsed &&
+    'coordinates' in parsed &&
+    (parsed.type === 'Polygon' || parsed.type === 'MultiPolygon') &&
+    Array.isArray(parsed.coordinates)
+  ) {
+    return parsed as Polygon | MultiPolygon;
+  }
+  return null;
+}
+
+/** 从 /api/query/region/tree/geometry 返回的树提取静态底图所需的市级与区县级 GeoJSON 集合（不过滤任何节点） */
+export function collectionsFromRegionTree(roots: readonly RegionTreeGeometryNode[]): {
+  readonly cities: RegionCollection;
+  readonly counties: RegionCollection;
+} {
+  const cityFeatures: Feature<Polygon | MultiPolygon, RegionProperties>[] = [];
+  const countyFeatures: Feature<Polygon | MultiPolygon, RegionProperties>[] = [];
+  for (const province of roots) {
+    for (const city of province.children ?? []) {
+      const cityGeometry = parseTreeGeometry(city.geometry);
+      if (cityGeometry) {
+        cityFeatures.push({
+          type: 'Feature',
+          properties: { code: city.code, name: city.name },
+          geometry: cityGeometry
+        });
+      }
+      for (const county of city.children ?? []) {
+        const countyGeometry = parseTreeGeometry(county.geometry);
+        if (countyGeometry) {
+          countyFeatures.push({
+            type: 'Feature',
+            properties: { code: county.code, name: county.name },
+            geometry: countyGeometry
+          });
+        }
+      }
+    }
+  }
+  return {
+    cities: { type: 'FeatureCollection', features: cityFeatures },
+    counties: { type: 'FeatureCollection', features: countyFeatures }
+  };
+}
+
 type Rings = Position[][];
 
 const polygonsOf = ({ geometry }: Feature<Polygon | MultiPolygon, RegionProperties>): Rings[] =>
@@ -116,10 +177,13 @@ function labelFeatures(regions: RegionCollection, level: LabelLevel): Feature<Po
     .map(([code, { name, polygons }]) => {
       const largest = polygons.reduce((a, b) => (ringArea(a[0] ?? []) >= ringArea(b[0] ?? []) ? a : b));
       const simplified = simplify({ type: 'Polygon', coordinates: largest }, { tolerance: LABEL_SIMPLIFY_TOLERANCE });
+      const candidate = labelPoint(simplified.coordinates);
+      // 极小岛屿或窄长区域简化后可能偏出原面，落不到原面里时改用原面重新计算
+      const coordinates = contains(largest, x(candidate), y(candidate)) ? candidate : labelPoint(largest);
       return {
         type: 'Feature',
         properties: { name, code, level },
-        geometry: { type: 'Point', coordinates: labelPoint(simplified.coordinates) }
+        geometry: { type: 'Point', coordinates }
       };
     });
 }

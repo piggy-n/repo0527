@@ -78,7 +78,7 @@ export const DevMonitoringIndicatorsPage = defineComponent({
           </div>
           <div class={styles.stage}>
             <IsolatedQueries key={round.value}>
-              <SpaceMonitoringIndicatorsPage api={demo.value.api} sessionGuard={DEMO_GUARD} />
+              <SpaceMonitoringIndicatorsPage api={demo.value.api} sessionGuard={DEMO_GUARD} localRegions />
             </IsolatedQueries>
           </div>
         </div>

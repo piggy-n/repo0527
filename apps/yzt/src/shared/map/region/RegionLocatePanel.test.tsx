@@ -3,6 +3,7 @@ import { provideMap } from '@mx/map-vue';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent, nextTick } from 'vue';
+import { createRegionCatalog, type RegionCatalog } from './region-catalog';
 import type { RegionBoundary, RegionBoundaryLoader } from './region-geometry';
 import { RegionLocatePanel } from './RegionLocatePanel';
 import { type RegionLocate, useRegionLocate } from './useRegionLocate';
@@ -14,12 +15,15 @@ function boundaryOf(code: string): RegionBoundary {
 }
 
 /** 页面创建地图和区划定位，渲染面板；没有画布，选中后只加载边界、不定位 */
-function mountPanel(load: RegionBoundaryLoader['load'] = ({ code }) => Promise.resolve(boundaryOf(code))) {
+function mountPanel(
+  load: RegionBoundaryLoader['load'] = ({ code }) => Promise.resolve(boundaryOf(code)),
+  catalog?: RegionCatalog
+) {
   let owner: RegionLocate | undefined;
   const loader = { load: vi.fn<RegionBoundaryLoader['load']>(load) };
   const Page = defineComponent(() => {
     const map = provideMap({ groups: ['region'], camera: CAMERA });
-    owner = useRegionLocate(map, { goToDefaultView: () => {}, loader });
+    owner = useRegionLocate(map, { goToDefaultView: () => {}, loader, ...(catalog ? { catalog } : {}) });
     map.bindStyle({ region: owner.deriveGroup });
     const region = owner;
     return () => <RegionLocatePanel region={region} />;
@@ -178,5 +182,33 @@ describe('RegionLocatePanel', () => {
 
     await button(wrapper, '重试').trigger('click');
     expect(loader.load).toHaveBeenCalledTimes(2);
+  });
+
+  it('无下级的市级节点（如江苏省岛屿）选中时不显示空分隔线；长名称格子保留完整 title', async () => {
+    const catalog = createRegionCatalog(
+      { code: '320000', name: '江苏省' },
+      [
+        {
+          code: '320500',
+          name: '苏州市',
+          districts: [{ code: '320513', name: '苏州工业园区' }]
+        },
+        {
+          code: '329999',
+          name: '江苏省岛屿',
+          districts: []
+        }
+      ]
+    );
+    const { wrapper, region } = mountPanel(undefined, catalog);
+
+    await button(wrapper, '江苏省岛屿').trigger('click');
+    expect(region.state.value.selected?.code).toBe('329999');
+    expect(trail(wrapper)).toStrictEqual(['江苏省', '江苏省岛屿']);
+    expect(wrapper.find('hr').exists()).toBe(false);
+
+    await button(wrapper, '苏州').trigger('click');
+    expect(wrapper.find('hr').exists()).toBe(true);
+    expect(button(wrapper, '苏州工业园区').attributes('title')).toBe('苏州工业园区');
   });
 });

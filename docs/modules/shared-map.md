@@ -25,7 +25,7 @@
 | `basemap/static-basemap.ts` | 内网静态底图的两个分组（ADR 0133） |
 | `map-fonts.ts` | 地图文字的 `text-font`：普惠体常规、中粗两个栈，样式不写 glyphs（ADR 0160） |
 | `basemap/static-palette.ts` | 静态底图的配色，地图样式和缩略图共用 |
-| `basemap/data/jiangsu-labels.json`、`basemap/images/static-thumbnail.svg` | 静态底图的地名点和缩略图，由 `pnpm basemap:generate` 生成，不手改 |
+| `basemap/data/jiangsu-static-city.json`、`basemap/data/jiangsu-labels.json`、`basemap/images/static-thumbnail.svg` | 静态底图的市界、地名点和缩略图，由 `pnpm basemap:generate <区划几何JSON>` 同步区划接口数据生成，不手改 |
 | `basemap/useBasemap.ts` | 底图的拥有者：持有选择、透明度和标注的显隐，提供操作和两个推导函数 |
 | `basemap/BasemapPanel.tsx` | 底图的切换：缩略图只写类型，三列（公网三张；内网两到六张，按探测结果，ADR 0165），点了告诉使用方；当前缩略图角上的入口点开标注和透明度（ADR 0146），三维里（`terrain` 属性）多一行地形开关（ADR 0193），地名印在底图上时标注开关置灰、旁边写 `BAKED_LABELS_HINT` |
 | `basemap/BasemapCard.tsx` | 底图入口：当前底图的缩略图卡片，点开是左侧的底图浮层，选了底图就关闭；开关由页面持有，现状底图、数据查询、指标、AI 对话、指标 AI 计算共用（ADR 0111） |
@@ -59,8 +59,10 @@
 | `area/area-analyzer.ts` | 主线程一侧：`createAreaAnalyzer()` 托管 Worker，读文件前先按大小拦下过大的文件 |
 | `area/shpjs.d.ts` | shpjs 用到的 `parseShp` 的类型声明（`tsconfig.worker.json` 包含这个文件） |
 | `geometry-schema.ts` | 查询接口返回的 GeoJSON 几何（及其字符串）的 zod schema；2026-10-28 从 `features/resource-map/api.ts` 移来 |
-| `region/data/jiangsu-regions.json` | 区划目录：13 个市及各自的区县（见"区划目录的数据"） |
-| `region/region-catalog.ts` | 区划目录的查询：市的列表、某个市的区县、按代码查找、路径、搜索（纯函数，ADR 0036） |
+| `region/data/jiangsu-regions.json` | 本地静态区划目录：13 个市及 95 个区县，供指标 AI 计算、开发样例与离线测试使用 |
+| `region/api.ts` | 区划目录 `/api/query/region/tree` 与全量几何 `/api/query/region/tree/geometry` 的接口解析与索引构建（保留全部节点，含江苏省岛屿和功能区） |
+| `region/queries.ts` | 区划目录与全量几何的 TanStack Query 缓存（`staleTime: Infinity`、`structuralSharing: false`）、地图稳定后空闲预加载与统一边界加载器 |
+| `region/region-catalog.ts` | 区划目录模型（`createRegionCatalog`、`LOCAL_REGION_CATALOG`）与纯函数查询：市的列表、某个市的区县、按代码查找、路径、搜索、级联选项（ADR 0036） |
 | `region/region-geometry.ts` | 从市界、县界文件取区划的边界：按代码查找、合并多个要素、外包范围；文件只下载、解析一次 |
 | `region/region-style.ts` | `region` 分组的推导：选中区划的高亮（纯函数） |
 | `region/region-clip.ts` | `region-clip` 分组的推导：区划外的遮罩，按环的嵌套深度构造（纯函数，ADR 0051） |

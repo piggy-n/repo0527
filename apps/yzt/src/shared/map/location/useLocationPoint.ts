@@ -2,8 +2,9 @@ import type { LngLat, MapInputEvent, MapTool, ScreenPoint, ToolView } from '@mx/
 import type { MapContext } from '@mx/map-vue';
 import { LatestController } from '@mx/utils';
 import { getCurrentScope, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
+import { resolveRegionBoundaryLoader, useRegionCatalogQuery } from '../region/queries';
 import { findRegion, type Region } from '../region/region-catalog';
-import { type RegionBoundaryLoader, sharedRegionBoundaryLoader } from '../region/region-geometry';
+import type { RegionBoundaryLoader } from '../region/region-geometry';
 import type { CoordinateFormat } from './coordinate-format';
 
 /** 拾取工具登记到会话里的 ID，面板的"拾取"按钮用同样的 ID */
@@ -70,7 +71,8 @@ export function useLocationPoint(
   if (!getCurrentScope()) {
     throw new Error('useLocationPoint 只能在组件的 setup 或 effectScope 中调用');
   }
-  const regions = options.regions ?? sharedRegionBoundaryLoader();
+  const regions = options.regions ?? resolveRegionBoundaryLoader();
+  const catalogQuery = useRegionCatalogQuery();
   const camera = map.useCamera();
   const state = shallowRef<LocationState>(INITIAL);
   const region = shallowRef<LocationRegion>({ kind: 'none' });
@@ -146,7 +148,8 @@ export function useLocationPoint(
       try {
         const code = await regions.districtCodeAt(lngLat);
         if (!signal.aborted) {
-          region.value = { kind: 'ready', region: code === null ? null : (findRegion(code) ?? null) };
+          const found = code === null ? null : (catalogQuery.catalog.value?.find(code) ?? findRegion(code) ?? null);
+          region.value = { kind: 'ready', region: found };
         }
       } catch (error) {
         if (!signal.aborted) {

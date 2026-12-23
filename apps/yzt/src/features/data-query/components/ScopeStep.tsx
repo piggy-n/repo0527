@@ -1,8 +1,9 @@
 import { ElButton, ElCascader } from 'element-plus';
-import { defineComponent, onBeforeUnmount, type PropType, ref } from 'vue';
+import { computed, defineComponent, onBeforeUnmount, type PropType, ref } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
-import { districtsOf, JIANGSU_CITIES } from '@/shared/map/region/region-catalog';
-import { PROVINCE_NAME, type QueryScopeOwner, type ScopeOption } from '../composables/useQueryScope';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
+import { type QueryScopeOwner, type ScopeOption } from '../composables/useQueryScope';
 import { PROVINCE_CODE } from '../result-layers';
 import styles from './DataQueryPanel.module.scss';
 
@@ -26,19 +27,6 @@ const DRAWING_HINTS: Readonly<Record<'rectangle' | 'polygon', string>> = {
   polygon: '请在地图上绘制多边形'
 };
 
-// 江苏省下面是市、区县，三级都能选；默认江苏省
-const REGION_OPTIONS = [
-  {
-    value: PROVINCE_CODE,
-    label: PROVINCE_NAME,
-    children: JIANGSU_CITIES.map(city => ({
-      value: city.code,
-      label: city.name,
-      children: districtsOf(city.code).map(district => ({ value: district.code, label: district.name }))
-    }))
-  }
-];
-
 const REGION_PROPS = { checkStrictly: true, expandTrigger: 'hover', emitPath: false } as const;
 
 /** ② 查询范围：四选一，所有查询对象共用；行政区下面是级联选择，框选、多边形画的时候和画好后各一行 */
@@ -49,6 +37,11 @@ export const ScopeStep = defineComponent({
   },
   setup(props) {
     const fileInput = ref<HTMLInputElement>();
+    const regionCatalog = useRegionCatalogQuery();
+    // 江苏省下面是市、区县，三级都能选；默认江苏省，目录未返回前先展示本地目录
+    const regionOptions = computed(() =>
+      (regionCatalog.catalog.value ?? LOCAL_REGION_CATALOG).cascaderOptions({ includeProvince: true })
+    );
     // 看不到范围这一步时（清空了查询对象、换到智能问数、选资源、收起面板）不再接着画
     onBeforeUnmount(() => props.scope.stopDrawing());
 
@@ -80,7 +73,7 @@ export const ScopeStep = defineComponent({
           <ElCascader
             class={styles.region}
             modelValue={props.scope.region.value ?? PROVINCE_CODE}
-            options={REGION_OPTIONS}
+            options={regionOptions.value}
             props={REGION_PROPS}
             filterable
             placeholder="选择市或区县"

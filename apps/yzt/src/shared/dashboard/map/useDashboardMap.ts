@@ -7,6 +7,7 @@ import { DASHBOARD_CITIES as CITIES } from '../cities';
 import type { MapClassification } from '../map-classification';
 import type { IndicatorMeta } from '../model';
 import { useChartFonts } from '../charts/useChartFonts';
+import { resolveRegionBoundaryLoader } from '../../map/region/queries';
 import { loadDashboardRegions } from './region-geometry';
 import type { flatMapView, LngLat, sceneMapView } from './map-view';
 import { layoutMapLabels } from './label-layout';
@@ -46,6 +47,7 @@ export function useDashboardMap(
   source: DashboardMapSource,
   options: DashboardMapOptions
 ) {
+  const boundaryLoader = resolveRegionBoundaryLoader();
   const status = ref<'loading' | 'entering' | 'ready' | 'failed'>('loading');
   const simple = ref(false);
   const labels = shallowRef<MapLabel[]>([]);
@@ -158,7 +160,7 @@ export function useDashboardMap(
     try {
       // 换算带着 geographiclib，只有算朝向和比例的页面才加载；加载失败时只是没有指北针的角度和比例尺
       const [regions, measure] = await Promise.all([
-        loadDashboardRegions(signal),
+        loadDashboardRegions(signal, boundaryLoader),
         options.trackView?.() ? import('./map-view').catch(() => undefined) : undefined
       ]);
       if (signal.aborted || !container.value) {
