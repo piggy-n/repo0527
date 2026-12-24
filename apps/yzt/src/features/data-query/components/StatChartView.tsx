@@ -9,11 +9,11 @@ import type { ResultStatistics } from '../composables/useResultStatistics';
 import { buildDonutChartOption, buildOverviewBarOption, computeVisibleSlots } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import {
-  enrichLanduseItems,
   formatAreaSmart,
   formatStatInt,
   formatStatRatio,
   type LanduseStatLevel,
+  normalizeStatItems,
   rollupLandusePrimary,
   type StatDisplayItem,
   summarizeDisplayItems
@@ -68,7 +68,7 @@ export const StatChartView = defineComponent({
         return [];
       }
       const { data } = state;
-      const enriched = enrichLanduseItems(data.items, props.stats.isLanduse.value);
+      const enriched = normalizeStatItems(data.items, props.stats.isLanduse.value);
       if (props.stats.isLanduse.value) {
         if (props.stats.landuseLevel.value === 'primary') {
           return rollupLandusePrimary(enriched, data.totalSum, data.totalCount);
@@ -297,11 +297,10 @@ export const StatChartView = defineComponent({
       const area = supportsArea.value;
       const areaFmt = area ? formatAreaSmart(data.totalSum) : null;
       const topItem = items[0];
-      const levelDesc = isLanduse
-        ? props.stats.landuseLevel.value === 'primary'
-          ? `一级类 · ${items.length} 个`
-          : `二级类 · ${data.categoryCount} 个`
-        : `${data.categoryCount} 个分类`;
+      const isPrimary = props.stats.landuseLevel.value === 'primary';
+      const thirdTitle = isLanduse ? (isPrimary ? '地类层级（一级类）' : '地类层级（二级类）') : '分类统计';
+      const thirdValue = isLanduse && isPrimary ? formatStatInt(items.length) : formatStatInt(data.categoryCount);
+      const thirdUnit = isLanduse ? '个' : '个分类';
       const donutTitle = isLanduse ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
       const barTitle = isLanduse ? '各地类图斑数量' : '各分类图斑数量';
 
@@ -311,7 +310,7 @@ export const StatChartView = defineComponent({
             <div class={styles.kpiCard} data-kpi-card>
               <MxTitle level="section">图斑总数</MxTitle>
               <div class={styles.kpiValueRow}>
-                <span class={[styles.kpiValue, styles.kpiPrimary]}>{formatStatInt(data.totalCount)}</span>
+                <span class={styles.kpiValue}>{formatStatInt(data.totalCount)}</span>
                 <span class={styles.kpiUnit}>个</span>
               </div>
             </div>
@@ -319,7 +318,7 @@ export const StatChartView = defineComponent({
               <div key="area" class={styles.kpiCard} data-kpi-card>
                 <MxTitle level="section">图斑总面积</MxTitle>
                 <div class={styles.kpiValueRow}>
-                  <span class={[styles.kpiValue, styles.kpiPrimary]}>{areaFmt.value}</span>
+                  <span class={styles.kpiValue}>{areaFmt.value}</span>
                   <span class={styles.kpiUnit}>{areaFmt.unit}</span>
                 </div>
               </div>
@@ -327,17 +326,20 @@ export const StatChartView = defineComponent({
               <div key="top" class={styles.kpiCard} data-kpi-card>
                 <MxTitle level="section">占比最高分类</MxTitle>
                 <div class={styles.kpiValueRow}>
-                  <span class={[styles.kpiValue, styles.kpiText]} title={topItem?.name ?? '-'}>
-                    {topItem?.name ?? '-'}
-                  </span>
-                  {topItem && <span class={styles.kpiUnit}>{formatStatRatio(topItem.ratio)}</span>}
+                  <span class={styles.kpiValue}>{topItem ? formatStatRatio(topItem.ratio) : '-'}</span>
+                  {topItem && (
+                    <span class={[styles.kpiUnit, styles.kpiNote]} title={topItem.name}>
+                      {topItem.name}
+                    </span>
+                  )}
                 </div>
               </div>
             )}
             <div class={styles.kpiCard} data-kpi-card>
-              <MxTitle level="section">{isLanduse ? '地类层级' : '分类统计'}</MxTitle>
+              <MxTitle level="section">{thirdTitle}</MxTitle>
               <div class={styles.kpiValueRow}>
-                <span class={[styles.kpiValue, styles.kpiText]}>{levelDesc}</span>
+                <span class={styles.kpiValue}>{thirdValue}</span>
+                <span class={styles.kpiUnit}>{thirdUnit}</span>
               </div>
             </div>
           </div>
@@ -362,7 +364,7 @@ export const StatChartView = defineComponent({
               <div class={[styles.legend, items.length <= 6 && styles.legendSingle]}>
                 {items.map((item, index) => (
                   <button
-                    key={item.code}
+                    key={item.code || '__empty__'}
                     type="button"
                     class={[
                       styles.legendItem,

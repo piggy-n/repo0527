@@ -4,10 +4,10 @@ import { ApiError } from '@/shared/http/errors';
 import type { StatAggregateResult, StatField } from './stat-api';
 import {
   buildStructuredOverview,
-  enrichLanduseItems,
   formatAreaSmart,
   formatStatRatio,
   isMissingAreaError,
+  normalizeStatItems,
   pickDefaultDimension,
   rollupLandusePrimary,
   sanitizeMethodsForIndicator,
@@ -58,8 +58,11 @@ describe('stat-model 纯函数逻辑', () => {
       { code: '1104A', name: '1104A', count: 5, sum: 400, avg: 80, ratio: 40 },
       { code: '1105', name: '沿海滩涂', count: 1, sum: 100, avg: 100, ratio: 10 }
     ];
-    const enriched = enrichLanduseItems(raw, true);
+    const enriched = normalizeStatItems(raw, true);
     expect(enriched[2]?.name).toBe('养殖坑塘');
+
+    const withBlank = normalizeStatItems([{ code: '', name: '（空）', count: 12, sum: 100, avg: 8.33, ratio: 50 }], false);
+    expect(withBlank[0]?.name).toBe('未分类');
 
     const rolled = rollupLandusePrimary(enriched, 1000, 36);
     expect(rolled.map(item => [item.name, item.sum, item.count, item.ratio])).toStrictEqual([
@@ -116,6 +119,10 @@ describe('stat-model 纯函数逻辑', () => {
     expect(onlyAvg.cells[1]?.value).toBe('25');
     expect(onlyAvg.cells[2]).toMatchObject({ label: '均面积最高', name: '国有土地所有权', value: '49.98' });
     expect(onlyAvg.cells[3]).toMatchObject({ label: '均面积最低', name: '其它农民集体经济组织', value: '0.02' });
+
+    const withEmptyMax = buildStructuredOverview({ ...SAMPLE_RESULT, maxName: '（空）' }, ['sum'], false);
+    expect(withEmptyMax.cells[2]?.name).toBe('未分类');
+    expect(withEmptyMax.brief[2]?.emphasis).toBe('未分类');
   });
 
   it('面积自动换算、极小占比与无面积业务错识别', () => {

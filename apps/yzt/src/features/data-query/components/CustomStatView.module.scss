@@ -7,15 +7,31 @@
   overflow: hidden;
 }
 
-.toolbar {
+.configCard {
   flex: none;
+  margin: var(--space-sm) var(--space-lg) 0;
+  padding: var(--space-sm) 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-container);
+}
+
+.configHead {
+  display: flex;
+  align-items: center;
+  margin-bottom: 6px;
+
+  > :first-child {
+    flex: none;
+    line-height: var(--line-height-compact);
+  }
+}
+
+.configControls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm) 0;
-  padding: var(--space-sm) var(--space-lg);
-  border-bottom: 1px solid var(--color-border);
-  background-color: var(--color-bg-container);
 }
 
 .ctrlField {
@@ -102,12 +118,12 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: 10px var(--space-lg) var(--space-md);
+  padding: var(--space-sm) var(--space-lg) 10px;
 }
 
 .overviewCard {
   flex: none;
-  padding: 10px 14px;
+  padding: var(--space-sm) 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-container);
@@ -126,11 +142,12 @@
 
   > :first-child {
     flex: none;
+    line-height: var(--line-height-compact);
   }
 }
 
 .overviewCard:not(.overviewCollapsed) .overviewHead {
-  margin-bottom: var(--space-sm);
+  margin-bottom: 6px;
 }
 
 .overviewBrief {
@@ -140,7 +157,6 @@
   align-items: center;
   gap: 14px;
   overflow: hidden;
-  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
   white-space: nowrap;
 }
@@ -154,8 +170,12 @@
   text-overflow: ellipsis;
 }
 
+.briefLabel {
+  color: var(--color-text-title);
+}
+
 .briefNum {
-  color: var(--color-primary-hover);
+  color: var(--color-primary);
   font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
@@ -165,25 +185,15 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.briefUnit {
+  color: var(--color-text-secondary);
+}
+
 .overviewToggle {
   flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: var(--font-size-xs);
-  cursor: pointer;
-
-  &:hover {
-    background-color: var(--color-neutral-bg);
-    color: var(--color-primary);
-  }
+  height: auto;
+  padding: 0;
+  line-height: var(--line-height-compact);
 }
 
 .overviewGrid {
@@ -194,7 +204,7 @@
 .ovCell {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   min-width: 0;
   padding: 0 var(--space-lg);
   border-right: 1px solid var(--color-border-light);
@@ -221,7 +231,7 @@
 
 .ovLabel {
   flex: none;
-  color: var(--color-text-secondary);
+  color: var(--color-text-title);
 }
 
 .ovName {
@@ -241,7 +251,7 @@
 }
 
 .ovVal {
-  color: var(--color-text-title);
+  color: var(--color-primary);
   font-size: var(--font-size-xxl);
   font-weight: var(--font-weight-semibold);
   line-height: 24px;
@@ -249,13 +259,9 @@
   white-space: nowrap;
 }
 
-.ovPrimary {
-  color: var(--color-primary);
-}
-
 .ovUnit {
   flex: none;
-  color: var(--color-text-regular);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
 
@@ -266,20 +272,12 @@
   height: var(--line-height-compact);
   padding: 0 6px;
   border-radius: 999px;
+  background-color: var(--color-neutral-bg-light);
+  color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: var(--line-height-compact);
   font-variant-numeric: tabular-nums;
-}
-
-.badge_max {
-  background-color: var(--color-primary-bg);
-  color: var(--color-primary-hover);
-}
-
-.badge_min {
-  background-color: var(--color-neutral-bg);
-  color: var(--color-text-regular);
 }
 
 @container result-panel (max-width: 980px) {
@@ -303,11 +301,12 @@
 }
 
 .chartCard {
+  box-sizing: border-box;
   flex: 1;
-  min-height: 186px;
+  min-height: 168px;
   display: flex;
   flex-direction: column;
-  padding: 10px 14px 8px;
+  padding: var(--space-sm) 14px 6px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   background-color: var(--color-bg-container);
@@ -319,7 +318,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
-  margin-bottom: 6px;
+  margin-bottom: var(--space-xs);
 }
 
 .chartActions {
@@ -368,7 +367,7 @@
 
 .chartCanvas {
   flex: 1;
-  min-height: 140px;
+  min-height: 128px;
   width: 100%;
 }
 
@@ -429,7 +428,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
-  padding: 10px var(--space-lg) var(--space-md);
+  padding: var(--space-sm) var(--space-lg) var(--space-md);
 }
 
 .skeletonOverview {

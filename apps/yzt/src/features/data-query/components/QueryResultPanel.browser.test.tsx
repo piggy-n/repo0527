@@ -37,6 +37,11 @@ const THEME_CSS = `
   font-weight: 600;
   src: url('/fonts/AlibabaPuHuiTi-3-75-SemiBold.woff2') format('woff2');
 }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
 :root {
   --color-primary: #597ef7;
   --color-primary-hover: #466be6;
@@ -410,7 +415,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     }
   });
 
-  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 480px，概况支持收起展开且图表画布正常绘制', async () => {
+  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 488px，概况支持收起展开且图表画布正常绘制', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.position = 'relative';
     host.style.width = '1440px';
@@ -589,7 +594,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       await nextTick();
       const shortScreen = window.innerHeight < 820;
       const expectedBaseHeight = shortScreen ? 296 : 320;
-      const expectedCustomHeight = shortScreen ? 472 : 480;
+      const expectedCustomHeight = shortScreen ? 472 : 488;
       const resultPanel = required(host.querySelector<HTMLElement>('[data-query-result]'), '结果面板');
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
 

@@ -173,17 +173,48 @@ export function isLanduseLayer(property: string): boolean {
   return property.toUpperCase() === 'BGDC_DLTB';
 }
 
-/** 补齐后端未命名的地类二级编码名称 */
-export function enrichLanduseItems(
+const EMPTY_CATEGORY_LABEL = '未分类';
+
+function isBlankCategory(code: string | null, name: string | null): boolean {
+  const trimmedName = (name ?? '').trim();
+  return (
+    (code !== null && code.trim() === '') ||
+    trimmedName === '' ||
+    trimmedName === '（空）' ||
+    trimmedName === '(空)'
+  );
+}
+
+/** 规范化分类名称：空值统一展示为“未分类”，地类图斑补齐后端未命名的 A/K 二级地类名称 */
+export function formatStatCategoryName(
+  name: string | null,
+  isLanduse: boolean,
+  code: string | null = null
+): string | null {
+  if (name === null && code === null) {
+    return null;
+  }
+  if (isBlankCategory(code, name)) {
+    return EMPTY_CATEGORY_LABEL;
+  }
+  if (isLanduse && name !== null) {
+    const lookupCode = code ?? name;
+    const extra = name === lookupCode ? LANDUSE_EXTRA_NAMES[lookupCode] : undefined;
+    if (extra) {
+      return extra;
+    }
+  }
+  return name;
+}
+
+/** 规范化聚合明细名称：空值统一替换为“未分类”，地类图斑补齐后端未命名的 A/K 二级编码名称 */
+export function normalizeStatItems(
   items: readonly StatAggregateItem[],
   isLanduse: boolean
 ): readonly StatAggregateItem[] {
-  if (!isLanduse) {
-    return items;
-  }
   return items.map(item => {
-    const extra = item.name === item.code ? LANDUSE_EXTRA_NAMES[item.code] : undefined;
-    return extra ? { ...item, name: extra } : item;
+    const nextName = formatStatCategoryName(item.name, isLanduse, item.code);
+    return nextName && nextName !== item.name ? { ...item, name: nextName } : item;
   });
 }
 
@@ -389,15 +420,9 @@ export function buildStructuredOverview(
   methods: readonly StatMethod[],
   isLanduse: boolean
 ): StructuredOverview {
-  const enrichedItems = enrichLanduseItems(data.items, isLanduse);
-  const maxName =
-    data.maxName && isLanduse && LANDUSE_EXTRA_NAMES[data.maxName]
-      ? LANDUSE_EXTRA_NAMES[data.maxName]
-      : data.maxName;
-  const minName =
-    data.minName && isLanduse && LANDUSE_EXTRA_NAMES[data.minName]
-      ? LANDUSE_EXTRA_NAMES[data.minName]
-      : data.minName;
+  const enrichedItems = normalizeStatItems(data.items, isLanduse);
+  const maxName = formatStatCategoryName(data.maxName, isLanduse);
+  const minName = formatStatCategoryName(data.minName, isLanduse);
 
   const isArea = data.indicator === 'TBMJ';
   const onlyAvg = isArea && methods.length === 1 && methods[0] === 'avg';
@@ -453,7 +478,7 @@ export function buildStructuredOverview(
     { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
     { prefix: '共', emphasis: String(data.categoryCount), tone: 'num', suffix: '类' },
     { prefix: '最高', emphasis: maxName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.maxRatio) },
-    { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', suffix: formatStatRatio(data.minRatio) }
+    { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.minRatio) }
   ];
 
   return { cells, brief };

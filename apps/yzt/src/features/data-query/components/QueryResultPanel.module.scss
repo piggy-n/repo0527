@@ -1,4 +1,4 @@
-// 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 480（矮屏 472），
+// 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 488（矮屏 472），
 // 最大化占满整列，收起只留 48 高的标题栏；声明容器查询供统计视图按自身宽度自适应
 .root {
   display: flex;
@@ -20,7 +20,7 @@
 }
 
 .expandedCustom {
-  height: 480px;
+  height: 488px;
   max-height: 100%;
 
   @media (height < 820px) {
@@ -134,9 +134,11 @@
 
 .summaryLabel {
   flex: none;
-  color: var(--color-text-secondary);
+  color: var(--color-text-title);
   font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-compact);
+  white-space: nowrap;
 }
 
 // 无框轻盈条件摘要：按内容宽，占满剩余宽度后省略、悬停看全句

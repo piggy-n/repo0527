@@ -45,30 +45,27 @@
 }
 
 .kpiValue {
-  color: var(--color-text-title);
+  flex: none;
+  color: var(--color-primary);
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-semibold);
   line-height: 20px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.kpiPrimary {
-  color: var(--color-primary);
-}
-
-.kpiText {
-  color: var(--color-text-strong);
-  font-size: var(--font-size-base);
-  line-height: var(--line-height-compact);
 }
 
 .kpiUnit {
   flex: none;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+}
+
+.kpiNote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .card {

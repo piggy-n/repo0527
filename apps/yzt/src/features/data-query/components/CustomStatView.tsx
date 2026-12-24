@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Download, InfoFilled, Picture, WarningFilled } from '@element-plus/icons-vue';
+import { Download, InfoFilled, Picture, WarningFilled } from '@element-plus/icons-vue';
 import { MxTitle } from '@mx/ui';
 import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
@@ -16,7 +16,7 @@ import {
   customSlotWidthOf
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
-import { buildStructuredOverview, enrichLanduseItems, METHOD_LABELS, METHOD_ORDER } from '../stat-model';
+import { buildStructuredOverview, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
 import styles from './CustomStatView.module.scss';
 
 function renderFallback(
@@ -77,7 +77,7 @@ export const CustomStatView = defineComponent({
       if (state.kind !== 'ready') {
         return [];
       }
-      return enrichLanduseItems(state.data.items, props.stats.isLanduse.value);
+      return normalizeStatItems(state.data.items, props.stats.isLanduse.value);
     });
 
     const displayedItems = computed(() => {
@@ -192,79 +192,84 @@ export const CustomStatView = defineComponent({
       const supportsArea = props.stats.supportsArea.value;
       const activeMethods = props.stats.methods.value;
       return (
-        <div class={styles.toolbar} data-custom-stat-toolbar>
-          <div class={styles.ctrlField}>
-            <span class={styles.ctrlLabel}>统计维度</span>
-            <ElSelect
-              class={styles.select}
-              size="small"
-              filterable
-              modelValue={props.stats.dimension.value ?? undefined}
-              placeholder="选择统计维度"
-              aria-label="统计维度"
-              onUpdate:modelValue={(value: string) => props.stats.setDimension(value)}
-            >
-              {fields.map(field => (
-                <ElOption key={field.code} value={field.code} label={field.name} />
-              ))}
-            </ElSelect>
+        <section class={styles.configCard} data-custom-stat-toolbar>
+          <div class={styles.configHead}>
+            <MxTitle level="section">统计配置</MxTitle>
           </div>
-          <span class={styles.ctrlDivider} aria-hidden="true" />
-          <div class={styles.ctrlField}>
-            <span class={styles.ctrlLabel}>统计指标</span>
-            <ElSelect
-              class={styles.select}
-              size="small"
-              modelValue={props.stats.indicator.value}
-              aria-label="统计指标"
-              onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
-            >
-              {indicators.map(item => {
-                const disabled = item.code === 'TBMJ' && !supportsArea;
-                const label = `${item.name}（${item.unit}）`;
-                return (
-                  <ElOption
-                    key={item.code}
-                    value={item.code}
-                    label={disabled ? `${label} · 不支持` : label}
-                    disabled={disabled}
-                  />
-                );
-              })}
-            </ElSelect>
-          </div>
-          <span class={styles.ctrlDivider} aria-hidden="true" />
-          <div class={styles.ctrlField}>
-            <span class={styles.ctrlLabel}>计算方法</span>
-            <div class={styles.methodGroup} role="group" aria-label="计算方法">
-              {METHOD_ORDER.map(method => {
-                const active = activeMethods.includes(method);
-                const reason = methodDisabledReason(method);
-                const button = (
-                  <button
-                    key={method}
-                    type="button"
-                    class={[styles.methodBtn, active && styles.methodActive]}
-                    aria-pressed={active}
-                    disabled={reason !== null}
-                    data-stat-method={method}
-                    onClick={() => handleMethodClick(method)}
-                  >
-                    {METHOD_LABELS[method]}
-                  </button>
-                );
-                if (reason) {
+          <div class={styles.configControls}>
+            <div class={styles.ctrlField}>
+              <span class={styles.ctrlLabel}>统计维度</span>
+              <ElSelect
+                class={styles.select}
+                size="small"
+                filterable
+                modelValue={props.stats.dimension.value ?? undefined}
+                placeholder="选择统计维度"
+                aria-label="统计维度"
+                onUpdate:modelValue={(value: string) => props.stats.setDimension(value)}
+              >
+                {fields.map(field => (
+                  <ElOption key={field.code} value={field.code} label={field.name} />
+                ))}
+              </ElSelect>
+            </div>
+            <span class={styles.ctrlDivider} aria-hidden="true" />
+            <div class={styles.ctrlField}>
+              <span class={styles.ctrlLabel}>统计指标</span>
+              <ElSelect
+                class={styles.select}
+                size="small"
+                modelValue={props.stats.indicator.value}
+                aria-label="统计指标"
+                onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
+              >
+                {indicators.map(item => {
+                  const disabled = item.code === 'TBMJ' && !supportsArea;
+                  const label = `${item.name}（${item.unit}）`;
                   return (
-                    <ElTooltip key={method} {...MAP_TOOLTIP_PROPS} content={reason} placement="top">
-                      <span class={styles.methodWrap}>{button}</span>
-                    </ElTooltip>
+                    <ElOption
+                      key={item.code}
+                      value={item.code}
+                      label={disabled ? `${label} · 不支持` : label}
+                      disabled={disabled}
+                    />
                   );
-                }
-                return button;
-              })}
+                })}
+              </ElSelect>
+            </div>
+            <span class={styles.ctrlDivider} aria-hidden="true" />
+            <div class={styles.ctrlField}>
+              <span class={styles.ctrlLabel}>计算方法</span>
+              <div class={styles.methodGroup} role="group" aria-label="计算方法">
+                {METHOD_ORDER.map(method => {
+                  const active = activeMethods.includes(method);
+                  const reason = methodDisabledReason(method);
+                  const button = (
+                    <button
+                      key={method}
+                      type="button"
+                      class={[styles.methodBtn, active && styles.methodActive]}
+                      aria-pressed={active}
+                      disabled={reason !== null}
+                      data-stat-method={method}
+                      onClick={() => handleMethodClick(method)}
+                    >
+                      {METHOD_LABELS[method]}
+                    </button>
+                  );
+                  if (reason) {
+                    return (
+                      <ElTooltip key={method} {...MAP_TOOLTIP_PROPS} content={reason} placement="top">
+                        <span class={styles.methodWrap}>{button}</span>
+                      </ElTooltip>
+                    );
+                  }
+                  return button;
+                })}
+              </div>
             </div>
           </div>
-        </div>
+        </section>
       );
     };
 
@@ -380,26 +385,26 @@ export const CustomStatView = defineComponent({
                       <div class={styles.overviewBrief}>
                         {ov.brief.map(item => (
                           <span key={item.prefix} class={styles.briefItem}>
-                            <span>{item.prefix}</span>
+                            <span class={styles.briefLabel}>{item.prefix}</span>
                             <strong class={item.tone === 'num' ? styles.briefNum : styles.briefCat}>
                               {item.emphasis}
                             </strong>
-                            {item.suffix && <span>{item.suffix}</span>}
+                            {item.suffix && <span class={styles.briefUnit}>{item.suffix}</span>}
                             {item.trailingNum && <strong class={styles.briefNum}>{item.trailingNum}</strong>}
                           </span>
                         ))}
                       </div>
                     )}
-                    <button
-                      type="button"
+                    <ElButton
                       class={styles.overviewToggle}
+                      link
+                      type="primary"
                       aria-expanded={!collapsed}
                       data-overview-toggle
                       onClick={() => props.stats.setOverviewCollapsed(!collapsed)}
                     >
-                      <span>{collapsed ? '展开' : '收起'}</span>
-                      <ElIcon>{collapsed ? <ArrowDown /> : <ArrowUp />}</ElIcon>
-                    </button>
+                      {collapsed ? '展开' : '收起'}
+                    </ElButton>
                   </div>
                   {!collapsed && (
                     <div class={styles.overviewGrid}>
@@ -414,13 +419,9 @@ export const CustomStatView = defineComponent({
                             )}
                           </div>
                           <div class={styles.ovMain}>
-                            <span class={[styles.ovVal, cell.primary && styles.ovPrimary]}>{cell.value}</span>
+                            <span class={styles.ovVal}>{cell.value}</span>
                             {cell.unit && <span class={styles.ovUnit}>{cell.unit}</span>}
-                            {cell.badge && (
-                              <span class={[styles.ovBadge, styles[`badge_${cell.badge.tone}`]]}>
-                                {cell.badge.text}
-                              </span>
-                            )}
+                            {cell.badge && <span class={styles.ovBadge}>{cell.badge.text}</span>}
                           </div>
                         </div>
                       ))}
