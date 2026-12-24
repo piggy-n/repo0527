@@ -25,7 +25,9 @@ export const ObjectTabs = defineComponent({
   props: {
     tabs: { type: Array as PropType<readonly ObjectTab[]>, required: true },
     current: { type: String as PropType<string | null>, default: null },
-    label: { type: String, required: true }
+    label: { type: String, required: true },
+    /** pill 用于属性条件表单，underline 用于结果面板的查看对象切换 */
+    variant: { type: String as PropType<'pill' | 'underline'>, default: 'pill' }
   },
   emits: {
     select: (key: string) => typeof key === 'string'
@@ -126,7 +128,7 @@ export const ObjectTabs = defineComponent({
     );
 
     return () => (
-      <div class={[styles.root, expanded.value && styles.expanded]}>
+      <div class={[styles.root, props.variant === 'underline' && styles.underline, expanded.value && styles.expanded]}>
         <div
           ref={element}
           class={styles.tabs}

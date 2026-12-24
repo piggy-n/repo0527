@@ -1,0 +1,456 @@
+import { LatestController } from '@mx/utils';
+import { computed, type ComputedRef, getCurrentScope, onScopeDispose, readonly, type Ref, ref, shallowRef, watch } from 'vue';
+import { saveFile } from '@/shared/file-transfer';
+import {
+  exportStatCsv,
+  type StatAggregateResult,
+  type StatField,
+  type StatIndicator,
+  type StatIndicatorCode,
+  type StatMethod
+} from '../stat-api';
+import type { CustomChartType } from '../stat-chart-options';
+import {
+  isLanduseLayer,
+  isMissingAreaError,
+  type LanduseStatLevel,
+  pickDefaultDimension,
+  sanitizeMethodsForIndicator,
+  selectableFieldsOf,
+  toggleStatMethods
+} from '../stat-model';
+import {
+  type StatAggregateQueryParams,
+  type StatFieldTarget,
+  useStatAggregateQuery,
+  useStatFieldsQuery,
+  useStatIndicatorsQuery,
+  useStatLayersQuery
+} from '../stat-queries';
+import type { LayerRun } from './useQueryResults';
+
+/** 结果面板的三种展示视图 */
+export type ResultDisplayMode = 'chart' | 'custom' | 'table';
+
+/** 高基数分类的展示截断档位 */
+export type StatTopN = '15' | '30' | 'all';
+
+/** 按查询对象（表名）独立记忆的统计视图交互状态 */
+export interface LayerStatPreferences {
+  readonly landuseLevel: LanduseStatLevel;
+  readonly dimension: string | null;
+  readonly indicator: StatIndicatorCode;
+  readonly methods: readonly StatMethod[];
+  readonly chartType: CustomChartType;
+  readonly topN: StatTopN;
+}
+
+const DEFAULT_PREFS: LayerStatPreferences = {
+  landuseLevel: 'primary',
+  dimension: null,
+  indicator: 'TBMJ',
+  methods: ['sum', 'avg'],
+  chartType: 'bar',
+  topN: '15'
+};
+
+/** 后端固定指标在接口尚未返回时的静态回退列表（与 /api/query-stat/indicators 一致） */
+const FALLBACK_INDICATORS: readonly StatIndicator[] = [
+  { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+  { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+];
+
+/** 统计视图的统一状态机 */
+export type StatViewState =
+  | { readonly kind: 'unsupported-scope'; readonly scopeText: string }
+  | { readonly kind: 'unsupported-layer' }
+  | { readonly kind: 'no-fields' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'error' }
+  | { readonly kind: 'empty'; readonly data: StatAggregateResult }
+  | { readonly kind: 'ready'; readonly data: StatAggregateResult };
+
+/** 可跨面板切换持久化的统计偏好容器（由 QueryResultPanel 持有） */
+export interface StatPreferencesStore {
+  readonly byLayer: Ref<ReadonlyMap<string, LayerStatPreferences>>;
+  readonly areaUnsupported: Ref<ReadonlySet<string>>;
+  readonly overviewCollapsed: Ref<boolean>;
+}
+
+/** 创建跨切换保持的统计偏好存储 */
+export function createStatPreferencesStore(): StatPreferencesStore {
+  return {
+    byLayer: shallowRef<ReadonlyMap<string, LayerStatPreferences>>(new Map()),
+    areaUnsupported: shallowRef<ReadonlySet<string>>(new Set()),
+    overviewCollapsed: ref(false)
+  };
+}
+
+export interface ResultStatistics {
+  readonly isLanduse: ComputedRef<boolean>;
+  readonly supportsArea: ComputedRef<boolean>;
+  readonly selectableFields: ComputedRef<readonly StatField[]>;
+  readonly indicators: ComputedRef<readonly StatIndicator[]>;
+  readonly landuseLevel: ComputedRef<LanduseStatLevel>;
+  readonly dimension: ComputedRef<string | null>;
+  readonly indicator: ComputedRef<StatIndicatorCode>;
+  readonly methods: ComputedRef<readonly StatMethod[]>;
+  readonly chartType: ComputedRef<CustomChartType>;
+  readonly topN: ComputedRef<StatTopN>;
+  readonly overviewCollapsed: Readonly<Ref<boolean>>;
+  readonly overviewState: ComputedRef<StatViewState>;
+  readonly customState: ComputedRef<StatViewState>;
+  readonly exportingCsv: Readonly<Ref<boolean>>;
+  readonly setLanduseLevel: (level: LanduseStatLevel) => void;
+  readonly setDimension: (code: string) => void;
+  readonly setIndicator: (code: StatIndicatorCode) => void;
+  readonly toggleMethod: (method: StatMethod) => void;
+  readonly setChartType: (type: CustomChartType) => void;
+  readonly setTopN: (topN: StatTopN) => void;
+  readonly setOverviewCollapsed: (collapsed: boolean) => void;
+  readonly retry: () => void;
+  readonly exportCsv: () => Promise<boolean>;
+}
+
+export interface ResultStatisticsOptions {
+  readonly activeRun: ComputedRef<LayerRun | null>;
+  readonly displayMode: ComputedRef<ResultDisplayMode>;
+  readonly store: StatPreferencesStore;
+}
+
+/**
+ * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、无面积图层自动降级、
+ * 统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出
+ */
+export function useResultStatistics({
+  activeRun,
+  displayMode,
+  store
+}: ResultStatisticsOptions): ResultStatistics {
+  if (!getCurrentScope()) {
+    throw new Error('useResultStatistics 只能在组件的 setup 或 effectScope 中调用');
+  }
+
+  const statActive = computed(() => displayMode.value !== 'table' && activeRun.value !== null);
+  const attributeScope = computed(() => {
+    const run = activeRun.value;
+    if (!run || run.request.kind !== 'attribute') {
+      return null;
+    }
+    return {
+      key: run.key,
+      property: run.code,
+      year: run.year,
+      xzqdm: run.request.xzqdm
+    };
+  });
+
+  const layersQuery = useStatLayersQuery(computed(() => statActive.value && attributeScope.value !== null));
+  const indicatorsQuery = useStatIndicatorsQuery(
+    computed(() => displayMode.value === 'custom' && attributeScope.value !== null)
+  );
+
+  // 图层支持校验：接口返回列表后核对当前对象是否在可统计清单中
+  const layerSupported = computed((): 'pending' | 'supported' | 'unsupported' => {
+    const scope = attributeScope.value;
+    if (!scope) {
+      return 'unsupported';
+    }
+    const layers = layersQuery.data.value;
+    if (!layers) {
+      return 'pending';
+    }
+    const upper = scope.property.toUpperCase();
+    const matched = layers.some(item => item.property.toUpperCase() === upper && item.year === scope.year);
+    return matched ? 'supported' : 'unsupported';
+  });
+
+  const fieldTarget = computed((): StatFieldTarget | null => {
+    if (!statActive.value || layerSupported.value !== 'supported') {
+      return null;
+    }
+    const scope = attributeScope.value;
+    return scope ? { property: scope.property, year: scope.year } : null;
+  });
+  const fieldsQuery = useStatFieldsQuery(fieldTarget);
+
+  const selectableFields = computed((): readonly StatField[] =>
+    fieldsQuery.data.value ? selectableFieldsOf(fieldsQuery.data.value) : []
+  );
+
+  const isLanduse = computed(() => {
+    const scope = attributeScope.value;
+    return scope ? isLanduseLayer(scope.property) : false;
+  });
+
+  const supportsArea = computed(() => {
+    const scope = attributeScope.value;
+    return scope ? !store.areaUnsupported.value.has(scope.key) : true;
+  });
+
+  const currentPrefs = computed((): LayerStatPreferences => {
+    const key = attributeScope.value?.key;
+    return key ? (store.byLayer.value.get(key) ?? DEFAULT_PREFS) : DEFAULT_PREFS;
+  });
+
+  function updatePrefs(patch: Partial<LayerStatPreferences>): void {
+    const key = attributeScope.value?.key;
+    if (!key) {
+      return;
+    }
+    const next = new Map(store.byLayer.value);
+    next.set(key, { ...currentPrefs.value, ...patch });
+    store.byLayer.value = next;
+  }
+
+  function markAreaUnsupported(key: string): void {
+    if (store.areaUnsupported.value.has(key)) {
+      return;
+    }
+    const nextUnsupported = new Set(store.areaUnsupported.value);
+    nextUnsupported.add(key);
+    store.areaUnsupported.value = nextUnsupported;
+    const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
+    const nextPrefs = new Map(store.byLayer.value);
+    nextPrefs.set(key, {
+      ...prev,
+      indicator: 'COUNT',
+      methods: sanitizeMethodsForIndicator(prev.methods, 'COUNT')
+    });
+    store.byLayer.value = nextPrefs;
+  }
+
+  const indicators = computed((): readonly StatIndicator[] => {
+    const list = indicatorsQuery.data.value ?? FALLBACK_INDICATORS;
+    // 展示顺序以图斑面积在前、图斑数量在后，与设计稿及常用分析习惯一致
+    return [...list].toSorted((a, b) => (a.code === 'TBMJ' ? -1 : b.code === 'TBMJ' ? 1 : 0));
+  });
+
+  const landuseLevel = computed(() => currentPrefs.value.landuseLevel);
+
+  const overviewDimension = computed(() => {
+    const scope = attributeScope.value;
+    const fields = fieldsQuery.data.value;
+    if (!scope || !fields) {
+      return null;
+    }
+    return pickDefaultDimension(scope.property, fields, 'overview');
+  });
+
+  const dimension = computed((): string | null => {
+    const scope = attributeScope.value;
+    const fields = fieldsQuery.data.value;
+    if (!scope || !fields) {
+      return null;
+    }
+    const saved = currentPrefs.value.dimension;
+    if (saved && selectableFields.value.some(field => field.code === saved)) {
+      return saved;
+    }
+    return pickDefaultDimension(scope.property, fields, 'custom');
+  });
+
+  const indicator = computed((): StatIndicatorCode =>
+    supportsArea.value ? currentPrefs.value.indicator : 'COUNT'
+  );
+
+  const methods = computed((): readonly StatMethod[] =>
+    sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value)
+  );
+
+  const chartType = computed(() => currentPrefs.value.chartType);
+  const topN = computed(() => currentPrefs.value.topN);
+
+  const overviewIndicator = computed((): StatIndicatorCode => (supportsArea.value ? 'TBMJ' : 'COUNT'));
+
+  const overviewParams = computed((): StatAggregateQueryParams | null => {
+    if (displayMode.value !== 'chart' || layerSupported.value !== 'supported') {
+      return null;
+    }
+    const scope = attributeScope.value;
+    const dim = overviewDimension.value;
+    if (!scope || !dim) {
+      return null;
+    }
+    return {
+      property: scope.property,
+      year: scope.year,
+      xzqdm: scope.xzqdm,
+      dimension: dim,
+      indicator: overviewIndicator.value
+    };
+  });
+
+  const customParams = computed((): StatAggregateQueryParams | null => {
+    if (displayMode.value !== 'custom' || layerSupported.value !== 'supported') {
+      return null;
+    }
+    const scope = attributeScope.value;
+    const dim = dimension.value;
+    if (!scope || !dim) {
+      return null;
+    }
+    return {
+      property: scope.property,
+      year: scope.year,
+      xzqdm: scope.xzqdm,
+      dimension: dim,
+      indicator: indicator.value
+    };
+  });
+
+  const overviewQuery = useStatAggregateQuery(overviewParams);
+  const customQuery = useStatAggregateQuery(customParams);
+
+  // 无图斑面积字段的图层首次请求 TBMJ 返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
+  watch(
+    () => [overviewQuery.error.value, overviewParams.value?.indicator, attributeScope.value?.key] as const,
+    ([err, reqIndicator, key]) => {
+      if (key && reqIndicator === 'TBMJ' && isMissingAreaError(err)) {
+        markAreaUnsupported(key);
+      }
+    },
+    { immediate: true }
+  );
+  watch(
+    () => [customQuery.error.value, customParams.value?.indicator, attributeScope.value?.key] as const,
+    ([err, reqIndicator, key]) => {
+      if (key && reqIndicator === 'TBMJ' && isMissingAreaError(err)) {
+        markAreaUnsupported(key);
+      }
+    },
+    { immediate: true }
+  );
+
+  function deriveViewState(
+    query: ReturnType<typeof useStatAggregateQuery>,
+    reqParams: StatAggregateQueryParams | null
+  ): StatViewState {
+    const run = activeRun.value;
+    if (!run) {
+      return { kind: 'loading' };
+    }
+    if (run.request.kind !== 'attribute') {
+      return { kind: 'unsupported-scope', scopeText: run.summary.scope.text };
+    }
+    if (layersQuery.isError.value) {
+      return { kind: 'error' };
+    }
+    if (layerSupported.value === 'pending') {
+      return { kind: 'loading' };
+    }
+    if (layerSupported.value === 'unsupported') {
+      return { kind: 'unsupported-layer' };
+    }
+    if (fieldsQuery.isError.value) {
+      return { kind: 'error' };
+    }
+    if (!fieldsQuery.data.value) {
+      return { kind: 'loading' };
+    }
+    if (selectableFields.value.length === 0) {
+      return { kind: 'no-fields' };
+    }
+    // 即将降级为 COUNT 时保持 loading，不闪烁错误页
+    if (reqParams?.indicator === 'TBMJ' && isMissingAreaError(query.error.value)) {
+      return { kind: 'loading' };
+    }
+    if (query.isError.value) {
+      return { kind: 'error' };
+    }
+    const data = query.data.value;
+    if (!data) {
+      return { kind: 'loading' };
+    }
+    if (data.totalCount === 0 || data.items.length === 0) {
+      return { kind: 'empty', data };
+    }
+    return { kind: 'ready', data };
+  }
+
+  const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value));
+  const customState = computed(() => deriveViewState(customQuery, customParams.value));
+
+  const exportingCsv = ref(false);
+  const exports = new LatestController();
+  onScopeDispose(() => exports[Symbol.dispose]());
+
+  async function exportCsv(): Promise<boolean> {
+    const params = customParams.value;
+    if (exportingCsv.value || !params) {
+      return false;
+    }
+    const signal = exports.next();
+    exportingCsv.value = true;
+    try {
+      const primaryMethod = methods.value[0] ?? 'sum';
+      const file = await exportStatCsv({ ...params, method: primaryMethod }, signal);
+      if (signal.aborted) {
+        return false;
+      }
+      saveFile(file);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (!signal.aborted) {
+        exportingCsv.value = false;
+      }
+    }
+  }
+
+  function retry(): void {
+    if (layersQuery.isError.value) {
+      void layersQuery.refetch();
+      return;
+    }
+    if (fieldsQuery.isError.value) {
+      void fieldsQuery.refetch();
+      return;
+    }
+    if (displayMode.value === 'chart') {
+      void overviewQuery.refetch();
+    } else if (displayMode.value === 'custom') {
+      void customQuery.refetch();
+    }
+  }
+
+  return {
+    isLanduse,
+    supportsArea,
+    selectableFields,
+    indicators,
+    landuseLevel,
+    dimension,
+    indicator,
+    methods,
+    chartType,
+    topN,
+    overviewCollapsed: readonly(store.overviewCollapsed),
+    overviewState,
+    customState,
+    exportingCsv: readonly(exportingCsv),
+    setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
+    setDimension: code => updatePrefs({ dimension: code, topN: '15' }),
+    setIndicator: code => {
+      const effective: StatIndicatorCode = supportsArea.value ? code : 'COUNT';
+      updatePrefs({
+        indicator: effective,
+        methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, effective)
+      });
+    },
+    toggleMethod: method => {
+      const next = toggleStatMethods(methods.value, method, indicator.value);
+      if (next !== methods.value) {
+        updatePrefs({ methods: next });
+      }
+    },
+    setChartType: type => updatePrefs({ chartType: type }),
+    setTopN: next => updatePrefs({ topN: next }),
+    setOverviewCollapsed: collapsed => {
+      store.overviewCollapsed.value = collapsed;
+    },
+    retry,
+    exportCsv
+  };
+}

@@ -1,0 +1,465 @@
+import { ApiError } from '@/shared/http/errors';
+import type {
+  StatAggregateItem,
+  StatAggregateResult,
+  StatField,
+  StatIndicatorCode,
+  StatMethod
+} from './stat-api';
+
+/** 地类图斑统计层级：按《三调》归并的一级类，或后端返回的二级类 */
+export type LanduseStatLevel = 'primary' | 'secondary';
+
+/** 统计图表的一条类目（含配色与图斑数占比） */
+export interface StatDisplayItem {
+  readonly code: string;
+  readonly name: string;
+  readonly color: string;
+  readonly count: number;
+  readonly sum: number;
+  readonly avg: number;
+  readonly ratio: number;
+  readonly countRatio: number;
+}
+
+/** 自定义统计概况卡片的单列结构（仅两层：上标签/类目名、下 20px 核心大数字） */
+export interface OverviewCell {
+  readonly label: string;
+  readonly name?: string;
+  readonly value: string;
+  readonly unit?: string;
+  readonly primary?: boolean;
+  readonly badge?: { readonly text: string; readonly tone: 'max' | 'min' };
+}
+
+/** 概况收起态的一段内联摘要 */
+export interface OverviewBriefItem {
+  readonly prefix: string;
+  readonly emphasis: string;
+  readonly tone: 'num' | 'cat';
+  readonly suffix?: string;
+  readonly trailingNum?: string;
+}
+
+export interface StructuredOverview {
+  readonly cells: readonly OverviewCell[];
+  readonly brief: readonly OverviewBriefItem[];
+}
+
+export interface FormattedMeasure {
+  readonly value: string;
+  readonly unit: string;
+  readonly scale: number;
+}
+
+interface LandusePrimaryGroup {
+  readonly code: string;
+  readonly name: string;
+  readonly color: string;
+  readonly members: readonly string[];
+}
+
+// 《第三次全国国土调查土地分类》表 A.2：13 个一级类归属与适配白底图表的柔和色板
+export const LANDUSE_CHART_GROUPS: readonly LandusePrimaryGroup[] = [
+  { code: '01', name: '耕地', color: '#E8A838', members: ['0101', '0102', '0103'] },
+  {
+    code: '11',
+    name: '水域及水利设施用地',
+    color: '#36A9CE',
+    members: ['1101', '1102', '1103', '1104', '1104A', '1104K', '1107', '1107A', '1109', '1110']
+  },
+  { code: '07', name: '住宅用地', color: '#E06B65', members: ['0701', '0702'] },
+  {
+    code: '03',
+    name: '林地',
+    color: '#3FA66C',
+    members: ['0301', '0301K', '0302', '0302K', '0305', '0307', '0307K']
+  },
+  {
+    code: '10',
+    name: '交通运输用地',
+    color: '#6E78C9',
+    members: ['1001', '1002', '1003', '1004', '1005', '1006', '1007', '1008', '1009']
+  },
+  { code: '06', name: '工矿用地', color: '#8E6EC8', members: ['0601', '0602'] },
+  {
+    code: '00',
+    name: '湿地',
+    color: '#597EF7',
+    members: ['0303', '0304', '0306', '0402', '0603', '1105', '1106', '1108']
+  },
+  {
+    code: '02',
+    name: '种植园用地',
+    color: '#E5854D',
+    members: ['0201', '0201K', '0202', '0202K', '0203', '0203K', '0204', '0204K']
+  },
+  {
+    code: '08',
+    name: '公共管理与公共服务用地',
+    color: '#5C9CF5',
+    members: ['08H1', '08H2', '08H2A', '0809', '0810', '0810A']
+  },
+  { code: '04', name: '草地', color: '#82BD54', members: ['0401', '0403', '0403K', '0404'] },
+  { code: '05', name: '商业服务业用地', color: '#D16BA5', members: ['05H1', '0508'] },
+  {
+    code: '12',
+    name: '其他土地',
+    color: '#B09B78',
+    members: ['1201', '1202', '1203', '1204', '1205', '1206', '1207', '1208']
+  },
+  { code: '09', name: '特殊用地', color: '#8A94A6', members: ['09'] }
+];
+
+// 补齐后端字典未命名的 A/K 二级地类名称（对照《三调》表 A.2）
+const LANDUSE_EXTRA_NAMES: Readonly<Record<string, string>> = {
+  '1104A': '养殖坑塘',
+  '1104K': '可调整养殖坑塘',
+  '1107A': '干渠',
+  '0201K': '可调整果园',
+  '0202K': '可调整茶园',
+  '0204K': '可调整其他园地',
+  '0301K': '可调整乔木林地',
+  '0302K': '可调整竹林地',
+  '0307K': '可调整其他林地',
+  '08H2A': '高教用地',
+  '0810A': '广场用地'
+};
+
+/** 通用图层分类色板（以主题色 #597EF7 起始，高区分度） */
+export const GENERIC_CHART_PALETTE: readonly string[] = [
+  '#597EF7',
+  '#36A9CE',
+  '#3FA66C',
+  '#E8A838',
+  '#E06B65',
+  '#8E6EC8',
+  '#E5854D',
+  '#6E78C9',
+  '#82BD54',
+  '#D16BA5',
+  '#B09B78',
+  '#8A94A6'
+];
+
+const OTHER_BUCKET_COLOR = '#B8C1D1';
+
+const CODE_TO_PRIMARY_GROUP = new Map<string, LandusePrimaryGroup>();
+for (const group of LANDUSE_CHART_GROUPS) {
+  for (const code of group.members) {
+    CODE_TO_PRIMARY_GROUP.set(code, group);
+  }
+}
+
+const OTHER_LANDUSE_GROUP = LANDUSE_CHART_GROUPS[11];
+
+/** 计算方法的固定显示与主次顺序（求和始终在左侧主纵轴） */
+export const METHOD_ORDER: readonly StatMethod[] = ['sum', 'avg', 'ratio'];
+
+export const METHOD_LABELS: Readonly<Record<StatMethod, string>> = {
+  sum: '求和',
+  avg: '均值',
+  ratio: '占比'
+};
+
+export const METHOD_COLORS: Readonly<Record<StatMethod, string>> = {
+  sum: '#597EF7',
+  avg: '#F0A020',
+  ratio: '#1F9D57'
+};
+
+/** 是否为地类图斑图层（按《三调》归并 13 个一级类） */
+export function isLanduseLayer(property: string): boolean {
+  return property.toUpperCase() === 'BGDC_DLTB';
+}
+
+/** 补齐后端未命名的地类二级编码名称 */
+export function enrichLanduseItems(
+  items: readonly StatAggregateItem[],
+  isLanduse: boolean
+): readonly StatAggregateItem[] {
+  if (!isLanduse) {
+    return items;
+  }
+  return items.map(item => {
+    const extra = item.name === item.code ? LANDUSE_EXTRA_NAMES[item.code] : undefined;
+    return extra ? { ...item, name: extra } : item;
+  });
+}
+
+/** 将地类二级类明细按表 A.2 归并为实际有数据的一级类，按面积降序排列 */
+export function rollupLandusePrimary(
+  items: readonly StatAggregateItem[],
+  totalSum: number,
+  totalCount: number
+): StatDisplayItem[] {
+  const buckets = new Map<string, { group: LandusePrimaryGroup; count: number; sum: number }>();
+  for (const group of LANDUSE_CHART_GROUPS) {
+    buckets.set(group.code, { group, count: 0, sum: 0 });
+  }
+  for (const item of items) {
+    const group = CODE_TO_PRIMARY_GROUP.get(item.code.toUpperCase()) ?? OTHER_LANDUSE_GROUP;
+    const bucket = buckets.get(group.code);
+    if (bucket) {
+      bucket.count += item.count;
+      bucket.sum += item.sum;
+    }
+  }
+  return [...buckets.values()]
+    .filter(({ count }) => count > 0)
+    .map(({ group, count, sum }): StatDisplayItem => {
+      const roundedSum = Number(sum.toFixed(2));
+      return {
+        code: group.code,
+        name: group.name,
+        color: group.color,
+        count,
+        sum: roundedSum,
+        avg: count > 0 ? Number((sum / count).toFixed(2)) : 0,
+        ratio: totalSum > 0 ? Number(((sum / totalSum) * 100).toFixed(2)) : 0,
+        countRatio: totalCount > 0 ? Number(((count / totalCount) * 100).toFixed(2)) : 0
+      };
+    })
+    .toSorted((a, b) => b.sum - a.sum);
+}
+
+/** 将多类目明细收口为前 N 项 + 其余汇总，防止环形图与图例过度拥挤 */
+export function summarizeDisplayItems(
+  items: readonly StatAggregateItem[],
+  totalSum: number,
+  totalCount: number,
+  maxDirect = 11,
+  otherLabel = (restCount: number) => `其余 ${restCount} 项`
+): StatDisplayItem[] {
+  const palette = GENERIC_CHART_PALETTE;
+  const toDisplay = (item: StatAggregateItem, index: number): StatDisplayItem => ({
+    ...item,
+    color: palette[index % palette.length] ?? '#597EF7',
+    countRatio: totalCount > 0 ? Number(((item.count / totalCount) * 100).toFixed(2)) : 0
+  });
+  if (items.length <= maxDirect + 1) {
+    return items.map(toDisplay);
+  }
+  const head = items.slice(0, maxDirect).map(toDisplay);
+  const rest = items.slice(maxDirect);
+  const restCount = rest.reduce((acc, item) => acc + item.count, 0);
+  const restSum = Number(rest.reduce((acc, item) => acc + item.sum, 0).toFixed(2));
+  head.push({
+    code: '__other__',
+    name: otherLabel(rest.length),
+    color: OTHER_BUCKET_COLOR,
+    count: restCount,
+    sum: restSum,
+    avg: restCount > 0 ? Number((restSum / restCount).toFixed(2)) : 0,
+    ratio: totalSum > 0 ? Number(((restSum / totalSum) * 100).toFixed(2)) : 0,
+    countRatio: totalCount > 0 ? Number(((restCount / totalCount) * 100).toFixed(2)) : 0
+  });
+  return head;
+}
+
+const OVERVIEW_DIM_PRIORITY = ['CCN', 'CZCLX', 'DLBM', 'DLMC', 'QSXZ', 'TYPE'] as const;
+const CUSTOM_DIM_PRIORITY = ['GDPDJB', 'QSXZ', 'CCN', 'CZCLX', 'DLBM', 'DLMC', 'TYPE'] as const;
+
+/** 可选统计维度字段（仅字符型 selectable 为 true），已关联字典的排在前面 */
+export function selectableFieldsOf(fields: readonly StatField[]): StatField[] {
+  const selectable = fields.filter(field => field.selectable);
+  return [...selectable.filter(field => field.dict !== null), ...selectable.filter(field => field.dict === null)];
+}
+
+/** 为统计图表或自定义统计自动挑选最合适的默认分类维度 */
+export function pickDefaultDimension(
+  property: string,
+  fields: readonly StatField[],
+  purpose: 'overview' | 'custom'
+): string | null {
+  const selectable = selectableFieldsOf(fields);
+  if (selectable.length === 0) {
+    return null;
+  }
+  if (purpose === 'overview' && isLanduseLayer(property)) {
+    const dlbm = selectable.find(field => field.code.toUpperCase() === 'DLBM');
+    if (dlbm) {
+      return dlbm.code;
+    }
+  }
+  const priority = purpose === 'overview' ? OVERVIEW_DIM_PRIORITY : CUSTOM_DIM_PRIORITY;
+  for (const code of priority) {
+    const match = selectable.find(field => field.code.toUpperCase() === code);
+    if (match) {
+      return match.code;
+    }
+  }
+  return selectable[0]?.code ?? null;
+}
+
+/** 整数千分位 */
+export function formatStatInt(value: number): string {
+  return Math.round(value).toLocaleString('zh-CN', { maximumFractionDigits: 0 });
+}
+
+/** 数值千分位（按上限保留小数位） */
+export function formatStatDecimal(value: number, digits = 2): string {
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: digits });
+}
+
+/** 面积智能换算：达到 1 万公顷时换算为万公顷 */
+export function formatAreaSmart(hectares: number): FormattedMeasure {
+  if (Math.abs(hectares) >= 10_000) {
+    return { value: formatStatDecimal(hectares / 10_000, 2), unit: '万公顷', scale: 10_000 };
+  }
+  return { value: formatStatDecimal(hectares, 2), unit: '公顷', scale: 1 };
+}
+
+/** 按指标类型格式化汇总/类目数值 */
+export function formatMeasure(value: number | null, indicator: StatIndicatorCode): FormattedMeasure {
+  if (value === null) {
+    return { value: '-', unit: '', scale: 1 };
+  }
+  if (indicator === 'TBMJ') {
+    return formatAreaSmart(value);
+  }
+  if (Math.abs(value) >= 10_000) {
+    return { value: formatStatDecimal(value / 10_000, 2), unit: '万个', scale: 10_000 };
+  }
+  return { value: formatStatInt(value), unit: '个', scale: 1 };
+}
+
+/** 坐标轴大数简写 */
+export function formatAxisShort(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 100_000_000) {
+    return `${formatStatDecimal(value / 100_000_000, 1)}亿`;
+  }
+  if (abs >= 10_000) {
+    return `${formatStatDecimal(value / 10_000, abs >= 100_000 ? 0 : 1)}万`;
+  }
+  return formatStatDecimal(value, 2);
+}
+
+/** 占比格式化：极小正数保留两位避免误显为 0% */
+export function formatStatRatio(ratio: number | null): string {
+  if (ratio === null) {
+    return '0%';
+  }
+  if (ratio > 0 && ratio < 0.1) {
+    return `${formatStatDecimal(ratio, 2)}%`;
+  }
+  return `${formatStatDecimal(ratio, 1)}%`;
+}
+
+/**
+ * 切换计算方法组合：至少保留 1 项，最多同时选 2 项（双纵轴），
+ * 指标为图斑数量（COUNT）时过滤掉无单图斑均值意义的 avg，且始终保持 sum -> avg -> ratio 主次顺序
+ */
+export function toggleStatMethods(
+  current: readonly StatMethod[],
+  clicked: StatMethod,
+  indicator: StatIndicatorCode
+): readonly StatMethod[] {
+  if (indicator === 'COUNT' && clicked === 'avg') {
+    return current;
+  }
+  const has = current.includes(clicked);
+  if (has) {
+    if (current.length <= 1) {
+      return current;
+    }
+    return current.filter(method => method !== clicked);
+  }
+  if (current.length >= 2) {
+    return current;
+  }
+  const next = new Set([...current, clicked]);
+  return METHOD_ORDER.filter(method => next.has(method));
+}
+
+/** 切换指标后规范化当前已选计算方法 */
+export function sanitizeMethodsForIndicator(
+  current: readonly StatMethod[],
+  indicator: StatIndicatorCode
+): readonly StatMethod[] {
+  const filtered = indicator === 'COUNT' ? current.filter(method => method !== 'avg') : [...current];
+  const unique = METHOD_ORDER.filter(method => filtered.includes(method)).slice(0, 2);
+  return unique.length > 0 ? unique : ['sum'];
+}
+
+/** 构建 4 列两层高对比「统计概况」数据（全部数值来自聚合接口） */
+export function buildStructuredOverview(
+  data: StatAggregateResult,
+  methods: readonly StatMethod[],
+  isLanduse: boolean
+): StructuredOverview {
+  const enrichedItems = enrichLanduseItems(data.items, isLanduse);
+  const maxName =
+    data.maxName && isLanduse && LANDUSE_EXTRA_NAMES[data.maxName]
+      ? LANDUSE_EXTRA_NAMES[data.maxName]
+      : data.maxName;
+  const minName =
+    data.minName && isLanduse && LANDUSE_EXTRA_NAMES[data.minName]
+      ? LANDUSE_EXTRA_NAMES[data.minName]
+      : data.minName;
+
+  const isArea = data.indicator === 'TBMJ';
+  const onlyAvg = isArea && methods.length === 1 && methods[0] === 'avg';
+  const totalFmt = formatMeasure(data.totalSum, data.indicator);
+  const avgCatFmt = formatMeasure(data.avgPerCategory, data.indicator);
+  const maxFmt = formatMeasure(data.maxSum, data.indicator);
+  const minFmt = formatMeasure(data.minSum, data.indicator);
+
+  let cells: readonly OverviewCell[];
+  if (onlyAvg) {
+    const valid = enrichedItems.filter(item => item.count > 0);
+    const maxAvg = valid.length > 0 ? valid.reduce((a, b) => (b.avg > a.avg ? b : a)) : null;
+    const minAvg = valid.length > 0 ? valid.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
+    const globalAvg = data.totalCount > 0 ? data.totalSum / data.totalCount : 0;
+    cells = [
+      { label: '图斑总面积', value: totalFmt.value, unit: totalFmt.unit, primary: true },
+      { label: `共 ${data.categoryCount} 类 · 整体均面积`, value: formatStatDecimal(globalAvg, 2), unit: '公顷/个' },
+      {
+        label: '均面积最高',
+        name: maxAvg?.name ?? '-',
+        value: maxAvg ? formatStatDecimal(maxAvg.avg, 2) : '-',
+        unit: maxAvg ? '公顷/个' : ''
+      },
+      {
+        label: '均面积最低',
+        name: minAvg?.name ?? '-',
+        value: minAvg ? formatStatDecimal(minAvg.avg, 2) : '-',
+        unit: minAvg ? '公顷/个' : ''
+      }
+    ];
+  } else {
+    cells = [
+      { label: isArea ? '图斑总面积' : '图斑总数', value: totalFmt.value, unit: totalFmt.unit, primary: true },
+      { label: `共 ${data.categoryCount} 类 · 类均`, value: avgCatFmt.value, unit: avgCatFmt.unit },
+      {
+        label: '最高',
+        name: maxName ?? '-',
+        value: maxFmt.value,
+        unit: maxFmt.unit,
+        badge: { text: formatStatRatio(data.maxRatio), tone: 'max' }
+      },
+      {
+        label: '最低',
+        name: minName ?? '-',
+        value: minFmt.value,
+        unit: minFmt.unit,
+        badge: { text: formatStatRatio(data.minRatio), tone: 'min' }
+      }
+    ];
+  }
+
+  const brief: readonly OverviewBriefItem[] = [
+    { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
+    { prefix: '共', emphasis: String(data.categoryCount), tone: 'num', suffix: '类' },
+    { prefix: '最高', emphasis: maxName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.maxRatio) },
+    { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', suffix: formatStatRatio(data.minRatio) }
+  ];
+
+  return { cells, brief };
+}
+
+/** 识别后端返回的“当前图层没有图斑面积字段”业务错误，触发自动降级为 COUNT */
+export function isMissingAreaError(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === 'business' && error.message.includes('面积');
+}

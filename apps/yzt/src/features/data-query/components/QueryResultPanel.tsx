@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, FullScreen, InfoFilled, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import {
@@ -24,26 +24,77 @@ import {
   DEFAULT_COLUMN_FILTER,
   filterResultColumns
 } from '../column-filter';
+import { sentenceHead } from '../conditions';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
+import {
+  createStatPreferencesStore,
+  type ResultDisplayMode,
+  type ResultStatistics,
+  type StatPreferencesStore,
+  useResultStatistics
+} from '../composables/useResultStatistics';
 import { formatResultCell, type ResultColumn } from '../resource-fields';
-import { sentenceHead } from '../conditions';
 import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
+import { CustomStatView } from './CustomStatView';
 import { ExportButton } from './ExportButton';
 import { ObjectTabs } from './ObjectTabs';
 import styles from './QueryResultPanel.module.scss';
+import { StatChartView } from './StatChartView';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
 export type ResultView = 'collapsed' | 'expanded' | 'maximized';
 
+export type { ResultDisplayMode };
+
 // 空值与 -9999 / -999 占位值转为空串，交给全局表格空值样式统一显示 "-"
 const cellFormatter = ({ prop }: ResultColumn) => (row: ResultRecord) => formatResultCell(row[prop]);
 
+// 仅在切换到统计图表或自定义统计时挂载，避免属性表格视图或未安装 VueQuery 的独立测试触发统计查询
+const QueryStatHost = defineComponent({
+  name: 'QueryStatHost',
+  props: {
+    mode: { type: String as PropType<Exclude<ResultDisplayMode, 'table'>>, required: true },
+    run: { type: Object as PropType<LayerRun | null>, default: null },
+    store: { type: Object as PropType<StatPreferencesStore>, required: true },
+    injectedStats: { type: Object as PropType<ResultStatistics>, default: undefined }
+  },
+  emits: {
+    switchTable: () => true
+  },
+  setup(props, { emit }) {
+    const owned = props.injectedStats
+      ? null
+      : useResultStatistics({
+          activeRun: computed(() => props.run),
+          displayMode: computed(() => props.mode),
+          store: props.store
+        });
+    const stats = computed(() => props.injectedStats ?? owned);
+    return () => {
+      const current = stats.value;
+      if (!current) {
+        return null;
+      }
+      if (props.mode === 'chart') {
+        return <StatChartView key="chart" stats={current} onSwitchTable={() => emit('switchTable')} />;
+      }
+      return (
+        <CustomStatView
+          key="custom"
+          stats={current}
+          targetLabel={props.run?.label ?? '查询结果'}
+          onSwitchTable={() => emit('switchTable')}
+        />
+      );
+    };
+  }
+});
+
 /**
- * 查询结果（地图底部、查询面板右边）：标题是当前对象（资源名 年份），查了几个对象时是各对象的页签（带结果颜色）；
- * 后面是条数和查询时的范围和条件写成的一句话，改了还没再查时标出来。表格按资源登记的列显示，分页每页 100 条；
- * 导出当前对象，右上角能关掉
+ * 查询结果（地图底部、查询面板右边）：支持「统计图表」「自定义统计」「属性表格」三视图切换；
+ * 标题栏下方为下划线对象页签与生效查询条件；表格按资源登记的列显示，每页 100 条；导出当前对象，右上角可收起/最大化/关闭
  */
 export const QueryResultPanel = defineComponent({
   name: 'QueryResultPanel',
@@ -55,7 +106,9 @@ export const QueryResultPanel = defineComponent({
     /** 条件查询改了对象、范围或条件，还没再查 */
     stale: { type: Boolean, default: false },
     /** 摘要里的字段名是否能点回条件表单（智能问数和已移出列表的对象不可点） */
-    focusable: { type: Boolean, default: true }
+    focusable: { type: Boolean, default: true },
+    /** 测试时注入统计状态拥有者 */
+    stats: { type: Object as PropType<ResultStatistics>, default: undefined }
   },
   emits: {
     'update:view': (view: ResultView) => typeof view === 'string',
@@ -70,17 +123,23 @@ export const QueryResultPanel = defineComponent({
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
     useMapOverlay(element, 'bottom');
+    const displayMode = ref<ResultDisplayMode>('table');
+    const statStore = createStatPreferencesStore();
     const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
     const showMask = useDelayedFlag(() => props.result.refreshing.value);
-    // 按结果对象独立保存列显示过滤状态，默认全部字段；对象被移出或清空结果时同步清理
+    // 按结果对象独立保存列显示过滤与统计视图偏好，对象被移出或清空结果时同步清理
     const columnFilters = shallowRef<ReadonlyMap<string, ColumnFilter>>(new Map());
     watch(
       () => props.result.runs.value,
       runs => {
         const alive = new Set(runs.map(item => item.key));
-        const next = new Map([...columnFilters.value].filter(([key]) => alive.has(key)));
-        if (next.size !== columnFilters.value.size) {
-          columnFilters.value = next;
+        const nextFilters = new Map([...columnFilters.value].filter(([key]) => alive.has(key)));
+        if (nextFilters.size !== columnFilters.value.size) {
+          columnFilters.value = nextFilters;
+        }
+        const nextStatPrefs = new Map([...statStore.byLayer.value].filter(([key]) => alive.has(key)));
+        if (nextStatPrefs.size !== statStore.byLayer.value.size) {
+          statStore.byLayer.value = nextStatPrefs;
         }
       }
     );
@@ -97,6 +156,13 @@ export const QueryResultPanel = defineComponent({
       const next = new Map(columnFilters.value);
       next.set(key, nextFilter);
       columnFilters.value = next;
+    };
+
+    const switchDisplayMode = (next: ResultDisplayMode) => {
+      displayMode.value = next;
+      if (props.view === 'collapsed') {
+        emit('update:view', 'expanded');
+      }
     };
 
     const renderEmpty = () => {
@@ -136,7 +202,8 @@ export const QueryResultPanel = defineComponent({
 
     const renderTable = () => {
       const columns = visibleColumns.value;
-      const rows = columns.length === 0 && props.result.columns.value.length > 0 ? [] : (props.result.page.value?.list ?? []);
+      const rows =
+        columns.length === 0 && props.result.columns.value.length > 0 ? [] : (props.result.page.value?.list ?? []);
       return (
         <div class={styles.table}>
           <ElTable data={rows} height="100%" v-loading={showMask.value}>
@@ -179,7 +246,7 @@ export const QueryResultPanel = defineComponent({
       </div>
     );
 
-    // 查询时的范围和条件写成一句（之后改了表单也不变）；对象在标题里，这里从范围写起
+    // 查询时的范围和条件写成一句（之后改了表单也不变）；对象在页签里，这里从范围写起
     const renderSummary = (run: LayerRun) => {
       const { scope, clauses, match } = run.summary;
       return (
@@ -197,15 +264,23 @@ export const QueryResultPanel = defineComponent({
 
     return () => {
       const { view } = props;
+      const mode = displayMode.value;
       const collapsed = view === 'collapsed';
       const loading = props.result.initialLoading.value;
       const run = props.result.active.value;
       const runs = props.result.runs.value;
+      const showScopeNotice =
+        mode !== 'table' &&
+        run !== null &&
+        run.request.kind === 'attribute' &&
+        run.request.conditions.trim().length > 0;
+      const sizeClass =
+        view === 'expanded' && mode === 'custom' ? styles.expandedCustom : styles[view];
+
       return (
-        <div ref={element} class={[styles.root, styles[view]]} data-query-result>
+        <div ref={element} class={[styles.root, sizeClass]} data-query-result data-display-mode={mode}>
           <MxPanel floating flush headerTone="muted" class={styles.panel}>
             {{
-              // 标题栏：查询结果、当前对象的条数、统计图表 | 属性表格（统计图表还没做，置灰；用户 2026-12-09）
               header: () => (
                 <div class={styles.header}>
                   <MxTitle level="panel">查询结果</MxTitle>
@@ -226,32 +301,63 @@ export const QueryResultPanel = defineComponent({
                       </ElTooltip>
                     )}
                   </span>
-                  <ElRadioGroup class={styles.views} size="small" modelValue="table" aria-label="结果的展示方式">
-                    <ElRadioButton value="chart" disabled>
-                      统计图表
-                    </ElRadioButton>
+                  <ElRadioGroup
+                    class={styles.views}
+                    size="small"
+                    modelValue={mode}
+                    aria-label="结果的展示方式"
+                    onUpdate:modelValue={(value: string | number | boolean | undefined) => {
+                      if (value === 'chart' || value === 'custom' || value === 'table') {
+                        switchDisplayMode(value);
+                      }
+                    }}
+                  >
+                    <ElRadioButton value="chart">统计图表</ElRadioButton>
+                    <ElRadioButton value="custom">自定义统计</ElRadioButton>
                     <ElRadioButton value="table">属性表格</ElRadioButton>
                   </ElRadioGroup>
                 </div>
               ),
-              // 标题栏下面：各对象的页签（带结果颜色），后面是过时标记和查询条件
-              subheader: collapsed || !run ? undefined : () => (
-                <div class={styles.bar}>
-                  <ObjectTabs
-                    class={styles.tabs}
-                    label="查询结果的对象"
-                    tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
-                    current={run.key}
-                    onSelect={(key: string) => emit('select', key)}
-                  />
-                  <span class={styles.summaryLabel}>查询条件：</span>
-                  {renderSummary(run)}
-                </div>
-              ),
-              // 右上角图标按钮同尺寸、同间距：列设置、导出、收起、最大化、关闭
+              // 标题栏下面：左侧下划线对象页签 | 细竖线 | 右侧无框查询条件语境
+              subheader:
+                collapsed || !run
+                  ? undefined
+                  : () => (
+                      <div class={styles.bar}>
+                        <ObjectTabs
+                          class={styles.tabs}
+                          variant="underline"
+                          label="查询结果的对象"
+                          tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
+                          current={run.key}
+                          onSelect={(key: string) => emit('select', key)}
+                        />
+                        <span class={styles.barDivider} aria-hidden="true" />
+                        <div class={styles.conditionGroup}>
+                          <span class={styles.summaryLabel}>查询条件</span>
+                          {renderSummary(run)}
+                        </div>
+                        {showScopeNotice && (
+                          <ElTooltip
+                            key="scope-notice"
+                            {...MAP_TOOLTIP_PROPS}
+                            content="当前统计接口按行政区范围汇总，暂不叠加属性筛选条件"
+                            placement="top"
+                          >
+                            <span class={styles.scopeNotice} data-stat-scope-notice>
+                              <ElIcon>
+                                <InfoFilled />
+                              </ElIcon>
+                              按行政区全量统计（未叠加属性条件）
+                            </span>
+                          </ElTooltip>
+                        )}
+                      </div>
+                    ),
+              // 右上角图标按钮：列设置（仅属性表格）、导出、收起、最大化、关闭
               actions: () => (
                 <div class={styles.tools}>
-                  {!collapsed && (
+                  {!collapsed && mode === 'table' && (
                     <ColumnFilterButton
                       key="columns"
                       columns={props.result.columns.value}
@@ -280,8 +386,25 @@ export const QueryResultPanel = defineComponent({
                   <ElButton key="close" link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
                 </div>
               ),
-              default: () => (collapsed ? null : renderTable()),
-              footer: collapsed ? undefined : renderPagination
+              default: () => {
+                if (collapsed) {
+                  return null;
+                }
+                if (mode === 'table') {
+                  return renderTable();
+                }
+                return (
+                  <QueryStatHost
+                    key="stat"
+                    mode={mode}
+                    run={run}
+                    store={statStore}
+                    injectedStats={props.stats}
+                    onSwitchTable={() => (displayMode.value = 'table')}
+                  />
+                );
+              },
+              footer: collapsed || mode !== 'table' ? undefined : renderPagination
             }}
           </MxPanel>
         </div>

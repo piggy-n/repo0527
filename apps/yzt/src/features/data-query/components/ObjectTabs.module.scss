@@ -105,3 +105,53 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+// 下划线变体：用于结果面板顶部对象切换，与右侧无框查询条件形成主次层级
+.underline {
+  align-items: stretch;
+
+  .tabs {
+    align-items: stretch;
+    gap: var(--space-xs);
+  }
+
+  .controls {
+    align-self: center;
+    height: 40px;
+  }
+
+  .tab {
+    position: relative;
+    height: 40px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--color-text-secondary);
+
+    &::after {
+      content: '';
+      position: absolute;
+      right: 10px;
+      bottom: 0;
+      left: 10px;
+      height: 2px;
+      border-radius: 2px 2px 0 0;
+      background-color: transparent;
+    }
+
+    &:hover:not(.on) {
+      color: var(--color-text-title);
+    }
+  }
+
+  .on {
+    background: transparent;
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+
+    &::after {
+      background-color: var(--color-primary);
+    }
+  }
+}

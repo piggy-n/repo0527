@@ -1,0 +1,90 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import type { StatAggregateResult } from './stat-api';
+import {
+  buildCustomChartOption,
+  buildOverviewBarOption,
+  computeVisibleSlots,
+  customSlotWidthOf
+} from './stat-chart-options';
+import type { StatDisplayItem } from './stat-model';
+
+const DISPLAY_ITEMS: readonly StatDisplayItem[] = Array.from({ length: 10 }, (_, index) => ({
+  code: `0${index}`,
+  name: `地类类别${index}`,
+  color: '#597EF7',
+  count: 1000 * (10 - index),
+  sum: 500 * (10 - index),
+  avg: 0.5,
+  ratio: 10,
+  countRatio: 10
+}));
+
+const AGGREGATE_RESULT: StatAggregateResult = {
+  property: 'BGDC_DLTB',
+  year: 2025,
+  xzqdm: '320000',
+  dimension: 'QSXZ',
+  dimensionName: '权属性质',
+  indicator: 'TBMJ',
+  indicatorName: '图斑面积',
+  unit: '公顷',
+  categoryCount: 8,
+  totalCount: 100_000,
+  totalSum: 500_000,
+  avgPerCategory: 62_500,
+  maxName: '集体土地所有权',
+  maxSum: 300_000,
+  maxRatio: 60,
+  minName: '其他',
+  minSum: 100,
+  minRatio: 0.02,
+  overview: '概况',
+  items: Array.from({ length: 8 }, (_, index) => ({
+    code: `${index}`,
+    name: `权属类别名称${index}`,
+    count: 10_000,
+    sum: 50_000 - index * 5000,
+    avg: 0.5 + index * 0.1,
+    ratio: 12.5
+  }))
+};
+
+describe('stat-chart-options 图表配置', () => {
+  it('统计图表柱状图始终保持水平 X 轴（rotate: 0），分类超出可见槽位时启用横向 DataZoom', () => {
+    const option = buildOverviewBarOption(DISPLAY_ITEMS, true, 4);
+    const xAxis = option.xAxis as { axisLabel?: { rotate?: number } };
+    expect(xAxis.axisLabel?.rotate).toBe(0);
+    expect(Array.isArray(option.dataZoom) && option.dataZoom.length).toBe(2);
+
+    const compact = buildOverviewBarOption(DISPLAY_ITEMS.slice(0, 3), true, 4);
+    expect(compact.dataZoom).toStrictEqual([]);
+  });
+
+  it('自定义统计图表双计算方法生成双纵轴与派生单位，且 X 轴正向水平不倾斜', () => {
+    const slotWidth = customSlotWidthOf(AGGREGATE_RESULT.items);
+    const visible = computeVisibleSlots(600, slotWidth, 6);
+    const option = buildCustomChartOption(
+      AGGREGATE_RESULT,
+      AGGREGATE_RESULT.items,
+      ['sum', 'avg'],
+      'bar',
+      visible,
+      slotWidth
+    );
+    const yAxes = option.yAxis as readonly { name?: string; position?: string }[];
+    expect(yAxes).toHaveLength(2);
+    expect(yAxes[0]).toMatchObject({ name: '万公顷', position: 'left' });
+    expect(yAxes[1]).toMatchObject({ name: '公顷/个', position: 'right' });
+    const xAxis = option.xAxis as { axisLabel?: { rotate?: number } };
+    expect(xAxis.axisLabel?.rotate).toBe(0);
+    expect(Array.isArray(option.dataZoom) && option.dataZoom.length).toBe(2);
+  });
+
+  it('折线图模式生成 smooth line 系列', () => {
+    const option = buildCustomChartOption(AGGREGATE_RESULT, AGGREGATE_RESULT.items, ['ratio'], 'line', 10, 100);
+    const series = option.series as readonly { type?: string; name?: string }[];
+    expect(series).toHaveLength(1);
+    expect(series[0]).toMatchObject({ type: 'line', name: '图斑面积 · 占比（%）' });
+  });
+});

@@ -1,11 +1,13 @@
-// 结果面板在地图中间一列的底部：展开时高 320（矮屏 296，保证双行结果头下表体可见），最大化占满整列，收起只留 48 高的标题栏；
-// 表头固定、表体滚动，分页在面板的固定底栏
+// 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 480（矮屏 472），
+// 最大化占满整列，收起只留 48 高的标题栏；声明容器查询供统计视图按自身宽度自适应
 .root {
   display: flex;
   flex-direction: column;
   min-height: 0;
   // 没有 GPU 时 Chrome 把不透明的表格当成遮挡，按上下翻转的位置剔掉了地图画布的一块（查询后的横条）；不完全不透明就不参与剔除
   opacity: 0.999;
+  container-type: inline-size;
+  container-name: result-panel;
 }
 
 .expanded {
@@ -14,6 +16,15 @@
 
   @media (height < 820px) {
     height: 296px;
+  }
+}
+
+.expandedCustom {
+  height: 480px;
+  max-height: 100%;
+
+  @media (height < 820px) {
+    height: 472px;
   }
 }
 
@@ -56,27 +67,44 @@
   line-height: 24px;
 }
 
-// 统计图表 | 属性表格：标题栏右边、图标按钮前面
+// 统计图表 | 自定义统计 | 属性表格：标题栏右边、图标按钮前面
 .views {
   flex: none;
   align-self: center;
   margin-left: auto;
 }
 
-// 标题栏下面一行：页签、查询条件都是 24 高、12 号字、垂直居中，文字落在同一条线上（用户 2026-12-09）
-// 顶部对齐：页签展开换行时，查询条件和第一行页签齐平（这一行的块都是 24 高）
+// 标题栏下面一行：左侧下划线对象页签（主） | 细竖线 | 右侧无框查询条件语境（次）
 .bar {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-sm);
+  align-items: center;
   min-width: 0;
-  padding: var(--space-sm) 0;
+  min-height: 40px;
+  margin: 0 calc(var(--space-lg) * -1);
+  padding: 0 var(--space-lg);
+  border-bottom: 1px solid var(--color-border-light);
 }
 
-// 页签最多占六成，放不下时横向滚动或展开
+// 页签最多占 52%，放不下时横向滚动或展开
 .tabs {
   flex: none;
-  max-width: 60%;
+  max-width: 52%;
+}
+
+.barDivider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 var(--space-md);
+  background-color: var(--color-divider);
+}
+
+.conditionGroup {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
 }
 
 .table {
@@ -106,28 +134,37 @@
 
 .summaryLabel {
   flex: none;
-  margin-left: var(--space-sm);
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  line-height: 24px;
+  line-height: var(--line-height-compact);
 }
 
-// 查询时的范围和条件写成的一句：按内容宽，占满这一行剩下的宽度后才省略、悬停看全句；白底浅边框（用户 2026-12-09）
+// 无框轻盈条件摘要：按内容宽，占满剩余宽度后省略、悬停看全句
 .summary {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  box-sizing: border-box;
   min-width: 0;
-  height: 24px;
-  padding: 0 var(--space-sm);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-bg-container);
 
   > * {
     min-width: 0;
   }
+}
+
+// 带属性条件时在统计视图下展示的克制口径轻提示
+.scopeNotice {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 var(--space-sm);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
 }
 
 // 右上角的图标按钮：同为 28 见方、图标 16、间距 4，颜色比默认的链接按钮深，悬停有底色（用户 2026-12-09）

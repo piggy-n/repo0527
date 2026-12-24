@@ -1,0 +1,461 @@
+import { ArrowDown, ArrowUp, Download, InfoFilled, Picture, WarningFilled } from '@element-plus/icons-vue';
+import { MxTitle } from '@mx/ui';
+import { useResizeObserver } from '@vueuse/core';
+import type { ECharts } from 'echarts/core';
+import { ElButton, ElIcon, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
+import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import { saveFile } from '@/shared/file-transfer';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
+import type { ResultStatistics, StatTopN } from '../composables/useResultStatistics';
+import type { StatIndicatorCode, StatMethod } from '../stat-api';
+import {
+  buildCustomChartOption,
+  computeVisibleSlots,
+  type CustomChartType,
+  customSlotWidthOf
+} from '../stat-chart-options';
+import { createStatChart } from '../stat-chart-runtime';
+import { buildStructuredOverview, enrichLanduseItems, METHOD_LABELS, METHOD_ORDER } from '../stat-model';
+import styles from './CustomStatView.module.scss';
+
+function renderFallback(
+  tone: 'info' | 'neutral' | 'danger',
+  title: string,
+  description: string,
+  action?: { readonly label: string; readonly onClick: () => void }
+) {
+  return (
+    <div class={styles.stateBox} data-stat-state={tone}>
+      <div class={[styles.stateIcon, styles[`icon_${tone}`]]}>
+        <ElIcon>{tone === 'danger' ? <WarningFilled /> : <InfoFilled />}</ElIcon>
+      </div>
+      <p class={styles.stateTitle}>{title}</p>
+      <p class={styles.stateDesc}>{description}</p>
+      {action && (
+        <ElButton type="primary" size="small" onClick={action.onClick}>
+          {action.label}
+        </ElButton>
+      )}
+    </div>
+  );
+}
+
+// DataURL 转为 Blob 交由公共 saveFile 保存 PNG
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header = '', payload = ''] = dataUrl.split(',');
+  const mime = /data:([^;]+)/.exec(header)?.[1] ?? 'image/png';
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * 查询结果「自定义统计」视图：轻盈三组参数配置（统计维度 | 统计指标 | 计算方法）、
+ * 4 列两层高对比「统计概况」（支持收起/展开）以及单/双纵轴水平缩放柱状图/折线图（支持导出 CSV 与下载 PNG）
+ */
+export const CustomStatView = defineComponent({
+  name: 'CustomStatView',
+  props: {
+    stats: { type: Object as PropType<ResultStatistics>, required: true },
+    /** 当前查询对象的显示名称（导出图片命名用） */
+    targetLabel: { type: String, default: '查询结果' }
+  },
+  emits: {
+    switchTable: () => true
+  },
+  setup(props, { emit }) {
+    const showSkeleton = useDelayedFlag(() => props.stats.customState.value.kind === 'loading');
+    const chartEl = ref<HTMLElement>();
+    const chartInstance = shallowRef<ECharts | null>(null);
+
+    const enrichedItems = computed(() => {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready') {
+        return [];
+      }
+      return enrichLanduseItems(state.data.items, props.stats.isLanduse.value);
+    });
+
+    const displayedItems = computed(() => {
+      const all = enrichedItems.value;
+      const topN = props.stats.topN.value;
+      if (all.length <= 15 || topN === 'all') {
+        return all;
+      }
+      return all.slice(0, Number(topN));
+    });
+
+    const structuredOverview = computed(() => {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready') {
+        return null;
+      }
+      return buildStructuredOverview(state.data, props.stats.methods.value, props.stats.isLanduse.value);
+    });
+
+    function disposeChart(): void {
+      chartInstance.value?.dispose();
+      chartInstance.value = null;
+    }
+
+    function renderChart(): void {
+      const state = props.stats.customState.value;
+      const host = chartEl.value;
+      if (state.kind !== 'ready' || !host || displayedItems.value.length === 0) {
+        disposeChart();
+        return;
+      }
+      if (!chartInstance.value || chartInstance.value.getDom() !== host) {
+        chartInstance.value?.dispose();
+        chartInstance.value = createStatChart(host);
+      }
+      const items = displayedItems.value;
+      const slotWidth = customSlotWidthOf(items);
+      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6);
+      chartInstance.value.setOption(
+        buildCustomChartOption(
+          state.data,
+          items,
+          props.stats.methods.value,
+          props.stats.chartType.value,
+          visibleSlots,
+          slotWidth
+        ),
+        true
+      );
+    }
+
+    watch(
+      [
+        () => props.stats.customState.value,
+        displayedItems,
+        () => props.stats.methods.value,
+        () => props.stats.chartType.value,
+        () => props.stats.overviewCollapsed.value
+      ],
+      async () => {
+        await nextTick();
+        renderChart();
+        chartInstance.value?.resize();
+      },
+      { immediate: true }
+    );
+
+    useResizeObserver(chartEl, () => {
+      if (chartInstance.value) {
+        chartInstance.value.resize();
+        renderChart();
+      }
+    });
+
+    onBeforeUnmount(disposeChart);
+
+    const downloadPng = () => {
+      const chart = chartInstance.value;
+      const state = props.stats.customState.value;
+      if (!chart || state.kind !== 'ready') {
+        return;
+      }
+      const dataUrl = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
+      const fileName = `${props.targetLabel}-${state.data.dimensionName}-${state.data.indicatorName}.png`;
+      saveFile({ blob: dataUrlToBlob(dataUrl), fileName });
+    };
+
+    const handleMethodClick = (method: StatMethod) => {
+      const current = props.stats.methods.value;
+      if (current.includes(method) && current.length === 1) {
+        ElMessage.warning({ message: '至少保留一种计算方法', grouping: true });
+        return;
+      }
+      props.stats.toggleMethod(method);
+    };
+
+    const methodDisabledReason = (method: StatMethod): string | null => {
+      const isCount = props.stats.indicator.value === 'COUNT';
+      const active = props.stats.methods.value.includes(method);
+      if (method === 'avg' && isCount) {
+        return '图斑数量无单图斑均值概念';
+      }
+      if (!active && props.stats.methods.value.length >= 2) {
+        return '双纵轴最多同时对比 2 种计算方法，请先取消一项';
+      }
+      return null;
+    };
+
+    const renderToolbar = () => {
+      const fields = props.stats.selectableFields.value;
+      const indicators = props.stats.indicators.value;
+      const supportsArea = props.stats.supportsArea.value;
+      const activeMethods = props.stats.methods.value;
+      return (
+        <div class={styles.toolbar} data-custom-stat-toolbar>
+          <div class={styles.ctrlField}>
+            <span class={styles.ctrlLabel}>统计维度</span>
+            <ElSelect
+              class={styles.select}
+              size="small"
+              filterable
+              modelValue={props.stats.dimension.value ?? undefined}
+              placeholder="选择统计维度"
+              aria-label="统计维度"
+              onUpdate:modelValue={(value: string) => props.stats.setDimension(value)}
+            >
+              {fields.map(field => (
+                <ElOption key={field.code} value={field.code} label={field.name} />
+              ))}
+            </ElSelect>
+          </div>
+          <span class={styles.ctrlDivider} aria-hidden="true" />
+          <div class={styles.ctrlField}>
+            <span class={styles.ctrlLabel}>统计指标</span>
+            <ElSelect
+              class={styles.select}
+              size="small"
+              modelValue={props.stats.indicator.value}
+              aria-label="统计指标"
+              onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
+            >
+              {indicators.map(item => {
+                const disabled = item.code === 'TBMJ' && !supportsArea;
+                const label = `${item.name}（${item.unit}）`;
+                return (
+                  <ElOption
+                    key={item.code}
+                    value={item.code}
+                    label={disabled ? `${label} · 不支持` : label}
+                    disabled={disabled}
+                  />
+                );
+              })}
+            </ElSelect>
+          </div>
+          <span class={styles.ctrlDivider} aria-hidden="true" />
+          <div class={styles.ctrlField}>
+            <span class={styles.ctrlLabel}>计算方法</span>
+            <div class={styles.methodGroup} role="group" aria-label="计算方法">
+              {METHOD_ORDER.map(method => {
+                const active = activeMethods.includes(method);
+                const reason = methodDisabledReason(method);
+                const button = (
+                  <button
+                    key={method}
+                    type="button"
+                    class={[styles.methodBtn, active && styles.methodActive]}
+                    aria-pressed={active}
+                    disabled={reason !== null}
+                    data-stat-method={method}
+                    onClick={() => handleMethodClick(method)}
+                  >
+                    {METHOD_LABELS[method]}
+                  </button>
+                );
+                if (reason) {
+                  return (
+                    <ElTooltip key={method} {...MAP_TOOLTIP_PROPS} content={reason} placement="top">
+                      <span class={styles.methodWrap}>{button}</span>
+                    </ElTooltip>
+                  );
+                }
+                return button;
+              })}
+            </div>
+          </div>
+        </div>
+      );
+    };
+
+    const renderTopNSwitch = (total: number) => {
+      if (total <= 15) {
+        return null;
+      }
+      const current = props.stats.topN.value;
+      const options: readonly { readonly value: StatTopN; readonly label: string }[] = [
+        { value: '15', label: '前 15 项' },
+        { value: '30', label: '前 30 项' },
+        { value: 'all', label: `全部 (${total})` }
+      ];
+      return (
+        <div class={styles.miniSegment} role="group" aria-label="展示数量">
+          {options.map(option => (
+            <button
+              key={option.value}
+              type="button"
+              class={[styles.miniBtn, current === option.value && styles.miniActive]}
+              aria-pressed={current === option.value}
+              data-stat-topn={option.value}
+              onClick={() => props.stats.setTopN(option.value)}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      );
+    };
+
+    const renderChartTypeSwitch = () => {
+      const current = props.stats.chartType.value;
+      const types: readonly { readonly value: CustomChartType; readonly label: string }[] = [
+        { value: 'bar', label: '柱状图' },
+        { value: 'line', label: '折线图' }
+      ];
+      return (
+        <div class={styles.miniSegment} role="group" aria-label="图表类型">
+          {types.map(item => (
+            <button
+              key={item.value}
+              type="button"
+              class={[styles.miniBtn, current === item.value && styles.miniActive]}
+              aria-pressed={current === item.value}
+              data-chart-type={item.value}
+              onClick={() => props.stats.setChartType(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      );
+    };
+
+    return () => {
+      const state = props.stats.customState.value;
+      if (state.kind === 'unsupported-scope') {
+        return renderFallback(
+          'info',
+          '自定义统计仅支持行政区划范围查询',
+          `当前查询范围为“${state.scopeText}”，空间几何范围暂不支持聚合统计，可在属性表格中查看明细结果。`,
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+      if (state.kind === 'unsupported-layer') {
+        return renderFallback(
+          'neutral',
+          '当前图层暂不支持统计分析',
+          '该查询对象未纳入统计图层目录，请在属性表格中查看明细结果。',
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+      if (state.kind === 'no-fields') {
+        return renderFallback(
+          'neutral',
+          '当前图层暂未配置可统计的分类字段',
+          '请先在属性表格中查看该图层的明细结果。',
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+
+      const showToolbar = props.stats.selectableFields.value.length > 0;
+      const collapsed = props.stats.overviewCollapsed.value;
+      const ov = structuredOverview.value;
+
+      return (
+        <div class={styles.root} data-custom-stat-view>
+          {showToolbar && renderToolbar()}
+          {state.kind === 'loading' ? (
+            showSkeleton.value ? (
+              <div class={styles.skeleton} data-stat-skeleton>
+                <div class={styles.skeletonOverview} />
+                <div class={styles.skeletonChart} />
+              </div>
+            ) : (
+              <div class={styles.scroll} />
+            )
+          ) : state.kind === 'error' ? (
+            renderFallback('danger', '统计数据加载失败', '接口请求异常或超时，请稍后重试。', {
+              label: '重新加载',
+              onClick: props.stats.retry
+            })
+          ) : state.kind === 'empty' ? (
+            renderFallback('neutral', '当前查询范围内没有可统计的图斑', '请调整查询行政区或对象年份后重新查询。')
+          ) : (
+            <div class={styles.scroll} data-custom-stat-scroll>
+              {ov && (
+                <section class={[styles.overviewCard, collapsed && styles.overviewCollapsed]} data-stat-overview>
+                  <div class={styles.overviewHead}>
+                    <MxTitle level="section">统计概况</MxTitle>
+                    {collapsed && (
+                      <div class={styles.overviewBrief}>
+                        {ov.brief.map(item => (
+                          <span key={item.prefix} class={styles.briefItem}>
+                            <span>{item.prefix}</span>
+                            <strong class={item.tone === 'num' ? styles.briefNum : styles.briefCat}>
+                              {item.emphasis}
+                            </strong>
+                            {item.suffix && <span>{item.suffix}</span>}
+                            {item.trailingNum && <strong class={styles.briefNum}>{item.trailingNum}</strong>}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      class={styles.overviewToggle}
+                      aria-expanded={!collapsed}
+                      data-overview-toggle
+                      onClick={() => props.stats.setOverviewCollapsed(!collapsed)}
+                    >
+                      <span>{collapsed ? '展开' : '收起'}</span>
+                      <ElIcon>{collapsed ? <ArrowDown /> : <ArrowUp />}</ElIcon>
+                    </button>
+                  </div>
+                  {!collapsed && (
+                    <div class={styles.overviewGrid}>
+                      {ov.cells.map(cell => (
+                        <div key={cell.label} class={styles.ovCell}>
+                          <div class={styles.ovHead}>
+                            <span class={styles.ovLabel}>{cell.label}</span>
+                            {cell.name && (
+                              <span class={styles.ovName} title={cell.name}>
+                                {cell.name}
+                              </span>
+                            )}
+                          </div>
+                          <div class={styles.ovMain}>
+                            <span class={[styles.ovVal, cell.primary && styles.ovPrimary]}>{cell.value}</span>
+                            {cell.unit && <span class={styles.ovUnit}>{cell.unit}</span>}
+                            {cell.badge && (
+                              <span class={[styles.ovBadge, styles[`badge_${cell.badge.tone}`]]}>
+                                {cell.badge.text}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              )}
+
+              <section class={styles.chartCard}>
+                <div class={styles.chartHeader}>
+                  <MxTitle level="section">
+                    按{state.data.dimensionName}统计{state.data.indicatorName}
+                  </MxTitle>
+                  <div class={styles.chartActions}>
+                    {renderTopNSwitch(enrichedItems.value.length)}
+                    {renderChartTypeSwitch()}
+                    <ElButton
+                      size="small"
+                      icon={Download}
+                      loading={props.stats.exportingCsv.value}
+                      onClick={() => void props.stats.exportCsv()}
+                    >
+                      导出 CSV
+                    </ElButton>
+                    <ElButton size="small" type="primary" icon={Picture} onClick={downloadPng}>
+                      下载 PNG
+                    </ElButton>
+                  </div>
+                </div>
+                <div ref={chartEl} class={styles.chartCanvas} />
+              </section>
+            </div>
+          )}
+        </div>
+      );
+    };
+  }
+});

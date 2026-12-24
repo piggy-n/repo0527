@@ -11,7 +11,11 @@ import type { ResultRecord, TableFieldMeta } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
 import type { LayerRun, QueryResults } from '../composables/useQueryResults';
 import type { LocatedFeature, ResultDetailStatus, ResultFeatureDetail } from '../composables/useResultFeatureDetail';
+import type { ResultStatistics, StatViewState } from '../composables/useResultStatistics';
 import { buildResultColumns } from '../resource-fields';
+import type { StatAggregateResult, StatIndicatorCode, StatMethod } from '../stat-api';
+import type { CustomChartType } from '../stat-chart-options';
+import { type LanduseStatLevel, toggleStatMethods } from '../stat-model';
 import { QueryFeatureDetail } from './QueryFeatureDetail';
 import { QueryResultPanel, type ResultView } from './QueryResultPanel';
 
@@ -52,22 +56,29 @@ const THEME_CSS = `
   --color-divider: #edf1f7;
   --color-neutral-bg: #eef1f5;
   --color-neutral-bg-light: #f1f4f8;
+  --color-bg-page: #f5f7fb;
   --color-bg-container: #ffffff;
   --color-bg-mask: rgba(255, 255, 255, 0.96);
   --color-danger: #e64b4b;
   --color-danger-bg-solid: #fef0f0;
   --color-warning: #f0a020;
+  --color-warning-bg: #fff7e8;
+  --color-warning-text: #b46b00;
   --font-family-base: 'Alibaba PuHuiTi', 'Microsoft YaHei', sans-serif;
   --font-size-xs: 12px;
   --font-size-base: 14px;
   --font-size-lg: 16px;
+  --font-size-xl: 18px;
+  --font-size-xxl: 20px;
   --font-weight-semibold: 600;
+  --line-height-tag: 16px;
   --line-height-compact: 18px;
-  --line-height-base: 20px;
+  --line-height-base: 22px;
   --space-xs: 4px;
   --space-sm: 8px;
   --space-md: 12px;
   --space-lg: 16px;
+  --space-xl: 24px;
   --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 8px;
@@ -393,6 +404,239 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         );
         expect(headers).toStrictEqual(['地类编码', '地类名称', '权属性质', '图斑面积', '操作']);
       });
+    } finally {
+      wrapper.unmount();
+      host.remove();
+    }
+  });
+
+  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 480px，概况支持收起展开且图表画布正常绘制', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.position = 'relative';
+    host.style.width = '1440px';
+    host.style.height = '900px';
+    host.style.background = '#e8eef5';
+    const style = host.appendChild(document.createElement('style'));
+    style.textContent = THEME_CSS;
+
+    const run: LayerRun = {
+      key: 'bgdc_dltb_2025',
+      code: 'bgdc_dltb',
+      year: 2025,
+      resourceName: '地类图斑',
+      source: 'query',
+      label: '地类图斑 2025',
+      fileName: '地类图斑-2025',
+      shape: 'polygon',
+      color: '#1677FF',
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' },
+      summary: { scope: { option: 'region', text: '江苏省' }, match: 'AND', clauses: [] }
+    };
+
+    const overviewData: StatAggregateResult = {
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 4,
+      totalCount: 18_658_551,
+      totalSum: 10_642_871.61,
+      avgPerCategory: 2_660_717.9,
+      maxName: '水田',
+      maxSum: 4_274_270.13,
+      maxRatio: 40.16,
+      minName: '乔木林地',
+      minSum: 836_100,
+      minRatio: 7.86,
+      overview: '概况',
+      items: [
+        { code: '0101', name: '水田', count: 6_320_093, sum: 4_274_270.13, avg: 0.68, ratio: 40.16 },
+        { code: '1101', name: '河流水面', count: 3_600_000, sum: 2_488_700, avg: 0.69, ratio: 23.38 },
+        { code: '0702', name: '农村宅基地', count: 2_250_743, sum: 903_016.61, avg: 0.4, ratio: 8.48 },
+        { code: '0301', name: '乔木林地', count: 2_097_979, sum: 836_100, avg: 0.4, ratio: 7.86 }
+      ]
+    };
+
+    const customData: StatAggregateResult = {
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'QSXZ',
+      dimensionName: '权属性质',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 8,
+      totalCount: 18_658_551,
+      totalSum: 10_642_871.64,
+      avgPerCategory: 1_330_358.96,
+      maxName: '集体土地所有权',
+      maxSum: 4_815_440.56,
+      maxRatio: 45.25,
+      minName: '其它农民集体经济组织',
+      minSum: 1258.94,
+      minRatio: 0.01,
+      overview: '概况',
+      items: [
+        { code: '30', name: '集体土地所有权', count: 11_381_802, sum: 4_815_440.56, avg: 0.42, ratio: 45.25 },
+        { code: '10', name: '国有土地所有权', count: 836_137, sum: 1_881_610.12, avg: 2.25, ratio: 17.68 },
+        { code: '20', name: '国有土地使用权', count: 1_243_205, sum: 1_640_498.39, avg: 1.32, ratio: 15.41 },
+        { code: '31', name: '村民小组', count: 2_905_465, sum: 1_298_630.29, avg: 0.45, ratio: 12.2 },
+        { code: '32', name: '村集体经济组织', count: 2_151_207, sum: 931_777.02, avg: 0.43, ratio: 8.75 },
+        { code: '33', name: '乡集体经济组织', count: 114_745, sum: 64_021.2, avg: 0.56, ratio: 0.6 },
+        { code: '40', name: '集体土地使用权', count: 21_407, sum: 9635.12, avg: 0.45, ratio: 0.09 },
+        { code: '34', name: '其它农民集体经济组织', count: 4583, sum: 1258.94, avg: 0.27, ratio: 0.01 }
+      ]
+    };
+
+    const landuseLevel = ref<LanduseStatLevel>('primary');
+    const indicator = ref<StatIndicatorCode>('TBMJ');
+    const methods = ref<readonly StatMethod[]>(['sum', 'avg']);
+    const chartType = ref<CustomChartType>('bar');
+    const overviewCollapsed = ref(false);
+    const stats: ResultStatistics = {
+      isLanduse: computed(() => true),
+      supportsArea: computed(() => true),
+      selectableFields: computed(() => [
+        { code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd1' },
+        { code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd2' }
+      ]),
+      indicators: computed(() => [
+        { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+        { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+      ]),
+      landuseLevel: computed(() => landuseLevel.value),
+      dimension: computed(() => 'QSXZ'),
+      indicator: computed(() => indicator.value),
+      methods: computed(() => methods.value),
+      chartType: computed(() => chartType.value),
+      topN: computed(() => '15'),
+      overviewCollapsed,
+      overviewState: computed((): StatViewState => ({ kind: 'ready', data: overviewData })),
+      customState: computed((): StatViewState => ({ kind: 'ready', data: customData })),
+      exportingCsv: ref(false),
+      setLanduseLevel: next => {
+        landuseLevel.value = next;
+      },
+      setDimension: ignore,
+      setIndicator: next => {
+        indicator.value = next;
+      },
+      toggleMethod: method => {
+        methods.value = toggleStatMethods(methods.value, method, indicator.value);
+      },
+      setChartType: next => {
+        chartType.value = next;
+      },
+      setTopN: ignore,
+      setOverviewCollapsed: next => {
+        overviewCollapsed.value = next;
+      },
+      retry: ignore,
+      exportCsv: () => Promise.resolve(true)
+    };
+
+    const result: QueryResults = {
+      runs: shallowRef([run]),
+      active: computed(() => run),
+      columns: computed(() => buildResultColumns(ALL_FIELDS, ROWS)),
+      page: computed(() => ({ total: ROWS.length, pageNum: 1, pages: 1, list: [...ROWS] })),
+      total: computed(() => 18_658_551),
+      pageNum: ref(1),
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision: ref(1),
+      submit: ignore,
+      clear: ignore,
+      drop: ignore,
+      reorder: ignore,
+      setActive: ignore,
+      setPage: ignore,
+      refresh: () => Promise.resolve(),
+      deriveGroup: () => EMPTY_GROUP
+    };
+
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: () => Promise.resolve(false)
+    };
+
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => (
+          <div style={{ position: 'absolute', inset: '16px', display: 'flex', alignItems: 'flex-end' }}>
+            <div style={{ width: '1076px', maxHeight: '100%' }}>
+              <QueryResultPanel result={result} exporter={exporter} stats={stats} view="expanded" />
+            </div>
+          </div>
+        );
+      }
+    });
+
+    const wrapper = mount(Host, { attachTo: host });
+    try {
+      await document.fonts.ready;
+      await nextTick();
+      const shortScreen = window.innerHeight < 820;
+      const expectedBaseHeight = shortScreen ? 296 : 320;
+      const expectedCustomHeight = shortScreen ? 472 : 480;
+      const resultPanel = required(host.querySelector<HTMLElement>('[data-query-result]'), '结果面板');
+      expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
+
+      // 切到统计图表：高度保持默认展开高度，渲染环形图与柱状图两块 ECharts 画布，无列设置按钮
+      const chartRadio = required(
+        [...resultPanel.querySelectorAll<HTMLElement>('label.el-radio-button')].find(el => el.textContent?.trim() === '统计图表'),
+        '统计图表按钮'
+      );
+      chartRadio.click();
+      await vi.waitFor(() => {
+        const canvases = resultPanel.querySelectorAll<HTMLCanvasElement>('[data-stat-chart-view] canvas');
+        expect(canvases.length).toBeGreaterThanOrEqual(2);
+        expect(canvases[0]?.getBoundingClientRect().width).toBeGreaterThan(80);
+        expect(canvases[1]?.getBoundingClientRect().width).toBeGreaterThan(200);
+      });
+      expect(resultPanel.querySelector('button[aria-label="列设置"]')).toBeNull();
+      expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
+      const statChartView = required(resultPanel.querySelector<HTMLElement>('[data-stat-chart-view]'), '统计图表容器');
+      expect(statChartView.scrollHeight).toBeLessThanOrEqual(statChartView.clientHeight + 2);
+      const kpiCards = [...statChartView.querySelectorAll<HTMLElement>('[data-kpi-card]')];
+      expect(kpiCards).toHaveLength(3);
+      const panelBottom = resultPanel.getBoundingClientRect().bottom;
+      for (const card of kpiCards) {
+        expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(panelBottom + 1);
+      }
+
+      // 切到自定义统计：自动增高，4 列概况无溢出，图表画布可见且概况支持收起展开
+      const customRadio = required(
+        [...resultPanel.querySelectorAll<HTMLElement>('label.el-radio-button')].find(el => el.textContent?.trim() === '自定义统计'),
+        '自定义统计按钮'
+      );
+      customRadio.click();
+      await vi.waitFor(() => {
+        expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedCustomHeight);
+        const canvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
+        expect(canvas?.getBoundingClientRect().height).toBeGreaterThan(140);
+      });
+
+      const scrollEl = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-scroll]'), '自定义统计滚动区');
+      expect(scrollEl.scrollHeight).toBeLessThanOrEqual(scrollEl.clientHeight + 2);
+
+      // 点击收起概况：概况变矮且不报错
+      const overviewBefore = required(resultPanel.querySelector<HTMLElement>('[data-stat-overview]'), '概况卡').getBoundingClientRect().height;
+      required(resultPanel.querySelector<HTMLButtonElement>('[data-overview-toggle]'), '收起概况按钮').click();
+      await nextTick();
+      const overviewAfter = required(resultPanel.querySelector<HTMLElement>('[data-stat-overview]'), '概况卡').getBoundingClientRect().height;
+      expect(overviewAfter).toBeLessThan(overviewBefore);
     } finally {
       wrapper.unmount();
       host.remove();

@@ -1,0 +1,129 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '@/shared/http/errors';
+import type { StatAggregateResult, StatField } from './stat-api';
+import {
+  buildStructuredOverview,
+  enrichLanduseItems,
+  formatAreaSmart,
+  formatStatRatio,
+  isMissingAreaError,
+  pickDefaultDimension,
+  rollupLandusePrimary,
+  sanitizeMethodsForIndicator,
+  summarizeDisplayItems,
+  toggleStatMethods
+} from './stat-model';
+
+const SAMPLE_FIELDS: readonly StatField[] = [
+  { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', selectable: false, dict: null },
+  { code: 'BSM', name: '标识码', fieldType: 'Char', selectable: true, dict: null },
+  { code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+  { code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+  { code: 'GDPDJB', name: '耕地坡度级别', fieldType: 'Char', selectable: true, dict: 'd_gdpd' }
+];
+
+const SAMPLE_RESULT: StatAggregateResult = {
+  property: 'BGDC_DLTB',
+  year: 2025,
+  xzqdm: '320000',
+  dimension: 'QSXZ',
+  dimensionName: '权属性质',
+  indicator: 'TBMJ',
+  indicatorName: '图斑面积',
+  unit: '公顷',
+  categoryCount: 3,
+  totalCount: 1000,
+  totalSum: 25_000,
+  avgPerCategory: 8333.33,
+  maxName: '集体土地所有权',
+  maxSum: 20_000,
+  maxRatio: 80,
+  minName: '其它农民集体经济组织',
+  minSum: 2,
+  minRatio: 0.01,
+  overview: '概况',
+  items: [
+    { code: '30', name: '集体土地所有权', count: 800, sum: 20_000, avg: 25, ratio: 80 },
+    { code: '10', name: '国有土地所有权', count: 100, sum: 4998, avg: 49.98, ratio: 19.99 },
+    { code: '34', name: '其它农民集体经济组织', count: 100, sum: 2, avg: 0.02, ratio: 0.01 }
+  ]
+};
+
+describe('stat-model 纯函数逻辑', () => {
+  it('地类二级类补齐 A/K 名称并归并为实际非空的一级类，按面积降序', () => {
+    const raw = [
+      { code: '0101', name: '水田', count: 10, sum: 300, avg: 30, ratio: 30 },
+      { code: '0102', name: '水浇地', count: 20, sum: 200, avg: 10, ratio: 20 },
+      { code: '1104A', name: '1104A', count: 5, sum: 400, avg: 80, ratio: 40 },
+      { code: '1105', name: '沿海滩涂', count: 1, sum: 100, avg: 100, ratio: 10 }
+    ];
+    const enriched = enrichLanduseItems(raw, true);
+    expect(enriched[2]?.name).toBe('养殖坑塘');
+
+    const rolled = rollupLandusePrimary(enriched, 1000, 36);
+    expect(rolled.map(item => [item.name, item.sum, item.count, item.ratio])).toStrictEqual([
+      ['耕地', 500, 30, 50],
+      ['水域及水利设施用地', 400, 5, 40],
+      ['湿地', 100, 1, 10]
+    ]);
+  });
+
+  it('超过上限的类目收口为前 N 项加其余汇总', () => {
+    const items = Array.from({ length: 14 }, (_, index) => ({
+      code: `c${index}`,
+      name: `分类${index}`,
+      count: 10,
+      sum: 100 - index,
+      avg: 10,
+      ratio: 5
+    }));
+    const summarized = summarizeDisplayItems(items, 1000, 140, 11, n => `其余 ${n} 个二级类`);
+    expect(summarized).toHaveLength(12);
+    expect(summarized.at(-1)?.name).toBe('其余 3 个二级类');
+    expect(summarized.at(-1)?.count).toBe(30);
+  });
+
+  it('统计图表与自定义统计按优先级选择默认维度，排除不可选字段', () => {
+    expect(pickDefaultDimension('bgdc_dltb', SAMPLE_FIELDS, 'overview')).toBe('DLBM');
+    expect(pickDefaultDimension('bgdc_dltb', SAMPLE_FIELDS, 'custom')).toBe('GDPDJB');
+    const monitoringFields: readonly StatField[] = [
+      { code: 'DLBM', name: '变化前地类编码', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+      { code: 'CCN', name: '变化后类型名称', fieldType: 'Char', selectable: true, dict: null }
+    ];
+    expect(pickDefaultDimension('csxhjctb_fljgp', monitoringFields, 'overview')).toBe('CCN');
+    expect(pickDefaultDimension('csxhjctb_fljgp', monitoringFields, 'custom')).toBe('CCN');
+    expect(
+      pickDefaultDimension('csxhjctb_fljgp', [{ code: 'TBMJ', name: '面积', fieldType: 'Float', selectable: false, dict: null }], 'overview')
+    ).toBeNull();
+  });
+
+  it('计算方法切换：至少保留 1 项、最多 2 项、COUNT 禁用 avg，且始终保持 sum -> avg -> ratio 顺序', () => {
+    expect(toggleStatMethods(['sum'], 'sum', 'TBMJ')).toStrictEqual(['sum']);
+    expect(toggleStatMethods(['avg'], 'sum', 'TBMJ')).toStrictEqual(['sum', 'avg']);
+    expect(toggleStatMethods(['sum', 'avg'], 'ratio', 'TBMJ')).toStrictEqual(['sum', 'avg']);
+    expect(toggleStatMethods(['sum'], 'avg', 'COUNT')).toStrictEqual(['sum']);
+    expect(sanitizeMethodsForIndicator(['avg'], 'COUNT')).toStrictEqual(['sum']);
+  });
+
+  it('结构化统计概况：默认 4 列汇总并保留极小占比两位小数；仅选均值时切换为单图斑均面积视角', () => {
+    const normal = buildStructuredOverview(SAMPLE_RESULT, ['sum', 'avg'], true);
+    expect(normal.cells).toHaveLength(4);
+    expect(normal.cells[0]).toMatchObject({ label: '图斑总面积', value: '2.5', unit: '万公顷', primary: true });
+    expect(normal.cells[3]?.badge?.text).toBe('0.01%');
+
+    const onlyAvg = buildStructuredOverview(SAMPLE_RESULT, ['avg'], true);
+    expect(onlyAvg.cells[1]?.value).toBe('25');
+    expect(onlyAvg.cells[2]).toMatchObject({ label: '均面积最高', name: '国有土地所有权', value: '49.98' });
+    expect(onlyAvg.cells[3]).toMatchObject({ label: '均面积最低', name: '其它农民集体经济组织', value: '0.02' });
+  });
+
+  it('面积自动换算、极小占比与无面积业务错识别', () => {
+    expect(formatAreaSmart(10_642_871.63)).toMatchObject({ value: '1,064.29', unit: '万公顷' });
+    expect(formatAreaSmart(8175.07)).toMatchObject({ value: '8,175.07', unit: '公顷' });
+    expect(formatStatRatio(0.01)).toBe('0.01%');
+    expect(formatStatRatio(45.25)).toBe('45.3%');
+    expect(isMissingAreaError(new ApiError({ kind: 'business', code: 40000, message: '当前图层没有图斑面积字段，无法按面积统计' }))).toBe(true);
+    expect(isMissingAreaError(new ApiError({ kind: 'network', message: '网络异常' }))).toBe(false);
+  });
+});

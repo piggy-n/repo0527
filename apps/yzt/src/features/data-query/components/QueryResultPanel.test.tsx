@@ -6,6 +6,10 @@ import { computed, defineComponent, ref, shallowRef } from 'vue';
 import type { ResultRecord } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
 import type { LayerRun, QueryResults, RunSource } from '../composables/useQueryResults';
+import type { ResultStatistics, StatViewState } from '../composables/useResultStatistics';
+import type { StatIndicatorCode, StatMethod } from '../stat-api';
+import type { CustomChartType } from '../stat-chart-options';
+import type { LanduseStatLevel } from '../stat-model';
 import { QueryResultPanel } from './QueryResultPanel';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
@@ -299,5 +303,121 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     );
     expect(wrapper.find('.el-table__body').text()).toContain('水田');
     expect(wrapper.text()).not.toContain('已隐藏全部列');
+  });
+
+  it('三视图切换：统计图表与自定义统计隐藏列设置与分页，带属性条件时显示口径提示，空间范围展示切换引导', async () => {
+    const run = makeRun('query');
+    const overviewState = shallowRef<StatViewState>({
+      kind: 'unsupported-scope',
+      scopeText: '框选区域'
+    });
+    const customState = shallowRef<StatViewState>({ kind: 'error' });
+    const overviewCollapsed = ref(false);
+    const methods = ref<readonly StatMethod[]>(['sum', 'avg']);
+    const indicator = ref<StatIndicatorCode>('TBMJ');
+    const chartType = ref<CustomChartType>('bar');
+    const landuseLevel = ref<LanduseStatLevel>('primary');
+    const retried = vi.fn<() => void>();
+
+    const stats: ResultStatistics = {
+      isLanduse: computed(() => true),
+      supportsArea: computed(() => true),
+      selectableFields: computed(() => [
+        { code: 'GDPDJB', name: '耕地坡度级别', fieldType: 'Char', selectable: true, dict: 'd1' }
+      ]),
+      indicators: computed(() => [
+        { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+        { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+      ]),
+      landuseLevel: computed(() => landuseLevel.value),
+      dimension: computed(() => 'GDPDJB'),
+      indicator: computed(() => indicator.value),
+      methods: computed(() => methods.value),
+      chartType: computed(() => chartType.value),
+      topN: computed(() => '15'),
+      overviewCollapsed,
+      overviewState: computed(() => overviewState.value),
+      customState: computed(() => customState.value),
+      exportingCsv: ref(false),
+      setLanduseLevel: value => {
+        landuseLevel.value = value;
+      },
+      setDimension: () => undefined,
+      setIndicator: value => {
+        indicator.value = value;
+      },
+      toggleMethod: () => undefined,
+      setChartType: value => {
+        chartType.value = value;
+      },
+      setTopN: () => undefined,
+      setOverviewCollapsed: value => {
+        overviewCollapsed.value = value;
+      },
+      retry: retried,
+      exportCsv: async () => true
+    };
+
+    const result: QueryResults = {
+      runs: shallowRef([run]),
+      active: computed(() => run),
+      columns: computed(() => [{ prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true }]),
+      page: computed(() => ({ total: 1, pageNum: 1, pages: 1, list: [{ guid: VALID_GUID, dlmc: '水田' }] })),
+      total: computed(() => 1),
+      pageNum: ref(1),
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision: ref(1),
+      submit: () => undefined,
+      clear: () => undefined,
+      drop: () => undefined,
+      reorder: () => undefined,
+      setActive: () => undefined,
+      setPage: () => undefined,
+      refresh: async () => undefined,
+      deriveGroup: () => ({ sources: {}, layers: [] })
+    };
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: async () => false
+    };
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => <QueryResultPanel result={result} exporter={exporter} view="expanded" stats={stats} />;
+      }
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+
+    // 默认在属性表格：列设置和分页存在，不显示行政区统计口径提示
+    expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
+    expect(wrapper.find('footer').exists()).toBe(true);
+    expect(wrapper.find('[data-stat-scope-notice]').exists()).toBe(false);
+
+    // 切到统计图表：隐藏列设置与分页，带条件时显示口径提示，空间范围空态支持一键切回属性表格
+    const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
+    await chartRadio?.trigger('click');
+    expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(false);
+    expect(wrapper.find('footer').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-scope-notice]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('统计图表仅支持行政区划范围查询');
+
+    const backBtn = wrapper.findAll('button').find(btn => btn.text() === '切到属性表格');
+    await backBtn?.trigger('click');
+    expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
+
+    // 切到自定义统计：面板高度切换至自定义统计模式，失败态可点击重新加载
+    const customRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '自定义统计');
+    await customRadio?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
+    expect(wrapper.find('[data-custom-stat-toolbar]').exists()).toBe(true);
+    const retryBtn = wrapper.findAll('button').find(btn => btn.text() === '重新加载');
+    await retryBtn?.trigger('click');
+    expect(retried).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,0 +1,397 @@
+import { InfoFilled, WarningFilled } from '@element-plus/icons-vue';
+import { MxTitle } from '@mx/ui';
+import { useResizeObserver } from '@vueuse/core';
+import type { ECharts } from 'echarts/core';
+import { ElButton, ElIcon } from 'element-plus';
+import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
+import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
+import type { ResultStatistics } from '../composables/useResultStatistics';
+import { buildDonutChartOption, buildOverviewBarOption, computeVisibleSlots } from '../stat-chart-options';
+import { createStatChart } from '../stat-chart-runtime';
+import {
+  enrichLanduseItems,
+  formatAreaSmart,
+  formatStatInt,
+  formatStatRatio,
+  type LanduseStatLevel,
+  rollupLandusePrimary,
+  type StatDisplayItem,
+  summarizeDisplayItems
+} from '../stat-model';
+import styles from './StatChartView.module.scss';
+
+function renderFallback(
+  tone: 'info' | 'neutral' | 'danger',
+  title: string,
+  description: string,
+  action?: { readonly label: string; readonly onClick: () => void }
+) {
+  return (
+    <div class={styles.stateBox} data-stat-state={tone}>
+      <div class={[styles.stateIcon, styles[`icon_${tone}`]]}>
+        <ElIcon>{tone === 'danger' ? <WarningFilled /> : <InfoFilled />}</ElIcon>
+      </div>
+      <p class={styles.stateTitle}>{title}</p>
+      <p class={styles.stateDesc}>{description}</p>
+      {action && (
+        <ElButton type="primary" size="small" onClick={action.onClick}>
+          {action.label}
+        </ElButton>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 查询结果「统计图表」视图：复用当前查询范围与对象，展示左侧三张标准蓝杠标题指标卡、
+ * 中间构成占比环形图（带交互两列图例，地类图斑支持一级类/二级类切换）及右侧水平缩放图斑数量柱状图
+ */
+export const StatChartView = defineComponent({
+  name: 'StatChartView',
+  props: {
+    stats: { type: Object as PropType<ResultStatistics>, required: true }
+  },
+  emits: {
+    switchTable: () => true
+  },
+  setup(props, { emit }) {
+    const showSkeleton = useDelayedFlag(() => props.stats.overviewState.value.kind === 'loading');
+    const donutEl = ref<HTMLElement>();
+    const barEl = ref<HTMLElement>();
+    const donutInstance = shallowRef<ECharts | null>(null);
+    const barInstance = shallowRef<ECharts | null>(null);
+    const hoveredIndex = ref(-1);
+
+    const displayItems = computed((): readonly StatDisplayItem[] => {
+      const state = props.stats.overviewState.value;
+      if (state.kind !== 'ready') {
+        return [];
+      }
+      const { data } = state;
+      const enriched = enrichLanduseItems(data.items, props.stats.isLanduse.value);
+      if (props.stats.isLanduse.value) {
+        if (props.stats.landuseLevel.value === 'primary') {
+          return rollupLandusePrimary(enriched, data.totalSum, data.totalCount);
+        }
+        return summarizeDisplayItems(enriched, data.totalSum, data.totalCount, 11, count => `其余 ${count} 个二级类`);
+      }
+      return summarizeDisplayItems(enriched, data.totalSum, data.totalCount, 11, count => `其余 ${count} 类`);
+    });
+
+    const supportsArea = computed(() => {
+      const state = props.stats.overviewState.value;
+      return state.kind === 'ready' && state.data.indicator === 'TBMJ';
+    });
+
+    const centerReadout = computed(() => {
+      const state = props.stats.overviewState.value;
+      if (state.kind !== 'ready') {
+        return { value: '', sub: '' };
+      }
+      const active = hoveredIndex.value >= 0 ? displayItems.value[hoveredIndex.value] : undefined;
+      if (active) {
+        return { value: `${active.ratio.toFixed(1)}%`, sub: active.name };
+      }
+      if (supportsArea.value) {
+        const fmt = formatAreaSmart(state.data.totalSum);
+        return { value: fmt.value, sub: `${fmt.unit} · 总面积` };
+      }
+      return { value: formatStatInt(state.data.totalCount), sub: '个 · 图斑总数' };
+    });
+
+    function disposeCharts(): void {
+      donutInstance.value?.dispose();
+      donutInstance.value = null;
+      barInstance.value?.dispose();
+      barInstance.value = null;
+    }
+
+    function syncHighlight(index: number, source: 'legend' | 'donut' | 'bar'): void {
+      hoveredIndex.value = index;
+      const donut = donutInstance.value;
+      if (donut && source !== 'donut') {
+        donut.dispatchAction({ type: 'downplay', seriesIndex: 0 });
+        if (index >= 0) {
+          donut.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: index });
+        }
+      }
+      const bar = barInstance.value;
+      if (bar && source !== 'bar') {
+        bar.dispatchAction({ type: 'downplay', seriesIndex: 0 });
+        if (index >= 0) {
+          bar.dispatchAction({ type: 'highlight', seriesIndex: 0, dataIndex: index });
+        }
+      }
+    }
+
+    function panBarToIndex(index: number): void {
+      const bar = barInstance.value;
+      const total = displayItems.value.length;
+      if (!bar || total <= 1) {
+        return;
+      }
+      const option = bar.getOption() as { dataZoom?: readonly { startValue?: unknown; endValue?: unknown }[] };
+      const zoom = option.dataZoom?.[0];
+      if (zoom) {
+        const startVal = typeof zoom.startValue === 'number' ? zoom.startValue : 0;
+        const endVal = typeof zoom.endValue === 'number' ? zoom.endValue : total - 1;
+        const span = Math.max(1, endVal - startVal);
+        if (index < startVal || index > endVal) {
+          const nextStart = Math.max(0, Math.min(index, total - 1 - span));
+          const nextEnd = Math.min(total - 1, nextStart + span);
+          bar.dispatchAction({ type: 'dataZoom', startValue: nextStart, endValue: nextEnd });
+        }
+      }
+      bar.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: index });
+    }
+
+    function renderCharts(): void {
+      const items = displayItems.value;
+      const donutHost = donutEl.value;
+      const barHost = barEl.value;
+      if (items.length === 0 || !donutHost || !barHost) {
+        disposeCharts();
+        return;
+      }
+      const area = supportsArea.value;
+      if (!donutInstance.value || donutInstance.value.getDom() !== donutHost) {
+        donutInstance.value?.dispose();
+        const chart = createStatChart(donutHost);
+        chart.on('mouseover', params => {
+          if (typeof params.dataIndex === 'number') {
+            syncHighlight(params.dataIndex, 'donut');
+          }
+        });
+        chart.on('mouseout', () => syncHighlight(-1, 'donut'));
+        chart.on('click', params => {
+          if (typeof params.dataIndex === 'number') {
+            panBarToIndex(params.dataIndex);
+          }
+        });
+        donutInstance.value = chart;
+      }
+      donutInstance.value.setOption(buildDonutChartOption(items, area), true);
+
+      if (!barInstance.value || barInstance.value.getDom() !== barHost) {
+        barInstance.value?.dispose();
+        const chart = createStatChart(barHost);
+        chart.on('mouseover', params => {
+          if (typeof params.dataIndex === 'number') {
+            syncHighlight(params.dataIndex, 'bar');
+          }
+        });
+        chart.on('mouseout', () => syncHighlight(-1, 'bar'));
+        barInstance.value = chart;
+      }
+      const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
+      barInstance.value.setOption(buildOverviewBarOption(items, area, visibleSlots), true);
+    }
+
+    watch(
+      [() => props.stats.overviewState.value, displayItems, supportsArea],
+      async () => {
+        hoveredIndex.value = -1;
+        await nextTick();
+        renderCharts();
+      },
+      { immediate: true }
+    );
+
+    useResizeObserver(donutEl, () => {
+      donutInstance.value?.resize();
+    });
+    useResizeObserver(barEl, () => {
+      const barHost = barEl.value;
+      const bar = barInstance.value;
+      if (bar && barHost && displayItems.value.length > 0) {
+        bar.resize();
+        const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
+        bar.setOption(buildOverviewBarOption(displayItems.value, supportsArea.value, visibleSlots), true);
+      }
+    });
+
+    onBeforeUnmount(disposeCharts);
+
+    const renderLevelToggle = () => {
+      if (!props.stats.isLanduse.value) {
+        return null;
+      }
+      const current = props.stats.landuseLevel.value;
+      const levels: readonly { readonly value: LanduseStatLevel; readonly label: string }[] = [
+        { value: 'primary', label: '一级类' },
+        { value: 'secondary', label: '二级类' }
+      ];
+      return (
+        <div class={styles.levelSwitch} role="group" aria-label="地类层级">
+          {levels.map(item => (
+            <button
+              key={item.value}
+              type="button"
+              class={[styles.levelBtn, current === item.value && styles.levelActive]}
+              aria-pressed={current === item.value}
+              data-landuse-level={item.value}
+              onClick={() => props.stats.setLanduseLevel(item.value)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      );
+    };
+
+    return () => {
+      const state = props.stats.overviewState.value;
+      if (state.kind === 'loading') {
+        if (!showSkeleton.value) {
+          return <div class={styles.root} />;
+        }
+        return (
+          <div class={styles.skeleton} data-stat-skeleton>
+            <div class={styles.skeletonKpi}>
+              <div class={styles.skeletonBlock} />
+              <div class={styles.skeletonBlock} />
+              <div class={styles.skeletonBlock} />
+            </div>
+            <div class={styles.skeletonBlock} />
+            <div class={styles.skeletonBlock} />
+          </div>
+        );
+      }
+      if (state.kind === 'unsupported-scope') {
+        return renderFallback(
+          'info',
+          '统计图表仅支持行政区划范围查询',
+          `当前查询范围为“${state.scopeText}”，空间几何范围暂不支持聚合统计，可在属性表格中查看明细结果。`,
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+      if (state.kind === 'unsupported-layer') {
+        return renderFallback(
+          'neutral',
+          '当前图层暂不支持统计分析',
+          '该查询对象未纳入统计图层目录，请在属性表格中查看明细结果。',
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+      if (state.kind === 'no-fields') {
+        return renderFallback(
+          'neutral',
+          '当前图层暂未配置可统计的分类字段',
+          '请先在属性表格中查看该图层的明细结果。',
+          { label: '切到属性表格', onClick: () => emit('switchTable') }
+        );
+      }
+      if (state.kind === 'error') {
+        return renderFallback('danger', '统计数据加载失败', '接口请求异常或超时，请稍后重试。', {
+          label: '重新加载',
+          onClick: props.stats.retry
+        });
+      }
+      if (state.kind === 'empty') {
+        return renderFallback('neutral', '当前查询范围内没有可统计的图斑', '请调整查询行政区或对象年份后重新查询。');
+      }
+
+      const { data } = state;
+      const items = displayItems.value;
+      const isLanduse = props.stats.isLanduse.value;
+      const area = supportsArea.value;
+      const areaFmt = area ? formatAreaSmart(data.totalSum) : null;
+      const topItem = items[0];
+      const levelDesc = isLanduse
+        ? props.stats.landuseLevel.value === 'primary'
+          ? `一级类 · ${items.length} 个`
+          : `二级类 · ${data.categoryCount} 个`
+        : `${data.categoryCount} 个分类`;
+      const donutTitle = isLanduse ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
+      const barTitle = isLanduse ? '各地类图斑数量' : '各分类图斑数量';
+
+      return (
+        <div class={styles.root} data-stat-chart-view>
+          <div class={styles.kpiCol}>
+            <div class={styles.kpiCard} data-kpi-card>
+              <MxTitle level="section">图斑总数</MxTitle>
+              <div class={styles.kpiValueRow}>
+                <span class={[styles.kpiValue, styles.kpiPrimary]}>{formatStatInt(data.totalCount)}</span>
+                <span class={styles.kpiUnit}>个</span>
+              </div>
+            </div>
+            {area && areaFmt ? (
+              <div key="area" class={styles.kpiCard} data-kpi-card>
+                <MxTitle level="section">图斑总面积</MxTitle>
+                <div class={styles.kpiValueRow}>
+                  <span class={[styles.kpiValue, styles.kpiPrimary]}>{areaFmt.value}</span>
+                  <span class={styles.kpiUnit}>{areaFmt.unit}</span>
+                </div>
+              </div>
+            ) : (
+              <div key="top" class={styles.kpiCard} data-kpi-card>
+                <MxTitle level="section">占比最高分类</MxTitle>
+                <div class={styles.kpiValueRow}>
+                  <span class={[styles.kpiValue, styles.kpiText]} title={topItem?.name ?? '-'}>
+                    {topItem?.name ?? '-'}
+                  </span>
+                  {topItem && <span class={styles.kpiUnit}>{formatStatRatio(topItem.ratio)}</span>}
+                </div>
+              </div>
+            )}
+            <div class={styles.kpiCard} data-kpi-card>
+              <MxTitle level="section">{isLanduse ? '地类层级' : '分类统计'}</MxTitle>
+              <div class={styles.kpiValueRow}>
+                <span class={[styles.kpiValue, styles.kpiText]}>{levelDesc}</span>
+              </div>
+            </div>
+          </div>
+
+          <section class={styles.card}>
+            <div class={styles.cardHeader}>
+              <MxTitle level="section">{donutTitle}</MxTitle>
+              {renderLevelToggle()}
+            </div>
+            <div class={styles.donutLayout}>
+              <div class={styles.donutWrap}>
+                <div ref={donutEl} class={styles.chartCanvas} />
+                <div class={styles.donutCenter}>
+                  <span class={styles.donutCenterVal} data-donut-center-val>
+                    {centerReadout.value.value}
+                  </span>
+                  <span class={styles.donutCenterSub} data-donut-center-sub>
+                    {centerReadout.value.sub}
+                  </span>
+                </div>
+              </div>
+              <div class={[styles.legend, items.length <= 6 && styles.legendSingle]}>
+                {items.map((item, index) => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    class={[
+                      styles.legendItem,
+                      hoveredIndex.value === index && styles.legendHighlight,
+                      hoveredIndex.value >= 0 && hoveredIndex.value !== index && styles.legendDimmed
+                    ]}
+                    title={item.name}
+                    onMouseenter={() => syncHighlight(index, 'legend')}
+                    onMouseleave={() => syncHighlight(-1, 'legend')}
+                    onClick={() => panBarToIndex(index)}
+                  >
+                    <span class={styles.legendSwatch} style={{ backgroundColor: item.color }} />
+                    <span class={styles.legendName}>{item.name}</span>
+                    <span class={styles.legendPct}>{item.ratio.toFixed(1)}%</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          <section class={styles.card}>
+            <div class={styles.cardHeader}>
+              <MxTitle level="section">{barTitle}</MxTitle>
+              <span class={styles.cardUnit}>单位：个</span>
+            </div>
+            <div ref={barEl} class={styles.barCanvas} />
+          </section>
+        </div>
+      );
+    };
+  }
+});
