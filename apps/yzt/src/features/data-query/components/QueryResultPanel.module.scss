@@ -134,10 +134,10 @@
 
 .summaryLabel {
   flex: none;
-  color: var(--color-text-title);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  line-height: var(--line-height-compact);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
+  line-height: 20px;
   white-space: nowrap;
 }
 

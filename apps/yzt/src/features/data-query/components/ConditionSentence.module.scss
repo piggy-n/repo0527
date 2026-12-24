@@ -5,6 +5,11 @@
   line-height: var(--line-height-compact);
 }
 
+.base {
+  font-size: var(--font-size-base);
+  line-height: 20px;
+}
+
 .head,
 .clause {
   display: inline-flex;

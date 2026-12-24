@@ -201,7 +201,6 @@ export const CustomStatView = defineComponent({
               <span class={styles.ctrlLabel}>统计维度</span>
               <ElSelect
                 class={styles.select}
-                size="small"
                 filterable
                 modelValue={props.stats.dimension.value ?? undefined}
                 placeholder="选择统计维度"
@@ -213,12 +212,10 @@ export const CustomStatView = defineComponent({
                 ))}
               </ElSelect>
             </div>
-            <span class={styles.ctrlDivider} aria-hidden="true" />
             <div class={styles.ctrlField}>
               <span class={styles.ctrlLabel}>统计指标</span>
               <ElSelect
                 class={styles.select}
-                size="small"
                 modelValue={props.stats.indicator.value}
                 aria-label="统计指标"
                 onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
@@ -237,7 +234,6 @@ export const CustomStatView = defineComponent({
                 })}
               </ElSelect>
             </div>
-            <span class={styles.ctrlDivider} aria-hidden="true" />
             <div class={styles.ctrlField}>
               <span class={styles.ctrlLabel}>计算方法</span>
               <div class={styles.methodGroup} role="group" aria-label="计算方法">

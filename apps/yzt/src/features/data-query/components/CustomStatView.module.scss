@@ -9,6 +9,10 @@
 
 .configCard {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) 0;
   margin: var(--space-sm) var(--space-lg) 0;
   padding: var(--space-sm) 14px;
   border: 1px solid var(--color-border);
@@ -18,8 +22,11 @@
 
 .configHead {
   display: flex;
+  flex: none;
   align-items: center;
-  margin-bottom: 6px;
+  padding-right: var(--space-lg);
+  margin-right: var(--space-lg);
+  border-right: 1px solid var(--color-divider);
 
   > :first-child {
     flex: none;
@@ -28,10 +35,12 @@
 }
 
 .configControls {
+  flex: 1;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm) 0;
+  gap: var(--space-sm) 20px;
 }
 
 .ctrlField {
@@ -40,24 +49,16 @@
   gap: var(--space-sm);
 }
 
-.ctrlDivider {
-  flex: none;
-  width: 1px;
-  height: 14px;
-  margin: 0 var(--space-lg);
-  background-color: var(--color-divider);
-}
-
 .ctrlLabel {
   flex: none;
-  color: var(--color-text-title);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-regular);
   white-space: nowrap;
 }
 
 .select {
-  width: 160px;
+  width: 176px;
 }
 
 .methodGroup {
@@ -79,13 +80,13 @@
 }
 
 .methodBtn {
-  height: 24px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 14px;
   border: 0;
   background-color: var(--color-bg-container);
   color: var(--color-text-regular);
   font: inherit;
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-base);
   cursor: pointer;
 
   + .methodBtn,
@@ -281,6 +282,18 @@
 }
 
 @container result-panel (max-width: 980px) {
+  .configHead {
+    flex: 1 0 100%;
+    padding-right: 0;
+    margin-right: 0;
+    margin-bottom: 4px;
+    border-right: 0;
+  }
+
+  .configControls {
+    flex: 1 0 100%;
+  }
+
   .overviewGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     row-gap: 10px;

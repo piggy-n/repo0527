@@ -75,6 +75,7 @@ const THEME_CSS = `
   --font-size-lg: 16px;
   --font-size-xl: 18px;
   --font-size-xxl: 20px;
+  --font-weight-regular: 400;
   --font-weight-semibold: 600;
   --line-height-tag: 16px;
   --line-height-compact: 18px;

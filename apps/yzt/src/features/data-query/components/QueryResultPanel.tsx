@@ -255,6 +255,7 @@ export const QueryResultPanel = defineComponent({
             head={sentenceHead(scope.text, clauses, match)}
             clauses={clauses}
             inline
+            size="base"
             focusable={props.focusable && run.source === 'query'}
             onFocus={(field: string) => emit('focus', run.key, field)}
           />

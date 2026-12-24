@@ -12,7 +12,8 @@ export const ConditionSentence = defineComponent({
     head: { type: Array as PropType<readonly Token[]>, required: true },
     clauses: { type: Array as PropType<readonly Clause[]>, required: true },
     inline: { type: Boolean, default: false },
-    focusable: { type: Boolean, default: false }
+    focusable: { type: Boolean, default: false },
+    size: { type: String as PropType<'xs' | 'base'>, default: 'xs' }
   },
   emits: {
     focus: (field: string) => typeof field === 'string'
@@ -42,10 +43,10 @@ export const ConditionSentence = defineComponent({
     );
 
     return () => {
-      const { head, clauses, inline } = props;
+      const { head, clauses, inline, size } = props;
       return (
         <div
-          class={[styles.root, inline ? styles.inline : styles.block]}
+          class={[styles.root, inline ? styles.inline : styles.block, size === 'base' && styles.base]}
           title={inline ? sentenceText(head, clauses) : undefined}
           data-condition-sentence
         >
