@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { findRegion } from '../region/region-catalog';
+import { createRegionCatalog, findRegion } from '../region/region-catalog';
 import { describeLocationRegion, placeLocationInfo } from './location-info';
 
 const INFO = { width: 240, height: 120 };
@@ -46,5 +46,12 @@ describe('所在区划的文字', () => {
     expect(describeLocationRegion({ kind: 'loading' })).toBe('正在判断…');
     expect(describeLocationRegion({ kind: 'failed', error: new Error('断网') })).toBe('判断失败');
     expect(describeLocationRegion({ kind: 'none' })).toBe('-');
+
+    // 新增功能区尚未在目录中解析到时回显代码，不误报"不在江苏省内"；目录到达后正常拼出路径
+    expect(describeLocationRegion({ kind: 'ready', region: null, code: '320513' })).toBe('320513');
+    const online = createRegionCatalog({ code: '320000', name: '江苏省' }, [
+      { code: '320500', name: '苏州市', districts: [{ code: '320513', name: '苏州工业园区' }] }
+    ]);
+    expect(describeLocationRegion({ kind: 'ready', region: null, code: '320513' }, online)).toBe('苏州市 / 苏州工业园区');
   });
 });

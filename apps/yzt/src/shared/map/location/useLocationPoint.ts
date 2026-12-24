@@ -1,8 +1,17 @@
 import type { LngLat, MapInputEvent, MapTool, ScreenPoint, ToolView } from '@mx/map-core';
 import type { MapContext } from '@mx/map-vue';
 import { LatestController } from '@mx/utils';
-import { getCurrentScope, onScopeDispose, type ShallowRef, shallowReadonly, shallowRef, watch } from 'vue';
-import { resolveRegionBoundaryLoader, useRegionCatalogQuery } from '../region/queries';
+import {
+  computed,
+  type ComputedRef,
+  getCurrentScope,
+  onScopeDispose,
+  type ShallowRef,
+  shallowReadonly,
+  shallowRef,
+  watch
+} from 'vue';
+import { resolveRegionBoundaryLoader, useRegionCatalogQuery, useRegionGeometryQuery } from '../region/queries';
 import { findRegion, type Region } from '../region/region-catalog';
 import type { RegionBoundaryLoader } from '../region/region-geometry';
 import type { CoordinateFormat } from './coordinate-format';
@@ -31,17 +40,17 @@ export interface LocationState {
   readonly format: CoordinateFormat;
 }
 
-/** 位置点所在的区县：没有位置点、判断中、结果（null 是不在江苏省内）、失败 */
+/** 位置点所在的区县：没有位置点、判断中、结果（region 与 code 均为空时不在江苏省内）、失败 */
 export type LocationRegion =
   | { readonly kind: 'none' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly region: Region | null }
+  | { readonly kind: 'ready'; readonly region: Region | null; readonly code?: string }
   | { readonly kind: 'failed'; readonly error: unknown };
 
 /** 坐标定位与位置点的拥有者（ADR 0037）：页面登记拾取工具，面板、图钉和位置信息通过 props 拿到它 */
 export interface LocationPointOwner {
   readonly state: Readonly<ShallowRef<LocationState>>;
-  readonly region: Readonly<ShallowRef<LocationRegion>>;
+  readonly region: ComputedRef<LocationRegion>;
   /** 拾取时鼠标在画布上的位置，只用来放提示 */
   readonly pickPointer: Readonly<ShallowRef<ScreenPoint | null>>;
   /** 交给 registerTools */
@@ -73,9 +82,31 @@ export function useLocationPoint(
   }
   const regions = options.regions ?? resolveRegionBoundaryLoader();
   const catalogQuery = useRegionCatalogQuery();
+  // 被动读取已缓存的全量几何目录：即使轻量目录接口刚报错，也能立即解析新增功能区与岛屿
+  const geometryQuery = useRegionGeometryQuery(false);
   const camera = map.useCamera();
   const state = shallowRef<LocationState>(INITIAL);
-  const region = shallowRef<LocationRegion>({ kind: 'none' });
+  type LookupState =
+    | { readonly kind: 'none' }
+    | { readonly kind: 'loading' }
+    | { readonly kind: 'ready'; readonly code: string | null }
+    | { readonly kind: 'failed'; readonly error: unknown };
+  const lookup = shallowRef<LookupState>({ kind: 'none' });
+  const region = computed((): LocationRegion => {
+    const current = lookup.value;
+    if (current.kind !== 'ready') {
+      return current;
+    }
+    if (current.code === null) {
+      return { kind: 'ready', region: null };
+    }
+    const found =
+      catalogQuery.catalog.value?.find(current.code) ??
+      geometryQuery?.data.value?.catalog.find(current.code) ??
+      findRegion(current.code) ??
+      null;
+    return found ? { kind: 'ready', region: found } : { kind: 'ready', region: null, code: current.code };
+  });
   const pickPointer = shallowRef<ScreenPoint | null>(null);
 
   // 值没变时不替换状态，免得重新渲染（ADR 0031）
@@ -141,19 +172,18 @@ export function useLocationPoint(
     async lngLat => {
       const signal = lookups.next();
       if (!lngLat) {
-        region.value = { kind: 'none' };
+        lookup.value = { kind: 'none' };
         return;
       }
-      region.value = { kind: 'loading' };
+      lookup.value = { kind: 'loading' };
       try {
         const code = await regions.districtCodeAt(lngLat);
         if (!signal.aborted) {
-          const found = code === null ? null : (catalogQuery.catalog.value?.find(code) ?? findRegion(code) ?? null);
-          region.value = { kind: 'ready', region: found };
+          lookup.value = { kind: 'ready', code };
         }
       } catch (error) {
         if (!signal.aborted) {
-          region.value = { kind: 'failed', error };
+          lookup.value = { kind: 'failed', error };
         }
       }
     }
@@ -162,7 +192,7 @@ export function useLocationPoint(
 
   return {
     state: shallowReadonly(state),
-    region: shallowReadonly(region),
+    region,
     pickPointer: shallowReadonly(pickPointer),
     tools: { [LOCATION_PICK_TOOL]: pickTool },
     locate,

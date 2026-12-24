@@ -1975,4 +1975,30 @@ describe('planBox 卷帘分侧裁剪', () => {
       [{ from: { x: 60, y: 10 }, to: { x: 100, y: 60 } }, { sources: [DLTB_2023.sourceId], withGeometry: false }]
     ]);
   });
+
+  it('planIdentify 在分隔条附近单击时，线/点容差框与后端查询范围均按所属半屏裁剪，不越过分隔条命中另一侧', () => {
+    const hydl2025 = targetOf('csxhjctb_hydl', 2025);
+    const clickRight = { x: 103, y: 50 };
+    const { view, queries } = fakeView([]);
+    // 12 级走后端识别，容差为 8px，原本 x 为 [95, 111]，卷帘右半屏应裁剪到 [100, 111]
+    const tasks = planIdentify(
+      [hydl2025],
+      clickRight,
+      12,
+      view,
+      null,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      swipe
+    );
+
+    const clippedBox = { from: { x: 100, y: 42 }, to: { x: 111, y: 58 } };
+    expect(queries).toStrictEqual([[clippedBox, { sources: [hydl2025.sourceId], withGeometry: true }]]);
+    expect(tasks).toStrictEqual([
+      { kind: 'server', target: hydl2025, geometry: screenBoxPolygon(clippedBox, picker().pick) }
+    ]);
+  });
 });

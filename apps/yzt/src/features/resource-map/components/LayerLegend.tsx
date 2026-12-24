@@ -4,6 +4,7 @@ import type { ResourceSymbols } from '../composables/useResourceSymbols';
 import { useSelectedItems } from '../composables/useSelectedItems';
 import { type LegendEntry, legendEntry } from '../legend';
 import { shownYear } from '../resource-layers';
+import { symbolKey } from '../resource-symbols';
 import { INITIAL_LANDUSE_BROWSE, type LanduseBrowse, LanduseLegend } from './LanduseLegend';
 import { LegendSettings } from './LegendSettings';
 import { OverlayLegend } from './OverlayLegend';
@@ -82,20 +83,24 @@ export const LayerLegend = defineComponent({
     const renderOverlays = (current: LegendEntry) =>
       current.overlays && <OverlayLegend key="overlays" overlays={current.overlays} onEdit={editOverlay} />;
 
-    const renderItems = (current: Exclude<LegendEntry, { kind: 'symbol' }>) =>
-      current.kind === 'landuse' ? (
-        <LanduseLegend
-          key="classes"
-          code={current.code}
-          swatches={current.swatches}
-          excluded={current.excluded}
-          browse={landuseBrowse.value.get(current.code) ?? INITIAL_LANDUSE_BROWSE}
-          onUpdate:browse={(browse: LanduseBrowse) =>
-            (landuseBrowse.value = new Map([...landuseBrowse.value, [current.code, browse]]))
-          }
-          onEdit={(item: string) => edit(current.code, item)}
-        />
-      ) : (
+    const renderItems = (current: Exclude<LegendEntry, { kind: 'symbol' }>) => {
+      if (current.kind === 'landuse') {
+        const browseKey = symbolKey(current.code, current.styleYear);
+        return (
+          <LanduseLegend
+            key="classes"
+            code={current.code}
+            swatches={current.swatches}
+            excluded={current.excluded}
+            browse={landuseBrowse.value.get(browseKey) ?? INITIAL_LANDUSE_BROWSE}
+            onUpdate:browse={(browse: LanduseBrowse) =>
+              (landuseBrowse.value = new Map([...landuseBrowse.value, [browseKey, browse]]))
+            }
+            onEdit={(item: string) => edit(current.code, item)}
+          />
+        );
+      }
+      return (
         <ValueLegend
           key="classes"
           code={current.code}
@@ -103,6 +108,7 @@ export const LayerLegend = defineComponent({
           onEdit={(item: string) => edit(current.code, item)}
         />
       );
+    };
 
     return () => {
       const current = entry.value;

@@ -230,11 +230,6 @@ function toleranceBox({ x, y }: ScreenPoint, tolerance: number): ScreenBox {
   return { from: { x: x - tolerance, y: y - tolerance }, to: { x: x + tolerance, y: y + tolerance } };
 }
 
-// 渲染要素的查询范围：面是点击位置，线、点是容差框
-function renderedArea(point: ScreenPoint, tolerance: number): ScreenPoint | ScreenBox {
-  return tolerance === 0 ? point : toleranceBox(point, tolerance);
-}
-
 // 只留几何和范围相交的渲染要素；没有范围时原样（ADR 0051 第 3 节）。在转换成候选、按 guid 去重之前过滤，
 // 同一个 guid 被瓦片切成的几段里有一段相交就留下
 function withinScope(features: readonly RenderedFeature[], area: RegionScope | null): readonly RenderedFeature[] {
@@ -267,8 +262,10 @@ interface ClickAnchor {
   readonly located: PickResult;
 }
 
-// 一种几何类型（容差由它决定）在一次点选里的范围：同一个锚点、同类型的资源共用，求交、整理只算一次
+// 一种几何类型（容差由它决定）在一次点选里的范围：同一个锚点、同类型、同卷帘侧的资源共用，求交、整理只算一次
 interface ClickArea {
+  /** 查渲染要素的区域：面是点击位置，线、点是容差框（卷帘时已按所属一侧裁剪） */
+  readonly query: ScreenPoint | ScreenBox;
   /** 和区划求交的范围；没有区划范围时为 null */
   readonly area: RegionScope | null;
   /** 查后端的几何：点击位置或容差框，拾取不到时为 null */
@@ -315,7 +312,8 @@ export function planIdentify(
   overModels?: (target: PickResource) => boolean,
   labeled?: (target: PickResource) => boolean,
   frontOnly?: (target: PickResource) => boolean,
-  terrain?: boolean
+  terrain?: boolean,
+  swipe?: SwipeBoxClip | null
 ): IdentifyTask[] | null;
 export function planIdentify(
   targets: readonly PickResource[],
@@ -327,7 +325,8 @@ export function planIdentify(
   overModels: (target: PickResource) => boolean = () => false,
   labeled: (target: PickResource) => boolean = () => false,
   frontOnly: (target: PickResource) => boolean = () => false,
-  terrain = false
+  terrain = false,
+  swipe: SwipeBoxClip | null = null
 ): IdentifyTask[] | null {
   const pick = groundPicker(view);
   const clicked = view.pick(point);
@@ -348,29 +347,55 @@ export function planIdentify(
   if (labelHit) {
     return [labelHit];
   }
-  // 同一个锚点、同一种几何类型（容差由它决定）的资源共用范围，求交、整理只算一次
-  const areas = new Map<ClickAnchor, Map<ResourceGeometry, ClickArea>>();
+  // 同一个锚点、同一种几何类型、同一卷帘侧的资源共用范围，求交、整理只算一次
+  const areas = new Map<ClickAnchor, Map<string, ClickArea | null>>();
   const pixelSizes = new Map<ClickAnchor, () => ReturnType<typeof pixelSizeAt>>();
-  const areaOf = (anchor: ClickAnchor, type: ResourceGeometry): ClickArea => {
-    const byType = areas.get(anchor) ?? new Map<ResourceGeometry, ClickArea>();
-    areas.set(anchor, byType);
-    const cached = byType.get(type);
-    if (cached) {
+  const areaOf = (anchor: ClickAnchor, type: ResourceGeometry, side: SwipeSide): ClickArea | null => {
+    const byKey = areas.get(anchor) ?? new Map<string, ClickArea | null>();
+    areas.set(anchor, byKey);
+    const key = `${type}:${side}`;
+    const cached = byKey.get(key);
+    if (cached !== undefined) {
       return cached;
     }
     const pixelSize = pixelSizes.get(anchor) ?? once(() => pixelSizeAt(anchor.at, pick));
     pixelSizes.set(anchor, pixelSize);
     const tolerance = PICK_TOLERANCES[type];
-    // 求交范围：面只取包含点击位置的，点击位置在区划里，用整个区划过滤；线、点用容差框和区划的交集（点的渲染要素另按整个区划）；
+    if (tolerance === 0) {
+      if (
+        swipe &&
+        side !== 'both' &&
+        (side === 'left' ? anchor.at.x >= swipe.dividerX : anchor.at.x < swipe.dividerX)
+      ) {
+        byKey.set(key, null);
+        return null;
+      }
+      const created: ClickArea = {
+        query: anchor.at,
+        area: scope,
+        geometry: once(() => identifyGeometry(type, anchor.at, pick)),
+        prepared: scope && once(() => queryGeometry(scope, pixelSize()))
+      };
+      byKey.set(key, created);
+      return created;
+    }
+    const rawBox = toleranceBox(anchor.at, tolerance);
+    const box = swipe ? clipBoxToSwipe(rawBox, side, swipe.dividerX) : rawBox;
+    if (!box) {
+      byKey.set(key, null);
+      return null;
+    }
+    // 线、点用容差框（卷帘时按所属一侧裁剪）和区划的交集（点的渲染要素另按整个区划）；
     // 三维里容差框的角落在天空上时拾取不到，也用整个区划过滤（不查后端，只用渲染要素）
-    const square = tolerance > 0 ? screenBoxPolygon(toleranceBox(anchor.at, tolerance), pick) : null;
+    const square = screenBoxPolygon(box, pick);
     const area = scope && (square ? clipToScope(square, scope) : scope);
     const created: ClickArea = {
+      query: box,
       area,
-      geometry: once(() => identifyGeometry(type, anchor.at, pick)),
+      geometry: () => square,
       prepared: area && once(() => queryGeometry(area, pixelSize()))
     };
-    byType.set(type, created);
+    byKey.set(key, created);
     return created;
   };
   const tasks: IdentifyTask[] = [];
@@ -383,7 +408,12 @@ export function planIdentify(
       continue;
     }
     const anchor = anchorPoint.at;
-    const { area, geometry, prepared } = areaOf(anchorPoint, type);
+    const side: SwipeSide = swipe ? swipe.sideOf(code, target.year) : 'both';
+    const resolved = areaOf(anchorPoint, type, side);
+    if (!resolved) {
+      continue;
+    }
+    const { query, area, geometry, prepared } = resolved;
     if (scope && !area) {
       continue;
     }
@@ -394,7 +424,7 @@ export function planIdentify(
     const standing = extruded && anchorPoint === foot ? modelHit : null;
     const withGeometry = tolerance > 0 || area !== null || standing !== null;
     const features = view
-      .queryRendered(renderedArea(anchor, tolerance), { sources: [target.sourceId], withGeometry })
+      .queryRendered(query, { sources: [target.sourceId], withGeometry })
       .filter(({ layerId }) => !isLabelLayer(layerId));
     const project = (lngLat: LngLat) => view.project(lngLat);
     // 点按到画出的形状的距离过滤和排序，容差同改版前的圆点（ADR 0159 第 3 节）：symbol 图层查到的是整张图标图片；

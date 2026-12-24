@@ -57,7 +57,8 @@
     outline: 2px solid var(--color-primary-border-hover);
   }
 
-  &:disabled {
+  &:disabled,
+  &[aria-disabled='true'] {
     background: none;
     color: var(--color-text-disabled);
     cursor: not-allowed;

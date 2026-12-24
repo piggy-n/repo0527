@@ -1,3 +1,4 @@
+import { MAP_RUNTIME_PRELOAD, type MapRuntimePreloader } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type Component, defineComponent, inject } from 'vue';
@@ -5,6 +6,7 @@ import type { TiandituConfig } from '@/shared/config/runtime-config';
 import { NO_SERVER_BASEMAPS, SERVER_BASEMAPS, type ServerBasemaps } from '@/shared/map/basemap/server-basemaps';
 import { type MapBasemapRuntime, TIANDITU_CONFIG } from '@/shared/map/basemap/tianditu-config';
 import { loginToMap } from '@/shared/perf/login-to-map';
+import * as mapPreload from './map-preload';
 import {
   basemapRuntimeOnce,
   loadBasemapRuntime,
@@ -96,6 +98,35 @@ describe('withMapRuntime', () => {
 
     await expect(load()).rejects.toThrow('分块加载失败');
     expect(setup).not.toHaveBeenCalled();
+  });
+
+  it('传 preloadRegions: false 时不安排区划几何预加载与 2 秒兜底定时器', async () => {
+    vi.useFakeTimers();
+    const idle = vi.spyOn(mapPreload, 'whenBrowserIdle').mockImplementation(() => undefined);
+    vi.spyOn(mapPreload, 'preloadRuntimeWhenIdle').mockImplementation(() => undefined);
+    let preloader: MapRuntimePreloader | undefined;
+    const Page = defineComponent({
+      name: 'LocalPage',
+      setup() {
+        preloader = inject(MAP_RUNTIME_PRELOAD);
+        return () => null;
+      }
+    });
+    const load = withMapRuntime(
+      () => Promise.resolve(Page),
+      () => Promise.resolve({ setup: () => undefined, prewarm: () => undefined }),
+      () => Promise.resolve({ tianditu: null, servers: NO_SERVER_BASEMAPS }),
+      { preloadRegions: false }
+    );
+
+    const component = await load();
+    const wrapper = mount(component);
+    preloader?.(() => Promise.resolve());
+    vi.advanceTimersByTime(3000);
+
+    expect(idle).not.toHaveBeenCalled();
+    wrapper.unmount();
+    vi.useRealTimers();
   });
 });
 

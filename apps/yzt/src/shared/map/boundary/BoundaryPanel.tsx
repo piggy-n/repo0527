@@ -62,7 +62,7 @@ export const BoundaryPanel = defineComponent({
     };
 
     return () => {
-      const { options, visible, opacity } = props.boundaries;
+      const { options, visible, opacity, status } = props.boundaries;
       const checked = options.filter(option => visible.value[option.id]).map(option => option.id);
       return (
         <div class={styles.panel}>
@@ -86,6 +86,14 @@ export const BoundaryPanel = defineComponent({
             </ElCheckboxGroup>
             {slots.actions && <div class={styles.actions}>{slots.actions()}</div>}
           </div>
+          {status.value === 'failed' && (
+            <div class={[styles.status, styles.failed]} role="status">
+              边界加载失败
+              <button type="button" class={styles.retry} onClick={props.boundaries.retry}>
+                重试
+              </button>
+            </div>
+          )}
           {props.showOpacity && checked.length > 0 && (
             <OpacitySlider value={opacity.value} label="行政区边界的透明度" onChange={props.boundaries.setOpacity} />
           )}

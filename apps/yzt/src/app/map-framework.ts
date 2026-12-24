@@ -89,6 +89,12 @@ function preloadRegionGeometryAfterMap(): void {
   });
 }
 
+/** 地图页运行时的可选配置 */
+export interface MapRuntimeOptions {
+  /** 地图首次稳定后是否空闲预加载全量区划几何；纯本地页面传 false 跳过 */
+  readonly preloadRegions?: boolean;
+}
+
 /**
  * 地图页的加载函数（ADR 0061 第 2 节）：同时加载运行时、页面和底图运行时（配置 + 按需探测），都到了以后设置运行时、预热，
  * 再返回包了一层的页面（页面里的画布从这一层取预加载三维模块的函数和三维引擎，ADR 0079 第 2 节、ADR 0091；
@@ -97,9 +103,24 @@ function preloadRegionGeometryAfterMap(): void {
  */
 export function withMapRuntime(
   loadPage: () => Promise<Component>,
-  loadRuntime: () => Promise<MapRuntime> = loadMapRuntime,
-  loadBasemap: () => Promise<MapBasemapRuntime> = basemapRuntimeOnce
+  options?: MapRuntimeOptions
+): () => Promise<Component>;
+export function withMapRuntime(
+  loadPage: () => Promise<Component>,
+  loadRuntime: () => Promise<MapRuntime>,
+  loadBasemap?: () => Promise<MapBasemapRuntime>,
+  options?: MapRuntimeOptions
+): () => Promise<Component>;
+export function withMapRuntime(
+  loadPage: () => Promise<Component>,
+  loadRuntimeOrOptions: (() => Promise<MapRuntime>) | MapRuntimeOptions = loadMapRuntime,
+  loadBasemap: () => Promise<MapBasemapRuntime> = basemapRuntimeOnce,
+  extraOptions?: MapRuntimeOptions
 ): () => Promise<Component> {
+  const loadRuntime = typeof loadRuntimeOrOptions === 'function' ? loadRuntimeOrOptions : loadMapRuntime;
+  const options = typeof loadRuntimeOrOptions === 'function' ? extraOptions : loadRuntimeOrOptions;
+  const preloadRegions = options?.preloadRegions ?? true;
+  const preloadRegionsAfterMap = preloadRegions ? preloadRegionGeometryAfterMap : undefined;
   return markMapPage(async () => {
     const [runtime, page, { withRuntimeLoader }, basemap] = await Promise.all([
       loadRuntime(),
@@ -117,10 +138,10 @@ export function withMapRuntime(
       load => {
         preloadRuntimeWhenIdle(load);
         preloadPagesAfterMap();
-        preloadRegionGeometryAfterMap();
+        preloadRegionsAfterMap?.();
       },
       basemap,
-      preloadRegionGeometryAfterMap
+      preloadRegionsAfterMap
     );
   });
 }

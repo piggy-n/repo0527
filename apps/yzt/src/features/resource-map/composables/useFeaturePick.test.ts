@@ -5,14 +5,15 @@ import { flushPromises, mount } from '@vue/test-utils';
 import type { Point, Polygon, Position } from 'geojson';
 import { HttpResponse, type JsonBodyType, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
-import type {
-  CameraState,
-  MapInputEvent,
-  MapPointerEvent,
-  RenderedFeature,
-  ScreenPoint,
-  ToolView,
-  ViewKind
+import {
+  type CameraState,
+  type MapInputEvent,
+  type MapPointerEvent,
+  type RenderedFeature,
+  type ScreenPoint,
+  SWIPE_METADATA_KEY,
+  type ToolView,
+  type ViewKind
 } from '@mx/map-core';
 import type { CameraControl, CameraOperation, MapContext, MapViewport, SceneCapabilities } from '@mx/map-vue';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -248,7 +249,8 @@ function setup(
   // 三维开了地形（ADR 0193 起是页面的开关，点击时读）：不给时不传这个选项
   terrain: boolean | (() => boolean) = false,
   // 卷帘（ADR 0195）：不给时不传这个选项
-  swipeSideAt?: FeaturePickOptions['swipeSideAt']
+  swipeSideAt?: FeaturePickOptions['swipeSideAt'],
+  swipeSideOf?: FeaturePickOptions['swipeSideOf']
 ) {
   const fake = fakeCamera(zoom);
   // 区划裁剪的范围，可以由用例中途改变
@@ -285,7 +287,8 @@ function setup(
         onIdentifyStart,
         ...(overModels ? { overModels } : {}),
         ...(terrain ? { terrain: typeof terrain === 'function' ? terrain : () => terrain } : {}),
-        ...(swipeSideAt ? { swipeSideAt } : {})
+        ...(swipeSideAt ? { swipeSideAt } : {}),
+        ...(swipeSideOf ? { swipeSideOf } : {})
       });
       return () => null;
     }
@@ -2196,5 +2199,40 @@ describe('加强标注（ADR 0160）', () => {
     expect(owner.state.value.kind).toBe('candidates');
     expect(owner.labelEmphasis.value).toBeNull();
     expect(owner.deriveLabelsGroup().layers).toStrictEqual([]);
+  });
+
+  it('卷帘模式下单选高亮与框选批量高亮随 swipeSideOf 附加分侧裁剪标记', async () => {
+    mockDetail();
+    const side = shallowRef<SwipeSide>('right');
+    const sideOf = () => () => side.value;
+    const { owner, send } = setup(
+      15,
+      STATE,
+      new Map(),
+      null,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      undefined,
+      sideOf
+    );
+
+    // 单选详情高亮附带右侧标记，切换为两侧时清除标记
+    send(click(), [rendered(DLTB, 1)]);
+    await vi.waitFor(() => expect(owner.detail.value?.kind).toBe('ready'));
+    const selected = owner.deriveGroup().layers;
+    expect(selected.map(item => item.metadata)).toStrictEqual(
+      selected.map(() => ({ [SWIPE_METADATA_KEY]: 'right' }))
+    );
+
+    side.value = 'both';
+    expect(owner.deriveGroup().layers.every(item => item.metadata === undefined)).toBe(true);
+
+    // 框选批量高亮同样附带分侧标记
+    side.value = 'left';
+    dragBox(send, [rendered(SZY, 1), rendered(SZY, 2)]);
+    const batched = owner.deriveGroup().layers;
+    expect(batched.map(item => item.metadata)).toStrictEqual(batched.map(() => ({ [SWIPE_METADATA_KEY]: 'left' })));
   });
 });

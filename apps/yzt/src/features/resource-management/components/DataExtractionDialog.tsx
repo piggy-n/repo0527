@@ -42,7 +42,9 @@ const RULES: FormRules = {
 export const DataExtractionDialog = defineComponent({
   name: 'DataExtractionDialog',
   props: {
-    owner: { type: Object as PropType<DataExtractionOwner>, required: true }
+    owner: { type: Object as PropType<DataExtractionOwner>, required: true },
+    /** 开发样例传 true，区划下拉仅用本地静态目录 */
+    localRegions: { type: Boolean, default: false }
   },
   setup(props) {
     const owner = props.owner;
@@ -147,7 +149,11 @@ export const DataExtractionDialog = defineComponent({
             />
           </ElFormItem>
           <ElFormItem label="行政区划">
-            <RegionCascader modelValue={form.regionPath} onUpdate:modelValue={value => (form.regionPath = value)} />
+            <RegionCascader
+              modelValue={form.regionPath}
+              onUpdate:modelValue={value => (form.regionPath = value)}
+              local={props.localRegions}
+            />
           </ElFormItem>
           <ElFormItem label="开始时间">
             <ElDatePicker

@@ -284,4 +284,15 @@ describe('useLocationPoint', () => {
   it('不在组件 setup 或 effectScope 中调用时抛错', () => {
     expect(() => useLocationPoint(idleMap())).toThrow('useLocationPoint 只能在组件的 setup 或 effectScope 中调用');
   });
+
+  it('落区代码不在本地静态目录中时保留 code 而不误判为省外', async () => {
+    const { owner, pending } = setup();
+
+    owner.place([120.72, 31.32], 'pick');
+    await settle();
+    pending[0]?.resolve('320513');
+    await settle();
+
+    expect(owner.region.value).toStrictEqual({ kind: 'ready', region: null, code: '320513' });
+  });
 });

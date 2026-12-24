@@ -173,8 +173,8 @@ export const DevResourceManagementPage = defineComponent({
           </MxSplitLayout>
         </div>
         <ResourceServiceDialogs owner={services} />
-        <DataExtractionDialog owner={extraction} />
-        <DataApplicationDialog owner={application} />
+        <DataExtractionDialog owner={extraction} localRegions />
+        <DataApplicationDialog owner={application} localRegions />
       </main>
     );
   }

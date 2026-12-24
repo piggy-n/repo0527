@@ -1057,17 +1057,22 @@ export const CurrentMapLayerPanel = defineComponent({
         <span class={styles.compareModes} role="radiogroup" aria-label="对比" data-compare-modes>
           {modes.map(({ mode, name, icon }) => {
             const disabled = mode === 'swipe' && compare.blocked.value;
+            const tip = disabled ? '三维开启地形时不能卷帘' : name;
             return (
-              <ElTooltip key={mode} {...MAP_TOOLTIP_PROPS} content={name} placement="top">
+              <ElTooltip key={mode} {...MAP_TOOLTIP_PROPS} content={tip} placement="top">
                 <button
                   type="button"
                   role="radio"
                   class={[styles.batchVisible, current === mode && styles.batchAll]}
                   aria-label={name}
                   aria-checked={current === mode}
-                  disabled={disabled}
+                  aria-disabled={disabled}
                   data-compare-mode={mode}
-                  onClick={() => compare.setMode(mode)}
+                  onClick={() => {
+                    if (!disabled) {
+                      compare.setMode(mode);
+                    }
+                  }}
                 >
                   <SvgIcon name={icon} size={16} />
                 </button>

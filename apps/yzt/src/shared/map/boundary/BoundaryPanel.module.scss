@@ -39,3 +39,22 @@
 .swatch {
   flex: none;
 }
+
+.status {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.failed {
+  color: var(--color-danger);
+}
+
+.retry {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary);
+  font: inherit;
+  cursor: pointer;
+}

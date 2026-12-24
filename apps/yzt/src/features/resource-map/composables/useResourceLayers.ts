@@ -422,10 +422,13 @@ export function useResourceLayers(
       if (!resource || !isLabelShown(display) || hiddenInScene.value || configErrors.value.has(code)) {
         return null;
       }
-      const targetYear = year ?? shownYear(display);
-      const symbolOverride = yearSymbolOverride(resource, targetYear, overrideOf, yearOverrideOf);
-      const side = options.swipeSideOf?.()?.(code, targetYear) ?? 'both';
-      return labelTargetOf(resource, display, overrideOf(code), undefined, targetYear, symbolOverride, side);
+      const topYear = shownYear(display);
+      if (year !== undefined && year !== topYear) {
+        return null;
+      }
+      const symbolOverride = yearSymbolOverride(resource, topYear, overrideOf, yearOverrideOf);
+      const side = options.swipeSideOf?.()?.(code, topYear) ?? 'both';
+      return labelTargetOf(resource, display, overrideOf(code), undefined, topYear, symbolOverride, side);
     },
     hiddenInScene,
     pointHighlight: (code, year) => {

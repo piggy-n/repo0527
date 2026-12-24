@@ -3,8 +3,10 @@ import { mount } from '@vue/test-utils';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { defineComponent, ref } from 'vue';
+import { defineComponent, ref, shallowRef } from 'vue';
+import { useLocationPoint } from '../location/useLocationPoint';
 import { REGION_TREE_ENDPOINT, REGION_TREE_GEOMETRY_ENDPOINT } from './api';
+import { createRegionCatalog } from './region-catalog';
 import {
   createQueryRegionBoundaryLoader,
   fetchRegionGeometry,
@@ -122,5 +124,40 @@ describe('region queries', () => {
     await prefetchRegionGeometry(queryClient);
     await vi.waitFor(() => expect(query?.data.value?.collections.province.features).toHaveLength(1));
     expect(geometryHits).toHaveBeenCalledOnce();
+  });
+
+  it('轻量目录接口先发失败时，useLocationPoint 落入新增功能区先保留代码，目录恢复后自动刷新为完整区划', async () => {
+    server.use(
+      mock.get(`/backend${REGION_TREE_ENDPOINT}`, () => HttpResponse.json({ code: 500, msg: '异常' }, { status: 500 }))
+    );
+
+    const queryClient = createClient();
+    const map = {
+      useCamera: () => shallowRef({ center: [119, 32] as [number, number], zoom: 7, bearing: 0, pitch: 0 }),
+      releaseTool: () => undefined,
+      runCameraOperation: () => undefined
+    };
+    let owner: ReturnType<typeof useLocationPoint> | undefined;
+    const Host = defineComponent(() => {
+      owner = useLocationPoint(map, { regions: { districtCodeAt: () => Promise.resolve('320513') } });
+      return () => null;
+    });
+    mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
+
+    owner?.place([120.72, 31.32], 'pick');
+    await vi.waitFor(() =>
+      expect(owner?.region.value).toStrictEqual({ kind: 'ready', region: null, code: '320513' })
+    );
+
+    const online = createRegionCatalog({ code: '320000', name: '江苏省' }, [
+      { code: '320500', name: '苏州市', districts: [{ code: '320513', name: '苏州工业园区' }] }
+    ]);
+    queryClient.setQueryData(regionKeys.tree(), online);
+    await vi.waitFor(() =>
+      expect(owner?.region.value).toStrictEqual({
+        kind: 'ready',
+        region: { code: '320513', name: '苏州工业园区', level: 'district', cityCode: '320500' }
+      })
+    );
   });
 });

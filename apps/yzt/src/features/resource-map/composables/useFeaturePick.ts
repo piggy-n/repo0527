@@ -220,8 +220,10 @@ export interface FeaturePickOptions {
    * 卷帘（ADR 0195）：给出点在画布上的一侧时只认那一侧画着的年份（两侧都画的照样认）；不传、返回 null 时不分侧
    */
   readonly swipeSideAt?: (point: ScreenPoint) => { readonly side: 'left' | 'right'; readonly sideOf: SwipeSideOf } | null;
-  /** 卷帘框选裁剪：按分隔条横坐标与年份所属一侧裁剪框选范围；不传、返回 null 时不分侧 */
+  /** 卷帘框选与容差裁剪：按分隔条横坐标与年份所属一侧裁剪范围；不传、返回 null 时不分侧 */
   readonly swipeBox?: () => SwipeBoxClip | null;
+  /** 卷帘时各年份所属一侧（ADR 0195）：选中高亮和框选批量高亮据此附加分侧裁剪标记，不依赖分隔条位置 */
+  readonly swipeSideOf?: () => SwipeSideOf | undefined;
 }
 
 /** 后端识别还有没加载的页 */
@@ -594,7 +596,8 @@ export function useFeaturePick(
         target => overModels(target.resource.code),
         target => resources.labelTarget(target.resource.code, target.year) !== null,
         target => resources.extrudedInScene(target.resource.code),
-        options.terrain?.() ?? false
+        options.terrain?.() ?? false,
+        options.swipeBox?.() ?? null
       );
       return tasks && { tasks, how };
     }, point);
@@ -842,13 +845,15 @@ export function useFeaturePick(
     ) {
       return null;
     }
+    const side = options.swipeSideOf?.()?.(code, target.year) ?? 'both';
     return {
       sourceId: target.sourceId,
       sourceLayer: sourceLayerOf(code, target.year),
       minzoom: target.resource.minzoom,
       guids: candidates.map(({ guid }) => guid),
       point: target.resource.geometry === 'circle' ? resources.pointHighlight(code, target.year) : null,
-      cap: target.resource.geometry === 'fill' ? resources.extrusionCap(code) : null
+      cap: target.resource.geometry === 'fill' ? resources.extrusionCap(code) : null,
+      side
     };
   };
 
@@ -886,7 +891,10 @@ export function useFeaturePick(
       const point =
         resource?.geometry === 'circle' ? resources.pointHighlight(resource.code, candidate?.target.year) : null;
       const cap = resource?.geometry === 'fill' ? resources.extrusionCap(resource.code) : null;
-      return selectionGroup(feature && { feature, point, cap }, flashing.value, batchHighlight());
+      const side = candidate
+        ? (options.swipeSideOf?.()?.(candidate.target.resource.code, candidate.target.year) ?? 'both')
+        : 'both';
+      return selectionGroup(feature && { feature, point, cap, side }, flashing.value, batchHighlight());
     },
     labelEmphasis: computed(() => {
       const current = emphasis.value;

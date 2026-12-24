@@ -25,6 +25,10 @@ export function setupHttp(router: Router): void {
       if (headers.token !== session.token) {
         return;
       }
+      // 未登录且当前处于公开页面（如免登录开发样例页）时，不弹过期提示、不强跳登录页
+      if (session.session === null && router.currentRoute.value.meta.public === true) {
+        return;
+      }
       endSession();
       // 已经在登录页时不再重复提示和跳转，登录失败的提示由登录表单负责
       if (router.currentRoute.value.name === RouteName.login) {

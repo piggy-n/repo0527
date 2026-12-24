@@ -14,6 +14,9 @@ import {
   INITIAL_BOUNDARY_STATE
 } from './boundary-style';
 
+/** 边界几何数据的加载状态；本地静态数据或无查询缓存时恒为 ready */
+export type BoundaryLoadStatus = 'idle' | 'loading' | 'ready' | 'failed';
+
 /** 行政区边界的拥有者（ADR 0033）：状态随页面，面板通过 props 拿到它，页面把推导函数绑定到 boundaries 分组 */
 export interface Boundaries {
   readonly options: readonly BoundaryOption[];
@@ -21,9 +24,13 @@ export interface Boundaries {
   readonly visible: ComputedRef<Readonly<Record<BoundaryLevel, boolean>>>;
   /** 三级共用的透明度（0～1） */
   readonly opacity: ComputedRef<number>;
+  /** 接口边界几何的加载状态 */
+  readonly status: ComputedRef<BoundaryLoadStatus>;
   readonly setVisible: (level: BoundaryLevel, visible: boolean) => void;
   /** 不在 0～1 之间时直接抛错 */
   readonly setOpacity: (value: number) => void;
+  /** 接口几何加载失败时重新拉取 */
+  readonly retry: () => void;
   readonly deriveGroup: () => StyleGroup;
 }
 
@@ -65,10 +72,37 @@ export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
     });
   }
 
+  const status = computed((): BoundaryLoadStatus => {
+    if (!geometryQuery || geometryQuery.data.value !== undefined) {
+      return 'ready';
+    }
+    if (geometryQuery.isFetching.value) {
+      return 'loading';
+    }
+    return geometryQuery.isError.value ? 'failed' : 'idle';
+  });
+
+  const retry = () => {
+    if (!geometryQuery) {
+      return;
+    }
+    if (!eager.value) {
+      eager.value = true;
+      return;
+    }
+    if (!geometryQuery.isFetching.value) {
+      void geometryQuery.refetch();
+    }
+  };
+
   const setVisible = (level: BoundaryLevel, visible: boolean) => {
     const current = state.value;
-    if (visible && !eager.value) {
-      eager.value = true;
+    if (visible) {
+      if (!eager.value) {
+        eager.value = true;
+      } else if (geometryQuery && geometryQuery.isError.value && !geometryQuery.isFetching.value) {
+        void geometryQuery.refetch();
+      }
     }
     if (current.visible[level] !== visible) {
       state.value = { ...current, visible: { ...current.visible, [level]: visible } };
@@ -88,9 +122,13 @@ export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
     options: BOUNDARY_OPTIONS,
     visible: computed(() => state.value.visible),
     opacity: computed(() => state.value.opacity),
+    status,
     setVisible,
     setOpacity,
+    retry,
     deriveGroup: () =>
-      geometryQuery ? boundaryGroup(state.value, geometryQuery.data.value?.collections ?? null) : boundaryGroup(state.value)
+      geometryQuery
+        ? boundaryGroup(state.value, geometryQuery.data.value?.collections ?? null)
+        : boundaryGroup(state.value)
   };
 }

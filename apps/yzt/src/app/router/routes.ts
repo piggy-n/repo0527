@@ -108,10 +108,12 @@ const businessRoutes: RouteRecordRaw[] = [
   {
     path: 'indicator-simulation',
     name: RouteName.indicatorSimulation,
-    component: withMapRuntime(() =>
-      import('@/pages/indicator-simulation/IndicatorSimulationPage').then(
-        ({ IndicatorSimulationPage }) => IndicatorSimulationPage
-      )
+    component: withMapRuntime(
+      () =>
+        import('@/pages/indicator-simulation/IndicatorSimulationPage').then(
+          ({ IndicatorSimulationPage }) => IndicatorSimulationPage
+        ),
+      { preloadRegions: false }
     ),
     meta: { title: '城市国土空间监测指标AI计算', keepAlive: true }
   },
@@ -204,20 +206,24 @@ const devRoutes: RouteRecordRaw[] = import.meta.env.DEV ? [
   {
     path: '/dev/indicator-simulation',
     name: RouteName.devIndicatorSimulation,
-    component: withMapRuntime(() =>
-      import('@/pages/dev/indicator-simulation/DevIndicatorSimulationPage').then(
-        ({ DevIndicatorSimulationPage }) => DevIndicatorSimulationPage
-      )
+    component: withMapRuntime(
+      () =>
+        import('@/pages/dev/indicator-simulation/DevIndicatorSimulationPage').then(
+          ({ DevIndicatorSimulationPage }) => DevIndicatorSimulationPage
+        ),
+      { preloadRegions: false }
     ),
     meta: { title: '城市国土空间监测指标AI计算组件样例', public: true }
   },
   {
     path: '/dev/monitoring-indicators',
     name: RouteName.devMonitoringIndicators,
-    component: withMapRuntime(() =>
-      import('@/pages/dev/monitoring-indicators/DevMonitoringIndicatorsPage').then(
-        ({ DevMonitoringIndicatorsPage }) => DevMonitoringIndicatorsPage
-      )
+    component: withMapRuntime(
+      () =>
+        import('@/pages/dev/monitoring-indicators/DevMonitoringIndicatorsPage').then(
+          ({ DevMonitoringIndicatorsPage }) => DevMonitoringIndicatorsPage
+        ),
+      { preloadRegions: false }
     ),
     meta: { title: '监测指标组件样例', public: true }
   },
@@ -238,7 +244,10 @@ const devRoutes: RouteRecordRaw[] = import.meta.env.DEV ? [
   {
     path: '/dev/map',
     name: RouteName.devMap,
-    component: withMapRuntime(() => import('@/pages/dev/map/DevMapPage').then(({ DevMapPage }) => DevMapPage)),
+    component: withMapRuntime(
+      () => import('@/pages/dev/map/DevMapPage').then(({ DevMapPage }) => DevMapPage),
+      { preloadRegions: false }
+    ),
     meta: { title: '地图开发页', public: true }
   },
   {
@@ -262,16 +271,18 @@ const devRoutes: RouteRecordRaw[] = import.meta.env.DEV ? [
   {
     path: '/dev/resources',
     name: RouteName.devResources,
-    component: withMapRuntime(() =>
-      import('@/pages/dev/resources/DevResourcesPage').then(({ DevResourcesPage }) => DevResourcesPage)
+    component: withMapRuntime(
+      () => import('@/pages/dev/resources/DevResourcesPage').then(({ DevResourcesPage }) => DevResourcesPage),
+      { preloadRegions: false }
     ),
     meta: { title: '资源图层实测', public: true }
   },
   {
     path: '/dev/splat-watch',
     name: RouteName.devSplatWatch,
-    component: withMapRuntime(() =>
-      import('@/pages/dev/splat-watch/DevSplatWatchPage').then(({ DevSplatWatchPage }) => DevSplatWatchPage)
+    component: withMapRuntime(
+      () => import('@/pages/dev/splat-watch/DevSplatWatchPage').then(({ DevSplatWatchPage }) => DevSplatWatchPage),
+      { preloadRegions: false }
     ),
     meta: { title: '高斯泼溅的 GL 监听和预算', public: true }
   }

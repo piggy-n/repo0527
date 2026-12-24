@@ -38,7 +38,8 @@ beforeEach(async () => {
     history: createMemoryHistory(),
     routes: [
       { path: '/login', name: RouteName.login, component: Empty },
-      { path: '/current-map', name: RouteName.currentMap, component: Empty }
+      { path: '/current-map', name: RouteName.currentMap, component: Empty },
+      { path: '/dev/sample', name: RouteName.devResourceManagement, component: Empty, meta: { public: true } }
     ]
   });
   await router.push('/current-map');
@@ -181,6 +182,21 @@ describe('setupHttp', () => {
 
     await Promise.all([respondUnauthorized(), respondUnauthorized()]);
 
+    expect(useSessionStore().session).toBeNull();
+    expect(warning).toHaveBeenCalledOnce();
+  });
+
+  it('未登录停留在公开页面时收到 401，不弹过期提示也不强跳登录页；已登录态收到 401 照常踢回登录页', async () => {
+    const warning = vi.spyOn(ElMessage, 'warning').mockReturnValue({ close: () => undefined });
+    await router.push('/dev/sample');
+
+    await respondUnauthorized();
+    expect(router.currentRoute.value.name).toBe(RouteName.devResourceManagement);
+    expect(warning).not.toHaveBeenCalled();
+
+    signIn();
+    await respondUnauthorized();
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe(RouteName.login));
     expect(useSessionStore().session).toBeNull();
     expect(warning).toHaveBeenCalledOnce();
   });

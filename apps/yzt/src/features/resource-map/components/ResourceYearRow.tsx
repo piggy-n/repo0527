@@ -24,9 +24,7 @@ export const ResourceYearRow = defineComponent({
     code: { type: String, required: true },
     year: { type: Number, required: true },
     /** 卷帘时这一年画在哪一侧；叠加时不给 */
-    side: { type: String as PropType<SwipeSide>, default: undefined },
-    /** 瓦片在加载、已经超过 0.4 秒（ADR 0158） */
-    loading: { type: Boolean, default: false }
+    side: { type: String as PropType<SwipeSide>, default: undefined }
   },
   emits: {
     legend: () => true,

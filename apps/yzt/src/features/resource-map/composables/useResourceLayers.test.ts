@@ -743,13 +743,17 @@ describe('useResourceLayers：三维拉伸', () => {
     expect(mark2025?.shape).toBe('triangle');
     expect(mark2025?.iconSize).toBeGreaterThan(mark2023?.iconSize ?? 0);
 
-    // 顶层显示年份为 2025 时，标注避让半径跟随 2025 的 XL 三角形（16 级下移 1.378 em），隐藏 2025 后回到 2023 的默认偏移
+    // 顶层显示年份为 2025 时：非顶层 2023 年不返回标注目标（避免双标注叠印）；2025 避让半径跟随 XL 三角形（1.378 em）
     const reach2025 = ctx.owner.labelTarget('csxhjctb_gyssp', 2025)?.reach?.at(-1)?.down ?? 0;
-    const reach2023 = ctx.owner.labelTarget('csxhjctb_gyssp', 2023)?.reach?.at(-1)?.down ?? 0;
-    expect(reach2025).toBeGreaterThan(reach2023);
+    expect(ctx.owner.labelTarget('csxhjctb_gyssp', 2023)).toBeNull();
     const offset2025 = JSON.stringify(ctx.owner.deriveLabelsGroup(null).layers[0]);
     expect(offset2025).toContain('1.378');
+
+    // 隐藏 2025 后 2023 成为顶层显示年份：2023 返回标注目标、2025 返回 null，偏移回到 2023 默认值（0.708 em）
     ctx.owner.setYearChecked('csxhjctb_gyssp', 2025, false);
+    const reach2023 = ctx.owner.labelTarget('csxhjctb_gyssp', 2023)?.reach?.at(-1)?.down ?? 0;
+    expect(ctx.owner.labelTarget('csxhjctb_gyssp', 2025)).toBeNull();
+    expect(reach2025).toBeGreaterThan(reach2023);
     expect(JSON.stringify(ctx.owner.deriveLabelsGroup(null).layers[0])).toContain('0.708');
   });
 });

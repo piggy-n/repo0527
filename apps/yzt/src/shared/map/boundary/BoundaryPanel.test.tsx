@@ -1,8 +1,9 @@
 import { mount } from '@vue/test-utils';
 import { ElSlider } from 'element-plus';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { computed } from 'vue';
 import { BoundaryPanel } from './BoundaryPanel';
-import { useBoundaries } from './useBoundaries';
+import { type Boundaries, useBoundaries } from './useBoundaries';
 
 function checkbox(wrapper: ReturnType<typeof mount>, label: string) {
   const found = wrapper.findAll('label')
@@ -72,5 +73,16 @@ describe('BoundaryPanel', () => {
 
     expect(boundaries.opacity.value).toBe(0.35);
     expect(slider.props('modelValue')).toBe(35);
+  });
+
+  it('边界几何加载失败时展示失败提示与重试按钮，点击触发拥有者重试', async () => {
+    const retry = vi.fn<() => void>();
+    const base = useBoundaries();
+    const boundaries: Boundaries = { ...base, status: computed(() => 'failed'), retry };
+    const wrapper = mount(BoundaryPanel, { props: { boundaries } });
+
+    expect(wrapper.get('[role="status"]').text()).toContain('边界加载失败');
+    await wrapper.get('button').trigger('click');
+    expect(retry).toHaveBeenCalledOnce();
   });
 });

@@ -28,7 +28,9 @@ const day = (value: Date | string) => (typeof value === 'string' ? value : forma
 export const DataApplicationDialog = defineComponent({
   name: 'DataApplicationDialog',
   props: {
-    owner: { type: Object as PropType<DataApplicationOwner>, required: true }
+    owner: { type: Object as PropType<DataApplicationOwner>, required: true },
+    /** 开发样例传 true，区划下拉仅用本地静态目录 */
+    localRegions: { type: Boolean, default: false }
   },
   setup(props) {
     const owner = props.owner;
@@ -127,6 +129,7 @@ export const DataApplicationDialog = defineComponent({
               modelValue={form.regionPath}
               onUpdate:modelValue={value => (form.regionPath = value)}
               placeholder="请选择行政区划"
+              local={props.localRegions}
             />
           </ElFormItem>
           <div class={styles.timeRow}>

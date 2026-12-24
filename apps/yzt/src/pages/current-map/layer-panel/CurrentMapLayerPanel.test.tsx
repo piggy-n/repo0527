@@ -1051,9 +1051,18 @@ describe('CurrentMapLayerPanel', () => {
 
     compareBlocked.value = true;
     await nextTick();
-    expect(mode('swipe').attributes('disabled')).toBeDefined();
+    expect(mode('swipe').attributes('aria-disabled')).toBe('true');
+    expect(mode('swipe').attributes('disabled')).toBeUndefined();
     expect(mode('overlay').attributes('aria-checked')).toBe('true');
     expect(sides()).toStrictEqual([]);
+    // 禁用态仍由 ElTooltip 包裹并说明原因，点击不触发切换
+    const swipeTip = wrapper
+      .findAllComponents(ElTooltip)
+      .find(tip => tip.props('content') === '三维开启地形时不能卷帘');
+    expect(swipeTip).toBeDefined();
+    compare.setMode('overlay');
+    await mode('swipe').trigger('click');
+    expect(compare.mode.value).toBe('overlay');
   });
 
   it('键盘的 Delete 移除以后焦点到新选中的行；选中的行被筛掉时没有选中，Tab 落到看得见的第一行（2026-11-14 审查发现）', async () => {
@@ -1815,6 +1824,33 @@ describe('CurrentMapLayerPanel', () => {
     expect(popover()).not.toBeNull();
     expect(selectedRow(wrapper)).toBe('csxhjctb_hydl');
     expect(anchor()).toBe(row(wrapper, 'csxhjctb_hydl').element);
+  });
+
+  it('左侧图例浮层的地类搜索词按年份隔离，切换同年资源的年份子行不互相覆盖', async () => {
+    const { wrapper, owner } = await mountPanel();
+    owner.addYear('bgdc_dltb', 2023);
+    await nextTick();
+
+    await wrapper.get('[data-sub-row="resource:bgdc_dltb@2024"] [data-row-symbol]').trigger('click');
+    await nextTick();
+    const input = () =>
+      required(layerPopover().querySelector<HTMLInputElement>('input[aria-label="搜索地类编码或名称"]'), '地类搜索框');
+    input().value = '水田';
+    input().dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+    expect(layerPopover().querySelectorAll('[data-landuse]')).toHaveLength(1);
+
+    // 切到 2023 子行：搜索词独立，不受 2024 搜索词影响
+    await wrapper.get('[data-sub-row="resource:bgdc_dltb@2023"]').trigger('click');
+    await nextTick();
+    expect(input().value).toBe('');
+    expect(layerPopover().querySelectorAll('[data-landuse]').length).toBeGreaterThan(1);
+
+    // 切回 2024 子行：2024 的搜索词仍保留
+    await wrapper.get('[data-sub-row="resource:bgdc_dltb@2024"]').trigger('click');
+    await nextTick();
+    expect(input().value).toBe('水田');
+    expect(layerPopover().querySelectorAll('[data-landuse]')).toHaveLength(1);
   });
 
   describe('三维里先体现三维模型（用户 2026-11-15 选的方案乙；2026-11-16 选的丁：搜索行下面带数量的标签）', () => {

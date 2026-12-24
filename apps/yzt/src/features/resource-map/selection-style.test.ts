@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { featureFilter, validateStyleMin } from '@maplibre/maplibre-gl-style-spec';
 import type { Geometry } from 'geojson';
-import { type StyleGroup, StyleModel } from '@mx/map-core';
+import { type StyleGroup, StyleModel, SWIPE_METADATA_KEY } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
 import { required } from '@/shared/testing/required';
 import { extrusionHeight } from './extrusion';
@@ -284,5 +284,17 @@ describe('selectionGroup：三维里拉伸的面画楼顶的顶盖', () => {
 
     expect(() => model.setGroups({ resources, selection: group })).not.toThrow();
     expect(validateStyleMin({ version: 8, sources, layers: [...group.layers] })).toStrictEqual([]);
+  });
+
+  it('卷帘模式下单选高亮与框选批量高亮附带分侧裁剪标记，两侧显示时不写标记', () => {
+    const group = selectionGroup({ ...SELECTED, side: 'right' }, false, { ...BATCH, side: 'left' });
+    const batch = group.layers.filter(layer => layer.id.startsWith('selection-batch-'));
+    const detail = group.layers.filter(layer => !layer.id.startsWith('selection-batch-'));
+
+    expect(batch.map(layer => layer.metadata)).toStrictEqual(batch.map(() => ({ [SWIPE_METADATA_KEY]: 'left' })));
+    expect(detail.map(layer => layer.metadata)).toStrictEqual(detail.map(() => ({ [SWIPE_METADATA_KEY]: 'right' })));
+
+    const both = selectionGroup({ ...SELECTED, side: 'both' }, false, { ...BATCH, side: 'both' });
+    expect(both.layers.every(layer => layer.metadata === undefined)).toBe(true);
   });
 });

@@ -1,7 +1,8 @@
 import type { ExpressionSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { Feature } from 'geojson';
-import type { StyleGroup } from '@mx/map-core';
+import { type StyleGroup, SWIPE_METADATA_KEY } from '@mx/map-core';
 import { FLASH_COLOR, HIGHLIGHT_COLOR, SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
+import type { SwipeSide } from './resource-layers';
 import type { ResourceLayerStyle } from './symbols';
 
 export { SELECTION_GROUP };
@@ -111,6 +112,8 @@ export interface BatchHighlight {
   readonly point: PointHighlightOf | null;
   /** 三维里拉伸的面：楼高的表达式（按瓦片里的属性求），在楼顶画顶盖，不画地面的填充和描边；不是时为 null 或不写 */
   readonly cap?: ExpressionSpecification | null;
+  /** 卷帘时高亮所属的一侧（ADR 0195）：只在一侧画时附加分侧标记，不越过分隔条 */
+  readonly side?: SwipeSide;
 }
 
 function batchLayers({ sourceId, sourceLayer, minzoom, guids, point, cap }: BatchHighlight): LayerSpecification[] {
@@ -152,6 +155,16 @@ export interface SelectedHighlight {
   readonly point: PointHighlightOf | null;
   /** 三维里拉伸的面：楼高的表达式（按要素的属性求），在楼顶画顶盖，不画地面的填充和描边；不是时为 null 或不写 */
   readonly cap?: ExpressionSpecification | null;
+  /** 卷帘时高亮所属的一侧（ADR 0195）：只在一侧画时附加分侧标记，不越过分隔条 */
+  readonly side?: SwipeSide;
+}
+
+function withSwipeSide(layers: readonly LayerSpecification[], side: SwipeSide | undefined): LayerSpecification[] {
+  if (!side || side === 'both') {
+    return [...layers];
+  }
+  const metadata = { [SWIPE_METADATA_KEY]: side };
+  return layers.map(layer => ({ ...layer, metadata }));
 }
 
 /**
@@ -163,10 +176,13 @@ export function selectionGroup(
   flashing: boolean,
   batch: BatchHighlight | null = null
 ): StyleGroup {
-  const batched = batch && batch.guids.length > 0 ? batchLayers(batch) : [];
+  const batched = batch && batch.guids.length > 0 ? withSwipeSide(batchLayers(batch), batch.side) : [];
   if (!selected) {
     return { sources: {}, layers: batched };
   }
-  const highlight = detailLayers(flashing ? FLASH_COLOR : HIGHLIGHT_COLOR, selected.point, selected.cap ?? null);
+  const highlight = withSwipeSide(
+    detailLayers(flashing ? FLASH_COLOR : HIGHLIGHT_COLOR, selected.point, selected.cap ?? null),
+    selected.side
+  );
   return { sources: { [SOURCE]: { type: 'geojson', data: selected.feature } }, layers: [...batched, ...highlight] };
 }

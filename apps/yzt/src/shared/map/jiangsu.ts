@@ -1,7 +1,7 @@
 import type { CameraState, ViewBounds } from '@mx/map-core';
 
-/** 江苏省的范围（省界数据的实际范围向外取整，ADR 0033），进入地图页、回到默认视角时按它定位 */
-export const JIANGSU_BOUNDS: ViewBounds = [116.35, 30.75, 121.98, 35.15];
+/** 江苏省的范围（含江苏省岛屿，按同步后的边界范围向外取整，ADR 0033），进入地图页、回到默认视角时按它定位 */
+export const JIANGSU_BOUNDS: ViewBounds = [116.35, 30.75, 122.08, 35.15];
 
 /** 创建地图时的相机，沿用旧项目的默认视角；进入页面后再按江苏的范围定位 */
 export const JIANGSU_CAMERA: CameraState = { center: [119.5, 33.0], zoom: 6.8, bearing: 0, pitch: 0 };

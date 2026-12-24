@@ -9,13 +9,15 @@ export const RegionCascader = defineComponent({
   name: 'RegionCascader',
   props: {
     modelValue: { type: Array as PropType<string[]>, required: true },
-    placeholder: String
+    placeholder: String,
+    /** 开发样例等纯本地场景传 true，直接沿用本地静态目录，不请求区划接口 */
+    local: { type: Boolean, default: false }
   },
   emits: {
     'update:modelValue': (_value: string[]) => true
   },
   setup(props, { emit }) {
-    const regionCatalog = useRegionCatalogQuery();
+    const regionCatalog = useRegionCatalogQuery({ local: props.local });
     const options = computed(
       () => regionCatalog.catalog.value?.cascaderOptions({ includeProvince: true }) ?? REGION_OPTIONS
     );

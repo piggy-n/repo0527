@@ -297,6 +297,7 @@ export const CurrentMapPage = defineComponent({
         compare.swiping.value && width.value > 0
           ? { dividerX: compare.position.value * width.value, sideOf: compare.sideOf }
           : null,
+      swipeSideOf: compare.swipeSideOf,
       onIdentifyStart: openDetail
     });
     // 详情里按编号汇总挂接的资源：跟着详情里正在看的要素，挂接的资源按目录取年份

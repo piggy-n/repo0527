@@ -174,6 +174,91 @@ describe('useBoundaries', () => {
     });
     mount(Host, { global: { plugins: [[VueQueryPlugin, { queryClient }]] } });
 
+    expect(owner?.status.value).toBe('ready');
     expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']);
+  });
+
+  it('预加载或手动勾选失败后状态为 failed，调用 retry 或再次勾选可重新拉取恢复边界', async () => {
+    let fail = true;
+    const hits = vi.fn<() => void>();
+    server.use(
+      mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
+        hits();
+        if (fail) {
+          return HttpResponse.json({ code: 500, msg: '异常' }, { status: 500 });
+        }
+        return HttpResponse.json(regionGeometryResponse());
+      })
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries();
+      return () => null;
+    });
+    mount(Host, {
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        provide: { [MAP_RUNTIME_PRELOAD as symbol]: () => undefined }
+      }
+    });
+
+    // 预加载失败 -> 状态变为 failed
+    await prefetchRegionGeometry(queryClient);
+    await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
+    expect(hits).toHaveBeenCalledTimes(1);
+
+    // 手动勾选某一级仍失败（此时 eager 已为 true）
+    owner?.setVisible('city', true);
+    await vi.waitFor(() => expect(hits).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
+
+    // 服务恢复后再次勾选任一级别，应主动 refetch 并恢复渲染
+    fail = false;
+    owner?.setVisible('county', true);
+    await vi.waitFor(() => expect(owner?.status.value).toBe('ready'));
+    expect(owner && levelSources(owner)).toStrictEqual([
+      'boundaries-county',
+      'boundaries-city',
+      'boundaries-province'
+    ]);
+    expect(hits).toHaveBeenCalledTimes(3);
+  });
+
+  it('预加载失败且用户未改勾选时，点击 retry 也能重新拉取并恢复边界', async () => {
+    let fail = true;
+    server.use(
+      mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () =>
+        fail
+          ? HttpResponse.json({ code: 500, msg: '异常' }, { status: 500 })
+          : HttpResponse.json(regionGeometryResponse())
+      )
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries({ initialVisible: { province: true, city: true, county: true } });
+      return () => null;
+    });
+    mount(Host, {
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        provide: { [MAP_RUNTIME_PRELOAD as symbol]: () => undefined }
+      }
+    });
+
+    await prefetchRegionGeometry(queryClient);
+    await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
+
+    fail = false;
+    owner?.retry();
+    await vi.waitFor(() => expect(owner?.status.value).toBe('ready'));
+    expect(owner && levelSources(owner)).toStrictEqual([
+      'boundaries-county',
+      'boundaries-city',
+      'boundaries-province'
+    ]);
   });
 });

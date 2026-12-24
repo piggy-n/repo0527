@@ -45,8 +45,13 @@ export function placeLocationInfo(
 /** 位置信息里"所在区划"的文字 */
 export function describeLocationRegion(region: LocationRegion, catalog?: RegionCatalog | null): string {
   switch (region.kind) {
-    case 'ready':
-      return region.region ? (catalog ?? LOCAL_REGION_CATALOG).pathOf(region.region) : '不在江苏省内';
+    case 'ready': {
+      const resolved = region.region ?? (region.code ? (catalog?.find(region.code) ?? null) : null);
+      if (resolved) {
+        return (catalog ?? LOCAL_REGION_CATALOG).pathOf(resolved);
+      }
+      return region.code ?? '不在江苏省内';
+    }
     case 'loading':
       return '正在判断…';
     case 'failed':
