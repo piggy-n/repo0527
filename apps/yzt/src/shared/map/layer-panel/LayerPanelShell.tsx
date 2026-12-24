@@ -272,9 +272,11 @@ export const LayerPanelShell = defineComponent({
           onPointerdown={onSplitterPointerDown}
           onKeydown={onSplitterKeydown}
         >
-          <span class={styles.splitterHandle}>
-            <SvgIcon name="splitter-handle" size={14} />
-          </span>
+          {adjustable.value && (
+            <span class={styles.splitterHandle} data-splitter-handle>
+              <SvgIcon name="splitter-handle" size={14} />
+            </span>
+          )}
         </div>
         <section
           class={styles.section}

@@ -238,7 +238,7 @@ function drag(separator: HTMLElement, distance: number) {
 }
 
 describe('LayerPanelShell（真实的布局）', () => {
-  it('都放得下时按内容：面板跟着变矮，两段都不滚动，分割线不能调整', async () => {
+  it('都放得下时按内容：面板跟着变矮，两段都不滚动，分割线不能调整且不显示圆形抓手', async () => {
     using ctx = setup(700, 3, 2);
     await frames(6);
 
@@ -246,15 +246,18 @@ describe('LayerPanelShell（真实的布局）', () => {
     expect(shown.panel).toBeLessThan(700);
     expect([shown.catalogOverflows, shown.currentOverflows]).toStrictEqual([false, false]);
     expect(shown.separator.getAttribute('aria-disabled')).toBe('true');
+    expect(shown.separator.querySelector('[data-splitter-handle]')).toBeNull();
     expect(ctx.loopErrors).toStrictEqual([]);
   });
 
-  it('放不下时面板占满所在的列，按比例分，两段各自滚动；列变矮、变高时跟着变', async () => {
+  it('放不下时面板占满所在的列，按比例分，两段各自滚动并显示圆形抓手；列变矮、变高时跟着变', async () => {
     using ctx = setup(500, 30, 20);
     await frames(6);
     const full = areas(ctx.wrapper);
     expect(full.panel).toBeCloseTo(500, 0);
     expect([full.catalogOverflows, full.currentOverflows]).toStrictEqual([true, true]);
+    expect(full.separator.getAttribute('aria-disabled')).toBe('false');
+    expect(full.separator.querySelector('[data-splitter-handle]')).not.toBeNull();
 
     ctx.column.style.height = '400px';
     await frames(3);
