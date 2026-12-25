@@ -1,7 +1,8 @@
-import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import type { FilterSpecification, LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import type { Feature, MultiPolygon, Polygon, Position } from 'geojson';
 import { CLIP_MASK_METADATA_KEY, type StyleGroup } from '@mx/map-core';
+import type { RegionClipMode } from '../../config/app-config';
 import type { RegionBoundary } from './region-geometry';
 
 type Ring = Position[];
@@ -23,20 +24,41 @@ const WORLD: Ring = [
   [-180, -MAX_LATITUDE]
 ];
 
-// 掩码层只用来向主画布写入区划内的 Alpha 通道，最终由 MapLibre 适配器合成还原区划外底图（ADR 0199）；
+// business-only（ADR 0199）：掩码层只用来向主画布写入区划内的 Alpha 通道，最终由 MapLibre 适配器合成还原区划外底图；
 // 不透明度限在 0.999，避免进入 MapLibre 的 opaque pass（与卷帘 ADR 0195 一致）
-const MASK_COLOR = '#FFFFFF';
-const MASK_OPACITY = 0.999;
+const CLIP_MASK_COLOR = '#FFFFFF';
+const CLIP_MASK_OPACITY = 0.999;
 
-const LAYERS: readonly LayerSpecification[] = [
+// opaque-mask（ADR 0051）：沿用旧项目的不透明遮罩盖住区划外底图和注记；地图样式里的颜色是数据，不走 CSS 令牌
+const OPAQUE_MASK_COLOR = '#F3F5F8';
+
+const POLYGON_FILTER: FilterSpecification = [
+  'match',
+  ['geometry-type'],
+  ['Polygon', 'MultiPolygon'],
+  true,
+  false
+];
+
+const BUSINESS_ONLY_LAYERS: readonly LayerSpecification[] = [
   {
     id: `${REGION_CLIP_GROUP}-mask`,
     type: 'fill',
     source: SOURCE,
     metadata: { [CLIP_MASK_METADATA_KEY]: true },
-    filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
+    filter: POLYGON_FILTER,
     // 大面积的面关掉抗锯齿，瓦片接缝处不出现细线
-    paint: { 'fill-color': MASK_COLOR, 'fill-opacity': MASK_OPACITY, 'fill-antialias': false }
+    paint: { 'fill-color': CLIP_MASK_COLOR, 'fill-opacity': CLIP_MASK_OPACITY, 'fill-antialias': false }
+  }
+];
+
+const OPAQUE_MASK_LAYERS: readonly LayerSpecification[] = [
+  {
+    id: `${REGION_CLIP_GROUP}-mask`,
+    type: 'fill',
+    source: SOURCE,
+    filter: POLYGON_FILTER,
+    paint: { 'fill-color': OPAQUE_MASK_COLOR, 'fill-opacity': 1, 'fill-antialias': false }
   }
 ];
 
@@ -155,12 +177,24 @@ export function regionMaskGeometry(geometry: Polygon | MultiPolygon): MultiPolyg
   return { type: 'MultiPolygon', coordinates: parts };
 }
 
-/** 推导 region-clip 分组：输出区划本体的掩码图层，由 MapLibre 适配器合成仅裁切业务图层（ADR 0199）；没有边界时是空分组 */
-export function regionClipGroup(boundary: RegionBoundary | null): StyleGroup {
+/**
+ * 推导 region-clip 分组：没有边界时是空分组；
+ * business-only 输出区划本体掩码由 MapLibre 适配器仅裁切业务图层（ADR 0199）；
+ * opaque-mask 输出区划外不透明遮罩遮盖底图和注记（ADR 0051）
+ */
+export function regionClipGroup(
+  boundary: RegionBoundary | null,
+  mode: RegionClipMode = 'business-only'
+): StyleGroup {
   if (!boundary) {
     return { sources: {}, layers: [] };
   }
+  const opaque = mode === 'opaque-mask';
   // 交给会话的 GeoJSON 每次换新对象（ADR 0022）
-  const data: Feature = { type: 'Feature', properties: {}, geometry: regionMaskGeometry(boundary.geometry) };
-  return { sources: { [SOURCE]: { type: 'geojson', data } }, layers: LAYERS };
+  const data: Feature = {
+    type: 'Feature',
+    properties: {},
+    geometry: opaque ? clipMask(boundary.geometry) : regionMaskGeometry(boundary.geometry)
+  };
+  return { sources: { [SOURCE]: { type: 'geojson', data } }, layers: opaque ? OPAQUE_MASK_LAYERS : BUSINESS_ONLY_LAYERS };
 }

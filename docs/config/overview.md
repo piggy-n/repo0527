@@ -26,6 +26,7 @@
 | 偏好存哪些 | `VITE_PREFERENCES_ENABLED`（总开关）和 9 个 `VITE_PREFERENCE_*`（分项） | 0140、0167、0193 |
 | 图层的行内提示显示哪几类 | `VITE_LAYER_HINTS_ENABLED`（总开关）和 6 个 `VITE_LAYER_HINT_*`（每类） | 0167 |
 | 资源的最小显示级别 | `VITE_RESOURCE_MIN_ZOOM_ENABLED` | 0132、0137 |
+| 现状底图区划定位的裁剪模式 | `VITE_REGION_CLIP_MODE` | 0051、0199 |
 | 二维、三维的鼠标操作方式 | `VITE_MAP_MOUSE_2D`、`VITE_MAP_MOUSE_3D` | 0168 |
 | 现状底图的二维、三维各自维护已添加的资源 | `VITE_LAYERS_PER_DIMENSION` | 0169 |
 | 三维地形瓦片的地址（开关在底图浮层） | `VITE_SCENE_TERRAIN_URL` | 0170、0183、0193 |

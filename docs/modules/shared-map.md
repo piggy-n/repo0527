@@ -65,7 +65,7 @@
 | `region/region-catalog.ts` | 区划目录模型（`createRegionCatalog`、`LOCAL_REGION_CATALOG`）与纯函数查询：市的列表、某个市的区县、按代码查找、路径、搜索、级联选项（ADR 0036） |
 | `region/region-geometry.ts` | 从市界、县界文件取区划的边界：按代码查找、合并多个要素、外包范围；文件只下载、解析一次 |
 | `region/region-style.ts` | `region` 分组的推导：选中区划的高亮（纯函数） |
-| `region/region-clip.ts` | `region-clip` 分组的推导：区划本体掩码（ADR 0199）与反向遮罩 `clipMask`（按环嵌套深度构造，纯函数，ADR 0051） |
+| `region/region-clip.ts` | `region-clip` 分组的推导：按模式支持区划本体掩码（`business-only`，ADR 0199）与反向遮罩 `clipMask`（`opaque-mask`，按环嵌套深度构造，纯函数，ADR 0051） |
 | `region/region-scope.ts` | 区划范围的几何判断：点在不在范围里、识别范围和区划求交、要素是否相交（ADR 0051） |
 | `region/useRegionLocate.ts` | 区划定位的拥有者：选择、加载边界、定位、回到全省；面板点击的规则 `nextRegionSelection`；生效的边界 `readyBoundary` |
 | `region/RegionLocatePanel.tsx` | 区划定位的面板：搜索、当前位置、市和区县的格子、加载与失败（设计稿 5D.4） |

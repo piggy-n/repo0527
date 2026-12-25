@@ -142,6 +142,7 @@ export default defineConfig(({ mode }) => {
         VITE_MAP_MOUSE_2D: 'maplibre',
         VITE_MAP_MOUSE_3D: 'cesium',
         VITE_LAYERS_PER_DIMENSION: 'false',
+        VITE_REGION_CLIP_MODE: 'business-only',
         // 测试不读地形瓦片：地形数据只经 app 注入，页面和组件的测试不注入（ADR 0170、0183）
         VITE_SCENE_TERRAIN_URL: '/terrain/jiangsu-alos/tiles.json'
       },

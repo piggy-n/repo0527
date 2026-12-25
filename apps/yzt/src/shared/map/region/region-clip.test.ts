@@ -113,8 +113,9 @@ describe('区划裁剪的遮罩', () => {
     expect(masked(geometry, [12, 12])).toBe(false);
   });
 
-  it('没有边界时是空分组', () => {
+  it('没有边界时两种模式都是空分组', () => {
     expect(regionClipGroup(null)).toStrictEqual({ sources: {}, layers: [] });
+    expect(regionClipGroup(null, 'opaque-mask')).toStrictEqual({ sources: {}, layers: [] });
   });
 
   it('区划本体掩码按奇偶深度构造：外环逆时针、洞顺时针，洞中岛独立成面', () => {
@@ -136,7 +137,7 @@ describe('区划裁剪的遮罩', () => {
     expect(booleanPointInPolygon([5, 5], regionMaskGeometry(geometry))).toBe(true);
   });
 
-  it('掩码放进 region-clip 数据源：带 mx:clip-mask 标记、区划本体几何、不透明度 0.999、关掉抗锯齿', () => {
+  it('默认（business-only）：带 mx:clip-mask 标记、区划本体几何、不透明度 0.999、关掉抗锯齿', () => {
     expect(regionClipGroup(BOUNDARY)).toStrictEqual({
       sources: {
         'region-clip': {
@@ -157,11 +158,33 @@ describe('区划裁剪的遮罩', () => {
     });
   });
 
+  it('opaque-mask 模式：反向遮罩几何、#F3F5F8 不透明填色、不带 mx:clip-mask 标记', () => {
+    expect(regionClipGroup(BOUNDARY, 'opaque-mask')).toStrictEqual({
+      sources: {
+        'region-clip': {
+          type: 'geojson',
+          data: { type: 'Feature', properties: {}, geometry: clipMask(BOUNDARY.geometry) }
+        }
+      },
+      layers: [
+        {
+          id: 'region-clip-mask',
+          type: 'fill',
+          source: 'region-clip',
+          filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
+          paint: { 'fill-color': '#F3F5F8', 'fill-opacity': 1, 'fill-antialias': false }
+        }
+      ]
+    });
+  });
+
   it('ID 以分组名为前缀，组合后通过校验；每次推导的数据都是新对象', () => {
     const first = regionClipGroup(BOUNDARY);
     const second = regionClipGroup(BOUNDARY);
+    const opaque = regionClipGroup(BOUNDARY, 'opaque-mask');
 
     expect(() => compose(first)).not.toThrow();
+    expect(() => compose(opaque)).not.toThrow();
     expect(first.sources['region-clip']).not.toBe(second.sources['region-clip']);
   });
 });

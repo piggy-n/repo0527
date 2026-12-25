@@ -40,6 +40,17 @@ function mouseScheme(name: string, value: string | undefined): MouseScheme {
   throw new Error(`环境变量 ${name} 只能是 maplibre 或 cesium，当前是 "${text}"`);
 }
 
+/** 区划定位的裁剪模式（ADR 0051、0199）：business-only 仅裁切业务图层并保留区划外底图与注记；opaque-mask 以浅灰遮罩遮盖区划外 */
+export type RegionClipMode = 'business-only' | 'opaque-mask';
+
+function regionClipMode(name: string, value: string | undefined): RegionClipMode {
+  const text = required(name, value);
+  if (text === 'business-only' || text === 'opaque-mask') {
+    return text;
+  }
+  throw new Error(`环境变量 ${name} 只能是 business-only 或 opaque-mask，当前是 "${text}"`);
+}
+
 /** 三维的地形（ADR 0183）：静态 terrarium 瓦片的 TileJSON 地址，可以是站点上的路径 */
 export interface SceneTerrainConfig {
   readonly url: string;
@@ -115,6 +126,8 @@ export const appConfig = {
   layersPerDimension: flag('VITE_LAYERS_PER_DIMENSION', import.meta.env.VITE_LAYERS_PER_DIMENSION),
   /** 资源的最小显示级别：为 false 时不限制，各级都请求瓦片（ADR 0132） */
   resourceMinZoomEnabled: flag('VITE_RESOURCE_MIN_ZOOM_ENABLED', import.meta.env.VITE_RESOURCE_MIN_ZOOM_ENABLED),
+  /** 区划定位的裁剪模式（ADR 0051、0199）：business-only 仅裁切业务图层；opaque-mask 遮白区划外底图和注记 */
+  regionClipMode: regionClipMode('VITE_REGION_CLIP_MODE', import.meta.env.VITE_REGION_CLIP_MODE),
   /** 三维的地形（ADR 0170、0183）：静态瓦片的地址，没写时启动就报错；开不开是页面上的开关（ADR 0193） */
   sceneTerrain: { url: required('VITE_SCENE_TERRAIN_URL', import.meta.env.VITE_SCENE_TERRAIN_URL) } satisfies SceneTerrainConfig
 } as const;

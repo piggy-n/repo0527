@@ -81,6 +81,19 @@ describe('appConfig', () => {
     await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_RESOURCE_MIN_ZOOM_ENABLED');
   });
 
+  it('区划定位裁剪模式只能是 business-only 或 opaque-mask，不能漏写（ADR 0051、0199）', async () => {
+    expect((await loadAppConfig()).regionClipMode).toBe('business-only');
+
+    vi.stubEnv('VITE_REGION_CLIP_MODE', 'opaque-mask');
+    expect((await loadAppConfig()).regionClipMode).toBe('opaque-mask');
+
+    vi.stubEnv('VITE_REGION_CLIP_MODE', 'mask');
+    await expect(loadAppConfig()).rejects.toThrow('VITE_REGION_CLIP_MODE 只能是 business-only 或 opaque-mask');
+
+    vi.stubEnv('VITE_REGION_CLIP_MODE', '');
+    await expect(loadAppConfig()).rejects.toThrow('缺少环境变量 VITE_REGION_CLIP_MODE');
+  });
+
   describe('偏好的开关（ADR 0140）', () => {
     const ITEMS = [
       ['basemap', 'VITE_PREFERENCE_BASEMAP'],

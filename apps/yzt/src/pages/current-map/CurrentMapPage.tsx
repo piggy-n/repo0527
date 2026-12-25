@@ -99,33 +99,54 @@ const PRINT_OMITTED_GROUPS = ['measure', 'selection'] as const;
 
 const EMPTY_GROUP: StyleGroup = { sources: {}, layers: [] };
 
+// 两种区划裁剪模式的分组顺序（由 VITE_REGION_CLIP_MODE 决定，ADR 0051、0199）：
+// business-only 把 region-clip 放在 basemap-labels 之下，仅裁切业务图层并保留区划外底图和注记；
+// opaque-mask 把 region-clip 放在 basemap-labels 之上，以不透明浅灰遮罩遮盖区划外的底图、注记和业务图层
+const BUSINESS_ONLY_GROUPS = [
+  'basemap',
+  'resources',
+  'selection',
+  'resource-labels',
+  'model-labels',
+  'selection-labels',
+  'region-clip',
+  'basemap-labels',
+  'boundaries',
+  'region',
+  'measure'
+] as const;
+
+const OPAQUE_MASK_GROUPS = [
+  'basemap',
+  'resources',
+  'selection',
+  'resource-labels',
+  'model-labels',
+  'selection-labels',
+  'basemap-labels',
+  'region-clip',
+  'boundaries',
+  'region',
+  'measure'
+] as const;
+
 /** 现状底图：区域按 ADR 0053 划分，各块的界面在 5D.1～5D.8 逐块设计（docs/archive/roadmap.md"5D 地图页界面的专门设计"） */
 export const CurrentMapPage = defineComponent({
   name: 'CurrentMapPage',
   setup() {
     // 注记压在资源图层上面，地名不被不透明的地类图斑盖住（2026-10-11 定，ADR 0033 第 4 条留到 5C 的问题）；
-    // 选中要素的高亮在资源之上、注记之下（ADR 0047 第 5 节）；区划裁剪（ADR 0199）位于加强标注之上、底图注记之下，
-    // 由 MapLibre 适配器用 GPU 显存快照合成，仅裁切 resources～selection-labels（含中间的三维模型层），区划外的底图、
-    // 天地图注记、静态地名、行政区边界与区划轮廓完整保留。
+    // 选中要素的高亮在资源之上、注记之下（ADR 0047 第 5 节）；区划裁剪按 appConfig.regionClipMode 切换：
+    // business-only（默认，ADR 0199）在加强标注之上、底图注记之下，仅裁切 resources～selection-labels（含中间的三维模型层），
+    // 区划外的底图、注记、行政区边界与区划轮廓完整保留；opaque-mask（ADR 0051）在底图注记之上、边界之下，盖住区划外的底图和注记。
     // MapLibre 引擎的三维模型层在资源里：图层列表里排在最上面那个模型上面的资源画在模型上面，其余被模型挡住；高亮、资源的标注、
     // 区划掩码及以上永远画在模型上面（ADR 0161，取代 ADR 0147 第 2 节的静态位置）。资源的标注在选中高亮之上、区划掩码之下，
     // 查询详情里那个要素的加强标注紧挨着压在上面（ADR 0160）。三维模型的名称在资源的标注上面、加强标注下面（ADR 0194）
+    const clipMode = appConfig.regionClipMode;
+    const businessOnlyClip = clipMode === 'business-only';
     const map = provideMap({
-      groups: [
-        'basemap',
-        'resources',
-        'selection',
-        'resource-labels',
-        'model-labels',
-        'selection-labels',
-        'region-clip',
-        'basemap-labels',
-        'boundaries',
-        'region',
-        'measure'
-      ],
+      groups: businessOnlyClip ? BUSINESS_ONLY_GROUPS : OPAQUE_MASK_GROUPS,
       sceneBelow: 'selection',
-      clipFrom: 'resources',
+      ...(businessOnlyClip ? { clipFrom: 'resources' as const } : {}),
       camera: JIANGSU_CAMERA
     });
     // 登录后第一次进入时记下加载的耗时（docs/modules/perf.md）
@@ -163,7 +184,7 @@ export const CurrentMapPage = defineComponent({
       symbols,
       perDimension: appConfig.layersPerDimension,
       swipeSideOf: compare.swipeSideOf,
-      clipped: () => !roaming.value && readyBoundary(region.state.value) !== null
+      clipped: () => businessOnlyClip && !roaming.value && readyBoundary(region.state.value) !== null
     });
     const boundaries = useBoundaries({ preferences });
     const region = useRegionLocate(map, { goToDefaultView });
@@ -327,9 +348,9 @@ export const CurrentMapPage = defineComponent({
       'resource-labels': () => resources.deriveLabelsGroup(printOpen.value ? null : pick.labelEmphasis.value),
       'model-labels': models.deriveLabelsGroup,
       'selection-labels': () => (printOpen.value ? EMPTY_GROUP : pick.deriveLabelsGroup()),
-      // 选中市或区县、边界加载好后裁剪（ADR 0051 第 1 节）。遮罩一直画在模型上面，漫游时区划不适用、撤掉遮罩，
+      // 选中市或区县、边界加载好后裁剪（ADR 0051 第 1 节、ADR 0199）。遮罩一直画在模型上面，漫游时区划不适用、撤掉遮罩，
       // 不盖住漫游的画面；区划的选择不变，退出后原样回来（ADR 0161 第 7 节）
-      'region-clip': () => regionClipGroup(roaming.value ? null : readyBoundary(region.state.value)),
+      'region-clip': () => regionClipGroup(roaming.value ? null : readyBoundary(region.state.value), clipMode),
       boundaries: boundaries.deriveGroup,
       region: region.deriveGroup,
       measure: measure.deriveGroup

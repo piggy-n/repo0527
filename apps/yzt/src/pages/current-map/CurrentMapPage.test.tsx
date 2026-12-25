@@ -2742,6 +2742,26 @@ describe('CurrentMapPage', () => {
       expect(map.geojson.has('region-clip')).toBe(false);
     });
 
+    it('区划裁剪切到 opaque-mask 模式：使用反向浅灰遮罩盖住底图注记，不启用 GPU 业务裁剪（ADR 0051、0199）', async () => {
+      vi.stubEnv('VITE_REGION_CLIP_MODE', 'opaque-mask');
+      const { wrapper, map, session } = await readyPage(await freshModules());
+      await button(wrapper, '区划定位').trigger('click');
+      await button(wrapper, '南京').trigger('click');
+      await vi.waitFor(() => expect(map.layerOrder).toContain('region-clip-mask'));
+
+      const maskLayer = map.layerSpecs.get('region-clip-mask');
+      expect(maskLayer).toMatchObject({
+        type: 'fill',
+        paint: { 'fill-color': '#F3F5F8', 'fill-opacity': 1, 'fill-antialias': false }
+      });
+      expect(maskLayer?.metadata).toBeUndefined();
+      // 反向遮罩位于底图注记之上、行政区边界和区划红线之下，且会话不设 clipAfter
+      const mask = map.layerOrder.indexOf('region-clip-mask');
+      expect(map.layerOrder.slice(0, mask)).toContain('basemap-labels-vector');
+      expect([...new Set(map.layerOrder.slice(mask + 1).map(groupOf))]).toStrictEqual(['boundaries', 'region']);
+      expect(session()?.style.clipAfter).toBeUndefined();
+    });
+
     it('边界加载期间点"默认视角"：相机没有变化也算一次新的操作，边界到位后只高亮、不定位', async () => {
       const boundaries = deferBoundaryFetch();
       const { wrapper, map } = await readyPage(await freshModules());
