@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { describe, expect, it } from 'vitest';
 import { newEntry } from '../query-layers';
+import { RESULT_COLORS } from '../result-layers';
 import { type ObjectRow, QueryObjectList } from './QueryObjectList';
 
 const row = (code: string, year: number, checked: boolean): ObjectRow => ({
@@ -17,8 +18,8 @@ describe('QueryObjectList', () => {
     });
     const [first, second] = wrapper.findAll('[data-object-row]');
     expect([first, second].map(item => item?.get('[data-swatch]').attributes('data-swatch'))).toStrictEqual([
-      '#1677FF',
-      '#1677FF'
+      RESULT_COLORS[0],
+      RESULT_COLORS[0]
     ]);
     expect(wrapper.findAll('input[type="checkbox"]').map(input => (input.element as HTMLInputElement).checked)).toStrictEqual([
       true,

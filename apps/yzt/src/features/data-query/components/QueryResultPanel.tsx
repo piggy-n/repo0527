@@ -353,7 +353,13 @@ export const QueryResultPanel = defineComponent({
                       onUpdate={updateColumnFilter}
                     />
                   )}
-                  <ExportButton key="export" exporter={props.exporter} target={run?.label} stale={props.stale} />
+                  <ExportButton
+                    key="export"
+                    exporter={props.exporter}
+                    target={run?.label}
+                    targetColor={run?.color}
+                    stale={props.stale}
+                  />
                   <ElButton
                     key="collapse"
                     link

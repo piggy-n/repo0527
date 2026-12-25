@@ -10,6 +10,7 @@ import type { ResultStatistics, StatViewState } from '../composables/useResultSt
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import type { CustomChartType } from '../stat-chart-options';
 import type { LanduseStatLevel } from '../stat-model';
+import { RESULT_COLORS } from '../result-layers';
 import { QueryResultPanel } from './QueryResultPanel';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
@@ -23,7 +24,7 @@ function makeRun(source: RunSource): LayerRun {
     resourceName: '地类图斑',
     source,
     label: '地类图斑 2022',
-    color: '#1677FF',
+    color: RESULT_COLORS[0],
     fileName: '地类图斑-2022',
     shape: 'polygon',
     request: { kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: "DLBM IN ('0101')" },
@@ -80,11 +81,12 @@ function mountPanel(
     refresh: async () => undefined,
     deriveGroup: () => ({ sources: {}, layers: [] })
   };
+  const runExport = vi.fn<QueryExport['run']>(async () => true);
   const exporter: QueryExport = {
     exporting: ref(false),
     blocked: computed(() => null),
     formats: shallowRef(['excel']),
-    run: async () => false
+    run: runExport
   };
   const Host = defineComponent({
     setup() {
@@ -102,7 +104,7 @@ function mountPanel(
       );
     }
   });
-  return { wrapper: mount(Host, { attachTo: document.body }), focused, located };
+  return { wrapper: mount(Host, { attachTo: document.body }), focused, located, runExport };
 }
 
 describe('QueryResultPanel 摘要跳转与导出弹框', () => {
@@ -132,13 +134,33 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(removed.wrapper.find('[data-query-summary] button').exists()).toBe(false);
   });
 
-  it('导出弹框标明当前对象名称，结果过时时给出说明', async () => {
-    const { wrapper } = mountPanel('query', true, true);
+  it('导出改为下拉浮层：带 MxTitle 与对象名称，去掉 zip 灰字，未选格式禁用确定，过时时给出说明', async () => {
+    const { wrapper, runExport } = mountPanel('query', true, true);
     await wrapper.get('button[aria-label="导出"]').trigger('click');
-    await vi.waitFor(() => expect(document.querySelector('[data-export-dialog]')).not.toBeNull());
-    const text = document.querySelector('[data-export-dialog]')?.textContent ?? '';
+    await vi.waitFor(() => expect(document.querySelector('[data-export-popover]')).not.toBeNull());
+    expect(document.querySelector('.el-dialog')).toBeNull();
+    const popover = document.querySelector<HTMLElement>('[data-export-popover]');
+    const text = popover?.textContent ?? '';
+    expect(text).toContain('导出');
     expect(text).toContain('地类图斑 2022');
     expect(text).toContain('本次导出上次查询结果');
+    expect(text).not.toContain('选多种格式时打包为一个 zip');
+
+    // 取消勾选全部格式时禁用确认导出按钮；重新勾选后恢复并触发导出
+    const excelCheckbox = [...(popover?.querySelectorAll<HTMLLabelElement>('label.el-checkbox') ?? [])].find(label =>
+      label.textContent?.includes('Excel')
+    );
+    const confirmBtn = [...(popover?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
+      button => button.textContent?.trim() === '导出'
+    );
+    await vi.waitFor(() => expect(confirmBtn?.disabled).toBe(false));
+    excelCheckbox?.click();
+    await vi.waitFor(() => expect(confirmBtn?.disabled).toBe(true));
+    excelCheckbox?.click();
+    await vi.waitFor(() => expect(confirmBtn?.disabled).toBe(false));
+
+    confirmBtn?.click();
+    expect(runExport).toHaveBeenCalledWith(['excel']);
   });
 
   it('固定操作列：带合法 guid 的行可点击定位并回传行数据；缺少 guid 的行禁用定位；-9999 清洗为空串交给空值样式', async () => {

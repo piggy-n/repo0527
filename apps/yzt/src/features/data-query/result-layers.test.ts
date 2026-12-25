@@ -106,6 +106,14 @@ describe('nextResultColor', () => {
     expect(nextResultColor([...RESULT_COLORS])).toBe(RESULT_COLORS[0]);
     expect(nextResultColor([...RESULT_COLORS, RESULT_COLORS[0]])).toBe(RESULT_COLORS[1]);
   });
+
+  it('8 个内置对象色彼此唯一，且不包含系统蓝、边界蓝与高亮红', () => {
+    expect(new Set(RESULT_COLORS).size).toBe(8);
+    const upper = new Set(RESULT_COLORS.map(color => color.toUpperCase()));
+    for (const reserved of ['#1677FF', '#2F54EB', '#597EF7', '#F5222D']) {
+      expect(upper.has(reserved)).toBe(false);
+    }
+  });
 });
 
 describe('resultGroup', () => {

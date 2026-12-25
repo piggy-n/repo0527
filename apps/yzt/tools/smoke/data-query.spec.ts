@@ -265,10 +265,10 @@ test('全省查询：加入对象先请求全省的预览瓦片；改条件不�
   expect(backend.pages).toHaveLength(1);
 
   await result.getByRole('button', { name: '导出' }).click();
-  const dialog = page.locator('.el-dialog').filter({ has: page.locator('[data-export-dialog]') });
-  await expect(dialog.locator('.el-checkbox.is-checked')).toHaveText(['Excel']);
+  const popover = page.locator('.el-popover').filter({ has: page.locator('[data-export-popover]') });
+  await expect(popover.locator('.el-checkbox.is-checked')).toHaveText(['Excel']);
   const downloading = page.waitForEvent('download');
-  await dialog.getByRole('button', { name: '导出', exact: true }).click();
+  await popover.getByRole('button', { name: '导出', exact: true }).click();
   expect((await downloading).suggestedFilename()).toBe('学校点层-2022.xlsx');
   // 导出的是上一次查询的条件，不是改过还没查的
   expect(backend.exports).toEqual([{
