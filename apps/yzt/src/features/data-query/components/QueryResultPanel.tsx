@@ -233,10 +233,11 @@ export const QueryResultPanel = defineComponent({
       );
     };
 
-    // 分页栏和表格底线隔开，上下留白相同，分页垂直居中（用户 2026-12-15）
+    // 紧凑分页栏：上下留白 8px、垂直居中，为上方属性表格留出更多展示高度
     const renderPagination = () => (
       <div class={styles.pagination}>
         <ElPagination
+          size="small"
           layout="total, prev, pager, next, jumper"
           total={props.result.total.value}
           pageSize={RESULT_PAGE_SIZE}

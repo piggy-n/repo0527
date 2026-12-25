@@ -339,13 +339,16 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       await nextTick();
 
       const resultPanel = required(host.querySelector<HTMLElement>('[data-query-result]'), '结果面板');
-      // 分页栏和表格底线隔开 16，在底栏里上下留白相同（垂直居中）
+      // 紧凑分页栏：和表格底线隔开 8，在底栏里上下留白相同（垂直居中），整体高约 40
       const footer = required(resultPanel.querySelector<HTMLElement>('footer'), '底栏');
       const pager = required(footer.querySelector<HTMLElement>('.el-pagination'), '分页').getBoundingClientRect();
       const tableBox = required(resultPanel.querySelector<HTMLElement>('.el-table'), '表格').getBoundingClientRect();
       const footerBox = footer.getBoundingClientRect();
-      expect(Math.round(pager.top - tableBox.bottom)).toBe(16);
+      expect(Math.round(pager.top - tableBox.bottom)).toBe(8);
       expect(Math.round(pager.top - footerBox.top)).toBe(Math.round(footerBox.bottom - pager.bottom));
+      expect(Math.round(footerBox.height)).toBeLessThanOrEqual(42);
+      const summaryBox = required(resultPanel.querySelector<HTMLElement>('[data-query-summary]'), '查询条件摘要盒').getBoundingClientRect();
+      expect(Math.round(summaryBox.height)).toBe(28);
       // 全量表头超出容器宽时产生横向滚动，且最右侧固定操作列始终贴右可见
       const scrollWrap = required(resultPanel.querySelector<HTMLElement>('.el-scrollbar__wrap'), '表格滚动容器');
       expect(scrollWrap.scrollWidth).toBeGreaterThan(scrollWrap.clientWidth);

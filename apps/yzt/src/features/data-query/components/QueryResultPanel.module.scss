@@ -39,6 +39,10 @@
 .panel {
   flex: 1;
   min-height: 0;
+
+  > footer {
+    padding: var(--space-sm) var(--space-lg);
+  }
 }
 
 // 标题栏：查询结果、条数和过时图标都是 24 高、垂直居中；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
@@ -74,7 +78,7 @@
   margin-left: auto;
 }
 
-// 标题栏下面一行：左侧下划线对象页签（主） | 细竖线 | 右侧无框查询条件语境（次）
+// 标题栏下面一行：左侧下划线对象页签（主） | 细竖线 | 右侧查询条件与只读浅灰摘要盒（次）
 .bar {
   display: flex;
   align-items: center;
@@ -103,7 +107,7 @@
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-sm);
   min-width: 0;
 }
 
@@ -112,11 +116,10 @@
   min-height: 0;
 }
 
-// 分页在面板的底栏里：底栏只有下内边距，这里补上同样的上内边距，分页和表格底线隔开、在底栏里垂直居中
+// 紧凑分页容器：上下内边距由底栏统一控制为 8px，确保分页在底栏中垂直居中
 .pagination {
   display: flex;
   align-items: center;
-  padding-top: var(--space-lg);
 }
 
 .disabledAction {
@@ -141,12 +144,17 @@
   white-space: nowrap;
 }
 
-// 无框轻盈条件摘要：按内容宽，占满剩余宽度后省略、悬停看全句
+// 只读条件摘要容器：中性浅灰底 + 淡灰细边（区别于下方白底蓝边的可编辑控件），按内容宽、超出省略并悬停看全句
 .summary {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
   min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-page);
 
   > * {
     min-width: 0;
