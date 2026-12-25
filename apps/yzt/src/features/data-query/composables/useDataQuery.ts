@@ -107,6 +107,8 @@ export interface DataQuery {
   readonly removedResults: Readonly<ShallowRef<RemovedResults | null>>;
   /** 结果栏换页签：结果区换到这个对象，它还在列表里时 ① ③ 的当前对象跟着换 */
   readonly showResult: (key: string) => void;
+  /** 点击结果页签上的 × 移除：条件查询对象与 ① 行尾移除完全一致（同步移对象、底图图层与结果并提示）；智能问数只移出该结果 */
+  readonly removeResult: (key: string) => void;
   /** 点击结果表某行的定位：拉取详情与完整几何，飞行至该要素并高亮显示详情卡 */
   readonly locateRow: (row: ResultRecord) => void;
   /** 清空查询对象：画的范围、shp 一起清掉，免得没有对象时地图上还留着范围（用户 2026-12-09）；行政区保留 */
@@ -422,6 +424,17 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
         layers.setCurrent(key);
       }
       results.setActive(key);
+    },
+    removeResult: key => {
+      const run = results.runs.value.find(item => item.key === key);
+      if (run?.source === 'query' && layers.entries.value.some(entry => entry.key === key)) {
+        layers.remove(key);
+        return;
+      }
+      if (run) {
+        results.drop(new Set([key]));
+        removedResults.value = { labels: [run.label] };
+      }
     },
     locateRow: row => {
       const activeRun = results.active.value;

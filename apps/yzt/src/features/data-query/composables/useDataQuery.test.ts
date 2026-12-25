@@ -468,6 +468,22 @@ describe('移出查过的对象', () => {
     expect(query.removedResults.value).toStrictEqual({ labels });
     expect(query.stale.value).toBe(false);
   });
+
+  it('通过结果页签移除条件查询对象时与 ① 行尾移除一致（同步移除对象、预览层与结果并提示）', async () => {
+    const { query } = await setup();
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.submit();
+
+    query.removeResult('bgdc_dltb_2022');
+    await nextTick();
+    expect(query.layers.entries.value.map(entry => entry.key)).toStrictEqual(['csxhjctb_hydl_2025']);
+    expect(query.results.runs.value.map(run => run.key)).toStrictEqual(['csxhjctb_hydl_2025']);
+    expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
+    expect(query.removedResults.value).toStrictEqual({ labels: ['地类图斑 2022'] });
+    expect(query.stale.value).toBe(false);
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
+  });
 });
 
 describe('结果过时', () => {

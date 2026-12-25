@@ -459,9 +459,10 @@
   }
 }
 
-// ③ 换对象的页签：在标题和条件之间，右边距 12 与标题栏图标按钮右缘对齐
+// ③ 换对象的下划线页签：与查询结果样式一致，底部细线承托选中蓝条，右边距 12 与标题栏图标按钮右缘对齐
 .objectTabs {
-  margin: 0 12px var(--space-xs) var(--space-lg);
+  margin: 0 12px var(--space-sm) var(--space-lg);
+  border-bottom: 1px solid var(--color-border-light);
 }
 
 // 当前对象没勾：标题后面一个灰色小标签

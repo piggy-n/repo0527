@@ -1,11 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { RESULT_COLORS } from '../result-layers';
 import { type ObjectTab, ObjectTabs } from './ObjectTabs';
 
 const makeTab = (index: number, label = `地类图斑 ${2020 + index}`): ObjectTab => ({
   key: `layer_${index}`,
   label,
-  color: '#1677FF'
+  color: RESULT_COLORS[0]
 });
 
 describe('ObjectTabs', () => {
@@ -44,5 +45,23 @@ describe('ObjectTabs', () => {
     await wrapper.setProps({ tabs: [makeTab(1, '很长的中文资源名称 2022'), makeTab(2, '另一个很长的资源名称 2023')] });
     await flushPromises();
     expect(wrapper.find('button[aria-label="展开全部"]').exists()).toBe(true);
+  });
+
+  it('开启 removable 时每个页签后显示 × 按钮，点击仅触发 remove 不误触发 select', async () => {
+    const wrapper = mount(ObjectTabs, {
+      props: {
+        tabs: [makeTab(1), makeTab(2)],
+        current: 'layer_1',
+        label: '可移除页签',
+        removable: true
+      }
+    });
+
+    await wrapper.get('button[aria-label="移除页签：地类图斑 2022"]').trigger('click');
+    expect(wrapper.emitted('remove')).toStrictEqual([['layer_2']]);
+    expect(wrapper.emitted('select')).toBeUndefined();
+
+    await wrapper.get('[data-object-tab="layer_2"]').trigger('click');
+    expect(wrapper.emitted('select')).toStrictEqual([['layer_2']]);
   });
 });

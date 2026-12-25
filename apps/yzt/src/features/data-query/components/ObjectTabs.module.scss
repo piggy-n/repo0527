@@ -1,7 +1,8 @@
-// 页签一行，右边是左右箭头和展开；展开时页签换行、箭头不要，收起箭头始终与第一行胶囊垂直居中并靠右对齐
+// 统一下划线页签（③ 属性条件与查询结果共用）：一行放不下时横向滚动或展开换行，
+// 收起箭头始终与第一行页签垂直居中并靠右对齐
 .root {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: var(--space-xs);
   min-width: 0;
 }
@@ -10,6 +11,7 @@
 .tabs {
   display: flex;
   flex: 0 1 auto;
+  align-items: stretch;
   gap: var(--space-xs);
   min-width: 0;
   overflow-x: auto;
@@ -28,7 +30,7 @@
   flex: none;
   align-self: flex-start;
   align-items: center;
-  height: 24px;
+  height: 40px;
   margin-left: auto;
 
   :global(.el-button.is-link) {
@@ -55,32 +57,68 @@
 }
 
 .tab {
+  position: relative;
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
-  max-width: 160px;
-  height: 24px;
+  max-width: 184px;
+  height: 40px;
   padding: 0 10px;
-  border: 1px solid var(--color-border);
-  border-radius: 999px;
-  background-color: var(--color-bg-container);
-  color: var(--color-text-regular);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: 10px;
+    bottom: 0;
+    left: 10px;
+    height: 2px;
+    border-radius: 2px 2px 0 0;
+    background-color: transparent;
+  }
+
+  &:hover:not(.on) {
+    color: var(--color-text-title);
+  }
+}
+
+.tabRemovable {
+  padding-right: 4px;
+
+  &::after {
+    right: 6px;
+  }
+}
+
+.tabTrigger {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: inherit;
-  font-size: var(--font-size-xs);
   cursor: pointer;
 
-  &:hover {
-    border-color: var(--color-primary);
-    color: var(--color-primary);
+  &:focus-visible {
+    border-radius: var(--radius-xs);
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: -2px;
   }
 }
 
 .on {
-  border-color: var(--color-primary);
-  background-color: var(--color-primary-bg);
   color: var(--color-primary);
   font-weight: var(--font-weight-semibold);
+
+  &::after {
+    background-color: var(--color-primary);
+  }
 }
 
 // 没勾的对象：文字和颜色点都淡下去
@@ -106,53 +144,32 @@
   white-space: nowrap;
 }
 
-// 下划线变体：用于结果面板顶部对象切换，与右侧无框查询条件形成主次层级
-.underline {
-  align-items: stretch;
+.remove {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--color-text-placeholder);
+  cursor: pointer;
 
-  .tabs {
-    align-items: stretch;
-    gap: var(--space-xs);
-  }
-
-  .controls {
-    align-self: center;
-    height: 40px;
-  }
-
-  .tab {
-    position: relative;
-    height: 40px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: 0;
-    background: transparent;
+  .tab:hover &,
+  .on & {
     color: var(--color-text-secondary);
-    font-size: var(--font-size-base);
-
-    &::after {
-      content: '';
-      position: absolute;
-      right: 10px;
-      bottom: 0;
-      left: 10px;
-      height: 2px;
-      border-radius: 2px 2px 0 0;
-      background-color: transparent;
-    }
-
-    &:hover:not(.on) {
-      color: var(--color-text-title);
-    }
   }
 
-  .on {
-    background: transparent;
-    color: var(--color-primary);
-    font-weight: var(--font-weight-semibold);
+  &:hover {
+    background-color: var(--color-danger-bg);
+    color: var(--color-danger);
+  }
 
-    &::after {
-      background-color: var(--color-primary);
-    }
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
   }
 }

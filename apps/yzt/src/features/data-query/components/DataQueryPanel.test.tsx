@@ -129,4 +129,16 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     await flushPromises();
     expect(wrapper.get<HTMLInputElement>('[data-resource-picker] input[aria-label="搜索资源"]').element.value).toBe('');
   });
+
+  it('步骤 ③ 下划线页签点击 × 同步移除对应查询对象', async () => {
+    const { wrapper, query } = await mountPanel();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.layers.toggleYear('bgdc_dltb', 2023);
+    await flushPromises();
+
+    const removeTabBtn = wrapper.get('[data-query-step="conditions"] button[aria-label="移除页签：地类图斑 2023"]');
+    await removeTabBtn.trigger('click');
+    await flushPromises();
+    expect(query.layers.entries.value.map(entry => entry.key)).toStrictEqual(['bgdc_dltb_2022']);
+  });
 });

@@ -199,6 +199,7 @@ async function setup(height: number) {
         ask: () => Promise.resolve({ kind: 'canceled' }),
         removedResults: shallowRef(null),
         showResult: ignore,
+        removeResult: ignore,
         locateRow: ignore,
         clearObjects: () => layers.clear(),
         closeResults: ignore,
@@ -382,7 +383,7 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(expressionBody.scrollHeight).toBeGreaterThan(expressionBody.clientHeight);
   });
 
-  it('资源切换条展开换行时箭头与标题栏箭头竖直对齐并与第一行胶囊垂直居中；条件关系位于条件表达式正上方且按钮组换行在标题下方', async () => {
+  it('资源切换条采用下划线页签且展开换行时箭头与标题栏箭头竖直对齐并与第一行页签垂直居中；条件关系位于条件表达式正上方且按钮组换行在标题下方', async () => {
     using ctx = await setup(860);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
     ctx.query.layers.toggleYear('bgdc_xzq', 2025);
@@ -419,9 +420,10 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
       ctx.host.querySelector<HTMLElement>('[data-query-step="conditions"] [role="tablist"]'),
       '对象页签列表'
     );
-    const firstTab = required(tabList.querySelector<HTMLElement>('[role="tab"]'), '首个胶囊');
-    // 多行换行已发生，且右侧箭头与标题栏箭头竖直对齐、与第一行胶囊垂直居中
-    expect(tabList.getBoundingClientRect().height).toBeGreaterThan(40);
+    const firstTab = required(tabList.querySelector<HTMLElement>('[role="tab"]'), '首个页签');
+    // 多行换行已发生，且右侧箭头与标题栏箭头竖直对齐、与第一行页签垂直居中；每个页签带 × 移除按钮
+    expect(tabList.getBoundingClientRect().height).toBeGreaterThan(60);
+    expect(tabList.querySelectorAll('button[aria-label^="移除页签："]')).toHaveLength(3);
     expect(Math.abs(centerX(stepFoldBtn) - centerX(tabsCollapseBtn))).toBeLessThanOrEqual(0.5);
     expect(Math.abs(stepFoldBtn.getBoundingClientRect().right - tabsCollapseBtn.getBoundingClientRect().right)).toBeLessThanOrEqual(0.5);
     expect(Math.abs(centerY(firstTab) - centerY(tabsCollapseBtn))).toBeLessThanOrEqual(0.5);

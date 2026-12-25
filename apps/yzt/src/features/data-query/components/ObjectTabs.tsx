@@ -2,6 +2,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@element-plus/icons-v
 import { useResizeObserver } from '@vueuse/core';
 import { ElButton } from 'element-plus';
 import { defineComponent, nextTick, type PropType, ref, watch } from 'vue';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import styles from './ObjectTabs.module.scss';
 
 /** 一个页签：查询对象（资源名 年份）和它的结果颜色 */
@@ -17,8 +18,8 @@ export interface ObjectTab {
 const PAGE_RATIO = 0.8;
 
 /**
- * 查询对象的胶囊页签：颜色点 + 资源名 年份，③ 属性条件和结果栏共用（用户 2026-12-09）。
- * 一行放不下时能横向滚动（滚轮、左右箭头），也能展开换行看全部；当前的滚到看得见
+ * 查询对象的下划线页签：颜色点 + 资源名 年份 + 可选移除按钮，③ 属性条件和查询结果共用（用户 2026-12-25 统一下划线样式）。
+ * 一行放不下时能横向滚动（滚轮、箭头），也能展开换行看全部；当前的滚到看得见
  */
 export const ObjectTabs = defineComponent({
   name: 'ObjectTabs',
@@ -26,11 +27,12 @@ export const ObjectTabs = defineComponent({
     tabs: { type: Array as PropType<readonly ObjectTab[]>, required: true },
     current: { type: String as PropType<string | null>, default: null },
     label: { type: String, required: true },
-    /** pill 用于属性条件表单，underline 用于结果面板的查看对象切换 */
-    variant: { type: String as PropType<'pill' | 'underline'>, default: 'pill' }
+    /** 是否在每个页签后显示 × 快捷移除按钮 */
+    removable: { type: Boolean, default: false }
   },
   emits: {
-    select: (key: string) => typeof key === 'string'
+    select: (key: string) => typeof key === 'string',
+    remove: (key: string) => typeof key === 'string'
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
@@ -58,7 +60,8 @@ export const ObjectTabs = defineComponent({
         return;
       }
       const list = element.value;
-      const tab = list?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
+      const trigger = list?.querySelector<HTMLElement>(`[data-object-tab="${CSS.escape(key)}"]`);
+      const tab = trigger?.parentElement ?? trigger;
       if (!list || !tab) {
         return;
       }
@@ -128,7 +131,7 @@ export const ObjectTabs = defineComponent({
     );
 
     return () => (
-      <div class={[styles.root, props.variant === 'underline' && styles.underline, expanded.value && styles.expanded]}>
+      <div class={[styles.root, expanded.value && styles.expanded]}>
         <div
           ref={element}
           class={styles.tabs}
@@ -140,19 +143,37 @@ export const ObjectTabs = defineComponent({
           {props.tabs.map(tab => {
             const on = tab.key === props.current;
             return (
-              <button
+              <div
                 key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={on}
-                title={tab.label}
-                class={[styles.tab, on && styles.on, tab.off && styles.off]}
-                data-object-tab={tab.key}
-                onClick={() => emit('select', tab.key)}
+                class={[styles.tab, props.removable && styles.tabRemovable, on && styles.on, tab.off && styles.off]}
               >
-                <span class={styles.dot} style={{ backgroundColor: tab.color }} />
-                <span class={styles.text}>{tab.label}</span>
-              </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  title={tab.label}
+                  class={styles.tabTrigger}
+                  data-object-tab={tab.key}
+                  onClick={() => emit('select', tab.key)}
+                >
+                  <span class={styles.dot} style={{ backgroundColor: tab.color }} />
+                  <span class={styles.text}>{tab.label}</span>
+                </button>
+                {props.removable && (
+                  <button
+                    type="button"
+                    class={styles.remove}
+                    title="移除"
+                    aria-label={`移除页签：${tab.label}`}
+                    onClick={(event: MouseEvent) => {
+                      event.stopPropagation();
+                      emit('remove', tab.key);
+                    }}
+                  >
+                    <SvgIcon name="close" size={12} />
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>

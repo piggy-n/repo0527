@@ -116,6 +116,8 @@ export const QueryResultPanel = defineComponent({
     'update:view': (view: ResultView) => typeof view === 'string',
     /** 换了页签 */
     select: (key: string) => typeof key === 'string',
+    /** 点击结果页签上的 × 快捷移除该对象 */
+    remove: (key: string) => typeof key === 'string',
     /** 点了摘要里的条件 */
     focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
     /** 点击结果行操作列的定位 */
@@ -329,11 +331,12 @@ export const QueryResultPanel = defineComponent({
                       <div class={styles.bar}>
                         <ObjectTabs
                           class={styles.tabs}
-                          variant="underline"
                           label="查询结果的对象"
+                          removable
                           tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
                           current={run.key}
                           onSelect={(key: string) => emit('select', key)}
+                          onRemove={(key: string) => emit('remove', key)}
                         />
                         <span class={styles.barDivider} aria-hidden="true" />
                         <div class={styles.conditionGroup}>

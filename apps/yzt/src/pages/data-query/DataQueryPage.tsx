@@ -212,6 +212,7 @@ export const DataQueryPage = defineComponent({
                   }}
                   onLocate={locateRow}
                   onSelect={query.showResult}
+                  onRemove={query.removeResult}
                   onClose={query.closeResults}
                 />
               </div>

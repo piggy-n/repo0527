@@ -54,6 +54,7 @@ function mountPanel(
   const run = makeRun(source);
   const focused: [string, string][] = [];
   const located: ResultRecord[] = [];
+  const removed: string[] = [];
   const result: QueryResults = {
     runs: shallowRef([run]),
     active: computed(() => run),
@@ -100,11 +101,12 @@ function mountPanel(
           focusable={focusable}
           onFocus={(key: string, field: string) => focused.push([key, field])}
           onLocate={(row: ResultRecord) => located.push(row)}
+          onRemove={(key: string) => removed.push(key)}
         />
       );
     }
   });
-  return { wrapper: mount(Host, { attachTo: document.body }), focused, located, runExport };
+  return { wrapper: mount(Host, { attachTo: document.body }), focused, located, removed, runExport };
 }
 
 describe('QueryResultPanel 摘要跳转与导出弹框', () => {
@@ -117,12 +119,15 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     document.body.innerHTML = '';
   });
 
-  it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码', async () => {
-    const { wrapper, focused } = mountPanel('query', true);
+  it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码；结果页签 × 触发 remove', async () => {
+    const { wrapper, focused, removed } = mountPanel('query', true);
     const button = wrapper.get('[data-query-summary] button');
     expect(button.text()).toBe('地类编码');
     await button.trigger('click');
     expect(focused).toStrictEqual([['bgdc_dltb_2022', 'DLBM']]);
+
+    await wrapper.get('button[aria-label="移除页签：地类图斑 2022"]').trigger('click');
+    expect(removed).toStrictEqual(['bgdc_dltb_2022']);
   });
 
   it('智能问数或对象已移出列表（focusable 为 false）时，摘要中的字段名不可点击', () => {

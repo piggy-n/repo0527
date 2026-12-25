@@ -218,11 +218,12 @@ export const DataQueryPanel = defineComponent({
             ],
             entry !== null
           )}
-          {/* 几个对象时在这里换当前对象，① 里的蓝底、结果栏的页签跟着换（用户 2026-12-09） */}
+          {/* 几个对象时在这里换当前对象或快捷移除，① 里的蓝底、结果栏的页签跟着换 */}
           {entry && open && many && (
             <ObjectTabs
               class={styles.objectTabs}
               label="属性条件的对象"
+              removable
               tabs={query.layers.entries.value.map(item => ({
                 key: item.key,
                 label: `${query.resourceOf(item.code)?.name ?? item.code} ${item.year}`,
@@ -231,6 +232,7 @@ export const DataQueryPanel = defineComponent({
               }))}
               current={entry.key}
               onSelect={(key: string) => query.layers.setCurrent(key)}
+              onRemove={query.layers.remove}
             />
           )}
           {/* 面板里只有属性条件卡片区在自己里面滚，条件关系与条件表达式固定在其下方（用户 2026-12-10） */}
