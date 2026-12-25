@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Close, FullScreen, InfoFilled, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import {
@@ -270,11 +270,6 @@ export const QueryResultPanel = defineComponent({
       const loading = props.result.initialLoading.value;
       const run = props.result.active.value;
       const runs = props.result.runs.value;
-      const showScopeNotice =
-        mode !== 'table' &&
-        run !== null &&
-        run.request.kind === 'attribute' &&
-        run.request.conditions.trim().length > 0;
       const sizeClass =
         view === 'expanded' && mode === 'custom' ? styles.expandedCustom : styles[view];
 
@@ -338,21 +333,6 @@ export const QueryResultPanel = defineComponent({
                           <span class={styles.summaryLabel}>查询条件</span>
                           {renderSummary(run)}
                         </div>
-                        {showScopeNotice && (
-                          <ElTooltip
-                            key="scope-notice"
-                            {...MAP_TOOLTIP_PROPS}
-                            content="当前统计接口按行政区范围汇总，暂不叠加属性筛选条件"
-                            placement="top"
-                          >
-                            <span class={styles.scopeNotice} data-stat-scope-notice>
-                              <ElIcon>
-                                <InfoFilled />
-                              </ElIcon>
-                              按行政区全量统计（未叠加属性条件）
-                            </span>
-                          </ElTooltip>
-                        )}
                       </div>
                     ),
               // 右上角图标按钮：列设置（仅属性表格）、导出、收起、最大化、关闭

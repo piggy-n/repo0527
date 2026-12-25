@@ -305,7 +305,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.text()).not.toContain('已隐藏全部列');
   });
 
-  it('三视图切换：统计图表与自定义统计隐藏列设置与分页，带属性条件时显示口径提示，空间范围展示切换引导', async () => {
+  it('三视图切换：统计图表与自定义统计隐藏列设置与分页，空间范围展示切换引导', async () => {
     const run = makeRun('query');
     const overviewState = shallowRef<StatViewState>({
       kind: 'unsupported-scope',
@@ -394,18 +394,17 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     });
     const wrapper = mount(Host, { attachTo: document.body });
 
-    // 默认在属性表格：列设置和分页存在，不显示行政区统计口径提示
+    // 默认在属性表格：列设置和分页存在
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
     expect(wrapper.find('footer').exists()).toBe(true);
-    expect(wrapper.find('[data-stat-scope-notice]').exists()).toBe(false);
 
-    // 切到统计图表：隐藏列设置与分页，带条件时显示口径提示，空间范围空态支持一键切回属性表格
+    // 切到统计图表：隐藏列设置与分页，空间范围空态支持一键切回属性表格
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
     await chartRadio?.trigger('click');
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(false);
     expect(wrapper.find('footer').exists()).toBe(false);
-    expect(wrapper.find('[data-stat-scope-notice]').exists()).toBe(true);
     expect(wrapper.text()).toContain('统计图表仅支持行政区划范围查询');
+    expect(wrapper.text()).not.toContain('空间几何范围暂不支持聚合统计');
 
     const backBtn = wrapper.findAll('button').find(btn => btn.text() === '切到属性表格');
     await backBtn?.trigger('click');

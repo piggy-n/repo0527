@@ -153,22 +153,6 @@
   }
 }
 
-// 带属性条件时在统计视图下展示的克制口径轻提示
-.scopeNotice {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  margin-left: auto;
-  padding: 0 var(--space-sm);
-  border-radius: var(--radius-sm);
-  background-color: var(--color-warning-bg);
-  color: var(--color-warning-text);
-  font-size: var(--font-size-xs);
-  white-space: nowrap;
-}
-
 // 右上角的图标按钮：同为 28 见方、图标 16、间距 4，颜色比默认的链接按钮深，悬停有底色（用户 2026-12-09）
 .tools {
   display: flex;

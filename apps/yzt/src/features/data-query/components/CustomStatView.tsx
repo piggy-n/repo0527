@@ -22,7 +22,6 @@ import styles from './CustomStatView.module.scss';
 function renderFallback(
   tone: 'info' | 'neutral' | 'danger',
   title: string,
-  description: string,
   action?: { readonly label: string; readonly onClick: () => void }
 ) {
   return (
@@ -31,7 +30,6 @@ function renderFallback(
         <ElIcon>{tone === 'danger' ? <WarningFilled /> : <InfoFilled />}</ElIcon>
       </div>
       <p class={styles.stateTitle}>{title}</p>
-      <p class={styles.stateDesc}>{description}</p>
       {action && (
         <ElButton type="primary" size="small" onClick={action.onClick}>
           {action.label}
@@ -324,28 +322,22 @@ export const CustomStatView = defineComponent({
     return () => {
       const state = props.stats.customState.value;
       if (state.kind === 'unsupported-scope') {
-        return renderFallback(
-          'info',
-          '自定义统计仅支持行政区划范围查询',
-          `当前查询范围为“${state.scopeText}”，空间几何范围暂不支持聚合统计，可在属性表格中查看明细结果。`,
-          { label: '切到属性表格', onClick: () => emit('switchTable') }
-        );
+        return renderFallback('info', '自定义统计仅支持行政区划范围查询', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
       }
       if (state.kind === 'unsupported-layer') {
-        return renderFallback(
-          'neutral',
-          '当前图层暂不支持统计分析',
-          '该查询对象未纳入统计图层目录，请在属性表格中查看明细结果。',
-          { label: '切到属性表格', onClick: () => emit('switchTable') }
-        );
+        return renderFallback('neutral', '当前图层暂不支持统计分析', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
       }
       if (state.kind === 'no-fields') {
-        return renderFallback(
-          'neutral',
-          '当前图层暂未配置可统计的分类字段',
-          '请先在属性表格中查看该图层的明细结果。',
-          { label: '切到属性表格', onClick: () => emit('switchTable') }
-        );
+        return renderFallback('neutral', '当前图层暂未配置可统计的分类字段', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
       }
 
       const showToolbar = props.stats.selectableFields.value.length > 0;
@@ -365,12 +357,12 @@ export const CustomStatView = defineComponent({
               <div class={styles.scroll} />
             )
           ) : state.kind === 'error' ? (
-            renderFallback('danger', '统计数据加载失败', '接口请求异常或超时，请稍后重试。', {
+            renderFallback('danger', '统计数据加载失败', {
               label: '重新加载',
               onClick: props.stats.retry
             })
           ) : state.kind === 'empty' ? (
-            renderFallback('neutral', '当前查询范围内没有可统计的图斑', '请调整查询行政区或对象年份后重新查询。')
+            renderFallback('neutral', '当前查询范围内没有可统计的图斑')
           ) : (
             <div class={styles.scroll} data-custom-stat-scroll>
               {ov && (
