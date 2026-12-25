@@ -1,0 +1,182 @@
+import { mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { computed, nextTick, ref, shallowRef } from 'vue';
+import { required } from '@/shared/testing/required';
+import type { ResultStatistics, StatViewState } from '../composables/useResultStatistics';
+import type { StatAggregateResult } from '../stat-api';
+import { StatChartView } from './StatChartView';
+
+interface FakeChart {
+  readonly dom: HTMLElement;
+  readonly options: unknown[];
+  zoomStart: number;
+  readonly setOption: ReturnType<typeof vi.fn<(option: unknown) => void>>;
+  readonly resize: ReturnType<typeof vi.fn<() => void>>;
+  readonly dispose: ReturnType<typeof vi.fn<() => void>>;
+  readonly dispatchAction: ReturnType<typeof vi.fn<() => void>>;
+  readonly getDom: () => HTMLElement;
+  readonly getOption: () => unknown;
+  readonly on: ReturnType<typeof vi.fn<() => void>>;
+}
+
+const charts = vi.hoisted((): FakeChart[] => []);
+vi.mock('../stat-chart-runtime', () => ({
+  createStatChart: (dom: HTMLElement) => {
+    const chart: FakeChart = {
+      dom,
+      options: [],
+      zoomStart: 0,
+      setOption: vi.fn<(option: unknown) => void>(option => {
+        chart.options.push(option);
+      }),
+      resize: vi.fn<() => void>(),
+      dispose: vi.fn<() => void>(),
+      dispatchAction: vi.fn<() => void>(),
+      getDom: () => dom,
+      getOption: () => ({ dataZoom: [{ startValue: chart.zoomStart, endValue: chart.zoomStart + 3 }] }),
+      on: vi.fn<() => void>()
+    };
+    charts.push(chart);
+    return chart;
+  }
+}));
+
+const observed = new Map<Element, () => void>();
+class ResizeObserverStub {
+  readonly #callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.#callback = callback;
+  }
+  observe(target: Element) {
+    observed.set(target, () => {
+      this.#callback([{ target } as unknown as ResizeObserverEntry], this);
+    });
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+function makeStats(data: StatAggregateResult): ResultStatistics {
+  const overviewState = shallowRef<StatViewState>({ kind: 'ready', data });
+  return {
+    isLanduse: computed(() => false),
+    supportsArea: computed(() => true),
+    selectableFields: computed(() => []),
+    indicators: computed(() => []),
+    landuseLevel: computed(() => 'primary'),
+    dimension: computed(() => 'DLBM'),
+    indicator: computed(() => 'TBMJ'),
+    methods: computed(() => ['sum']),
+    chartType: computed(() => 'bar'),
+    topN: computed(() => '15'),
+    overviewCollapsed: ref(false),
+    overviewState: computed(() => overviewState.value),
+    customState: computed(() => ({ kind: 'loading' })),
+    exportingCsv: ref(false),
+    setLanduseLevel: () => undefined,
+    setDimension: () => undefined,
+    setIndicator: () => undefined,
+    toggleMethod: () => undefined,
+    setChartType: () => undefined,
+    setTopN: () => undefined,
+    setOverviewCollapsed: () => undefined,
+    retry: () => undefined,
+    exportCsv: async () => true
+  };
+}
+
+afterEach(() => {
+  charts.length = 0;
+  observed.clear();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('StatChartView', () => {
+  it('环形图中心与图例使用 formatStatRatio 保留极小占比两位小数，且重复空编码不报 key 警告', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const data: StatAggregateResult = {
+      property: 'TEST_LAYER',
+      year: 2025,
+      xzqdm: '320102',
+      dimension: 'LX',
+      dimensionName: '类型',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 3,
+      totalCount: 1000,
+      totalSum: 5000,
+      avgPerCategory: 1666.67,
+      maxName: '大类',
+      maxSum: 4998,
+      maxRatio: 99.96,
+      minName: '茶园',
+      minSum: 1,
+      minRatio: 0.02,
+      overview: '概况',
+      items: [
+        { code: '', name: '未分类一', count: 990, sum: 4998, avg: 5.05, ratio: 99.96 },
+        { code: '', name: '未分类二', count: 5, sum: 1, avg: 0.2, ratio: 0.02 },
+        { code: '0202', name: '茶园', count: 5, sum: 1, avg: 0.2, ratio: 0.02 }
+      ]
+    };
+
+    const wrapper = mount(StatChartView, { props: { stats: makeStats(data) } });
+    await nextTick();
+
+    const buttons = wrapper.findAll('button[title]');
+    expect(buttons[2]?.text()).toContain('0.02%');
+    expect(buttons[2]?.text()).not.toContain('0.0%');
+
+    await buttons[2]?.trigger('mouseenter');
+    expect(wrapper.get('[data-donut-center-val]').text()).toBe('0.02%');
+    expect(wrapper.get('[data-donut-center-sub]').text()).toBe('茶园');
+    expect(warn.mock.calls.some(args => String(args[0]).includes('Duplicate keys'))).toBe(false);
+  });
+
+  it('柱状图容器宽度变化重算可见槽位时保留当前 dataZoom 起始位置', async () => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+    const items = Array.from({ length: 10 }, (_, index) => ({
+      code: `c${index}`,
+      name: `分类${index}`,
+      count: 100 - index,
+      sum: 1000 - index * 50,
+      avg: 10,
+      ratio: 10
+    }));
+    const data: StatAggregateResult = {
+      property: 'TEST_LAYER',
+      year: 2025,
+      xzqdm: '320102',
+      dimension: 'LX',
+      dimensionName: '类型',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 10,
+      totalCount: 955,
+      totalSum: 7750,
+      avgPerCategory: 775,
+      maxName: '分类0',
+      maxSum: 1000,
+      maxRatio: 12.9,
+      minName: '分类9',
+      minSum: 550,
+      minRatio: 7.1,
+      overview: '概况',
+      items
+    };
+
+    mount(StatChartView, { props: { stats: makeStats(data) } });
+    await nextTick();
+    // charts[0] 是环形图，charts[1] 是柱状图
+    const bar = required(charts[1], '柱状图实例');
+    bar.zoomStart = 4;
+    Object.defineProperty(bar.dom, 'clientWidth', { configurable: true, value: 460 });
+    observed.get(bar.dom)?.();
+
+    const lastOption = bar.options.at(-1) as { dataZoom?: readonly { startValue?: number; endValue?: number }[] };
+    expect(lastOption.dataZoom?.[0]).toMatchObject({ startValue: 4, endValue: 8 });
+  });
+});

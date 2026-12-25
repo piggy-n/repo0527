@@ -6,7 +6,12 @@ import { ElButton, ElIcon } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { ResultStatistics } from '../composables/useResultStatistics';
-import { buildDonutChartOption, buildOverviewBarOption, computeVisibleSlots } from '../stat-chart-options';
+import {
+  buildDonutChartOption,
+  buildOverviewBarOption,
+  computeVisibleSlots,
+  readChartZoomStart
+} from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import {
   formatAreaSmart,
@@ -59,6 +64,7 @@ export const StatChartView = defineComponent({
     const donutInstance = shallowRef<ECharts | null>(null);
     const barInstance = shallowRef<ECharts | null>(null);
     const hoveredIndex = ref(-1);
+    let lastBarSlots = -1;
 
     const displayItems = computed((): readonly StatDisplayItem[] => {
       const state = props.stats.overviewState.value;
@@ -88,7 +94,7 @@ export const StatChartView = defineComponent({
       }
       const active = hoveredIndex.value >= 0 ? displayItems.value[hoveredIndex.value] : undefined;
       if (active) {
-        return { value: `${active.ratio.toFixed(1)}%`, sub: active.name };
+        return { value: formatStatRatio(active.ratio), sub: active.name };
       }
       if (supportsArea.value) {
         const fmt = formatAreaSmart(state.data.totalSum);
@@ -102,6 +108,7 @@ export const StatChartView = defineComponent({
       donutInstance.value = null;
       barInstance.value?.dispose();
       barInstance.value = null;
+      lastBarSlots = -1;
     }
 
     function syncHighlight(index: number, source: 'legend' | 'donut' | 'bar'): void {
@@ -182,6 +189,7 @@ export const StatChartView = defineComponent({
         barInstance.value = chart;
       }
       const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
+      lastBarSlots = visibleSlots;
       barInstance.value.setOption(buildOverviewBarOption(items, area, visibleSlots), true);
     }
 
@@ -204,7 +212,11 @@ export const StatChartView = defineComponent({
       if (bar && barHost && displayItems.value.length > 0) {
         bar.resize();
         const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
-        bar.setOption(buildOverviewBarOption(displayItems.value, supportsArea.value, visibleSlots), true);
+        if (visibleSlots !== lastBarSlots) {
+          const startValue = readChartZoomStart(bar, displayItems.value.length);
+          lastBarSlots = visibleSlots;
+          bar.setOption(buildOverviewBarOption(displayItems.value, supportsArea.value, visibleSlots, startValue), true);
+        }
       }
     });
 
@@ -356,7 +368,7 @@ export const StatChartView = defineComponent({
               <div class={[styles.legend, items.length <= 6 && styles.legendSingle]}>
                 {items.map((item, index) => (
                   <button
-                    key={item.code || '__empty__'}
+                    key={`${index}:${item.code}`}
                     type="button"
                     class={[
                       styles.legendItem,
@@ -370,7 +382,7 @@ export const StatChartView = defineComponent({
                   >
                     <span class={styles.legendSwatch} style={{ backgroundColor: item.color }} />
                     <span class={styles.legendName}>{item.name}</span>
-                    <span class={styles.legendPct}>{item.ratio.toFixed(1)}%</span>
+                    <span class={styles.legendPct}>{formatStatRatio(item.ratio)}</span>
                   </button>
                 ))}
               </div>

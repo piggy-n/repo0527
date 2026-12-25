@@ -419,4 +419,102 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     await retryBtn?.trigger('click');
     expect(retried).toHaveBeenCalledTimes(1);
   });
+
+  it('清空结果或新提交空间范围查询时自动回退至属性表格视图', async () => {
+    const attrRun = makeRun('query');
+    const spatialRun: LayerRun = {
+      ...attrRun,
+      request: {
+        kind: 'geometry',
+        layerCode: 'bgdc_dltb_2022',
+        geometry: '{"type":"Polygon","coordinates":[]}',
+        bounds: [118, 32, 119, 33],
+        conditions: ''
+      },
+      summary: { scope: { option: 'rectangle', text: '框选区域' }, match: 'AND', clauses: [] }
+    };
+    const runs = shallowRef<readonly LayerRun[]>([attrRun]);
+    const revision = ref(1);
+    const stats: ResultStatistics = {
+      isLanduse: computed(() => true),
+      supportsArea: computed(() => true),
+      selectableFields: computed(() => []),
+      indicators: computed(() => []),
+      landuseLevel: computed(() => 'primary'),
+      dimension: computed(() => null),
+      indicator: computed(() => 'TBMJ'),
+      methods: computed(() => ['sum']),
+      chartType: computed(() => 'bar'),
+      topN: computed(() => '15'),
+      overviewCollapsed: ref(false),
+      overviewState: computed(() => ({ kind: 'loading' })),
+      customState: computed(() => ({ kind: 'loading' })),
+      exportingCsv: ref(false),
+      setLanduseLevel: () => undefined,
+      setDimension: () => undefined,
+      setIndicator: () => undefined,
+      toggleMethod: () => undefined,
+      setChartType: () => undefined,
+      setTopN: () => undefined,
+      setOverviewCollapsed: () => undefined,
+      retry: () => undefined,
+      exportCsv: async () => true
+    };
+    const result: QueryResults = {
+      runs,
+      active: computed(() => runs.value[0] ?? null),
+      columns: computed(() => [{ prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true }]),
+      page: computed(() => ({ total: 1, pageNum: 1, pages: 1, list: [{ guid: VALID_GUID, dlmc: '水田' }] })),
+      total: computed(() => 1),
+      pageNum: ref(1),
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision,
+      submit: () => undefined,
+      clear: () => undefined,
+      drop: () => undefined,
+      reorder: () => undefined,
+      setActive: () => undefined,
+      setPage: () => undefined,
+      refresh: async () => undefined,
+      deriveGroup: () => ({ sources: {}, layers: [] })
+    };
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: async () => false
+    };
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => <QueryResultPanel result={result} exporter={exporter} view="expanded" stats={stats} />;
+      }
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+
+    // 切到统计图表后提交新的空间范围查询：自动切回属性表格
+    const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
+    await chartRadio?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
+
+    runs.value = [spatialRun];
+    revision.value += 1;
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
+    );
+
+    // 再次切到自定义统计后清空结果：也重置为属性表格
+    const customRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '自定义统计');
+    await customRadio?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
+
+    runs.value = [];
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
+    );
+  });
 });

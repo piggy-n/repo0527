@@ -5,7 +5,8 @@ import {
   buildCustomChartOption,
   buildOverviewBarOption,
   computeVisibleSlots,
-  customSlotWidthOf
+  customSlotWidthOf,
+  readChartZoomStart
 } from './stat-chart-options';
 import type { StatDisplayItem } from './stat-model';
 
@@ -86,5 +87,38 @@ describe('stat-chart-options 图表配置', () => {
     const series = option.series as readonly { type?: string; name?: string }[];
     expect(series).toHaveLength(1);
     expect(series[0]).toMatchObject({ type: 'line', name: '图斑面积 · 占比（%）' });
+  });
+
+  it('大区域换算为万公顷时保留小类目的非零精度，不把小于 50 公顷的类目抹零', () => {
+    const items = [
+      { code: '01', name: '大类', count: 1000, sum: 25_000, avg: 25, ratio: 99.9 },
+      { code: '02', name: '小面积类', count: 5, sum: 25, avg: 5, ratio: 0.1 }
+    ];
+    const option = buildCustomChartOption(
+      { ...AGGREGATE_RESULT, items },
+      items,
+      ['sum'],
+      'bar',
+      6,
+      100
+    );
+    const series = option.series as readonly { data?: readonly number[] }[];
+    expect(series[0]?.data).toStrictEqual([2.5, 0.0025]);
+  });
+
+  it('支持透传并夹紧 dataZoom 起始视窗下标，readChartZoomStart 兼容 startValue 与百分比回退', () => {
+    const barOption = buildOverviewBarOption(DISPLAY_ITEMS, true, 4, 8);
+    const barZoom = barOption.dataZoom as readonly { startValue?: number; endValue?: number }[];
+    expect(barZoom[0]).toMatchObject({ startValue: 6, endValue: 9 });
+    expect(barZoom[1]).toMatchObject({ startValue: 6, endValue: 9 });
+
+    const customOption = buildCustomChartOption(AGGREGATE_RESULT, AGGREGATE_RESULT.items, ['sum'], 'bar', 4, 100, 3);
+    const customZoom = customOption.dataZoom as readonly { startValue?: number; endValue?: number }[];
+    expect(customZoom[0]).toMatchObject({ startValue: 3, endValue: 6 });
+    expect(customZoom[1]).toMatchObject({ startValue: 3, endValue: 6 });
+
+    expect(readChartZoomStart({ getOption: () => ({ dataZoom: [{ startValue: 5 }] }) }, 10)).toBe(5);
+    expect(readChartZoomStart({ getOption: () => ({ dataZoom: [{ start: 50 }] }) }, 11)).toBe(5);
+    expect(readChartZoomStart(null, 10)).toBe(0);
   });
 });

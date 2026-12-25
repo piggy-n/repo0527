@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { effectScope } from 'vue';
+import { effectScope, ref } from 'vue';
 import { LoadTrace, type Timeline } from '../perf/load-trace';
 import { LOGIN_TO_MAP_STEPS, type LoginToMapStep } from '../perf/login-to-map';
 import { useMapLoadMarks } from './useMapLoadMarks';
@@ -19,12 +19,18 @@ function traceOf(marks: string[]): LoadTrace<LoginToMapStep> {
 // 由测试决定何时就绪、何时稳定的地图：ready、settle 结束当前的等待，fail 让它失败；中止时以 AbortError 结束，并记下收到的 signal
 function fakeMap() {
   const signals: AbortSignal[] = [];
-  const control: { ready: () => void; settle: () => void; fail: (reason: unknown) => void } = {
+  const control: {
+    ready: () => void;
+    settle: () => void;
+    complete: () => void;
+    fail: (reason: unknown) => void;
+  } = {
     ready: () => undefined,
     settle: () => undefined,
+    complete: () => undefined,
     fail: () => undefined
   };
-  const wait = (key: 'ready' | 'settle') => (signal?: AbortSignal) => {
+  const wait = (key: 'ready' | 'settle' | 'complete') => (signal?: AbortSignal) => {
     if (signal) {
       signals.push(signal);
     }
@@ -34,7 +40,11 @@ function fakeMap() {
       signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
     });
   };
-  return { map: { whenReady: wait('ready'), whenSettled: wait('settle') }, control, signals };
+  return {
+    map: { whenReady: wait('ready'), whenSettled: wait('settle'), whenComplete: wait('complete') },
+    control,
+    signals
+  };
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -103,5 +113,34 @@ describe('useMapLoadMarks', () => {
 
     expect(signals.every(signal => signal.aborted)).toBe(true);
     expect(marks).toStrictEqual(['trace:start', 'trace:page', 'trace:view-ready']);
+  });
+
+  it('设置 holdSettled 时等到条件放行后的画面完整再记 settled', async () => {
+    const marks: string[] = [];
+    const trace = traceOf(marks);
+    trace.begin();
+    const { map, control } = fakeMap();
+    const holding = ref(true);
+    const scope = effectScope();
+
+    scope.run(() => useMapLoadMarks(map, trace, { holdSettled: () => holding.value }));
+    control.ready();
+    await flush();
+    expect(marks).toStrictEqual(['trace:start', 'trace:page', 'trace:view-ready']);
+
+    // 暂缓期间提前发生的 settle 不记入 settled
+    control.settle();
+    await flush();
+    expect(marks).toStrictEqual(['trace:start', 'trace:page', 'trace:view-ready']);
+
+    // 放行后等本轮画面完整再记 settled
+    holding.value = false;
+    await flush();
+    expect(marks).toStrictEqual(['trace:start', 'trace:page', 'trace:view-ready']);
+
+    control.complete();
+    await flush();
+    expect(marks).toStrictEqual(['trace:start', 'trace:page', 'trace:view-ready', 'trace:settled']);
+    scope.stop();
   });
 });

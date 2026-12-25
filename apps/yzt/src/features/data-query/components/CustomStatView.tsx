@@ -13,7 +13,8 @@ import {
   buildCustomChartOption,
   computeVisibleSlots,
   type CustomChartType,
-  customSlotWidthOf
+  customSlotWidthOf,
+  readChartZoomStart
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import { buildStructuredOverview, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
@@ -69,6 +70,7 @@ export const CustomStatView = defineComponent({
     const showSkeleton = useDelayedFlag(() => props.stats.customState.value.kind === 'loading');
     const chartEl = ref<HTMLElement>();
     const chartInstance = shallowRef<ECharts | null>(null);
+    let lastVisibleSlots = -1;
 
     const enrichedItems = computed(() => {
       const state = props.stats.customState.value;
@@ -80,11 +82,14 @@ export const CustomStatView = defineComponent({
 
     const displayedItems = computed(() => {
       const all = enrichedItems.value;
+      const primary = props.stats.methods.value[0] ?? 'sum';
+      // 后端聚合默认按 sum 降序返回；主计算方法为均值时先按 avg 降序排列再按 TopN 截断
+      const ordered = primary === 'avg' ? [...all].toSorted((a, b) => b.avg - a.avg || b.sum - a.sum) : all;
       const topN = props.stats.topN.value;
-      if (all.length <= 15 || topN === 'all') {
-        return all;
+      if (ordered.length <= 15 || topN === 'all') {
+        return ordered;
       }
-      return all.slice(0, Number(topN));
+      return ordered.slice(0, Number(topN));
     });
 
     const structuredOverview = computed(() => {
@@ -98,30 +103,35 @@ export const CustomStatView = defineComponent({
     function disposeChart(): void {
       chartInstance.value?.dispose();
       chartInstance.value = null;
+      lastVisibleSlots = -1;
     }
 
-    function renderChart(): void {
+    function renderChart(preserveZoom = false): void {
       const state = props.stats.customState.value;
       const host = chartEl.value;
       if (state.kind !== 'ready' || !host || displayedItems.value.length === 0) {
         disposeChart();
         return;
       }
-      if (!chartInstance.value || chartInstance.value.getDom() !== host) {
+      const items = displayedItems.value;
+      const existing = chartInstance.value && chartInstance.value.getDom() === host ? chartInstance.value : null;
+      const startValue = preserveZoom ? readChartZoomStart(existing, items.length) : 0;
+      if (!existing) {
         chartInstance.value?.dispose();
         chartInstance.value = createStatChart(host);
       }
-      const items = displayedItems.value;
       const slotWidth = customSlotWidthOf(items);
       const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6);
-      chartInstance.value.setOption(
+      lastVisibleSlots = visibleSlots;
+      chartInstance.value?.setOption(
         buildCustomChartOption(
           state.data,
           items,
           props.stats.methods.value,
           props.stats.chartType.value,
           visibleSlots,
-          slotWidth
+          slotWidth,
+          startValue
         ),
         true
       );
@@ -132,8 +142,7 @@ export const CustomStatView = defineComponent({
         () => props.stats.customState.value,
         displayedItems,
         () => props.stats.methods.value,
-        () => props.stats.chartType.value,
-        () => props.stats.overviewCollapsed.value
+        () => props.stats.chartType.value
       ],
       async () => {
         await nextTick();
@@ -144,9 +153,16 @@ export const CustomStatView = defineComponent({
     );
 
     useResizeObserver(chartEl, () => {
-      if (chartInstance.value) {
-        chartInstance.value.resize();
-        renderChart();
+      const host = chartEl.value;
+      const chart = chartInstance.value;
+      if (!chart || !host || displayedItems.value.length === 0) {
+        return;
+      }
+      chart.resize();
+      const slotWidth = customSlotWidthOf(displayedItems.value);
+      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6);
+      if (visibleSlots !== lastVisibleSlots) {
+        renderChart(true);
       }
     });
 
@@ -409,7 +425,7 @@ export const CustomStatView = defineComponent({
                           <div class={styles.ovMain}>
                             <span class={styles.ovVal}>{cell.value}</span>
                             {cell.unit && <span class={styles.ovUnit}>{cell.unit}</span>}
-                            {cell.badge && <span class={styles.ovBadge}>{cell.badge.text}</span>}
+                            {cell.badge && <span class={styles.ovBadge}>{cell.badge}</span>}
                           </div>
                         </div>
                       ))}

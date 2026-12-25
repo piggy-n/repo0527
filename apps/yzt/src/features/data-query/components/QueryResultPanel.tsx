@@ -57,6 +57,7 @@ const QueryStatHost = defineComponent({
   props: {
     mode: { type: String as PropType<Exclude<ResultDisplayMode, 'table'>>, required: true },
     run: { type: Object as PropType<LayerRun | null>, default: null },
+    revision: { type: Number, required: true },
     store: { type: Object as PropType<StatPreferencesStore>, required: true },
     injectedStats: { type: Object as PropType<ResultStatistics>, default: undefined }
   },
@@ -69,7 +70,8 @@ const QueryStatHost = defineComponent({
       : useResultStatistics({
           activeRun: computed(() => props.run),
           displayMode: computed(() => props.mode),
-          store: props.store
+          store: props.store,
+          revision: computed(() => props.revision)
         });
     const stats = computed(() => props.injectedStats ?? owned);
     return () => {
@@ -140,6 +142,21 @@ export const QueryResultPanel = defineComponent({
         const nextStatPrefs = new Map([...statStore.byLayer.value].filter(([key]) => alive.has(key)));
         if (nextStatPrefs.size !== statStore.byLayer.value.size) {
           statStore.byLayer.value = nextStatPrefs;
+        }
+        if (runs.length === 0) {
+          displayMode.value = 'table';
+          statStore.overviewCollapsed.value = false;
+        }
+      }
+    );
+    // 新提交空间范围查询时自动回到属性表格，避免停留在仅支持行政区划的统计空态
+    watch(
+      () => props.result.revision.value,
+      () => {
+        const active = props.result.active.value;
+        if (active && active.request.kind !== 'attribute' && displayMode.value !== 'table') {
+          displayMode.value = 'table';
+          statStore.overviewCollapsed.value = false;
         }
       }
     );
@@ -380,6 +397,7 @@ export const QueryResultPanel = defineComponent({
                     key="stat"
                     mode={mode}
                     run={run}
+                    revision={props.result.revision.value}
                     store={statStore}
                     injectedStats={props.stats}
                     onSwitchTable={() => (displayMode.value = 'table')}

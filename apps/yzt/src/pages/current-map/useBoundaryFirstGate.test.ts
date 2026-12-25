@@ -100,6 +100,44 @@ describe('useBoundaryFirstGate', () => {
     fixture.scope.stop();
   });
 
+  it('多级边界中某一级无切片事件（如命中缓存）或切换显示级别时，经短兜底放行而非卡满 maxWaitMs', async () => {
+    vi.useFakeTimers();
+    const multi = createFixture({
+      visible: { province: true, city: true, county: false },
+      paintGraceMs: 120,
+      maxWaitMs: 1500
+    });
+    multi.viewReady.value = true;
+    multi.status.value = 'ready';
+    await nextTick();
+    // 省界产生加载与完成事件，市界始终无切片事件
+    multi.sourceActivity.value = new Map([['boundaries-province', LOADING_ACTIVITY]]);
+    await nextTick();
+    vi.advanceTimersByTime(300);
+    expect(multi.gate.holding.value).toBe(true);
+
+    multi.sourceActivity.value = new Map([['boundaries-province', DONE_ACTIVITY]]);
+    await nextTick();
+    vi.advanceTimersByTime(119);
+    expect(multi.gate.holding.value).toBe(true);
+    vi.advanceTimersByTime(60);
+    expect(multi.gate.holding.value).toBe(false);
+    multi.scope.stop();
+
+    // 省界加载期间偏好切为仅市界且市界无事件：不锁死到 maxWaitMs
+    const switched = createFixture({ paintGraceMs: 120, maxWaitMs: 1500 });
+    switched.viewReady.value = true;
+    switched.status.value = 'ready';
+    await nextTick();
+    switched.sourceActivity.value = new Map([['boundaries-province', LOADING_ACTIVITY]]);
+    await nextTick();
+    switched.visible.value = { province: false, city: true, county: false };
+    await nextTick();
+    vi.advanceTimersByTime(180);
+    expect(switched.gate.holding.value).toBe(false);
+    switched.scope.stop();
+  });
+
   it('弱网超时到达保护上限时自动放行，不让业务图层无限期等待边界', () => {
     vi.useFakeTimers();
     const fixture = createFixture({ maxWaitMs: 1500 });

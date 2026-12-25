@@ -255,7 +255,7 @@
   color: var(--color-primary);
   font-size: var(--font-size-xxl);
   font-weight: var(--font-weight-semibold);
-  line-height: 24px;
+  line-height: var(--line-height-base);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -355,6 +355,8 @@
 }
 
 .miniBtn {
+  display: inline-flex;
+  align-items: center;
   height: 20px;
   padding: 0 8px;
   border: 0;
@@ -363,7 +365,6 @@
   color: var(--color-text-secondary);
   font: inherit;
   font-size: var(--font-size-xs);
-  line-height: 20px;
   cursor: pointer;
 
   &:hover:not(.miniActive) {

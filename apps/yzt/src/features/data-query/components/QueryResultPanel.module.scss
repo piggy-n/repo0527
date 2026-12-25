@@ -45,7 +45,7 @@
   }
 }
 
-// 标题栏：查询结果、条数和过时图标都是 24 高、垂直居中；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
+// 标题栏：查询结果、条数和过时图标垂直居中；MxTitle 默认占满剩下的宽度，这里按内容；展示方式靠右
 .header {
   display: flex;
   flex: 1;
@@ -55,11 +55,11 @@
 
   > :first-child {
     flex: 0 1 auto;
-    line-height: 24px;
+    line-height: var(--line-height-base);
   }
 }
 
-// 过时图标和条数：灰色小字，作为一段文字和标题按基线对齐
+// 过时图标和条数：灰色小字，在标题栏里垂直居中
 .meta {
   display: inline-flex;
   flex: none;
@@ -68,7 +68,6 @@
   height: 24px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
-  line-height: 24px;
 }
 
 // 统计图表 | 自定义统计 | 属性表格：标题栏右边、图标按钮前面
@@ -140,7 +139,7 @@
   color: var(--color-text-primary);
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-regular);
-  line-height: 20px;
+  line-height: var(--line-height-base);
   white-space: nowrap;
 }
 

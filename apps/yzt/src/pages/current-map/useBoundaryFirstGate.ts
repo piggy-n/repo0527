@@ -77,8 +77,14 @@ export function useBoundaryFirstGate(options: BoundaryFirstGateOptions): Boundar
   let paintGraceTimer: ReturnType<typeof setTimeout> | null = null;
   let frameFirst: number | null = null;
   let frameSecond: number | null = null;
-  let sawBoundaryActivity = false;
   let paintScheduled = false;
+
+  const clearPaintGrace = () => {
+    if (paintGraceTimer !== null) {
+      clearTimeout(paintGraceTimer);
+      paintGraceTimer = null;
+    }
+  };
 
   const clearTimers = () => {
     if (maxWaitTimer !== null) {
@@ -164,24 +170,31 @@ export function useBoundaryFirstGate(options: BoundaryFirstGateOptions): Boundar
           return;
         }
         if (status !== 'ready' || !ready) {
+          clearPaintGrace();
           return;
         }
         const observed = sourceIds.map(id => activities.get(id));
-        if (observed.some(activity => activity !== undefined)) {
-          sawBoundaryActivity = true;
-          if (paintGraceTimer !== null) {
-            clearTimeout(paintGraceTimer);
-            paintGraceTimer = null;
-          }
-          if (observed.every(activity => activity !== undefined && activity.finishedAt !== null)) {
-            scheduleReleaseAfterPaint();
-          }
+        const anyLoading = observed.some(activity => activity !== undefined && activity.finishedAt === null);
+        if (anyLoading) {
+          clearPaintGrace();
           return;
         }
-        if (!sawBoundaryActivity && paintGraceTimer === null && !paintScheduled) {
+        // 当前全部可见边界源均已完成切片时直接进入两帧绘制放行
+        if (observed.every(activity => activity !== undefined)) {
+          scheduleReleaseAfterPaint();
+          return;
+        }
+        // 部分或全部可见边界源暂无切片事件（如命中缓存、空数据或单测假地图）时按兜底时长放行，避免锁死到 maxWaitMs
+        if (paintGraceTimer === null && !paintScheduled) {
           paintGraceTimer = setTimeout(() => {
             paintGraceTimer = null;
-            scheduleReleaseAfterPaint();
+            const currentLoading = visibleBoundarySourceIds(boundaries.visible.value).some(id => {
+              const activity = sourceActivity.value.get(id);
+              return activity !== undefined && activity.finishedAt === null;
+            });
+            if (!currentLoading) {
+              scheduleReleaseAfterPaint();
+            }
           }, paintGraceMs);
         }
       },

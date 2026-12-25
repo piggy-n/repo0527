@@ -1,0 +1,175 @@
+import { mount } from '@vue/test-utils';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { computed, nextTick, ref, shallowRef } from 'vue';
+import { required } from '@/shared/testing/required';
+import type { ResultStatistics, StatTopN, StatViewState } from '../composables/useResultStatistics';
+import type { StatAggregateResult, StatMethod } from '../stat-api';
+import { CustomStatView } from './CustomStatView';
+
+interface FakeChart {
+  readonly dom: HTMLElement;
+  readonly options: unknown[];
+  zoomStart: number;
+  readonly setOption: ReturnType<typeof vi.fn<(option: unknown) => void>>;
+  readonly resize: ReturnType<typeof vi.fn<() => void>>;
+  readonly dispose: ReturnType<typeof vi.fn<() => void>>;
+  readonly getDom: () => HTMLElement;
+  readonly getOption: () => unknown;
+  readonly getDataURL: ReturnType<typeof vi.fn<() => string>>;
+}
+
+const charts = vi.hoisted((): FakeChart[] => []);
+vi.mock('../stat-chart-runtime', () => ({
+  createStatChart: (dom: HTMLElement) => {
+    const chart: FakeChart = {
+      dom,
+      options: [],
+      zoomStart: 0,
+      setOption: vi.fn<(option: unknown) => void>(option => {
+        chart.options.push(option);
+      }),
+      resize: vi.fn<() => void>(),
+      dispose: vi.fn<() => void>(),
+      getDom: () => dom,
+      getOption: () => ({ dataZoom: [{ startValue: chart.zoomStart }] }),
+      getDataURL: vi.fn<() => string>(() => 'data:image/png;base64,')
+    };
+    charts.push(chart);
+    return chart;
+  }
+}));
+
+const observed = new Map<Element, () => void>();
+class ResizeObserverStub {
+  readonly #callback: ResizeObserverCallback;
+  constructor(callback: ResizeObserverCallback) {
+    this.#callback = callback;
+  }
+  observe(target: Element) {
+    observed.set(target, () => {
+      this.#callback([{ target } as unknown as ResizeObserverEntry], this);
+    });
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
+function buildManyItemsResult(): StatAggregateResult {
+  // 后端固定按 sum 降序返回；第 17 项 sum 很小但均面积最高（4.44）
+  const items = Array.from({ length: 18 }, (_, index) => ({
+    code: `c${index}`,
+    name: index === 16 ? '湖泊水面' : `地类${index}`,
+    count: index === 16 ? 2 : 100,
+    sum: 1000 - index * 50,
+    avg: index === 16 ? 4.44 : Number((0.5 + (index % 3) * 0.1).toFixed(2)),
+    ratio: Number((10 - index * 0.5).toFixed(2))
+  }));
+  return {
+    property: 'BGDC_DLTB',
+    year: 2022,
+    xzqdm: '320102',
+    dimension: 'DLMC',
+    dimensionName: '地类名称',
+    indicator: 'TBMJ',
+    indicatorName: '图斑面积',
+    unit: '公顷',
+    categoryCount: 18,
+    totalCount: 1702,
+    totalSum: 10_350,
+    avgPerCategory: 575,
+    maxName: '地类0',
+    maxSum: 1000,
+    maxRatio: 10,
+    minName: '地类17',
+    minSum: 150,
+    minRatio: 1.5,
+    overview: '概况',
+    items
+  };
+}
+
+function makeStats(data: StatAggregateResult, initialMethods: readonly StatMethod[], initialTopN: StatTopN) {
+  const customState = shallowRef<StatViewState>({ kind: 'ready', data });
+  const methods = ref<readonly StatMethod[]>(initialMethods);
+  const topN = ref<StatTopN>(initialTopN);
+  const overviewCollapsed = ref(false);
+  const stats: ResultStatistics = {
+    isLanduse: computed(() => true),
+    supportsArea: computed(() => true),
+    selectableFields: computed(() => [
+      { code: 'DLMC', name: '地类名称', fieldType: 'Char', selectable: true, dict: null }
+    ]),
+    indicators: computed(() => [
+      { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+    ]),
+    landuseLevel: computed(() => 'primary'),
+    dimension: computed(() => 'DLMC'),
+    indicator: computed(() => 'TBMJ'),
+    methods: computed(() => methods.value),
+    chartType: computed(() => 'bar'),
+    topN: computed(() => topN.value),
+    overviewCollapsed,
+    overviewState: computed(() => ({ kind: 'loading' })),
+    customState: computed(() => customState.value),
+    exportingCsv: ref(false),
+    setLanduseLevel: () => undefined,
+    setDimension: () => undefined,
+    setIndicator: () => undefined,
+    toggleMethod: () => undefined,
+    setChartType: () => undefined,
+    setTopN: next => {
+      topN.value = next;
+    },
+    setOverviewCollapsed: next => {
+      overviewCollapsed.value = next;
+    },
+    retry: () => undefined,
+    exportCsv: async () => true
+  };
+  return { stats, overviewCollapsed };
+}
+
+afterEach(() => {
+  charts.length = 0;
+  observed.clear();
+  vi.unstubAllGlobals();
+});
+
+describe('CustomStatView', () => {
+  it('仅选均值且截断为前 15 项时，先按 avg 降序排列再截取，不丢弃高均面积地类', async () => {
+    const { stats } = makeStats(buildManyItemsResult(), ['avg'], '15');
+    mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const chart = charts[0];
+    expect(chart).toBeDefined();
+    const option = chart?.options.at(-1) as { xAxis?: { data?: readonly string[] } };
+    expect(option.xAxis?.data).toHaveLength(15);
+    expect(option.xAxis?.data?.[0]).toBe('湖泊水面');
+  });
+
+  it('收起统计概况时不触发全量重绘重置 dataZoom，容器宽度变化时保留已滚动视窗位置', async () => {
+    vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+    const { stats } = makeStats(buildManyItemsResult(), ['sum'], 'all');
+    const wrapper = mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const chart = required(charts[0], '自定义统计图表实例');
+    const callsAfterMount = chart.setOption.mock.calls.length;
+    chart.zoomStart = 8;
+
+    // 收起概况仅改变容器高度：不重跑 setOption，横滚视窗不被重置
+    await wrapper.get('[data-overview-toggle]').trigger('click');
+    await nextTick();
+    observed.get(chart.dom)?.();
+    expect(chart.setOption).toHaveBeenCalledTimes(callsAfterMount);
+    expect(chart.resize).toHaveBeenCalled();
+
+    // 容器宽度变化导致可见柱数变化：重建配置但保留 startValue = 8
+    Object.defineProperty(chart.dom, 'clientWidth', { configurable: true, value: 860 });
+    observed.get(chart.dom)?.();
+    expect(chart.setOption).toHaveBeenCalledTimes(callsAfterMount + 1);
+    const lastOption = chart.options.at(-1) as { dataZoom?: readonly { startValue?: number; endValue?: number }[] };
+    expect(lastOption.dataZoom?.[0]?.startValue).toBe(8);
+  });
+});

@@ -150,8 +150,6 @@ export const CurrentMapPage = defineComponent({
       ...(businessOnlyClip ? { clipFrom: 'resources' as const } : {}),
       camera: JIANGSU_CAMERA
     });
-    // 登录后第一次进入时记下加载的耗时（docs/modules/perf.md）
-    useMapLoadMarks(map);
     useSwitchTo3dMarks(map);
     // 第一次就绪时按江苏的范围定位；基础组的"默认视角"、区划定位回到全省时回到这里
     const { goToDefaultView } = useDefaultView(map);
@@ -346,6 +344,8 @@ export const CurrentMapPage = defineComponent({
       resourcesState: resources.state,
       interacted: () => printOpen.value || map.activeTool.value !== BROWSE_TOOL || region.state.value.selected !== null
     });
+    // 登录后第一次进入时记下加载的耗时，等边界闸门放行并挂载默认业务图层后再记 settled（docs/modules/perf.md）
+    useMapLoadMarks(map, undefined, { holdSettled: () => boundaryGate.holding.value });
 
     map.registerTools(measure.tools);
     map.registerTools(location.tools);
@@ -611,6 +611,7 @@ export const CurrentMapPage = defineComponent({
             scrollZoomRates={SCROLL_ZOOM_RATES}
             terrain={basemap.terrainVisible.value}
             swipe={compare.clipPosition.value}
+            deferPreload={boundaryGate.holding.value}
           />
           {compare.swiping.value && (
             <SwipeDivider position={compare.position.value} onUpdate:position={compare.setPosition} />

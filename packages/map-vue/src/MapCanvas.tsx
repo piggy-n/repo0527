@@ -23,6 +23,37 @@ import { injectMapState } from './use-map';
 /** 创建地图时的选项；样式和相机来自会话，不在这里传 */
 export type MapCanvasMapOptions = NonNullable<MapLibreViewOptions<string>['mapOptions']>;
 
+// 等到暂缓条件解除（flush: 'post' 保证样式绑定器已在本轮提交新图层）；中止时停止侦听
+function waitUntilReleased(holding: () => boolean, signal: AbortSignal): Promise<void> {
+  if (!holding()) {
+    return Promise.resolve();
+  }
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('已中止', 'AbortError'));
+  }
+  return new Promise<void>((resolve, reject) => {
+    const cleanup = () => {
+      stop();
+      signal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      reject(new DOMException('已中止', 'AbortError'));
+    };
+    const stop = watch(
+      holding,
+      value => {
+        if (!value) {
+          cleanup();
+          resolve();
+        }
+      },
+      { flush: 'post' }
+    );
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 /**
  * 地图画布（ADR 0028 第 4 条）：挂载后用会话的当前快照创建视图，卸载时先卸下再释放；引擎失败后可以通过上下文的 retry 重新创建。
  * 同一个视图同时担任二维和三维（ADR 0147 第 2 节），切到三维时第一次加载三维模块。
@@ -41,6 +72,8 @@ export const MapCanvas = defineComponent({
     terrain: { type: Boolean, default: true },
     /** 卷帘的分隔条在宽度上的比例（ADR 0195），null 是不卷帘：标了一侧的图层只画在那一边 */
     swipe: { type: Number as PropType<number | null>, default: null },
+    /** 首屏分阶段挂载图层时暂缓触发稳定后的后台预加载（为 false 后再等下一轮画面完整） */
+    deferPreload: { type: Boolean, default: false },
     /** 测试时替换成假地图 */
     createMap: { type: Function as PropType<(options: MapLibreMapOptions) => MapLike>, default: undefined }
   },
@@ -118,8 +151,17 @@ export const MapCanvas = defineComponent({
       if (!preloadRuntime || state.context.dimension.value !== '2d') {
         return;
       }
-      await state.context.whenSettled(preloading.signal);
-      if (state.context.dimension.value === '2d') {
+      const { signal } = preloading;
+      if (props.deferPreload) {
+        await waitUntilReleased(() => props.deferPreload && state.context.dimension.value === '2d', signal);
+        if (signal.aborted || state.context.dimension.value !== '2d') {
+          return;
+        }
+        await state.context.whenComplete(signal);
+      } else {
+        await state.context.whenSettled(signal);
+      }
+      if (!signal.aborted && state.context.dimension.value === '2d') {
         preloadRuntime(engine.loadRenderer);
       }
     };

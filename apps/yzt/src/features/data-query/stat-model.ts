@@ -29,7 +29,7 @@ export interface OverviewCell {
   readonly value: string;
   readonly unit?: string;
   readonly primary?: boolean;
-  readonly badge?: { readonly text: string; readonly tone: 'max' | 'min' };
+  readonly badge?: string;
 }
 
 /** 概况收起态的一段内联摘要 */
@@ -58,6 +58,13 @@ interface LandusePrimaryGroup {
   readonly color: string;
   readonly members: readonly string[];
 }
+
+const OTHER_LANDUSE_GROUP: LandusePrimaryGroup = {
+  code: '12',
+  name: '其他土地',
+  color: '#B09B78',
+  members: ['1201', '1202', '1203', '1204', '1205', '1206', '1207', '1208']
+};
 
 // 《第三次全国国土调查土地分类》表 A.2：13 个一级类归属与适配白底图表的柔和色板
 export const LANDUSE_CHART_GROUPS: readonly LandusePrimaryGroup[] = [
@@ -102,12 +109,7 @@ export const LANDUSE_CHART_GROUPS: readonly LandusePrimaryGroup[] = [
   },
   { code: '04', name: '草地', color: '#82BD54', members: ['0401', '0403', '0403K', '0404'] },
   { code: '05', name: '商业服务业用地', color: '#D16BA5', members: ['05H1', '0508'] },
-  {
-    code: '12',
-    name: '其他土地',
-    color: '#B09B78',
-    members: ['1201', '1202', '1203', '1204', '1205', '1206', '1207', '1208']
-  },
+  OTHER_LANDUSE_GROUP,
   { code: '09', name: '特殊用地', color: '#8A94A6', members: ['09'] }
 ];
 
@@ -150,8 +152,6 @@ for (const group of LANDUSE_CHART_GROUPS) {
     CODE_TO_PRIMARY_GROUP.set(code, group);
   }
 }
-
-const OTHER_LANDUSE_GROUP = LANDUSE_CHART_GROUPS[11];
 
 /** 计算方法的固定显示与主次顺序（求和始终在左侧主纵轴） */
 export const METHOD_ORDER: readonly StatMethod[] = ['sum', 'avg', 'ratio'];
@@ -432,14 +432,16 @@ export function buildStructuredOverview(
   const minFmt = formatMeasure(data.minSum, data.indicator);
 
   let cells: readonly OverviewCell[];
+  let brief: readonly OverviewBriefItem[];
   if (onlyAvg) {
     const valid = enrichedItems.filter(item => item.count > 0);
     const maxAvg = valid.length > 0 ? valid.reduce((a, b) => (b.avg > a.avg ? b : a)) : null;
     const minAvg = valid.length > 0 ? valid.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
     const globalAvg = data.totalCount > 0 ? data.totalSum / data.totalCount : 0;
+    const globalAvgFmt = formatStatDecimal(globalAvg, 2);
     cells = [
       { label: '图斑总面积', value: totalFmt.value, unit: totalFmt.unit, primary: true },
-      { label: `共 ${data.categoryCount} 类 · 整体均面积`, value: formatStatDecimal(globalAvg, 2), unit: '公顷/个' },
+      { label: `共 ${data.categoryCount} 类 · 整体均面积`, value: globalAvgFmt, unit: '公顷/个' },
       {
         label: '均面积最高',
         name: maxAvg?.name ?? '-',
@@ -453,6 +455,22 @@ export function buildStructuredOverview(
         unit: minAvg ? '公顷/个' : ''
       }
     ];
+    brief = [
+      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
+      { prefix: '整体均面积', emphasis: globalAvgFmt, tone: 'num', suffix: '公顷/个' },
+      {
+        prefix: '均面积最高',
+        emphasis: maxAvg?.name ?? '-',
+        tone: 'cat',
+        trailingNum: maxAvg ? `${formatStatDecimal(maxAvg.avg, 2)} 公顷/个` : undefined
+      },
+      {
+        prefix: '均面积最低',
+        emphasis: minAvg?.name ?? '-',
+        tone: 'cat',
+        trailingNum: minAvg ? `${formatStatDecimal(minAvg.avg, 2)} 公顷/个` : undefined
+      }
+    ];
   } else {
     cells = [
       { label: isArea ? '图斑总面积' : '图斑总数', value: totalFmt.value, unit: totalFmt.unit, primary: true },
@@ -462,24 +480,23 @@ export function buildStructuredOverview(
         name: maxName ?? '-',
         value: maxFmt.value,
         unit: maxFmt.unit,
-        badge: { text: formatStatRatio(data.maxRatio), tone: 'max' }
+        badge: formatStatRatio(data.maxRatio)
       },
       {
         label: '最低',
         name: minName ?? '-',
         value: minFmt.value,
         unit: minFmt.unit,
-        badge: { text: formatStatRatio(data.minRatio), tone: 'min' }
+        badge: formatStatRatio(data.minRatio)
       }
     ];
+    brief = [
+      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
+      { prefix: '共', emphasis: String(data.categoryCount), tone: 'num', suffix: '类' },
+      { prefix: '最高', emphasis: maxName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.maxRatio) },
+      { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.minRatio) }
+    ];
   }
-
-  const brief: readonly OverviewBriefItem[] = [
-    { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
-    { prefix: '共', emphasis: String(data.categoryCount), tone: 'num', suffix: '类' },
-    { prefix: '最高', emphasis: maxName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.maxRatio) },
-    { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.minRatio) }
-  ];
 
   return { cells, brief };
 }

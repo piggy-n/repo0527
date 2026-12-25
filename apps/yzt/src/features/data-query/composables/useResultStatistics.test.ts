@@ -45,6 +45,7 @@ function makeRun(
 function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode) {
   const run = shallowRef<LayerRun | null>(initialRun);
   const mode = ref<ResultDisplayMode>(initialMode);
+  const revision = ref(1);
   const store = createStatPreferencesStore();
   let owner: ResultStatistics | null = null;
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -53,7 +54,8 @@ function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode)
       owner = useResultStatistics({
         activeRun: computed(() => run.value),
         displayMode: computed(() => mode.value),
-        store
+        store,
+        revision
       });
       return () => null;
     }
@@ -62,7 +64,7 @@ function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode)
   if (!owner) {
     throw new Error('owner 未初始化');
   }
-  return { owner: owner as ResultStatistics, run, mode };
+  return { owner: owner as ResultStatistics, run, mode, revision };
 }
 
 describe('useResultStatistics 统计状态拥有者', () => {
@@ -258,5 +260,79 @@ describe('useResultStatistics 统计状态拥有者', () => {
       indicator: 'TBMJ',
       method: 'sum'
     });
+  });
+
+  it('同行政区再次提交查询（revision 递增）时，主动刷新当前激活的统计缓存', async () => {
+    let aggregateCalls = 0;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () =>
+        HttpResponse.json(
+          envelope([
+            {
+              property: 'BGDC_DLTB',
+              year: 2025,
+              layerCode: 'DLTB',
+              layerName: '地类图斑',
+              datasetCode: 'BGDC',
+              tableName: 'bgdc_dltb_2025'
+            }
+          ])
+        )
+      ),
+      mock.get('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', () => {
+        aggregateCalls += 1;
+        return HttpResponse.json(
+          envelope({
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: '320000',
+            dimension: 'DLBM',
+            dimensionName: '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: aggregateCalls * 100,
+            totalSum: aggregateCalls * 50,
+            avgPerCategory: aggregateCalls * 50,
+            maxName: '水田',
+            maxSum: aggregateCalls * 50,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: aggregateCalls * 50,
+            minRatio: 100,
+            overview: '概况',
+            items: [
+              {
+                code: '0101',
+                name: '水田',
+                count: aggregateCalls * 100,
+                sum: aggregateCalls * 50,
+                avg: 0.5,
+                ratio: 100
+              }
+            ]
+          })
+        );
+      })
+    );
+
+    const { owner, revision } = mountOwner(makeRun(), 'chart');
+    await vi.waitFor(() =>
+      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 100 } })
+    );
+    expect(aggregateCalls).toBe(1);
+
+    // 同一参数再次提交：绕过 5 分钟 staleTime 刷新最新聚合结果
+    revision.value += 1;
+    await vi.waitFor(() => expect(aggregateCalls).toBe(2));
+    await vi.waitFor(() =>
+      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 200 } })
+    );
   });
 });

@@ -18,6 +18,15 @@ function fakeMap(order: string[]): RegionClipMap & SwipeClipMap & { order: strin
       const index = beforeId === undefined ? map.order.length : map.order.indexOf(beforeId);
       map.order.splice(index, 0, layer.id);
     },
+    moveLayer(id: string, beforeId?: string) {
+      const from = map.order.indexOf(id);
+      if (from === -1) {
+        return;
+      }
+      map.order.splice(from, 1);
+      const to = beforeId === undefined ? map.order.length : map.order.indexOf(beforeId);
+      map.order.splice(to === -1 ? map.order.length : to, 0, id);
+    },
     removeLayer(id: string) {
       map.order = map.order.filter(item => item !== id);
     },
@@ -163,5 +172,56 @@ describe('RegionMaskClip', () => {
     expect(map.order.indexOf('mx-swipe-1-end')).toBeLessThan(
       map.order.indexOf(`${REGION_CLIP_LAYER_PREFIX}capture-scene`)
     );
+  });
+
+  it('三个合成层已在地图上时，业务图层增删或卷帘重排只用 moveLayer 调序，不销毁重建图层', () => {
+    const map = fakeMap(['basemap-bg', 'resources-a', 'region-clip-mask', 'basemap-labels']);
+    const addSpy = vi.spyOn(map, 'addLayer');
+    const removeSpy = vi.spyOn(map, 'removeLayer');
+    const moveSpy = vi.spyOn(map, 'moveLayer');
+    using clip = new RegionMaskClip(map, () => false, vi.fn<(error: unknown) => void>());
+
+    clip.sync(true, 'region-clip-mask', 'basemap-bg');
+    expect(addSpy).toHaveBeenCalledTimes(3);
+    expect(removeSpy).toHaveBeenCalledTimes(0);
+
+    // 模拟在底图末尾与 capture-base 之间插入新业务层、以及在 capture-scene 与掩码之间插入图层（同增量 diff / 卷帘）：
+    // sync 通过 moveLayer 归位，不触发 remove/add
+    map.order.splice(map.order.indexOf('basemap-bg') + 1, 0, 'resources-b');
+    map.order.splice(map.order.indexOf('region-clip-mask'), 0, 'resources-c');
+    addSpy.mockClear();
+    clip.sync(true, 'region-clip-mask', 'basemap-bg');
+
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(moveSpy).toHaveBeenCalledTimes(3);
+    expect(map.order).toStrictEqual([
+      'basemap-bg',
+      `${REGION_CLIP_LAYER_PREFIX}capture-base`,
+      'resources-b',
+      'resources-a',
+      'resources-c',
+      `${REGION_CLIP_LAYER_PREFIX}capture-scene`,
+      'region-clip-mask',
+      `${REGION_CLIP_LAYER_PREFIX}composite`,
+      'basemap-labels'
+    ]);
+
+    // 模拟业务图层全部移出（captureBaseBefore === captureSceneBefore === region-clip-mask）同样精确归位
+    map.removeLayer('resources-a');
+    map.removeLayer('resources-b');
+    map.removeLayer('resources-c');
+    removeSpy.mockClear();
+    clip.sync(true, 'region-clip-mask', 'basemap-bg');
+    expect(addSpy).not.toHaveBeenCalled();
+    expect(removeSpy).not.toHaveBeenCalled();
+    expect(map.order).toStrictEqual([
+      'basemap-bg',
+      `${REGION_CLIP_LAYER_PREFIX}capture-base`,
+      `${REGION_CLIP_LAYER_PREFIX}capture-scene`,
+      'region-clip-mask',
+      `${REGION_CLIP_LAYER_PREFIX}composite`,
+      'basemap-labels'
+    ]);
   });
 });

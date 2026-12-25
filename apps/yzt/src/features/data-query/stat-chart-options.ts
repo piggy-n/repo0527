@@ -53,6 +53,32 @@ export function computeVisibleSlots(containerWidth: number, minSlotWidth: number
   return Math.max(3, Math.floor((containerWidth - 56) / minSlotWidth));
 }
 
+// 夹紧横向 dataZoom 视窗起止下标，保证容器宽度变化后保留用户当前滚动位置且不越界
+function clampedZoomRange(total: number, visibleSlots: number, startValue: number): readonly [number, number] {
+  const maxStart = Math.max(0, total - visibleSlots);
+  const start = Math.max(0, Math.min(Math.round(startValue), maxStart));
+  return [start, Math.min(total - 1, start + visibleSlots - 1)];
+}
+
+/** 读取图表当前横向 dataZoom 的起始类目下标，未启用缩放或尚未初始化时返回 0 */
+export function readChartZoomStart(chart: { readonly getOption: () => unknown } | null, total: number): number {
+  if (!chart || total <= 1) {
+    return 0;
+  }
+  const option = chart.getOption() as { dataZoom?: readonly { startValue?: unknown; start?: unknown }[] } | undefined;
+  const zoom = option?.dataZoom?.[0];
+  if (!zoom) {
+    return 0;
+  }
+  if (typeof zoom.startValue === 'number' && Number.isFinite(zoom.startValue)) {
+    return zoom.startValue;
+  }
+  if (typeof zoom.start === 'number' && Number.isFinite(zoom.start)) {
+    return Math.round((zoom.start / 100) * (total - 1));
+  }
+  return 0;
+}
+
 function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
@@ -120,9 +146,11 @@ export function buildDonutChartOption(items: readonly StatDisplayItem[], support
 export function buildOverviewBarOption(
   items: readonly StatDisplayItem[],
   supportsArea: boolean,
-  visibleSlots: number
+  visibleSlots: number,
+  startValue = 0
 ): StatChartOption {
   const zoomed = items.length > visibleSlots;
+  const [zoomStart, zoomEnd] = clampedZoomRange(items.length, visibleSlots, startValue);
   return {
     animationDuration: 320,
     textStyle: { fontFamily: FONT_FAMILY },
@@ -146,14 +174,16 @@ export function buildOverviewBarOption(
             moveHandleSize: 0,
             showDetail: false,
             brushSelect: false,
-            startValue: 0,
-            endValue: visibleSlots - 1
+            startValue: zoomStart,
+            endValue: zoomEnd
           },
           {
             type: 'inside',
             zoomOnMouseWheel: true,
             moveOnMouseMove: true,
-            moveOnMouseWheel: true
+            moveOnMouseWheel: true,
+            startValue: zoomStart,
+            endValue: zoomEnd
           }
         ]
       : [],
@@ -284,10 +314,12 @@ export function buildCustomChartOption(
   methods: readonly StatMethod[],
   chartType: CustomChartType,
   visibleSlots: number,
-  slotWidth: number
+  slotWidth: number,
+  startValue = 0
 ): StatChartOption {
   const descriptors = methods.map(method => metricDescriptorOf(data, method));
   const zoomed = items.length > visibleSlots;
+  const [zoomStart, zoomEnd] = clampedZoomRange(items.length, visibleSlots, startValue);
   const isLine = chartType === 'line';
 
   const yAxis = descriptors.map((desc, index) => ({
@@ -313,7 +345,8 @@ export function buildCustomChartOption(
   }));
 
   const series: (BarSeriesOption | LineSeriesOption)[] = descriptors.map((desc, index) => {
-    const values = items.map(item => Number((item[desc.key] / desc.scale).toFixed(2)));
+    // 保留 6 位小数避免大区域按万公顷/万个换算时小类目被提前截断为 0，展示精度交由坐标轴与提示控制
+    const values = items.map(item => Number((item[desc.key] / desc.scale).toFixed(6)));
     if (isLine) {
       return {
         name: desc.seriesName,
@@ -396,14 +429,16 @@ export function buildCustomChartOption(
             moveHandleSize: 0,
             showDetail: false,
             brushSelect: false,
-            startValue: 0,
-            endValue: visibleSlots - 1
+            startValue: zoomStart,
+            endValue: zoomEnd
           },
           {
             type: 'inside',
             zoomOnMouseWheel: true,
             moveOnMouseMove: true,
-            moveOnMouseWheel: true
+            moveOnMouseWheel: true,
+            startValue: zoomStart,
+            endValue: zoomEnd
           }
         ]
       : [],

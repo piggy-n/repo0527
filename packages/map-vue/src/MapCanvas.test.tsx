@@ -356,6 +356,7 @@ function maplibrePage(
     mouse?: MouseSchemes;
     terrain?: MapTerrain;
     terrainOn?: Ref<boolean>;
+    deferPreload?: Ref<boolean>;
   } = {}
 ) {
   const maps: FakeMap[] = [];
@@ -375,6 +376,7 @@ function maplibrePage(
         createMap={createFakeMap(maps)}
         sceneMaxZoom={options.sceneMaxZoom}
         terrain={options.terrainOn?.value ?? true}
+        deferPreload={options.deferPreload?.value ?? false}
       />
     );
   });
@@ -1098,6 +1100,30 @@ describe('MapCanvas', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
 
       expect(preload).not.toHaveBeenCalled();
+    });
+
+    it('deferPreload 为 true 时跳过暂缓期间的 idle，解除并再次空闲后才触发预加载', async () => {
+      const preload = vi.fn<(load: () => Promise<unknown>) => void>();
+      const deferPreload = ref(true);
+      const { maps, engine } = maplibrePage({ preload, deferPreload });
+      maps[0]?.fire('style.load');
+      await nextTick();
+
+      // 首屏边界暂缓期间的 idle 不提前拉取后台分块
+      maps[0]?.fire('idle');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(preload).not.toHaveBeenCalled();
+
+      // 放行后等本轮业务图层空闲再触发预加载
+      deferPreload.value = false;
+      await nextTick();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(preload).not.toHaveBeenCalled();
+
+      maps[0]?.fire('idle');
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(preload).toHaveBeenCalledOnce();
+      expect(preload).toHaveBeenCalledWith(engine.loadRenderer);
     });
   });
 });

@@ -335,6 +335,7 @@ class GpuClipPipeline {
 /** 区划裁剪用到的地图方法 */
 export interface RegionClipMap {
   addLayer(layer: CustomLayerInterface, beforeId?: string): void;
+  moveLayer(id: string, beforeId?: string): void;
   removeLayer(id: string): void;
   getLayersOrder(): string[];
 }
@@ -384,6 +385,19 @@ export class RegionMaskClip implements Disposable {
     const base = order.filter(id => !id.startsWith(REGION_CLIP_LAYER_PREFIX));
     const expected = expectedOrder(base, placement);
     if (order.length === expected.length && order.every((id, index) => id === expected[index])) {
+      return;
+    }
+    const orderSet = new Set(order);
+    const allMounted =
+      this.#added.length === 3 &&
+      orderSet.has(CAPTURE_BASE_ID) &&
+      orderSet.has(CAPTURE_SCENE_ID) &&
+      orderSet.has(COMPOSITE_ID);
+    if (allMounted) {
+      // 三个合成层已在地图上：只调整图层顺序，避免销毁并重建着色器与两张全屏显存纹理
+      this.#map.moveLayer(CAPTURE_BASE_ID, placement.captureBaseBefore);
+      this.#map.moveLayer(CAPTURE_SCENE_ID, placement.captureSceneBefore);
+      this.#map.moveLayer(COMPOSITE_ID, placement.compositeBefore);
       return;
     }
     this.clear();

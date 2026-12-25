@@ -116,6 +116,8 @@ export interface ResultStatisticsOptions {
   readonly activeRun: ComputedRef<LayerRun | null>;
   readonly displayMode: ComputedRef<ResultDisplayMode>;
   readonly store: StatPreferencesStore;
+  /** 每次提交查询递增，用于同参数再次提交时刷新当前激活的统计查询缓存（ADR 0039） */
+  readonly revision?: Readonly<Ref<number>>;
 }
 
 /**
@@ -125,7 +127,8 @@ export interface ResultStatisticsOptions {
 export function useResultStatistics({
   activeRun,
   displayMode,
-  store
+  store,
+  revision
 }: ResultStatisticsOptions): ResultStatistics {
   if (!getCurrentScope()) {
     throw new Error('useResultStatistics 只能在组件的 setup 或 effectScope 中调用');
@@ -301,6 +304,32 @@ export function useResultStatistics({
 
   const overviewQuery = useStatAggregateQuery(overviewParams);
   const customQuery = useStatAggregateQuery(customParams);
+
+  // 同范围重新提交查询时，在 queryKey 同步后再按需刷新当前激活的统计缓存；新参数已在途拉取的不重复触发
+  if (revision) {
+    watch(
+      revision,
+      () => {
+        if (!statActive.value || attributeScope.value === null) {
+          return;
+        }
+        if (layersQuery.isError.value && !layersQuery.isFetching.value) {
+          void layersQuery.refetch();
+          return;
+        }
+        if (fieldsQuery.isError.value && !fieldsQuery.isFetching.value) {
+          void fieldsQuery.refetch();
+          return;
+        }
+        if (displayMode.value === 'chart' && overviewParams.value !== null && !overviewQuery.isFetching.value) {
+          void overviewQuery.refetch();
+        } else if (displayMode.value === 'custom' && customParams.value !== null && !customQuery.isFetching.value) {
+          void customQuery.refetch();
+        }
+      },
+      { flush: 'post' }
+    );
+  }
 
   // 无图斑面积字段的图层首次请求 TBMJ 返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
   watch(

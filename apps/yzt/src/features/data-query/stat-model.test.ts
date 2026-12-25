@@ -64,11 +64,16 @@ describe('stat-model 纯函数逻辑', () => {
     const withBlank = normalizeStatItems([{ code: '', name: '（空）', count: 12, sum: 100, avg: 8.33, ratio: 50 }], false);
     expect(withBlank[0]?.name).toBe('未分类');
 
-    const rolled = rollupLandusePrimary(enriched, 1000, 36);
-    expect(rolled.map(item => [item.name, item.sum, item.count, item.ratio])).toStrictEqual([
-      ['耕地', 500, 30, 50],
-      ['水域及水利设施用地', 400, 5, 40],
-      ['湿地', 100, 1, 10]
+    const rolled = rollupLandusePrimary(
+      [...enriched, { code: '9999', name: '未知编码', count: 2, sum: 50, avg: 25, ratio: 5 }],
+      1050,
+      38
+    );
+    expect(rolled.map(item => [item.code, item.name, item.sum, item.count])).toStrictEqual([
+      ['01', '耕地', 500, 30],
+      ['11', '水域及水利设施用地', 400, 5],
+      ['00', '湿地', 100, 1],
+      ['12', '其他土地', 50, 2]
     ]);
   });
 
@@ -109,16 +114,22 @@ describe('stat-model 纯函数逻辑', () => {
     expect(sanitizeMethodsForIndicator(['avg'], 'COUNT')).toStrictEqual(['sum']);
   });
 
-  it('结构化统计概况：默认 4 列汇总并保留极小占比两位小数；仅选均值时切换为单图斑均面积视角', () => {
+  it('结构化统计概况：默认 4 列汇总并保留极小占比两位小数；仅选均值时展开与收起态均切换为单图斑均面积视角', () => {
     const normal = buildStructuredOverview(SAMPLE_RESULT, ['sum', 'avg'], true);
     expect(normal.cells).toHaveLength(4);
     expect(normal.cells[0]).toMatchObject({ label: '图斑总面积', value: '2.5', unit: '万公顷', primary: true });
-    expect(normal.cells[3]?.badge?.text).toBe('0.01%');
+    expect(normal.cells[3]?.badge).toBe('0.01%');
 
     const onlyAvg = buildStructuredOverview(SAMPLE_RESULT, ['avg'], true);
     expect(onlyAvg.cells[1]?.value).toBe('25');
     expect(onlyAvg.cells[2]).toMatchObject({ label: '均面积最高', name: '国有土地所有权', value: '49.98' });
     expect(onlyAvg.cells[3]).toMatchObject({ label: '均面积最低', name: '其它农民集体经济组织', value: '0.02' });
+    expect(onlyAvg.brief).toStrictEqual([
+      { prefix: '合计', emphasis: '2.5', tone: 'num', suffix: '万公顷' },
+      { prefix: '整体均面积', emphasis: '25', tone: 'num', suffix: '公顷/个' },
+      { prefix: '均面积最高', emphasis: '国有土地所有权', tone: 'cat', trailingNum: '49.98 公顷/个' },
+      { prefix: '均面积最低', emphasis: '其它农民集体经济组织', tone: 'cat', trailingNum: '0.02 公顷/个' }
+    ]);
 
     const withEmptyMax = buildStructuredOverview({ ...SAMPLE_RESULT, maxName: '（空）' }, ['sum'], false);
     expect(withEmptyMax.cells[2]?.name).toBe('未分类');

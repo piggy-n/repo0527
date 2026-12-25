@@ -7,7 +7,7 @@
 
 .base {
   font-size: var(--font-size-base);
-  line-height: 20px;
+  line-height: var(--line-height-base);
 }
 
 .head,
