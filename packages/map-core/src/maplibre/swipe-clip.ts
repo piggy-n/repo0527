@@ -1,5 +1,6 @@
 import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
 import type { CustomLayerInterface } from 'maplibre-gl';
+import { REGION_CLIP_LAYER_PREFIX } from './region-mask-clip';
 
 // 卷帘（ADR 0195 第 2 节）：样式里标了一侧的图层只画在分隔条的那一边。MapLibre 不管 SCISSOR_TEST（只有调试画框用它），
 // 连着的同一侧图层前后各插一个自定义图层，前一个打开裁剪、后一个关上；自定义图层只在半透明那一趟画，
@@ -31,6 +32,10 @@ export interface SwipeRun {
   readonly last: string;
 }
 
+function isClipHelperLayer(id: string): boolean {
+  return id.startsWith(SWIPE_LAYER_PREFIX) || id.startsWith(REGION_CLIP_LAYER_PREFIX);
+}
+
 /**
  * 地图上的图层（从下到上，含适配器自己加的）里连着的同一侧的几段；中间夹着别的图层（模型层、两侧都画的）就断开，
  * 适配器自己的裁剪图层不算
@@ -40,7 +45,7 @@ export function swipeRuns(order: readonly string[], sideOf: (id: string) => Swip
   // 上一个图层是不是接着最后一段
   let open = false;
   for (const id of order) {
-    if (id.startsWith(SWIPE_LAYER_PREFIX)) {
+    if (isClipHelperLayer(id)) {
       continue;
     }
     const side = sideOf(id);
@@ -124,7 +129,7 @@ export class SwipeClip {
   /** 按地图上现在的图层插裁剪图层；enabled 为 false（不卷帘、带地形）时都撤下 */
   sync(enabled: boolean, sideOf: (id: string) => SwipeSideName | null): void {
     const order = this.#map.getLayersOrder();
-    const base = order.filter(id => !id.startsWith(SWIPE_LAYER_PREFIX));
+    const base = order.filter(id => !isClipHelperLayer(id));
     const runs = enabled && this.#position !== null ? swipeRuns(base, sideOf) : [];
     const key = JSON.stringify([runs, base]);
     if (key === this.#key && this.#added.every(id => order.includes(id))) {

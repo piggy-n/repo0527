@@ -10,6 +10,8 @@ export interface MapSessionOptions<G extends string> {
   readonly root?: StyleRoot;
   /** MapLibre 引擎的三维模型层的上限：这个分组及以上永远画在模型上面，运行时的插槽只能在它以下（见 StyleModelOptions） */
   readonly sceneBelow?: G;
+  /** 业务区划裁剪从这个分组开始：这个分组之前的底图保留不被裁剪（见 StyleModelOptions） */
+  readonly clipFrom?: G;
   readonly camera: CameraState;
 }
 
@@ -25,10 +27,10 @@ export class MapSession<const G extends string> implements Disposable {
   readonly scene: SceneContentModel;
   readonly #stack: DisposableStack;
 
-  constructor({ groups, root, sceneBelow, camera }: MapSessionOptions<G>) {
+  constructor({ groups, root, sceneBelow, clipFrom, camera }: MapSessionOptions<G>) {
     // 构造中途抛错时，已创建的部分随 using 释放；成功后用 move 把所有权转给实例
     using stack = new DisposableStack();
-    this.style = stack.use(new StyleModel({ groups, root, sceneBelow }));
+    this.style = stack.use(new StyleModel({ groups, root, sceneBelow, clipFrom }));
     this.camera = stack.use(new CameraModel(camera));
     this.tool = stack.use(new ToolModel());
     this.selection = stack.use(new SelectionModel());

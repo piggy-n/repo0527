@@ -1011,6 +1011,43 @@ describe('多个年份（ADR 0195）', () => {
     expect(layerById('resources-bgdc_cjdcq@2023-year-outline').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'left' });
     expect(layerById('resources-bgdc_cjdcq@2024-year-outline').metadata).toStrictEqual({ [SWIPE_METADATA_KEY]: 'right' });
   });
+
+  it('区划裁剪（ADR 0199）：clipped 为 true 时面图层不透明度封顶 0.999，半透明面和线、点、拉伸不受影响', () => {
+    const withMore = withAdded(initial, ['csxhjctb_hydl', 'csxhjctb_gyssp']);
+    const dltb = required(withMore.displays.get('bgdc_dltb'), '地类图斑');
+    const cjdcq = required(withMore.displays.get('bgdc_cjdcq'), '村级调查区');
+    const waterLine = required(withMore.displays.get('csxhjctb_hydl'), '水域线');
+    const gyssp = required(withMore.displays.get('csxhjctb_gyssp'), '公用设施点');
+    const state = {
+      ...withMore,
+      displays: new Map([
+        ...withMore.displays,
+        ['bgdc_dltb', { ...dltb, opacity: 1 }],
+        ['bgdc_cjdcq', { ...cjdcq, opacity: 0.5 }],
+        ['csxhjctb_hydl', { ...waterLine, opacity: 1 }],
+        ['csxhjctb_gyssp', { ...gyssp, opacity: 1 }]
+      ])
+    };
+    const group = resourcesGroup({ state, invalid: new Map(), tileBase: TILE_BASE, clipped: true });
+    const layerById = (id: string) => required(group.layers.find(item => item.id === id), id);
+
+    expect(layerById(idOf('bgdc_dltb')).paint).toMatchObject({ 'fill-opacity': 0.999 });
+    expect(layerById(idOf('bgdc_cjdcq')).paint).toMatchObject({ 'fill-opacity': 0.5 });
+    expect(layerById(idOf('csxhjctb_hydl')).paint).toMatchObject({ 'line-opacity': 1 });
+    expect(layerById(idOf('csxhjctb_gyssp')).paint).toMatchObject({ 'icon-opacity': 1 });
+
+    // 登记了三维拉伸的面在三维里走 fill-extrusion（本就不进 opaque pass），不压成 0.999
+    const extrudedCatalog = catalogOf(layer(EXTRUDED_CODE, 'Polygon', 2025));
+    const extrudedState = withAdded(mergeDisplayState(EMPTY_RESOURCE_LAYERS, extrudedCatalog), [EXTRUDED_CODE]);
+    const extrudedGroup = resourcesGroup({
+      state: extrudedState,
+      invalid: new Map(),
+      tileBase: TILE_BASE,
+      extruded: true,
+      clipped: true
+    });
+    expect(extrudedGroup.layers[0]?.paint).toMatchObject({ 'fill-extrusion-opacity': 1 });
+  });
 });
 
 // 按 MapLibre 的语义：这个要素会被哪些图层画出

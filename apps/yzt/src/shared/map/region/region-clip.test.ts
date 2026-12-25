@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
-import { type StyleGroup, StyleModel } from '@mx/map-core';
+import { CLIP_MASK_METADATA_KEY, type StyleGroup, StyleModel } from '@mx/map-core';
 import { describe, expect, it } from 'vitest';
 import cityFile from '../boundary/data/jiangsu-city.json?raw';
 import cityUrl from '../boundary/data/jiangsu-city.json?url';
 import countyFile from '../boundary/data/jiangsu-county.json?raw';
 import countyUrl from '../boundary/data/jiangsu-county.json?url';
 import { districtsOf, JIANGSU_CITIES } from './region-catalog';
-import { clipMask, regionClipGroup, regionRings } from './region-clip';
+import { clipMask, regionClipGroup, regionMaskGeometry, regionRings } from './region-clip';
 import { createRegionBoundaryLoader, type RegionBoundary } from './region-geometry';
 
 const WORLD = [
@@ -117,12 +117,31 @@ describe('区划裁剪的遮罩', () => {
     expect(regionClipGroup(null)).toStrictEqual({ sources: {}, layers: [] });
   });
 
-  it('遮罩放进 region-clip 数据源：不透明，关掉抗锯齿，只画面', () => {
+  it('区划本体掩码按奇偶深度构造：外环逆时针、洞顺时针，洞中岛独立成面', () => {
+    const geometry: MultiPolygon = {
+      type: 'MultiPolygon',
+      coordinates: [[clockwise(OUTER), clockwise(HOLE)], [clockwise(ISLAND), ISLAND_HOLE], [INNER_ISLAND]]
+    };
+
+    expect(regionMaskGeometry(geometry).coordinates).toStrictEqual([
+      [OUTER, clockwise(HOLE)],
+      [ISLAND, clockwise(ISLAND_HOLE)],
+      [INNER_ISLAND]
+    ]);
+    expect(booleanPointInPolygon([20, 20], regionMaskGeometry(geometry))).toBe(false);
+    expect(booleanPointInPolygon([1, 1], regionMaskGeometry(geometry))).toBe(true);
+    expect(booleanPointInPolygon([2.5, 2.5], regionMaskGeometry(geometry))).toBe(false);
+    expect(booleanPointInPolygon([3.5, 3.5], regionMaskGeometry(geometry))).toBe(true);
+    expect(booleanPointInPolygon([4.2, 4.2], regionMaskGeometry(geometry))).toBe(false);
+    expect(booleanPointInPolygon([5, 5], regionMaskGeometry(geometry))).toBe(true);
+  });
+
+  it('掩码放进 region-clip 数据源：带 mx:clip-mask 标记、区划本体几何、不透明度 0.999、关掉抗锯齿', () => {
     expect(regionClipGroup(BOUNDARY)).toStrictEqual({
       sources: {
         'region-clip': {
           type: 'geojson',
-          data: { type: 'Feature', properties: {}, geometry: clipMask(BOUNDARY.geometry) }
+          data: { type: 'Feature', properties: {}, geometry: regionMaskGeometry(BOUNDARY.geometry) }
         }
       },
       layers: [
@@ -130,8 +149,9 @@ describe('区划裁剪的遮罩', () => {
           id: 'region-clip-mask',
           type: 'fill',
           source: 'region-clip',
+          metadata: { [CLIP_MASK_METADATA_KEY]: true },
           filter: ['match', ['geometry-type'], ['Polygon', 'MultiPolygon'], true, false],
-          paint: { 'fill-color': '#F3F5F8', 'fill-opacity': 1, 'fill-antialias': false }
+          paint: { 'fill-color': '#FFFFFF', 'fill-opacity': 0.999, 'fill-antialias': false }
         }
       ]
     });

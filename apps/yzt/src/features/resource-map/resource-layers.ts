@@ -397,19 +397,22 @@ type LayerCommon = Pick<LayerSpecification & { type: 'fill' }, 'source' | 'sourc
 // 一个图层的 ID：主图层同数据源，拆出的图层加后缀
 const partLayerId = (id: string, part: ResourceLayerPart) => (part.suffix ? `${id}-${part.suffix}` : id);
 
-// 一个图层：ID 按后缀区分，按线型拆开的图层在要素的过滤之外再按要素的线型过滤，透明度乘在各几何类型的不透明度上
+// 一个图层：ID 按后缀区分，按线型拆开的图层在要素的过滤之外再按要素的线型过滤，透明度乘在各几何类型的不透明度上；
+// translucentFill 为 true（卷帘或区划裁剪）时，fill 图层不透明度封顶 0.999 避免进入 MapLibre 的 opaque pass
 function layerOf(
   part: ResourceLayerPart,
   id: string,
   common: LayerCommon,
   featureFilter: ExpressionSpecification,
-  opacity: number
+  opacity: number,
+  translucentFill = false
 ): LayerSpecification {
   const layerId = partLayerId(id, part);
   const filter: ExpressionSpecification = part.filter ? ['all', featureFilter, part.filter] : featureFilter;
   const shared = { ...common, id: layerId, filter };
   if (part.type === 'fill') {
-    return { ...shared, type: 'fill', paint: { ...part.paint, 'fill-opacity': opacity } };
+    const fillOpacity = translucentFill ? Math.min(opacity, TRANSLUCENT_MAX_OPACITY) : opacity;
+    return { ...shared, type: 'fill', paint: { ...part.paint, 'fill-opacity': fillOpacity } };
   }
   if (part.type === 'line') {
     const paint = { ...part.paint, 'line-opacity': opacity };
@@ -443,7 +446,8 @@ function resourceEntry(
   override: ResourceSymbolOverride | undefined,
   overlaysOf: ValueOverlaysOf,
   extruded: boolean,
-  outline: YearOutlineLook | null = null
+  outline: YearOutlineLook | null = null,
+  translucentFill = false
 ): ResourceEntry {
   const id = resourceSourceId(resource.code, year);
   const { minzoom } = resource;
@@ -471,7 +475,12 @@ function resourceEntry(
     overlays.length === 0
       ? own.images
       : Object.fromEntries([own, ...overlays].flatMap(layers => Object.entries(layers.images)));
-  return { id, source, layers: parts.map(part => layerOf(part, id, common, features, opacity)), images };
+  return {
+    id,
+    source,
+    layers: parts.map(part => layerOf(part, id, common, features, opacity, translucentFill)),
+    images
+  };
 }
 
 /**
@@ -591,6 +600,8 @@ export interface ResourcesGroupInput {
   readonly yearOverrideOf?: YearOverrideOf;
   /** 卷帘时各年份的一侧；叠加时不传 */
   readonly sideOf?: SwipeSideOf;
+  /** 启用了仅裁切业务图层的区划裁剪（ADR 0199）：fill 图层不透明度封顶 0.999，避免提前进入 opaque pass */
+  readonly clipped?: boolean;
 }
 
 /** 用户按年份配的样式；没配时为 undefined */
@@ -598,8 +609,8 @@ export type YearOverrideOf = (code: string, year: number) => ResourceSymbolOverr
 
 export const noYearOverride: YearOverrideOf = () => undefined;
 
-// 卷帘时只画在一侧的面不能完全不透明：MapLibre 把不透明的面放在另一趟画，包不住（ADR 0195 的验证）
-const SWIPE_MAX_OPACITY = 0.999;
+// 卷帘和区划裁剪时面不能完全不透明：MapLibre 把不透明的面放在 opaque pass 画，自定义合成层包不住（ADR 0195、0199）
+const TRANSLUCENT_MAX_OPACITY = 0.999;
 
 /**
  * 资源一个年份画出来的覆盖（ADR 0195 第 3 节、ADR 0196）：按年份配了样式的用它，其余是资源的覆盖；年份之间靠年份轮廓区分
@@ -625,7 +636,8 @@ export function resourcesGroup({
   overlaysOf = valueOverlaysOf,
   extruded = false,
   yearOverrideOf = noYearOverride,
-  sideOf
+  sideOf,
+  clipped = false
 }: ResourcesGroupInput): StyleGroup {
   const sources: Record<string, VectorSourceSpecification> = {};
   const layers: LayerSpecification[] = [];
@@ -641,9 +653,21 @@ export function resourcesGroup({
     for (const year of drawnYears(display).toReversed()) {
       const override = yearSymbolOverride(resource, year, overrideOf, yearOverrideOf);
       const side = sideOf?.(code, year) ?? 'both';
-      const shown = side === 'both' ? display : { ...display, opacity: Math.min(display.opacity, SWIPE_MAX_OPACITY) };
+      const shown =
+        side === 'both' ? display : { ...display, opacity: Math.min(display.opacity, TRANSLUCENT_MAX_OPACITY) };
       const outline = resourceYearOutline(display, year, overrideOf(code));
-      const entry = resourceEntry(resource, shown, year, tileBase, style, override, overlaysOf, extruded, outline);
+      const entry = resourceEntry(
+        resource,
+        shown,
+        year,
+        tileBase,
+        style,
+        override,
+        overlaysOf,
+        extruded,
+        outline,
+        clipped || side !== 'both'
+      );
       sources[entry.id] = entry.source;
       const metadata = { [SWIPE_METADATA_KEY]: side };
       layers.push(...(side === 'both' ? entry.layers : entry.layers.map(layer => ({ ...layer, metadata }))));

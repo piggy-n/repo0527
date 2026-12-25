@@ -104,12 +104,12 @@ export const CurrentMapPage = defineComponent({
   name: 'CurrentMapPage',
   setup() {
     // 注记压在资源图层上面，地名不被不透明的地类图斑盖住（2026-10-11 定，ADR 0033 第 4 条留到 5C 的问题）；
-    // 选中要素的高亮在资源之上、注记之下（ADR 0047 第 5 节）；区划裁剪的遮罩盖住区划外的资源、高亮和底图的注记，边界在它上面
-    // （ADR 0051，注记移到遮罩下面见 docs/design/current-map-reference.md）；区划高亮在边界之上，测量在最上面。
+    // 选中要素的高亮在资源之上、注记之下（ADR 0047 第 5 节）；区划裁剪（ADR 0199）位于加强标注之上、底图注记之下，
+    // 由 MapLibre 适配器用 GPU 显存快照合成，仅裁切 resources～selection-labels（含中间的三维模型层），区划外的底图、
+    // 天地图注记、静态地名、行政区边界与区划轮廓完整保留。
     // MapLibre 引擎的三维模型层在资源里：图层列表里排在最上面那个模型上面的资源画在模型上面，其余被模型挡住；高亮、资源的标注、
-    // 区划遮罩及以上永远画在模型上面（ADR 0161，取代 ADR 0147 第 2 节的静态位置）。资源的标注在选中高亮之上、区划遮罩之下
-    // （区划外的标注被盖住），查询详情里那个要素的加强标注紧挨着压在上面（ADR 0160）。三维模型的名称在资源的标注上面、
-    // 加强标注下面：先于资源的标注占位置（ADR 0194）
+    // 区划掩码及以上永远画在模型上面（ADR 0161，取代 ADR 0147 第 2 节的静态位置）。资源的标注在选中高亮之上、区划掩码之下，
+    // 查询详情里那个要素的加强标注紧挨着压在上面（ADR 0160）。三维模型的名称在资源的标注上面、加强标注下面（ADR 0194）
     const map = provideMap({
       groups: [
         'basemap',
@@ -118,13 +118,14 @@ export const CurrentMapPage = defineComponent({
         'resource-labels',
         'model-labels',
         'selection-labels',
-        'basemap-labels',
         'region-clip',
+        'basemap-labels',
         'boundaries',
         'region',
         'measure'
       ],
       sceneBelow: 'selection',
+      clipFrom: 'resources',
       camera: JIANGSU_CAMERA
     });
     // 登录后第一次进入时记下加载的耗时（docs/modules/perf.md）
@@ -161,7 +162,8 @@ export const CurrentMapPage = defineComponent({
       preferences,
       symbols,
       perDimension: appConfig.layersPerDimension,
-      swipeSideOf: compare.swipeSideOf
+      swipeSideOf: compare.swipeSideOf,
+      clipped: () => !roaming.value && readyBoundary(region.state.value) !== null
     });
     const boundaries = useBoundaries({ preferences });
     const region = useRegionLocate(map, { goToDefaultView });

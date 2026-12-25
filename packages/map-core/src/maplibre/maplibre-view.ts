@@ -45,6 +45,7 @@ import type {
 } from './map-like';
 import { MapLibreScene, type SceneModuleState } from './maplibre-scene';
 import { MapLibreRoam } from './roam/maplibre-roam';
+import { isClipMaskLayer, RegionMaskClip } from './region-mask-clip';
 import type { SceneRendererLoader } from './scene-renderer';
 import { swipeSideOf, SwipeClip } from './swipe-clip';
 import { type MapTerrain, TERRAIN_SOURCE_ID } from './terrain';
@@ -239,6 +240,8 @@ export class MapLibreView<const G extends string> implements MapView {
   #terrainEnabled: boolean;
   // 卷帘的裁剪（ADR 0195）；和地图一起创建
   readonly #swipe: SwipeClip | undefined;
+  // 业务图层的区划裁剪（ADR 0199）；和地图一起创建
+  readonly #regionClip: RegionMaskClip | undefined;
   // 用 Cesium 式时关掉了 MapLibre 的旋转手势：换回 MapLibre 自带的时只打开自己关掉的
   #rotateOff = false;
   readonly #onError: (error: unknown) => void;
@@ -321,8 +324,8 @@ export class MapLibreView<const G extends string> implements MapView {
     this.#pixelRatio = mapOptions?.pixelRatio ?? null;
     // 报告器自己抛错时不能打断状态转换和资源释放，也不能冒进 MapLibre 的事件分发
     this.#onError = safeReporter(onError, 'MapLibreView');
-    const { current: style, images, revision, sceneBefore } = session.style;
-    this.#mapStyle = { status: 'loading', revision, style, images, sceneBefore };
+    const { current: style, images, revision, sceneBefore, clipAfter } = session.style;
+    this.#mapStyle = { status: 'loading', revision, style, images, sceneBefore, clipAfter };
 
     using stack = new DisposableStack();
     stack.defer(() => this.#ready.reject(new DOMException('MapLibreView 已释放', 'AbortError')));
@@ -351,6 +354,8 @@ export class MapLibreView<const G extends string> implements MapView {
     } catch (error) {
       // 例如不支持 WebGL2 时的 GPUInitializationError：不抛出，交给 whenReady 和 statechange 表达
       this.#map = undefined;
+      this.#swipe = undefined;
+      this.#regionClip = undefined;
       this.#pan = undefined;
       this.#cesiumDrag = undefined;
       this.#scene = undefined;
@@ -362,6 +367,9 @@ export class MapLibreView<const G extends string> implements MapView {
     this.#map = map;
     stack.defer(() => map.remove());
     this.#swipe = new SwipeClip(map);
+    this.#regionClip = stack.use(
+      new RegionMaskClip(map, () => map.getTerrain() !== null, this.#onError)
+    );
     this.#pan = stack.use(
       new ModifierPan({
         container: map.getCanvasContainer(),
@@ -458,14 +466,17 @@ export class MapLibreView<const G extends string> implements MapView {
           })
         )
       : undefined;
+    const contextLost = map.on('webglcontextlost', () =>
+      this.#guard(() => {
+        this.#regionClip?.loseContext();
+        this.#scene?.loseContext();
+      })
+    );
+    stack.defer(() => contextLost.unsubscribe());
     if (this.#scene) {
       const scene = this.#scene;
-      for (const subscription of [
-        map.on('render', () => this.#guard(() => scene.endFrame())),
-        map.on('webglcontextlost', () => this.#guard(() => scene.loseContext()))
-      ]) {
-        stack.defer(() => subscription.unsubscribe());
-      }
+      const renderSub = map.on('render', () => this.#guard(() => scene.endFrame()));
+      stack.defer(() => renderSub.unsubscribe());
     }
     for (const type of Object.keys(POINTER_TYPES) as MapMouseEventType[]) {
       const subscription = map.on(type, event =>
@@ -551,7 +562,7 @@ export class MapLibreView<const G extends string> implements MapView {
   setSwipe(position: number | null): void {
     const map = this.#map;
     if (this.#swipe?.setPosition(position) === true && map) {
-      this.#guard(() => this.#syncSwipe(map));
+      this.#guard(() => this.#syncClipLayers(map));
     }
   }
 
@@ -856,9 +867,14 @@ export class MapLibreView<const G extends string> implements MapView {
       this.#layersHidden || status !== 'loaded'
         ? []
         : style.layers.filter(layer => omitted.has(layer.id) && layer.layout?.visibility !== 'none');
+    // 截图省略了区划掩码图层时一并暂停 GPU 合成层，避免掩码透明导致业务图层整块消失
+    const suspendRegionClip = faded.some(isClipMaskLayer);
     const ratio =
       this.#kind === '2d' && pixelRatio !== undefined && pixelRatio !== map.getPixelRatio() ? pixelRatio : null;
     try {
+      if (suspendRegionClip) {
+        this.#regionClip?.setSuspended(true);
+      }
       for (const layer of faded) {
         for (const property of OPACITY_PROPERTIES[layer.type]) {
           map.setPaintProperty(layer.id, `${property}-transition`, NO_TRANSITION);
@@ -873,6 +889,9 @@ export class MapLibreView<const G extends string> implements MapView {
       return { image: copyCanvas(canvas), width: canvas.clientWidth, height: canvas.clientHeight };
     } finally {
       // 每一步出错都只报告，不挡住后面的还原，也不盖掉截图本身的错误
+      if (suspendRegionClip) {
+        this.#guard(() => this.#regionClip?.setSuspended(false));
+      }
       this.#guard(() => {
         for (const layer of faded) {
           for (const property of OPACITY_PROPERTIES[layer.type]) {
@@ -1006,7 +1025,7 @@ export class MapLibreView<const G extends string> implements MapView {
       if (this.#layersHidden) {
         this.#setLayersVisible(map, false);
       }
-      this.#syncSwipe(map);
+      this.#syncClipLayers(map);
     } else if (this.#active) {
       // 首次加载、失败后恢复，或者恢复显示时因整体重建而中断的激活
       this.#activate(map);
@@ -1116,9 +1135,9 @@ export class MapLibreView<const G extends string> implements MapView {
 
   #catchUp(map: MapLike): void {
     const mapStyle = this.#mapStyle;
-    const { current, images, revision, sceneBefore } = this.#session.style;
+    const { current, images, revision, sceneBefore, clipAfter } = this.#session.style;
     if (mapStyle.status === 'loaded' && mapStyle.revision !== revision) {
-      const snapshot = { style: current, images, sceneBefore };
+      const snapshot = { style: current, images, sceneBefore, clipAfter };
       this.#apply(map, diffSnapshot(mapStyle, snapshot), revision, snapshot);
     }
   }
@@ -1140,14 +1159,14 @@ export class MapLibreView<const G extends string> implements MapView {
     this.#forgetSourceErrors(removed);
     this.#activity.forget(removed);
     if (applied && !this.#rejected) {
-      const { style, images, sceneBefore } = snapshot;
-      this.#mapStyle = { status: 'loaded', revision, style, images, sceneBefore };
+      const { style, images, sceneBefore, clipAfter } = snapshot;
+      this.#mapStyle = { status: 'loaded', revision, style, images, sceneBefore, clipAfter };
       // 增量命令新加的图层排在最上面：模型层挪回页面声明的位置；漫游抬高期间命令改出来的可见图层再隐藏
       this.#scene?.place(sceneBefore);
       if (this.#layersHidden) {
         this.#setLayersVisible(map, false);
       }
-      this.#syncSwipe(map);
+      this.#syncClipLayers(map);
     } else {
       // 地图和记录可能已经不一致
       this.#rebuild(map);
@@ -1170,17 +1189,18 @@ export class MapLibreView<const G extends string> implements MapView {
 
   // 用当前快照整体加载；完成后触发 style.load，期间的变化届时追上；失败时只有 error（见 #onMapError）
   #rebuild(map: MapLike): void {
-    const { current, images, revision, sceneBefore } = this.#session.style;
+    const { current, images, revision, sceneBefore, clipAfter } = this.#session.style;
     // 新的一轮开始：激活因此中止时，等待的人等到本轮结束，而不是拿到上一轮早已成功的结果
     this.#renewReady();
     // 从失败开始的新一轮先回到 initializing（先换 Promise 再通知）：失败后重新加载，以及报错后加载仍然完成、激活时追赶触发的重建
     if (this.#state === 'failed') {
       this.#setState('initializing');
     }
-    this.#mapStyle = { status: 'loading', revision, style: current, images, sceneBefore };
+    this.#mapStyle = { status: 'loading', revision, style: current, images, sceneBefore, clipAfter };
     // 整体加载会去掉三维模型层，加载完成后再加上
     this.#syncScene();
     this.#swipe?.forget();
+    this.#regionClip?.forget();
     // 所有数据源重新创建，错误、瓦片请求会重新出现
     this.#forgetSourceErrors();
     this.#activity.forget();
@@ -1237,6 +1257,7 @@ export class MapLibreView<const G extends string> implements MapView {
     if (lifted !== this.#layersHidden) {
       this.#layersHidden = lifted;
       this.#setLayersVisible(map, !lifted);
+      this.#syncClipLayers(map);
     }
     this.#applyTerrain(map);
     if (!engaged && this.#state === 'ready') {
@@ -1264,18 +1285,24 @@ export class MapLibreView<const G extends string> implements MapView {
     );
     const map = this.#map;
     if (map) {
-      this.#syncSwipe(map);
+      this.#syncClipLayers(map);
     }
   }
 
-  // 卷帘的裁剪图层按已应用的快照和地图上的顺序插（模型层夹在中间时分段）；样式没加载完、带地形时不裁
-  #syncSwipe(map: MapLike): void {
-    const { status, style } = this.#mapStyle;
-    if (!this.#swipe || status !== 'loaded') {
+  // 先同步卷帘的裁剪图层，再同步区划裁剪合成层（包住所有业务图层、三维模型与卷帘图层）
+  #syncClipLayers(map: MapLike): void {
+    const { status, style, clipAfter } = this.#mapStyle;
+    if (status !== 'loaded') {
       return;
     }
-    const sides = new Map(style.layers.map(layer => [layer.id, swipeSideOf(layer)]));
-    this.#swipe.sync(map.getTerrain() === null, id => sides.get(id) ?? null);
+    if (this.#swipe) {
+      const sides = new Map(style.layers.map(layer => [layer.id, swipeSideOf(layer)]));
+      this.#swipe.sync(map.getTerrain() === null, id => sides.get(id) ?? null);
+    }
+    if (this.#regionClip) {
+      const mask = style.layers.find(isClipMaskLayer);
+      this.#regionClip.sync(!this.#layersHidden, mask?.id, clipAfter);
+    }
   }
 
   // 已经就绪时换种类：先按会话的相机跳过去（中心不变，俯角、缩放放进新的上限，不做动画），再改上限和投影，
@@ -1373,7 +1400,7 @@ export class MapLibreView<const G extends string> implements MapView {
     } else if (!wanted && on) {
       map.setTerrain(null);
     }
-    this.#syncSwipe(map);
+    this.#syncClipLayers(map);
   }
 
   #onModuleChange(state: SceneModuleState): void {

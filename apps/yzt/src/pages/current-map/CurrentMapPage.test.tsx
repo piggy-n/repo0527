@@ -714,9 +714,10 @@ const GROUPS = [
   'resources',
   'selection',
   'resource-labels',
+  'model-labels',
   'selection-labels',
-  'basemap-labels',
   'region-clip',
+  'basemap-labels',
   'boundaries',
   'region',
   'measure'
@@ -2314,14 +2315,14 @@ describe('CurrentMapPage', () => {
       await addModel(wrapper, 'sz-station');
       const scene = sceneOf(page);
       await scene.ready('sz-station');
-      // 区划遮罩一直画在模型上面（ADR 0161）：没有资源画在模型上面、没有选中时，模型层就在模型的名称（ADR 0194）下面，
-      // 遮罩在底图的注记上面
+      // 区划掩码画在模型和模型名称上面、底图注记下面（ADR 0161、0199）：没有资源画在模型上面、没有选中时，
+      // 模型层就在模型的名称（ADR 0194）下面，掩码压在模型名称之上、天地图注记之下
       const layerIds = () => scene.session.style.current.layers.map(({ id }) => id);
       const masked = () => layerIds().includes('region-clip-mask');
       await vi.waitFor(() => expect(masked()).toBe(true));
       expect(scene.session.style.sceneBefore).toBe('model-labels-sz-station');
-      expect(layerIds().indexOf('model-labels-sz-station')).toBeLessThan(layerIds().indexOf('basemap-labels-imagery'));
-      expect(layerIds().indexOf('region-clip-mask')).toBeGreaterThan(layerIds().indexOf('basemap-labels-imagery'));
+      expect(layerIds().indexOf('model-labels-sz-station')).toBeLessThan(layerIds().indexOf('region-clip-mask'));
+      expect(layerIds().indexOf('region-clip-mask')).toBeLessThan(layerIds().indexOf('basemap-labels-imagery'));
       await button(wrapper, '测距').trigger('click');
       expect(scene.session.tool.active).toBe('measure-distance');
       expect(shownPanels(wrapper)).toStrictEqual(['legend']);
@@ -2714,7 +2715,7 @@ describe('CurrentMapPage', () => {
   });
 
   describe('区划定位与其他相机操作的先后（每个用例重新导入页面，边界没有缓存）', () => {
-    it('区划裁剪：边界到位后才盖上遮罩，盖住资源、高亮和底图的注记，边界和区划轮廓在它上面；回到全省后去掉（ADR 0051）', async () => {
+    it('区划裁剪：边界到位后才启用掩码，仅裁切业务图层、底图注记和边界轮廓保持在掩码上面；回到全省后去掉（ADR 0051、0199）', async () => {
       const boundaries = deferBoundaryFetch();
       const { wrapper, map } = await readyPage(await freshModules());
       await button(wrapper, '区划定位').trigger('click');
@@ -2727,10 +2728,14 @@ describe('CurrentMapPage', () => {
       const [[id] = []] = addedLayersOf(map, 'region-clip');
       expect(id).toBe('region-clip-mask');
       expect(map.geojson.get('region-clip')).toMatchObject({ geometry: { type: 'MultiPolygon' } });
-      // 开着注记：天地图的注记在遮罩下面，区划外的地名被盖住（用户 2026-11-22）
+      // 开着注记：天地图的注记、行政区边界和区划红线都在掩码上面，仅裁切业务图层（ADR 0199）
       const mask = map.layerOrder.indexOf('region-clip-mask');
-      expect(map.layerOrder.slice(0, mask)).toContain('basemap-labels-vector');
-      expect([...new Set(map.layerOrder.slice(mask + 1).map(groupOf))]).toStrictEqual(['boundaries', 'region']);
+      expect(map.layerOrder.slice(mask + 1)).toContain('basemap-labels-vector');
+      expect([...new Set(map.layerOrder.slice(mask + 1).map(groupOf))]).toStrictEqual([
+        'basemap-labels',
+        'boundaries',
+        'region'
+      ]);
 
       await button(wrapper, '南京').trigger('click');
       await settle();

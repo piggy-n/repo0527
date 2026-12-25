@@ -27,6 +27,8 @@ export interface StyleChange {
   readonly images: StyleImages;
   /** 三维模型层插在这个图层下面，见 StyleSnapshot */
   readonly sceneBefore?: string;
+  /** 业务区划裁剪从这个图层上面开始，见 StyleSnapshot */
+  readonly clipAfter?: string;
 }
 
 export interface StyleModelOptions<G extends string> {
@@ -38,6 +40,11 @@ export interface StyleModelOptions<G extends string> {
    * 模型层就在它下面，以下的分组被模型挡住。不给时没有上限，没有插槽时模型层在最上面
    */
   readonly sceneBelow?: G;
+  /**
+   * 业务区划裁剪从这个分组开始：这个分组之前的分组作为底图保留，不被带有 mx:clip-mask 的掩码图层裁掉；
+   * 不给时从最底层开始
+   */
+  readonly clipFrom?: G;
 }
 
 interface StyleModelEvents {
@@ -64,9 +71,18 @@ function sceneBeforeOf(
   return at === undefined ? undefined : layers[at]?.id;
 }
 
-function withSceneBefore(snapshot: StyleSnapshot, sceneBefore: string | undefined): StyleSnapshot {
+function withAnchors(
+  snapshot: Pick<StyleSnapshot, 'style' | 'images'>,
+  sceneBefore: string | undefined,
+  clipAfter: string | undefined
+): StyleSnapshot {
   const { style, images } = snapshot;
-  return sceneBefore === undefined ? { style, images } : { style, images, sceneBefore };
+  return {
+    style,
+    images,
+    ...(sceneBefore === undefined ? {} : { sceneBefore }),
+    ...(clipAfter === undefined ? {} : { clipAfter })
+  };
 }
 
 function compose<G extends string>(
@@ -74,7 +90,8 @@ function compose<G extends string>(
   order: readonly G[],
   groups: ReadonlyMap<G, StyleGroup>,
   sceneBelow: G | undefined,
-  slot: string | undefined
+  slot: string | undefined,
+  clipFrom: G | undefined
 ): Composed {
   const sources: Record<string, SourceSpecification> = {};
   const layers: LayerSpecification[] = [];
@@ -84,10 +101,15 @@ function compose<G extends string>(
   const imageOwners = new Map<string, G>();
   // 三维模型层的上限：sceneBelow 之前各分组的图层个数
   let below: number | undefined;
+  // 业务裁剪的起点：clipFrom 之前最后一个底图图层的 ID
+  let clipAfter: string | undefined;
 
   for (const id of order) {
     if (id === sceneBelow) {
       below = layers.length;
+    }
+    if (id === clipFrom) {
+      clipAfter = layers.at(-1)?.id;
     }
     const group = groups.get(id) ?? EMPTY_GROUP;
     for (const [sourceId, source] of Object.entries(group.sources)) {
@@ -125,7 +147,10 @@ function compose<G extends string>(
   }
 
   const style: StyleSpecification = { ...root, version: 8, sources, layers };
-  return { snapshot: withSceneBefore({ style, images }, sceneBeforeOf(layers, below, slot)), ceiling: below };
+  return {
+    snapshot: withAnchors({ style, images }, sceneBeforeOf(layers, below, slot), clipAfter),
+    ceiling: below
+  };
 }
 
 /**
@@ -136,6 +161,7 @@ export class StyleModel<const G extends string> implements Disposable {
   readonly #order: readonly G[];
   readonly #root: StyleRoot;
   readonly #sceneBelow: G | undefined;
+  readonly #clipFrom: G | undefined;
   readonly #events = new ModelEvents<StyleModelEvents>('StyleModel');
   #groups = new Map<G, StyleGroup>();
   #slot: string | undefined;
@@ -146,17 +172,21 @@ export class StyleModel<const G extends string> implements Disposable {
   #notified: { revision: number; snapshot: StyleSnapshot };
   #flushScheduled = false;
 
-  constructor({ groups, root = {}, sceneBelow }: StyleModelOptions<G>) {
+  constructor({ groups, root = {}, sceneBelow, clipFrom }: StyleModelOptions<G>) {
     if (new Set(groups).size !== groups.length) {
       throw new Error(`分组 ID 重复：${groups.join(', ')}`);
     }
     if (sceneBelow !== undefined && !groups.includes(sceneBelow)) {
       throw new Error(`三维模型层所在的分组 ${sceneBelow} 没有声明`);
     }
+    if (clipFrom !== undefined && !groups.includes(clipFrom)) {
+      throw new Error(`区划裁剪起点的分组 ${clipFrom} 没有声明`);
+    }
     this.#order = [...groups];
     this.#root = root;
     this.#sceneBelow = sceneBelow;
-    const { snapshot, ceiling } = compose(root, this.#order, this.#groups, sceneBelow, undefined);
+    this.#clipFrom = clipFrom;
+    const { snapshot, ceiling } = compose(root, this.#order, this.#groups, sceneBelow, undefined, clipFrom);
     this.#current = snapshot;
     this.#ceiling = ceiling;
     this.#notified = { revision: 0, snapshot: this.#current };
@@ -175,6 +205,11 @@ export class StyleModel<const G extends string> implements Disposable {
   /** 当前快照里三维模型层插在哪个图层下面，和 current 是同一份快照 */
   get sceneBefore(): string | undefined {
     return this.#current.sceneBefore;
+  }
+
+  /** 当前快照里业务区划裁剪从哪个图层上面开始，和 current 是同一份快照 */
+  get clipAfter(): string | undefined {
+    return this.#current.clipAfter;
   }
 
   /** 设置的插槽，不管它现在是否生效（见 setSceneSlot） */
@@ -228,7 +263,7 @@ export class StyleModel<const G extends string> implements Disposable {
     if (sceneBefore === this.#current.sceneBefore) {
       return;
     }
-    this.#current = withSceneBefore(this.#current, sceneBefore);
+    this.#current = withAnchors(this.#current, sceneBefore, this.#current.clipAfter);
     this.#revision++;
     this.#scheduleFlush();
   }
@@ -256,7 +291,14 @@ export class StyleModel<const G extends string> implements Disposable {
       return;
     }
     // 先组合再改状态：校验失败时整次提交不生效
-    const { snapshot, ceiling } = compose(this.#root, this.#order, next, this.#sceneBelow, this.#slot);
+    const { snapshot, ceiling } = compose(
+      this.#root,
+      this.#order,
+      next,
+      this.#sceneBelow,
+      this.#slot,
+      this.#clipFrom
+    );
     this.#groups = next;
     this.#current = snapshot;
     this.#ceiling = ceiling;
@@ -281,10 +323,11 @@ export class StyleModel<const G extends string> implements Disposable {
     // 先记下再通知：监听器里再次提交时，下一次通知从这里开始对比
     this.#notified = { revision: this.#revision, snapshot: this.#current };
     const commands = diffSnapshot(from.snapshot, this.#current);
-    // 只有模型层的位置、图层的 metadata 变了也通知：视图收到空的命令时只挪模型层、换快照（卷帘的一侧在 metadata 里）
+    // 只有模型层的位置、裁剪起点或图层的 metadata 变了也通知：视图收到空的命令时只重排自定义层、换快照
     if (
       commands.length === 0 &&
       from.snapshot.sceneBefore === this.#current.sceneBefore &&
+      from.snapshot.clipAfter === this.#current.clipAfter &&
       sameLayerMetadata(from.snapshot.style, this.#current.style)
     ) {
       return;
@@ -295,7 +338,8 @@ export class StyleModel<const G extends string> implements Disposable {
       commands,
       style: this.#current.style,
       images: this.#current.images,
-      ...(this.#current.sceneBefore === undefined ? {} : { sceneBefore: this.#current.sceneBefore })
+      ...(this.#current.sceneBefore === undefined ? {} : { sceneBefore: this.#current.sceneBefore }),
+      ...(this.#current.clipAfter === undefined ? {} : { clipAfter: this.#current.clipAfter })
     });
   }
 

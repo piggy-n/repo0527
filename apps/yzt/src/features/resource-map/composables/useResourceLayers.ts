@@ -176,6 +176,8 @@ export interface ResourceLayersOptions {
   readonly yearOverrideOf?: YearOverrideOf;
   /** 卷帘时各年份的一侧（ADR 0195 第 2 节），叠加时返回 undefined；不提供时总是叠加 */
   readonly swipeSideOf?: () => SwipeSideOf | undefined;
+  /** 是否开启业务图层的区划裁剪（ADR 0199）：为 true 时面图层不透明度封顶 0.999；不提供时为 false */
+  readonly clipped?: () => boolean;
 }
 
 function reportToConsole(error: unknown): void {
@@ -466,7 +468,8 @@ export function useResourceLayers(
             overrideOf: options.symbols?.overrideOf,
             extruded: map.dimension.value === '3d',
             yearOverrideOf,
-            sideOf: options.swipeSideOf?.()
+            sideOf: options.swipeSideOf?.(),
+            clipped: options.clipped?.() ?? false
           }),
     sceneSlot: codes =>
       hiddenInScene.value

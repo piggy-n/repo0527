@@ -14,6 +14,7 @@ export {
   createCompactTileProtocol
 } from './maplibre/compact-protocol';
 export { createTileTerrain, type MapTerrain, TERRAIN_SOURCE_ID } from './maplibre/terrain';
+export { CLIP_MASK_METADATA_KEY } from './maplibre/region-mask-clip';
 export { SWIPE_METADATA_KEY } from './maplibre/swipe-clip';
 export type {
   CameraEventData,

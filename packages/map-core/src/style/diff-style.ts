@@ -25,6 +25,11 @@ export interface StyleSnapshot {
    * sceneBelow 分组及以上的第一个图层；都没有时在最上面。不在样式规范里，对比快照时不看它，只有它变了也会通知
    */
   readonly sceneBefore?: string;
+  /**
+   * 业务区划裁剪从这个图层上面开始（即 clipFrom 之前最后一个底图图层的 ID）：底图保留不被带有 mx:clip-mask 的掩码层裁掉，
+   * 没有声明 clipFrom 或其之前没有图层时为 undefined
+   */
+  readonly clipAfter?: string;
 }
 
 // style-spec 的 deepEqual 不先比较引用，数据留在样式里就要逐个比坐标；两边换成同一个占位值后视为相同

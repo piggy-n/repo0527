@@ -575,3 +575,37 @@ describe('StyleModel.layerIdsOf（ADR 0174）', () => {
     expect(() => model.layerIdsOf(['labels'])).toThrow('没有分组 labels');
   });
 });
+
+describe('StyleModel.clipFrom（ADR 0199）', () => {
+  it('未声明 clipFrom 或其之前没有图层时 clipAfter 为 undefined；有底图时取底图最后一层', async () => {
+    using without = createModel();
+    without.setGroups({ basemap: lineGroup('tdt'), business: lineGroup('dltb') });
+    expect(without.clipAfter).toBeUndefined();
+
+    using model = new StyleModel({ groups: ['basemap', 'business', 'mask'], clipFrom: 'business' });
+    const changes = listen(model);
+    expect(model.clipAfter).toBeUndefined();
+
+    model.setGroup('business', lineGroup('dltb'));
+    expect(model.clipAfter).toBeUndefined();
+
+    model.setGroup('basemap', {
+      sources: { bg: geojson(), tdt: geojson() },
+      layers: [line('basemap-bg', 'bg'), line('basemap-tdt', 'tdt')]
+    });
+    expect(model.clipAfter).toBe('basemap-tdt');
+    await nextMicrotask();
+    expect(changes.at(-1)?.clipAfter).toBe('basemap-tdt');
+
+    model.setGroup('basemap', EMPTY);
+    expect(model.clipAfter).toBeUndefined();
+    await nextMicrotask();
+    expect(changes.at(-1)?.clipAfter).toBeUndefined();
+  });
+
+  it('声明不存在的 clipFrom 分组时抛错', () => {
+    expect(() => new StyleModel({ groups: ['basemap', 'business'], clipFrom: 'missing' as 'basemap' })).toThrow(
+      '区划裁剪起点的分组 missing 没有声明'
+    );
+  });
+});
