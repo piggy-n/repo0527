@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { fetchFile } from '@/shared/file-transfer';
 import { http } from '@/shared/http/client';
 
-// 统计接口均返回标准 { success, code, data, msg } 信封；结构按 2026-12-24 实测确定
+// 统计接口均返回标准 { success, code, data, msg } 信封；结构按 2026-12-24、12-25 实测确定
 
 /** 统计指标代码：图斑数量、图斑面积 */
 export const statIndicatorCodeSchema = z.enum(['COUNT', 'TBMJ']);
@@ -13,6 +13,11 @@ export type StatIndicatorCode = z.infer<typeof statIndicatorCodeSchema>;
 export const statMethodSchema = z.enum(['sum', 'avg', 'ratio']);
 
 export type StatMethod = z.infer<typeof statMethodSchema>;
+
+/** 空间统计关系：相交（默认）、包含、被包含 */
+export const statRelationSchema = z.enum(['INTERSECTS', 'WITHIN', 'CONTAINS']);
+
+export type StatRelation = z.infer<typeof statRelationSchema>;
 
 const statLayerSchema = z.object({
   property: z.string(),
@@ -76,11 +81,12 @@ const statAggregateItemSchema = z.object({
 
 export type StatAggregateItem = z.infer<typeof statAggregateItemSchema>;
 
-// 无命中图斑时 max* / min* 返回 null，items 为空数组
+// 空间几何统计时 xzqdm 为 null；无命中图斑时 max* / min* 为 null，items 为空数组
 const statAggregateSchema = z.object({
+  layerCode: z.string(),
   property: z.string(),
   year: z.number(),
-  xzqdm: z.string(),
+  xzqdm: z.string().nullable(),
   dimension: z.string(),
   dimensionName: z.string(),
   indicator: statIndicatorCodeSchema,
@@ -102,15 +108,29 @@ const statAggregateSchema = z.object({
 
 export type StatAggregateResult = z.infer<typeof statAggregateSchema>;
 
-/** 按维度聚合统计 / 导出 CSV 的请求参数 */
-export interface StatAggregateParams {
+/** 获取统计维度字段的请求参数（POST /api/query-stat/fields） */
+export interface StatFieldsParams {
+  readonly layerCode: string;
   readonly property: string;
   readonly year: number;
-  readonly xzqdm: string;
+  readonly conditions: string;
+}
+
+/** 统计空间范围参数：行政区划传 xzqdm，空间范围（框选/多边形/SHP）传 GeoJSON 字符串与空间关系 */
+export type StatScopeParams =
+  | { readonly xzqdm: string }
+  | { readonly geometry: string; readonly relation: StatRelation };
+
+/** 按维度聚合统计 / 导出 CSV 的请求参数（对应后端 QueryStatParam） */
+export type StatAggregateParams = StatScopeParams & {
+  readonly layerCode: string;
+  readonly property: string;
+  readonly year: number;
+  readonly conditions: string;
   readonly dimension: string;
   readonly indicator: StatIndicatorCode;
   readonly method: StatMethod;
-}
+};
 
 /** 可选统计图层列表；静默失败由视图统一处理 */
 export function fetchStatLayers(year?: number, signal?: AbortSignal) {
@@ -122,10 +142,9 @@ export function fetchStatLayers(year?: number, signal?: AbortSignal) {
   });
 }
 
-/** 图层某年份的可选统计维度字段列表 */
-export function fetchStatFields(property: string, year: number, signal?: AbortSignal) {
-  return http.get('/api/query-stat/fields', {
-    query: { property, year },
+/** 图层在当前属性条件下的统计维度字段列表（仅 conditions 涉及的字段 selectable 为 true） */
+export function fetchStatFields(params: StatFieldsParams, signal?: AbortSignal) {
+  return http.post('/api/query-stat/fields', params, {
     schema: statFieldsSchema,
     signal,
     silent: true
@@ -152,7 +171,8 @@ export function fetchStatAggregate(params: StatAggregateParams, signal?: AbortSi
 
 /** 导出统计结果 CSV 文件流 */
 export function exportStatCsv(params: StatAggregateParams, signal?: AbortSignal) {
-  const fallbackName = `query_stat_${params.property}_${params.year}_${params.xzqdm}_${params.dimension}_${params.indicator}.csv`;
+  const scopePart = 'xzqdm' in params ? `${params.layerCode}_${params.xzqdm}` : params.layerCode;
+  const fallbackName = `query_stat_${scopePart}_${params.dimension}_${params.indicator}.csv`;
   return fetchFile('/api/query-stat/export', {
     method: 'post',
     body: params,

@@ -66,14 +66,21 @@ export const StatChartView = defineComponent({
     const hoveredIndex = ref(-1);
     let lastBarSlots = -1;
 
+    // 仅地类图斑按 DLBM 统计时启用《三调》13 个一级类归并与 A/K 二级类名称补齐；按其他字段统计时按普通分类展示
+    const isLanduseCode = computed(() => {
+      const state = props.stats.overviewState.value;
+      return state.kind === 'ready' && props.stats.isLanduse.value && state.data.dimension.toUpperCase() === 'DLBM';
+    });
+
     const displayItems = computed((): readonly StatDisplayItem[] => {
       const state = props.stats.overviewState.value;
       if (state.kind !== 'ready') {
         return [];
       }
       const { data } = state;
-      const enriched = normalizeStatItems(data.items, props.stats.isLanduse.value);
-      if (props.stats.isLanduse.value) {
+      const landuseCode = isLanduseCode.value;
+      const enriched = normalizeStatItems(data.items, landuseCode);
+      if (landuseCode) {
         if (props.stats.landuseLevel.value === 'primary') {
           return rollupLandusePrimary(enriched, data.totalSum, data.totalCount);
         }
@@ -223,7 +230,7 @@ export const StatChartView = defineComponent({
     onBeforeUnmount(disposeCharts);
 
     const renderLevelToggle = () => {
-      if (!props.stats.isLanduse.value) {
+      if (!isLanduseCode.value) {
         return null;
       }
       const current = props.stats.landuseLevel.value;
@@ -267,8 +274,8 @@ export const StatChartView = defineComponent({
           </div>
         );
       }
-      if (state.kind === 'unsupported-scope') {
-        return renderFallback('info', '统计图表仅支持行政区划范围查询', {
+      if (state.kind === 'scope-error') {
+        return renderFallback('info', state.message, {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
@@ -279,8 +286,14 @@ export const StatChartView = defineComponent({
           onClick: () => emit('switchTable')
         });
       }
+      if (state.kind === 'no-conditions') {
+        return renderFallback('info', '请先添加属性筛选条件后再查看统计图表', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
+      }
       if (state.kind === 'no-fields') {
-        return renderFallback('neutral', '当前图层暂未配置可统计的分类字段', {
+        return renderFallback('neutral', '当前查询条件下没有可用于统计的维度字段', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
@@ -297,16 +310,16 @@ export const StatChartView = defineComponent({
 
       const { data } = state;
       const items = displayItems.value;
-      const isLanduse = props.stats.isLanduse.value;
+      const landuseCode = isLanduseCode.value;
       const area = supportsArea.value;
       const areaFmt = area ? formatAreaSmart(data.totalSum) : null;
       const topItem = items[0];
       const isPrimary = props.stats.landuseLevel.value === 'primary';
-      const thirdTitle = isLanduse ? (isPrimary ? '地类层级（一级类）' : '地类层级（二级类）') : '分类统计';
-      const thirdValue = isLanduse && isPrimary ? formatStatInt(items.length) : formatStatInt(data.categoryCount);
-      const thirdUnit = isLanduse ? '个' : '个分类';
-      const donutTitle = isLanduse ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
-      const barTitle = isLanduse ? '各地类图斑数量' : '各分类图斑数量';
+      const thirdTitle = landuseCode ? (isPrimary ? '地类层级（一级类）' : '地类层级（二级类）') : '分类统计';
+      const thirdValue = landuseCode && isPrimary ? formatStatInt(items.length) : formatStatInt(data.categoryCount);
+      const thirdUnit = landuseCode ? '个' : '个分类';
+      const donutTitle = landuseCode ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
+      const barTitle = landuseCode ? '各地类图斑数量' : '各分类图斑数量';
 
       return (
         <div class={styles.root} data-stat-chart-view>

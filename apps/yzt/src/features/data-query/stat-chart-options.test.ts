@@ -22,6 +22,7 @@ const DISPLAY_ITEMS: readonly StatDisplayItem[] = Array.from({ length: 10 }, (_,
 }));
 
 const AGGREGATE_RESULT: StatAggregateResult = {
+  layerCode: 'bgdc_dltb_2025',
   property: 'BGDC_DLTB',
   year: 2025,
   xzqdm: '320000',

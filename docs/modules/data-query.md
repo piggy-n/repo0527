@@ -8,7 +8,8 @@
 
 ```
 api.ts / queries.ts  结果的一页、命中的要素、导出、属性条件的字段与全量表头元数据（attribute-dict）；QueryRequest 描述一个对象的一次查询
-stat-api.ts / stat-queries.ts  统计图层清单、可选维度字段、固定指标（COUNT/TBMJ）、按维度聚合统计与统计 CSV 导出
+stat-api.ts / stat-queries.ts  统计图层清单、可选维度字段（POST /fields，按 layerCode + conditions 返回）、固定指标（COUNT/TBMJ）、按维度聚合统计（支持 xzqdm 与 geometry + relation）与统计 CSV 导出
+shp-geometry.ts      按需将上传的 .shp / .zip 面文件解析为经纬度 GeoJSON 几何字符串，供 SHP 范围统计与导出使用
 stat-model.ts        地类 13 个一级类归并（含 A/K 二级类名称补齐与空值“未分类”规范化）、默认维度选取、计算方法主次约束、4 列高对比概况推导、面积与占比格式化
 stat-chart-runtime.ts / stat-chart-options.ts  按需注册 ECharts 图形与 DataZoom，生成环形图、水平缩放柱状图、单/双纵轴自定义统计图配置
 resource-fields.ts   结果表动态全量列推导（复用 attribute-dict 名称映射，名称优先、无则代码）、空值清洗；layerCodeOf 是"资源代码_年份"
@@ -60,21 +61,21 @@ components/
 - 结果在查询面板右边、地图控制下面贴底，不压住面板；最大化占满这一块，面板照常显示；关闭清掉结果区和地图上的结果，也不再标过时（用户 2026-12-09）
 - 结果区的摘要是查询时的范围和条件写成的一句（"江苏省 范围内，且满足：……"，之后改表单也不变），放不下省略、悬停看全句；点条件查询对象的字段名展开面板、关掉资源目录、自动展开已收起的 ③ 属性条件、切回对应对象并闪一下（智能问数和已移出列表的对象不可点）
 - 条件表达式：纯只读预览区，与“条件关系”一起固定在 ③ 属性条件滚动区外部下方（不随条件卡片滚动）；条件卡片区上方设固定的蓝色竖杠子标题“筛选条件”（不随卡片滚动，默认展开，右侧支持“收起 / 展开”独立折叠；从结果摘要点回某字段时自动展开），每个已添加条件字段名前带顺次序号（`1.`、`2.`……，位于星标与字段名之前、垂直居中对齐），有条件卡片时滚动容器带浅灰底色（`--color-neutral-bg-light`）、细描边与 `8px` 内边距以与白色条件卡片区分层级，“+ 添加条件”固定在滚动区下方（不随条件卡片滚动）；条件表达式区块默认收起、仅保留标题与“展开”按钮，下方不残留任何控件；没有条件时是全量查询（"查询 江苏省 范围内 2022年 地类图斑 数据"，SQL 没有 WHERE）；资源没配置筛选字段时提示"未配置筛选字段，查询全部数据"，表达式照常（用户 2026-12-09）。新加的条件只滚到看得见、不闪，从结果摘要点回来的才闪；展开后显示"表达式 / SQL"切换与对应语句内容（灰框内容区设最大高度 120px、超出时在灰框内部单独滚动；整句中文为"查询 江苏省 范围内 2022年 地类图斑 数据，且满足："后每个条件一行，条件之间写且 / 或，任一满足时写"满足任一"；SQL 为 `SELECT * FROM 表名 WHERE 条件`，范围另外传、不在 SQL 里）。“条件关系”位于“条件表达式”正上方，使用蓝色竖杠标题（`MxTitle`）并支持右侧“收起 / 展开”独立折叠（默认展开），展开时在标题下方换行展示“全部满足 / 任一满足”，当已添加 ≥ 2 条属性条件时显示（用户 2026-12-10）
-- 导出当前对象最后一次查询的结果，文件名是"资源名-年份"；入口是结果栏的图标按钮，点开弹框标明导出对象并选格式（条件已修改未重新查询时提示按上次查询结果导出，用户 2026-12-09）。结果栏（2026-12-24 接入统计图表与自定义统计）：标题栏为「查询结果」、当前对象条数与过时警示图标，右侧提供「统计图表 | 自定义统计 | 属性表格」三视图切换（默认「属性表格」，切至「统计图表」「自定义统计」时隐藏列设置与底部分页，切至「自定义统计」时自动展开至 488px，矮屏 472px）；标题栏下方改为左侧下划线对象页签（`ObjectTabs variant="underline"`）、中间 1px 竖线分隔、右侧「查询条件」与只读浅灰底轻边框条件摘要（`--color-bg-page` + `--color-border`，高 28px）；属性表格底部分页采用 `size="small"` 与上下 `8px` 紧凑内边距（底栏总高约 40px）。统计图表复用当前查询范围与对象（无区划下拉），左侧三张指标卡采用标准 `MxTitle level="section"`，地类图斑由后端 `DLBM` 明细按表 A.2 归并 13 个一级类并支持一级/二级类切换，无面积字段图层请求 `TBMJ` 返回 40000 时自动降级为 `COUNT`；两视图柱状图 X 轴均保持正向水平（`rotate: 0`）并自动按容器宽度启用 ECharts 横向 DataZoom 缩放滑条。自定义统计顶部以独立圆角卡片单行排布「统计配置（统计维度、统计指标、计算方法：多选 1～2 项、固定 `sum -> avg -> ratio` 主次轴序，`COUNT` 禁用 `avg`）」，4 列两层高对比「统计概况」支持收起/展开，并支持 `柱状图 / 折线图`、高基数前 15/30/全部切换、服务端导出 CSV 与前端导出 2x PNG；框选 / 多边形 / SHP 空间范围及未纳入统计清单的图层展示清晰空态与「切到属性表格」引导
+- 导出当前对象最后一次查询的结果，文件名是"资源名-年份"；入口是结果栏的图标按钮，点开弹框标明导出对象并选格式（条件已修改未重新查询时提示按上次查询结果导出，用户 2026-12-09）。结果栏（2026-12-24 接入统计图表与自定义统计，2026-12-25 升级支持空间范围与 `conditions`）：标题栏为「查询结果」、当前对象条数与过时警示图标，右侧提供「统计图表 | 自定义统计 | 属性表格」三视图切换（默认「属性表格」，切至「统计图表」「自定义统计」时隐藏列设置与底部分页，切至「自定义统计」时自动展开至 488px，矮屏 472px）；标题栏下方改为左侧下划线对象页签（`ObjectTabs variant="underline"`）、中间 1px 竖线分隔、右侧「查询条件」与只读浅灰底轻边框条件摘要（`--color-bg-page` + `--color-border`，高 28px）；属性表格底部分页采用 `size="small"` 与上下 `8px` 紧凑内边距（底栏总高约 40px）。统计图表与自定义统计均透传当前查询对象的 `layerCode`、范围（行政区划 `xzqdm`；框选、多边形及前端按需解析后的 SHP 面几何传 `geometry` + `relation: 'INTERSECTS'`）及属性条件 `conditions`，提交空间范围查询时保持当前统计视图不回退；`POST /api/query-stat/fields` 按 `layerCode + conditions` 返回可选字段，仅地类图斑按 `DLBM` 维度聚合时启用表 A.2 13 个一级类归并与一级/二级类切换，按其他维度聚合时按普通分类展示，无面积字段图层请求 `TBMJ` 返回 40000 时自动降级为 `COUNT`；两视图柱状图 X 轴均保持正向水平（`rotate: 0`）并自动按容器宽度启用 ECharts 横向 DataZoom 缩放滑条。自定义统计顶部以独立圆角卡片单行排布「统计配置（统计维度、统计指标、计算方法：多选 1～2 项、固定 `sum -> avg -> ratio` 主次轴序，`COUNT` 禁用 `avg`）」，4 列两层高对比「统计概况」支持收起/展开，并支持 `柱状图 / 折线图`、高基数前 15/30/全部切换、服务端导出 CSV 与前端导出 2x PNG；未添加属性条件导致无可统计维度字段、SHP 面范围解析失败或未纳入统计清单的图层展示清晰空态与「切到属性表格」引导
 - 结果表动态全量表头、列显示过滤与单行“定位 + 详情”（用户 2026-12-10，方案 A）：不再前端写死结果列，复用 `attribute-dict` 返回的全量配置字段（含未启用项，重要字段在前）与当前页数据键合并生成全量列（隐藏 `guid`、`region_code` 及几何字段），字段名称优先展示、未配置或为 `"-"` / 同代码时展示字段代码，无数据时回退展示已配置列，超出横向滚动，`-9999` / `-999` 等占位值按全局表格空值样式显示 `-`。结果面板右上角工具栏新增 **列设置** 浮层入口（按对象独立记忆，默认显示全部字段，筛选后图标高亮并提示已显示列数），支持 **全部字段 / 重要字段 / 已启用字段 / 已命名字段** 快捷筛选、字段搜索、单列勾选/取消勾选及全选/反选，实时控制表格列显示（隐藏全部列时给出提示）。表格最右侧固定增加 **操作** 列（`定位` 按钮；行缺少 32 位 `guid` 时禁用并悬停提示），点击后若结果表处于最大化则自动还原为展开态，并行调用 `/api/query/attr/byId` 与 `/api/query/scope/geojson`（经 `shared/map/feature-detail/` 与现状底图共用缓存与高亮样式），飞行定位至要素并闪烁高亮，同时在右上地图控制左侧、结果表上方弹出 **资源详情** 卡片（默认展示重要字段、支持切换“显示全部 / 只显示重要字段”，无重要字段时直接展示全部）。提交新查询、清空结果或移出该对象时自动关闭详情与高亮
 - 智能问数是演示：关键字匹配 `natural-language.ts` 的规则，转成一次属性查询，不改条件查询的表单；切到智能问数时隐藏条件查询的预览图层，避免与结果撞色混叠；目录已加载该资源且不含规则写死的年份时，对齐到目录中实际存在的最新年份
 - 界面不标注配置来源，不加说明性的灰色小字（用户 2026-12-08）
 
 ## 测试
 
-- 纯函数：`conditions.test.ts`、`result-layers.test.ts`、`resource-fields.test.ts`、`column-filter.test.ts`、`stat-model.test.ts`、`stat-chart-options.test.ts`、`shared/map/feature-detail/fields.test.ts`
-- 接口：`api.test.ts`、`stat-api.test.ts`（MSW；空间类带条件；attribute-dict 双视图解析；统计图层/字段/指标/聚合/CSV 导出）
-- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useDataQuery.test.ts`（字段、动态全量表头、单行定位详情、不自动查询、全省查询、摘要、过时、清空结果、预览）、`composables/useResultStatistics.test.ts`（统计懒加载、空间范围空态、无面积自动降级 COUNT、CSV 导出）
+- 纯函数：`conditions.test.ts`、`result-layers.test.ts`、`resource-fields.test.ts`、`column-filter.test.ts`、`shp-geometry.test.ts`、`stat-model.test.ts`、`stat-chart-options.test.ts`、`shared/map/feature-detail/fields.test.ts`
+- 接口：`api.test.ts`、`stat-api.test.ts`（MSW；空间类带条件；attribute-dict 双视图解析；统计图层/POST 字段/指标/行政区与空间聚合/CSV 导出）
+- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useDataQuery.test.ts`（字段、动态全量表头、单行定位详情、不自动查询、全省查询、摘要、过时、清空结果、预览）、`composables/useResultStatistics.test.ts`（统计懒加载、无条件与无字段空态、框选/SHP 空间统计与条件透传、无面积自动降级 COUNT、CSV 导出与条件切换刷新）
 - 组件：`ResourceYearTree.test.tsx`、`ConditionForm.test.tsx`、`QueryResultPanel.test.tsx`、`QueryFeatureDetail.test.tsx`；浏览器布局：`DataQueryPanel.browser.test.tsx`、`QueryResultPanel.browser.test.tsx`；页面：`pages/data-query/DataQueryPage.test.tsx`
 - 真实引擎：`app/data-query-layers.browser.test.ts`（结果的点、面和画的范围在 MapLibre 上画得出来）
 - 生产冒烟：`tools/smoke/data-query.spec.ts`，本地固定的资源目录、字段和接口：瓦片带 token、401 回登录页、旧地址跳转、全省查询（预览瓦片、改条件不查、带条件的结果、过时、导出）、资源的全选和切换当前对象、框选后点查询（带条件、闭合矩形）
 
 ## 待实测
 
-- shp 接口（`scope/shp`、`scope/shp/page`、`export/shp`）带 `conditions` 时后端是否按条件过滤
+- `export/shp` 带 `conditions` 时后端是否按条件过滤（`scope/shp`、`scope/shp/page` 已实测支持）
 - 地类图斑 2022 的 `TBMJ`（图斑面积）后端将 `control` 从 `INPUT` 改为 `AREA` 后复测面积区间查询

@@ -24,6 +24,7 @@ const SAMPLE_FIELDS: readonly StatField[] = [
 ];
 
 const SAMPLE_RESULT: StatAggregateResult = {
+  layerCode: 'bgdc_dltb_2025',
   property: 'BGDC_DLTB',
   year: 2025,
   xzqdm: '320000',

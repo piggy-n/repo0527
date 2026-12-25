@@ -1,5 +1,6 @@
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { flushPromises, mount } from '@vue/test-utils';
+import type { Position } from 'geojson';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +24,37 @@ afterAll(() => server.close());
 
 const envelope = (data: unknown) => ({ success: true, code: 200, data, msg: '请求成功' });
 
+const DLTB_LAYER = {
+  property: 'BGDC_DLTB',
+  year: 2025,
+  layerCode: 'DLTB',
+  layerName: '地类图斑',
+  datasetCode: 'BGDC',
+  tableName: 'bgdc_dltb_2025'
+};
+
+function makeShpPolygonFile(name: string, ring: readonly Position[]): File {
+  const view = new DataView(new ArrayBuffer(100 + 8 + 44 + 4 + 16 * ring.length));
+  const total = view.byteLength;
+  view.setInt32(0, 9994);
+  view.setInt32(24, total / 2);
+  view.setInt32(28, 1000, true);
+  view.setInt32(32, 5, true);
+  view.setInt32(100, 1);
+  view.setInt32(104, (44 + 4 + 16 * ring.length) / 2);
+  view.setInt32(108, 5, true);
+  view.setInt32(108 + 36, 1, true);
+  view.setInt32(108 + 40, ring.length, true);
+  view.setInt32(108 + 44, 0, true);
+  let offset = 108 + 48;
+  for (const [x = 0, y = 0] of ring) {
+    view.setFloat64(offset, x, true);
+    view.setFloat64(offset + 8, y, true);
+    offset += 16;
+  }
+  return new File([view.buffer], name);
+}
+
 function makeRun(
   overrides: Partial<LayerRun> & { request?: LayerRun['request'] } = {}
 ): LayerRun {
@@ -36,7 +68,12 @@ function makeRun(
     fileName: '地类图斑-2025',
     shape: 'polygon',
     color: '#1677FF',
-    request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' },
+    request: {
+      kind: 'attribute',
+      layerCode: 'bgdc_dltb_2025',
+      xzqdm: '320000',
+      conditions: "DLBM IN ('0101')"
+    },
     summary: { scope: { option: 'region', text: '江苏省' }, match: 'AND', clauses: [] },
     ...overrides
   };
@@ -68,33 +105,223 @@ function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode)
 }
 
 describe('useResultStatistics 统计状态拥有者', () => {
-  it('属性表格模式下不发统计请求；空间范围查询直接返回 unsupported-scope', async () => {
+  it('属性表格模式下不发统计请求；无属性条件且无可统计字段返回 no-conditions，有条件却无可统计字段返回 no-fields', async () => {
     const requested: string[] = [];
     server.use(
-      mock.all('/backend/api/query-stat/*', ({ request }) => {
+      mock.get('/backend/api/query-stat/layers', ({ request }) => {
         requested.push(new URL(request.url).pathname);
-        return HttpResponse.json(envelope([]));
+        return HttpResponse.json(envelope([DLTB_LAYER]));
+      }),
+      mock.post('/backend/api/query-stat/fields', ({ request }) => {
+        requested.push(new URL(request.url).pathname);
+        return HttpResponse.json(
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: false, dict: 'd_dlbm' }])
+        );
       })
     );
 
-    const { owner, mode, run } = mountOwner(makeRun(), 'table');
+    const { owner, mode, run } = mountOwner(
+      makeRun({
+        request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' }
+      }),
+      'table'
+    );
     await flushPromises();
     expect(requested).toStrictEqual([]);
 
+    mode.value = 'chart';
+    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-conditions' }));
+
+    run.value = makeRun({
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "BSM = '1'" }
+    });
+    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-fields' }));
+  });
+
+  it('空间范围（框选/多边形）透传 layerCode、geometry、relation 与 conditions 完成统计与 CSV 导出', async () => {
+    const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
+    const geometry = '{"type":"Polygon","coordinates":[[[118.7,32],[118.8,32],[118.8,32.1],[118.7,32.1],[118.7,32]]]}';
+    let fieldsBody: unknown = null;
+    let aggregateBody: unknown = null;
+    let exportBody: unknown = null;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.get('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([
+            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
+            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', async ({ request }) => {
+        fieldsBody = await request.json();
+        return HttpResponse.json(
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
+        );
+      }),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        aggregateBody = await request.json();
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: null,
+            dimension: 'DLBM',
+            dimensionName: '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 152,
+            totalSum: 374.14,
+            avgPerCategory: 374.14,
+            maxName: '水田',
+            maxSum: 374.14,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 374.14,
+            minRatio: 100,
+            overview: '合计 152 个。',
+            items: [{ code: '0101', name: '水田', count: 152, sum: 374.14, avg: 2.46, ratio: 100 }]
+          })
+        );
+      }),
+      mock.post('/backend/api/query-stat/export', async ({ request }) => {
+        exportBody = await request.json();
+        return new HttpResponse('csv', { headers: { 'Content-Type': 'text/csv;charset=UTF-8' } });
+      })
+    );
+
+    const { owner, mode } = mountOwner(
+      makeRun({
+        request: {
+          kind: 'geometry',
+          layerCode: 'bgdc_dltb_2025',
+          geometry,
+          bounds: [118.7, 32, 118.8, 32.1],
+          conditions: "DLBM IN ('0101','0102')"
+        },
+        summary: { scope: { option: 'rectangle', text: '框选区域' }, match: 'AND', clauses: [] }
+      }),
+      'chart'
+    );
+
+    await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+    expect(fieldsBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: "DLBM IN ('0101','0102')"
+    });
+    expect(aggregateBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      geometry,
+      relation: 'INTERSECTS',
+      conditions: "DLBM IN ('0101','0102')",
+      dimension: 'DLBM',
+      indicator: 'TBMJ',
+      method: 'sum'
+    });
+
+    mode.value = 'custom';
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(await owner.exportCsv()).toBe(true);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(exportBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      geometry,
+      relation: 'INTERSECTS',
+      conditions: "DLBM IN ('0101','0102')",
+      dimension: 'DLBM',
+      indicator: 'TBMJ',
+      method: 'sum'
+    });
+  });
+
+  it('SHP 范围解析有效面文件为 GeoJSON 发起空间聚合；无效 SHP 返回 scope-error', async () => {
+    let seenGeometry: string | undefined;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { geometry?: string; relation?: string };
+        seenGeometry = body.geometry;
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: null,
+            dimension: 'DLBM',
+            dimensionName: '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 12,
+            totalSum: 8.5,
+            avgPerCategory: 8.5,
+            maxName: '水田',
+            maxSum: 8.5,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 8.5,
+            minRatio: 100,
+            overview: '合计 12 个。',
+            items: [{ code: '0101', name: '水田', count: 12, sum: 8.5, avg: 0.71, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    const validFile = makeShpPolygonFile('area.shp', [
+      [118.8, 32.0],
+      [118.8, 32.02],
+      [118.82, 32.02],
+      [118.82, 32.0],
+      [118.8, 32.0]
+    ]);
+    const { owner, run } = mountOwner(
+      makeRun({
+        request: {
+          kind: 'shp',
+          layerCode: 'bgdc_dltb_2025',
+          file: validFile,
+          fileId: 1,
+          conditions: "DLBM IN ('0101')"
+        },
+        summary: { scope: { option: 'shp', text: 'area.shp' }, match: 'AND', clauses: [] }
+      }),
+      'chart'
+    );
+
+    await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+    expect(seenGeometry).toBeDefined();
+    expect(JSON.parse(seenGeometry ?? '{}')).toMatchObject({ type: 'Polygon' });
+
     run.value = makeRun({
       request: {
-        kind: 'geometry',
+        kind: 'shp',
         layerCode: 'bgdc_dltb_2025',
-        geometry: '{"type":"Polygon","coordinates":[]}',
-        bounds: [118, 32, 119, 33],
-        conditions: ''
+        file: new File([], 'empty.shp'),
+        fileId: 2,
+        conditions: "DLBM IN ('0101')"
       },
-      summary: { scope: { option: 'rectangle', text: '框选区域' }, match: 'AND', clauses: [] }
+      summary: { scope: { option: 'shp', text: 'empty.shp' }, match: 'AND', clauses: [] }
     });
-    mode.value = 'chart';
-    await flushPromises();
-    expect(owner.overviewState.value).toStrictEqual({ kind: 'unsupported-scope', scopeText: '框选区域' });
-    expect(requested).toStrictEqual([]);
+    await vi.waitFor(() =>
+      expect(owner.overviewState.value).toStrictEqual({ kind: 'scope-error', message: 'empty.shp 是空文件' })
+    );
   });
 
   it('无面积字段图层首次请求 TBMJ 报 40000 时自动记住并无缝降级为 COUNT', async () => {
@@ -114,7 +341,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
           ])
         )
       ),
-      mock.get('/backend/api/query-stat/fields', () =>
+      mock.post('/backend/api/query-stat/fields', () =>
         HttpResponse.json(
           envelope([{ name: '变化后类型名称', code: 'CCN', fieldType: 'Char', selectable: true, dict: null }])
         )
@@ -132,6 +359,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
         }
         return HttpResponse.json(
           envelope({
+            layerCode: 'csxhjctb_fljgp_2025',
             property: 'CSXHJCTB_FLJGP',
             year: 2025,
             xzqdm: '320100',
@@ -166,7 +394,12 @@ describe('useResultStatistics 统计状态拥有者', () => {
         code: 'csxhjctb_fljgp',
         resourceName: '福利机构点层',
         label: '福利机构点层 2025',
-        request: { kind: 'attribute', layerCode: 'csxhjctb_fljgp_2025', xzqdm: '320100', conditions: '' }
+        request: {
+          kind: 'attribute',
+          layerCode: 'csxhjctb_fljgp_2025',
+          xzqdm: '320100',
+          conditions: "CCN = '养老设施'"
+        }
       }),
       'chart'
     );
@@ -181,24 +414,11 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(owner.methods.value).toStrictEqual(['sum']);
   });
 
-  it('自定义统计支持导出 CSV，并按当前主计算方法传参', async () => {
+  it('自定义统计支持导出 CSV，并按当前条件与主计算方法传参', async () => {
     const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
     let exportedBody: unknown = null;
     server.use(
-      mock.get('/backend/api/query-stat/layers', () =>
-        HttpResponse.json(
-          envelope([
-            {
-              property: 'BGDC_DLTB',
-              year: 2025,
-              layerCode: 'DLTB',
-              layerName: '地类图斑',
-              datasetCode: 'BGDC',
-              tableName: 'bgdc_dltb_2025'
-            }
-          ])
-        )
-      ),
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
       mock.get('/backend/api/query-stat/indicators', () =>
         HttpResponse.json(
           envelope([
@@ -207,7 +427,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
           ])
         )
       ),
-      mock.get('/backend/api/query-stat/fields', () =>
+      mock.post('/backend/api/query-stat/fields', () =>
         HttpResponse.json(
           envelope([{ name: '耕地坡度级别', code: 'GDPDJB', fieldType: 'Char', selectable: true, dict: 'd1' }])
         )
@@ -215,6 +435,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       mock.post('/backend/api/query-stat/aggregate', () =>
         HttpResponse.json(
           envelope({
+            layerCode: 'bgdc_dltb_2025',
             property: 'BGDC_DLTB',
             year: 2025,
             xzqdm: '320000',
@@ -246,53 +467,57 @@ describe('useResultStatistics 统计状态拥有者', () => {
       })
     );
 
-    const { owner } = mountOwner(makeRun(), 'custom');
+    const { owner } = mountOwner(
+      makeRun({
+        request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "GDPDJB = '1'" }
+      }),
+      'custom'
+    );
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
     const ok = await owner.exportCsv();
     expect(ok).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
-    expect(exportedBody).toMatchObject({
-      property: 'bgdc_dltb',
+    expect(exportedBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '320000',
+      conditions: "GDPDJB = '1'",
       dimension: 'GDPDJB',
       indicator: 'TBMJ',
       method: 'sum'
     });
   });
 
-  it('同行政区再次提交查询（revision 递增）时，主动刷新当前激活的统计缓存', async () => {
+  it('同参数再次提交（revision 递增）刷新统计缓存；更改 conditions 后按新条件重新拉取字段与聚合', async () => {
     let aggregateCalls = 0;
+    const seenConditions: string[] = [];
     server.use(
-      mock.get('/backend/api/query-stat/layers', () =>
-        HttpResponse.json(
-          envelope([
-            {
-              property: 'BGDC_DLTB',
-              year: 2025,
-              layerCode: 'DLTB',
-              layerName: '地类图斑',
-              datasetCode: 'BGDC',
-              tableName: 'bgdc_dltb_2025'
-            }
-          ])
-        )
-      ),
-      mock.get('/backend/api/query-stat/fields', () =>
-        HttpResponse.json(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/fields', async ({ request }) => {
+        const body = (await request.json()) as { conditions: string };
+        seenConditions.push(body.conditions);
+        if (body.conditions.includes('QSXZ')) {
+          return HttpResponse.json(
+            envelope([{ name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }])
+          );
+        }
+        return HttpResponse.json(
           envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
-        )
-      ),
-      mock.post('/backend/api/query-stat/aggregate', () => {
+        );
+      }),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { dimension: string };
         aggregateCalls += 1;
         return HttpResponse.json(
           envelope({
+            layerCode: 'bgdc_dltb_2025',
             property: 'BGDC_DLTB',
             year: 2025,
             xzqdm: '320000',
-            dimension: 'DLBM',
-            dimensionName: '地类编码',
+            dimension: body.dimension,
+            dimensionName: body.dimension === 'QSXZ' ? '权属性质' : '地类编码',
             indicator: 'TBMJ',
             indicatorName: '图斑面积',
             unit: '公顷',
@@ -300,17 +525,17 @@ describe('useResultStatistics 统计状态拥有者', () => {
             totalCount: aggregateCalls * 100,
             totalSum: aggregateCalls * 50,
             avgPerCategory: aggregateCalls * 50,
-            maxName: '水田',
+            maxName: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
             maxSum: aggregateCalls * 50,
             maxRatio: 100,
-            minName: '水田',
+            minName: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
             minSum: aggregateCalls * 50,
             minRatio: 100,
             overview: '概况',
             items: [
               {
-                code: '0101',
-                name: '水田',
+                code: body.dimension === 'QSXZ' ? '30' : '0101',
+                name: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
                 count: aggregateCalls * 100,
                 sum: aggregateCalls * 50,
                 avg: 0.5,
@@ -322,9 +547,9 @@ describe('useResultStatistics 统计状态拥有者', () => {
       })
     );
 
-    const { owner, revision } = mountOwner(makeRun(), 'chart');
+    const { owner, revision, run } = mountOwner(makeRun(), 'chart');
     await vi.waitFor(() =>
-      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 100 } })
+      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 100, dimension: 'DLBM' } })
     );
     expect(aggregateCalls).toBe(1);
 
@@ -334,5 +559,14 @@ describe('useResultStatistics 统计状态拥有者', () => {
     await vi.waitFor(() =>
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 200 } })
     );
+
+    // 修改属性筛选条件：重新按新条件拉取维度字段并更新图表维度
+    run.value = makeRun({
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "QSXZ = '30'" }
+    });
+    await vi.waitFor(() =>
+      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'QSXZ' } })
+    );
+    expect(seenConditions).toStrictEqual(["DLBM IN ('0101')", "QSXZ = '30'"]);
   });
 });

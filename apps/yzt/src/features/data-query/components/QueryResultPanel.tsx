@@ -149,17 +149,6 @@ export const QueryResultPanel = defineComponent({
         }
       }
     );
-    // 新提交空间范围查询时自动回到属性表格，避免停留在仅支持行政区划的统计空态
-    watch(
-      () => props.result.revision.value,
-      () => {
-        const active = props.result.active.value;
-        if (active && active.request.kind !== 'attribute' && displayMode.value !== 'table') {
-          displayMode.value = 'table';
-          statStore.overviewCollapsed.value = false;
-        }
-      }
-    );
     const currentFilter = computed((): ColumnFilter => {
       const key = props.result.active.value?.key;
       return key ? (columnFilters.value.get(key) ?? DEFAULT_COLUMN_FILTER) : DEFAULT_COLUMN_FILTER;

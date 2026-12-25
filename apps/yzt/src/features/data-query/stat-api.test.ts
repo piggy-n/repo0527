@@ -53,21 +53,34 @@ describe('查询结果统计接口（stat-api）', () => {
     expect(indicators.map(item => item.code)).toStrictEqual(['COUNT', 'TBMJ']);
   });
 
-  it('维度字段将未命名或 "-" 的名称回退为字段代码', async () => {
+  it('维度字段以 POST 传 layerCode 与 conditions，并将未命名或 "-" 的名称回退为字段代码', async () => {
+    let sentBody: unknown = null;
     server.use(
-      mock.get('/backend/api/query-stat/fields', () =>
-        HttpResponse.json(
+      mock.post('/backend/api/query-stat/fields', async ({ request }) => {
+        sentBody = await request.json();
+        return HttpResponse.json(
           envelope([
             { name: '耕地坡度级别', code: 'GDPDJB', fieldType: 'Char', selectable: true, dict: 'd1' },
             { name: '-', code: 'SJDB', fieldType: 'Char', selectable: true, dict: null },
             { name: null, code: 'WYBM', fieldType: 'Char', selectable: true, dict: null },
             { name: '图斑面积', code: 'TBMJ', fieldType: 'Float', selectable: false, dict: null }
           ])
-        )
-      )
+        );
+      })
     );
 
-    const fields = await fetchStatFields('BGDC_DLTB', 2025);
+    const fields = await fetchStatFields({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: "GDPDJB = '1'"
+    });
+    expect(sentBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: "GDPDJB = '1'"
+    });
     expect(fields.map(field => [field.code, field.name, field.selectable])).toStrictEqual([
       ['GDPDJB', '耕地坡度级别', true],
       ['SJDB', 'SJDB', true],
@@ -76,10 +89,18 @@ describe('查询结果统计接口（stat-api）', () => {
     ]);
   });
 
-  it('聚合统计支持有数据与无数据（max*/min* 为 null），无面积字段按业务错误抛出 ApiError', async () => {
+  it('聚合统计支持行政区、空间几何（xzqdm 为 null）与空数据，无面积字段按业务错误抛出 ApiError', async () => {
+    const seenBodies: unknown[] = [];
     server.use(
       mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
-        const body = (await request.json()) as { property: string; xzqdm: string; indicator: string };
+        const body = (await request.json()) as {
+          layerCode: string;
+          property: string;
+          xzqdm?: string;
+          geometry?: string;
+          indicator: string;
+        };
+        seenBodies.push(body);
         if (body.property === 'CSXHJCTB_FLJGP' && body.indicator === 'TBMJ') {
           return HttpResponse.json({
             success: false,
@@ -88,9 +109,37 @@ describe('查询结果统计接口（stat-api）', () => {
             msg: '当前图层没有图斑面积字段，无法按面积统计'
           });
         }
+        if (body.geometry) {
+          return HttpResponse.json(
+            envelope({
+              layerCode: body.layerCode,
+              property: 'BGDC_DLTB',
+              year: 2025,
+              xzqdm: null,
+              dimension: 'DLBM',
+              dimensionName: '地类编码',
+              indicator: 'TBMJ',
+              indicatorName: '图斑面积',
+              unit: '公顷',
+              categoryCount: 1,
+              totalCount: 152,
+              totalSum: 374.14,
+              avgPerCategory: 374.14,
+              maxName: '水田',
+              maxSum: 374.14,
+              maxRatio: 100,
+              minName: '水田',
+              minSum: 374.14,
+              minRatio: 100,
+              overview: '当前范围内共 152 个图斑。',
+              items: [{ code: '0101', name: '水田', count: 152, sum: 374.14, avg: 2.46, ratio: 100 }]
+            })
+          );
+        }
         if (body.xzqdm === '999999') {
           return HttpResponse.json(
             envelope({
+              layerCode: body.layerCode,
               property: 'BGDC_DLTB',
               year: 2025,
               xzqdm: '999999',
@@ -116,6 +165,7 @@ describe('查询结果统计接口（stat-api）', () => {
         }
         return HttpResponse.json(
           envelope({
+            layerCode: body.layerCode,
             property: 'BGDC_DLTB',
             year: 2025,
             xzqdm: '320000',
@@ -142,19 +192,43 @@ describe('查询结果统计接口（stat-api）', () => {
     );
 
     const ok = await fetchStatAggregate({
+      layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '320000',
+      conditions: "GDPDJB = '1'",
       dimension: 'GDPDJB',
       indicator: 'TBMJ',
       method: 'sum'
     });
+    expect(ok.layerCode).toBe('bgdc_dltb_2025');
     expect(ok.items[0]?.name).toBe('≤2°');
 
+    const spatial = await fetchStatAggregate({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      geometry: '{"type":"Polygon","coordinates":[[[118.7,32],[118.8,32],[118.8,32.1],[118.7,32.1],[118.7,32]]]}',
+      relation: 'INTERSECTS',
+      conditions: "DLBM IN ('0101')",
+      dimension: 'DLBM',
+      indicator: 'TBMJ',
+      method: 'sum'
+    });
+    expect(spatial.xzqdm).toBeNull();
+    expect(spatial.totalCount).toBe(152);
+    expect(seenBodies[1]).toMatchObject({
+      layerCode: 'bgdc_dltb_2025',
+      relation: 'INTERSECTS',
+      conditions: "DLBM IN ('0101')"
+    });
+
     const empty = await fetchStatAggregate({
+      layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '999999',
+      conditions: "DLBM = '0101'",
       dimension: 'DLBM',
       indicator: 'TBMJ',
       method: 'sum'
@@ -164,9 +238,11 @@ describe('查询结果统计接口（stat-api）', () => {
 
     await expect(
       fetchStatAggregate({
+        layerCode: 'csxhjctb_fljgp_2025',
         property: 'CSXHJCTB_FLJGP',
         year: 2025,
         xzqdm: '320100',
+        conditions: "CCN = '养老设施'",
         dimension: 'CCN',
         indicator: 'TBMJ',
         method: 'sum'
@@ -174,30 +250,53 @@ describe('查询结果统计接口（stat-api）', () => {
     ).rejects.toMatchObject({ kind: 'business', code: 40000 });
   });
 
-  it('导出统计结果 CSV 解析服务端文件名并返回文件流', async () => {
-    let sentBody: unknown = null;
+  it('导出统计结果 CSV 支持行政区与空间范围，缺省响应头时生成不含 undefined 的回退文件名', async () => {
+    const sentBodies: unknown[] = [];
     server.use(
       mock.post('/backend/api/query-stat/export', async ({ request }) => {
-        sentBody = await request.json();
+        const body = (await request.json()) as { geometry?: string };
+        sentBodies.push(body);
+        if (body.geometry) {
+          return new HttpResponse('统计维度,维度名称\n地类编码,水田\n', {
+            headers: { 'Content-Type': 'text/csv;charset=UTF-8' }
+          });
+        }
         return new HttpResponse('统计维度,维度名称\n耕地坡度级别,≤2°\n', {
           headers: {
             'Content-Type': 'text/csv;charset=UTF-8',
-            'Content-Disposition': 'attachment; filename="query_stat_BGDC_DLTB_2025_320000_GDPDJB_TBMJ.csv"'
+            'Content-Disposition': 'attachment; filename="query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.csv"'
           }
         });
       })
     );
 
-    const params = {
+    const regionParams = {
+      layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '320000',
+      conditions: "GDPDJB = '1'",
       dimension: 'GDPDJB',
       indicator: 'TBMJ',
       method: 'sum'
     } as const;
-    const file = await exportStatCsv(params);
-    expect(sentBody).toStrictEqual(params);
-    expect(file.fileName).toBe('query_stat_BGDC_DLTB_2025_320000_GDPDJB_TBMJ.csv');
+    const regionFile = await exportStatCsv(regionParams);
+    expect(sentBodies[0]).toStrictEqual(regionParams);
+    expect(regionFile.fileName).toBe('query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.csv');
+
+    const spatialParams = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      geometry: '{"type":"Polygon","coordinates":[[[118.7,32],[118.8,32],[118.8,32.1],[118.7,32.1],[118.7,32]]]}',
+      relation: 'INTERSECTS',
+      conditions: "DLBM IN ('0101')",
+      dimension: 'DLBM',
+      indicator: 'TBMJ',
+      method: 'sum'
+    } as const;
+    const spatialFile = await exportStatCsv(spatialParams);
+    expect(sentBodies[1]).toStrictEqual(spatialParams);
+    expect(spatialFile.fileName).toBe('query_stat_bgdc_dltb_2025_DLBM_TBMJ.csv');
   });
 });

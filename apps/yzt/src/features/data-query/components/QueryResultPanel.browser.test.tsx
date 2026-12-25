@@ -443,6 +443,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     };
 
     const overviewData: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '320000',
@@ -471,6 +472,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     };
 
     const customData: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       xzqdm: '320000',

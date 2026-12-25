@@ -56,10 +56,10 @@ class ResizeObserverStub {
   disconnect() {}
 }
 
-function makeStats(data: StatAggregateResult): ResultStatistics {
+function makeStats(data: StatAggregateResult, isLanduse = false): ResultStatistics {
   const overviewState = shallowRef<StatViewState>({ kind: 'ready', data });
   return {
-    isLanduse: computed(() => false),
+    isLanduse: computed(() => isLanduse),
     supportsArea: computed(() => true),
     selectableFields: computed(() => []),
     indicators: computed(() => []),
@@ -96,6 +96,7 @@ describe('StatChartView', () => {
   it('环形图中心与图例使用 formatStatRatio 保留极小占比两位小数，且重复空编码不报 key 警告', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const data: StatAggregateResult = {
+      layerCode: 'test_layer_2025',
       property: 'TEST_LAYER',
       year: 2025,
       xzqdm: '320102',
@@ -146,6 +147,7 @@ describe('StatChartView', () => {
       ratio: 10
     }));
     const data: StatAggregateResult = {
+      layerCode: 'test_layer_2025',
       property: 'TEST_LAYER',
       year: 2025,
       xzqdm: '320102',
@@ -178,5 +180,42 @@ describe('StatChartView', () => {
 
     const lastOption = bar.options.at(-1) as { dataZoom?: readonly { startValue?: number; endValue?: number }[] };
     expect(lastOption.dataZoom?.[0]).toMatchObject({ startValue: 4, endValue: 8 });
+  });
+
+  it('地类图斑按非 DLBM 维度（如 QSXZ）统计时不展示一级/二级类切换，也不误归并为地类大类', async () => {
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: null,
+      dimension: 'QSXZ',
+      dimensionName: '权属性质',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 2,
+      totalCount: 100,
+      totalSum: 500,
+      avgPerCategory: 250,
+      maxName: '集体土地所有权',
+      maxSum: 400,
+      maxRatio: 80,
+      minName: '国有土地所有权',
+      minSum: 100,
+      minRatio: 20,
+      overview: '概况',
+      items: [
+        { code: '30', name: '集体土地所有权', count: 80, sum: 400, avg: 5, ratio: 80 },
+        { code: '10', name: '国有土地所有权', count: 20, sum: 100, avg: 5, ratio: 20 }
+      ]
+    };
+
+    const wrapper = mount(StatChartView, { props: { stats: makeStats(data, true) } });
+    await nextTick();
+
+    expect(wrapper.find('[data-landuse-level]').exists()).toBe(false);
+    expect(wrapper.text()).toContain('分类面积构成');
+    expect(wrapper.text()).toContain('集体土地所有权');
+    expect(wrapper.text()).not.toContain('其他土地');
   });
 });

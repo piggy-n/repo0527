@@ -65,6 +65,7 @@ function buildManyItemsResult(): StatAggregateResult {
     ratio: Number((10 - index * 0.5).toFixed(2))
   }));
   return {
+    layerCode: 'bgdc_dltb_2022',
     property: 'BGDC_DLTB',
     year: 2022,
     xzqdm: '320102',

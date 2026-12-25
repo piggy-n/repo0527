@@ -72,12 +72,17 @@ export const CustomStatView = defineComponent({
     const chartInstance = shallowRef<ECharts | null>(null);
     let lastVisibleSlots = -1;
 
+    const isLanduseCode = computed(() => {
+      const state = props.stats.customState.value;
+      return state.kind === 'ready' && props.stats.isLanduse.value && state.data.dimension.toUpperCase() === 'DLBM';
+    });
+
     const enrichedItems = computed(() => {
       const state = props.stats.customState.value;
       if (state.kind !== 'ready') {
         return [];
       }
-      return normalizeStatItems(state.data.items, props.stats.isLanduse.value);
+      return normalizeStatItems(state.data.items, isLanduseCode.value);
     });
 
     const displayedItems = computed(() => {
@@ -97,7 +102,7 @@ export const CustomStatView = defineComponent({
       if (state.kind !== 'ready') {
         return null;
       }
-      return buildStructuredOverview(state.data, props.stats.methods.value, props.stats.isLanduse.value);
+      return buildStructuredOverview(state.data, props.stats.methods.value, isLanduseCode.value);
     });
 
     function disposeChart(): void {
@@ -337,8 +342,8 @@ export const CustomStatView = defineComponent({
 
     return () => {
       const state = props.stats.customState.value;
-      if (state.kind === 'unsupported-scope') {
-        return renderFallback('info', '自定义统计仅支持行政区划范围查询', {
+      if (state.kind === 'scope-error') {
+        return renderFallback('info', state.message, {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
@@ -349,8 +354,14 @@ export const CustomStatView = defineComponent({
           onClick: () => emit('switchTable')
         });
       }
+      if (state.kind === 'no-conditions') {
+        return renderFallback('info', '请先添加属性筛选条件后再使用自定义统计', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
+      }
       if (state.kind === 'no-fields') {
-        return renderFallback('neutral', '当前图层暂未配置可统计的分类字段', {
+        return renderFallback('neutral', '当前查询条件下没有可用于统计的维度字段', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });

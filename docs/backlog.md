@@ -14,7 +14,7 @@
 - 监测指标导出成果数据包：`POST /api/analysis/export`（需求写 GET，后端只认 POST）实测返回“上传的文件中没有 .gdb 文件”，还没有成功样本；字典分类导入 `POST /type/item/import` 没对真实后端提交过，模板和返回待确认，见 [monitoring-indicators](modules/monitoring-indicators.md)、[dictionary](modules/dictionary.md)
 - 基本统计：`create-table` 没有成功样本；四种新报表后端没有状态字段，`tableTypeList` 只有两种，补上后核对字段名、选项和水路网的 `levelList`（[迁移记录](archive/migration.md)"其余四种报表"），再收紧 schema 里的可选字段
 - 数据查询：`POST /api/export/region`、`POST /api/export/geojson` 携带登录 Token 已实测返回 `.xlsx` 文件流，shp 导出及多格式打包待实测；学校的 `QUOTA`、`IFCON` 等字段查询报 500，后端确认后从条件字段里去掉或修正；条件字段、结果列按资源代码登记、各年份共用（ADR 0176），早期年份的字段是否一致待核对；查询页去掉 `sourceLayer` 后待真实后端验收
-- 数据查询四合一（ADR 0176）：`scope/geojson`、`scope/geojson/page` 已实测支持 `conditions` 过滤，shp 接口带 `conditions` 时是否按条件过滤待实测；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表
+- 数据查询四合一（ADR 0176）：`scope/geojson`、`scope/geojson/page`、`scope/shp`、`scope/shp/page` 均已实测支持 `conditions` 过滤，`export/shp` 带 `conditions` 待实测；实测同一 SHP 范围（WGS84）下 `scope/shp/page` 返回 `1156` 条，而同几何传 `scope/geojson/page` 与 `query-stat/aggregate` 均为 `1160` 条（后端 SHP 与 GeoJSON 空间过滤/坐标处理口径略有差异）；资源目录里没登记字段的资源按"资源代码_年份"查属性接口是否都有表
 - 系统管理、消息：审核、已读、全部已读、申请下载的写操作没有对真实后端执行，统计报表的状态文字和下载没有样本，清单见 [system-management](modules/system-management.md)"待联调"
 - 数据下载：用普通用户账号请求 `/api/apply/list`、`/api/apply/{id}`、`/statistics/page`，核对"只看到本人的申请"、是否混有统计任务、真实下载（[迁移记录](archive/migration.md)"数据下载：与旧页面的差异"）
 - 数据查询属性条件（ADR 0186）：字段改由 attribute-dict 给出；实测 `/api/query/attr/page` 与 `/api/query/mvt` 均已支持括号和 OR；2026-12-09 复查 attribute-dict 已返回 `enableImportant`，地类图斑 2022 的更新时间（GXSJ）已改为 `DATE`，但数值列 `TBMJ`（图斑面积）仍为 `fieldType: 'Char', control: 'INPUT'`（前端按 `control` 走 `LIKE` 在 PostgreSQL 报 500 系统异常），需后端将 `TBMJ` 的 `control` 改为 `AREA`（用户 2026-12-09：前端不按字段类型推断）；学校面层 2022 的 attribute-dict 是空数组，要先在查询配置里导入属性结构
@@ -40,7 +40,7 @@
 - 现状底图：12 个资源没有瓦片；部分 12、13 级地类图斑瓦片为空（徐州、沭阳、涟水、苏州附近）；`bgdc_xzq_2024` 报 `renderFields 非法`；部分资源瓦片全空或早期年份缺字段（[迁移记录](archive/migration.md)"现状底图：资源分类的探查"的"待办"）
 - 切片：森林 `lcsh_sltb_2024` 7～9 级、水域线层 `csxhjctb_hydl_2026` 6～7 级把要素合并，同一级别颜色不一致；其余资源和旧年份没查；地类图斑 2022 年是否只聚合同一地类（"低级别瓦片的颜色"）；`lcsh_sdtb_2024` 低级别带了全部 143 个字段，可以精简
 - 消息：审批提醒正文"nullnull于…"，待审核申请没有 `user_name`，列表不分页，没有未读数接口（当时约 225 KB）；全部已读要接收提交时看到的消息 ID（ADR 0093）；统计任务请后端在审核列表里排除
-- 数据查询统计（2026-12-24 已接入 `/api/query-stat/*` 统计图表与自定义统计，`TBMJ` 实测单位为公顷）：`POST /api/query-stat/aggregate` 与 `/api/query-stat/export` 当前仅支持行政区划 `xzqdm` 且忽略属性筛选 `conditions`，不支持框选 / 多边形 / SHP 空间范围（前端已对空间范围展示引导空态）；带属性筛选条件查询时切到「统计图表」或「自定义统计」，面板顶栏仍显示筛选后条数与属性条件摘要，下方图表与 CSV/PNG 导出为该行政区未筛选全量数据，待后端补齐 `conditions` 过滤与空间范围统计支持（或前端补充拦截与口径区隔）；部分二级地类编码（如 `1104A`、`1104K`、`0201K` 等）后端未映射中文名，暂由前端按表 A.2 补齐
+- 数据查询统计（2026-12-25 已完成 `/api/query-stat/*` 新版接口对接，支持 `layerCode`、`geometry` + `relation` 空间范围与 `conditions` 属性条件）：实测后端当前当 `conditions` 为空时 `POST /api/query-stat/fields` 全部字段返回 `selectable: false`、`/aggregate` 拒绝对未加入条件的字段聚合（前端已展示“请先添加属性筛选条件”引导空态；待后端放开无条件全量统计时前端无需改代码即可自动生效）；部分二级地类编码（如 `1104A`、`1104K`、`0201K` 等）后端未映射中文名，暂由前端按表 A.2 补齐
 - 资源目录：顶层分组叫"三区三线1"；`bgdc_dltb_czc` 不在 15.111 的资源树里，2026-11-18 在 192.168.1.180 的资源树里又出现了，但 `geoType` 是 null、名称是表名 `DLTB_CZC`、只有 2021 年：前端跳过校验不过的图层（控制台有一条 `[resource-map]` 警告，别的资源照常），请后端补上几何类型（以前实测是面）和名称，或者下线它，再定 `style-registry.ts` 的规则是否下线；2020 年没有数据、2021 年只有单年份，后端有了多年份后核对批量年份（ADR 0094）
 - 分类字典：森林 `lin_zhong`、荒漠 `tu_rang_lx` 枚举时超时，配置还是抽样的 18、13 个；土壤类型 120、122 不在代码表里，待业务确认
 - 城市现状数据 `csxhjctb_*` 的字段对照表待用户提供，拿到之前详情显示编码

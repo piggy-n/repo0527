@@ -305,12 +305,9 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.text()).not.toContain('已隐藏全部列');
   });
 
-  it('三视图切换：统计图表与自定义统计隐藏列设置与分页，空间范围展示切换引导', async () => {
+  it('三视图切换：统计图表与自定义统计隐藏列设置与分页，未添加属性条件展示切换引导', async () => {
     const run = makeRun('query');
-    const overviewState = shallowRef<StatViewState>({
-      kind: 'unsupported-scope',
-      scopeText: '框选区域'
-    });
+    const overviewState = shallowRef<StatViewState>({ kind: 'no-conditions' });
     const customState = shallowRef<StatViewState>({ kind: 'error' });
     const overviewCollapsed = ref(false);
     const methods = ref<readonly StatMethod[]>(['sum', 'avg']);
@@ -398,13 +395,12 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
     expect(wrapper.find('footer').exists()).toBe(true);
 
-    // 切到统计图表：隐藏列设置与分页，空间范围空态支持一键切回属性表格
+    // 切到统计图表：隐藏列设置与分页，未加属性条件空态支持一键切回属性表格
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
     await chartRadio?.trigger('click');
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(false);
     expect(wrapper.find('footer').exists()).toBe(false);
-    expect(wrapper.text()).toContain('统计图表仅支持行政区划范围查询');
-    expect(wrapper.text()).not.toContain('空间几何范围暂不支持聚合统计');
+    expect(wrapper.text()).toContain('请先添加属性筛选条件后再查看统计图表');
 
     const backBtn = wrapper.findAll('button').find(btn => btn.text() === '切到属性表格');
     await backBtn?.trigger('click');
@@ -420,7 +416,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(retried).toHaveBeenCalledTimes(1);
   });
 
-  it('清空结果或新提交空间范围查询时自动回退至属性表格视图', async () => {
+  it('提交空间范围查询时保持当前统计视图，清空结果时重置为属性表格视图', async () => {
     const attrRun = makeRun('query');
     const spatialRun: LayerRun = {
       ...attrRun,
@@ -496,20 +492,23 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     });
     const wrapper = mount(Host, { attachTo: document.body });
 
-    // 切到统计图表后提交新的空间范围查询：自动切回属性表格
+    // 切到统计图表后提交新的空间范围查询：保持统计图表视图不回退
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
     await chartRadio?.trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
 
     runs.value = [spatialRun];
     revision.value += 1;
-    await vi.waitFor(() =>
-      expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
-    );
+    await Promise.resolve();
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
 
-    // 再次切到自定义统计后清空结果：也重置为属性表格
+    // 切到自定义统计后再次提交空间查询保持在自定义统计；清空结果才重置为属性表格
     const customRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '自定义统计');
     await customRadio?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
+
+    revision.value += 1;
+    await Promise.resolve();
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
 
     runs.value = [];

@@ -1,45 +1,50 @@
 import { hashKey, useQuery } from '@tanstack/vue-query';
 import { computed, type ComputedRef, type MaybeRefOrGetter, shallowRef, toValue, watch } from 'vue';
+import { readShpGeometry, type ShpGeometryResult } from './shp-geometry';
 import {
   fetchStatAggregate,
   fetchStatFields,
   fetchStatIndicators,
   fetchStatLayers,
   type StatAggregateResult,
-  type StatIndicatorCode
+  type StatFieldsParams,
+  type StatIndicatorCode,
+  type StatScopeParams
 } from './stat-api';
 
 /** 聚合查询缓存参数：后端一次返回 sum / avg / ratio 全部度量，缓存键不随前端计算方法组合变化 */
-export interface StatAggregateQueryParams {
+export type StatAggregateQueryParams = StatScopeParams & {
+  readonly layerCode: string;
   readonly property: string;
   readonly year: number;
-  readonly xzqdm: string;
+  readonly conditions: string;
   readonly dimension: string;
   readonly indicator: StatIndicatorCode;
+};
+
+export type StatFieldTarget = StatFieldsParams;
+
+export interface ShpGeometryTarget {
+  readonly fileId: number;
+  readonly file: File;
 }
 
-export interface StatFieldTarget {
-  readonly property: string;
-  readonly year: number;
-}
+const normalizedFieldTarget = (target: StatFieldTarget | null) =>
+  target ? { ...target, property: target.property.toUpperCase() } : null;
+
+const normalizedAggregateParams = (params: StatAggregateQueryParams | null) =>
+  params ? { ...params, property: params.property.toUpperCase() } : null;
 
 /** 数据查询统计的 query key 只在这里拼 */
 export const dataQueryStatKeys = {
   all: ['data-query-stat'] as const,
   layers: () => [...dataQueryStatKeys.all, 'layers'] as const,
   indicators: () => [...dataQueryStatKeys.all, 'indicators'] as const,
-  fields: (property: string, year: number) => [...dataQueryStatKeys.all, 'fields', property.toUpperCase(), year] as const,
+  fields: (target: StatFieldTarget | null) =>
+    [...dataQueryStatKeys.all, 'fields', normalizedFieldTarget(target)] as const,
   aggregate: (params: StatAggregateQueryParams | null) =>
-    [
-      ...dataQueryStatKeys.all,
-      'aggregate',
-      params
-        ? {
-            ...params,
-            property: params.property.toUpperCase()
-          }
-        : null
-    ] as const
+    [...dataQueryStatKeys.all, 'aggregate', normalizedAggregateParams(params)] as const,
+  shpGeometry: (fileId: number | null) => [...dataQueryStatKeys.all, 'shp-geometry', fileId] as const
 };
 
 /** 全部可统计图层列表（静态元数据，停留期间长缓存） */
@@ -62,21 +67,42 @@ export function useStatIndicatorsQuery(enabled: MaybeRefOrGetter<boolean>) {
   });
 }
 
-/** 图层某年份的可选统计维度字段 */
-export function useStatFieldsQuery(target: ComputedRef<StatFieldTarget | null>) {
-  const currentKey = computed(() => (target.value ? `${target.value.property.toUpperCase()}:${target.value.year}` : null));
+/** 将上传的 SHP / ZIP 文件解析为 GeoJSON 几何字符串，按 fileId 长期缓存 */
+export function useShpGeometryQuery(target: ComputedRef<ShpGeometryTarget | null>) {
+  const currentId = computed(() => target.value?.fileId ?? null);
   const query = useQuery({
-    queryKey: computed(() => {
-      const current = target.value;
-      return current ? dataQueryStatKeys.fields(current.property, current.year) : [...dataQueryStatKeys.all, 'fields', null];
-    }),
-    queryFn: async ({ signal }) => {
+    queryKey: computed(() => dataQueryStatKeys.shpGeometry(currentId.value)),
+    queryFn: async (): Promise<{ readonly fileId: number; readonly result: ShpGeometryResult }> => {
       const current = target.value;
       if (!current) {
+        throw new Error('缺少 SHP 文件');
+      }
+      return { fileId: current.fileId, result: await readShpGeometry(current.file) };
+    },
+    enabled: computed(() => target.value !== null),
+    staleTime: Infinity
+  });
+  const syncedId = shallowRef(currentId.value);
+  watch(currentId, next => {
+    syncedId.value = next;
+  });
+  const synced = computed(() => syncedId.value === currentId.value);
+  const data = computed(() => (query.data.value?.fileId === currentId.value ? query.data.value.result : undefined));
+  const isError = computed(() => synced.value && query.isError.value);
+  return { ...query, data, isError };
+}
+
+/** 图层在当前属性条件下的可选统计维度字段（POST /api/query-stat/fields） */
+export function useStatFieldsQuery(target: ComputedRef<StatFieldTarget | null>) {
+  const currentKey = computed(() => hashKey([normalizedFieldTarget(target.value)]));
+  const query = useQuery({
+    queryKey: computed(() => dataQueryStatKeys.fields(target.value)),
+    queryFn: async ({ queryKey: [, , params], signal }) => {
+      if (params === null) {
         throw new Error('缺少图层目标');
       }
-      const fields = await fetchStatFields(current.property, current.year, signal);
-      return { key: `${current.property.toUpperCase()}:${current.year}`, fields };
+      const fields = await fetchStatFields(params, signal);
+      return { key: hashKey([params]), fields };
     },
     enabled: computed(() => target.value !== null),
     staleTime: 5 * 60 * 1000
@@ -101,11 +127,11 @@ interface OwnedAggregateResult {
 }
 
 /**
- * 按维度聚合统计：用 requestKey 核对归属，切对象或切维度时不泄露上一轮结果；
+ * 按维度聚合统计：用 requestKey 核对归属，切对象、改条件或切维度时不泄露上一轮结果；
  * 后端一次返回 sum / avg / ratio 全部度量，请求固定传 method: 'sum' 复用缓存
  */
 export function useStatAggregateQuery(params: ComputedRef<StatAggregateQueryParams | null>) {
-  const currentKey = computed(() => hashKey([params.value ? { ...params.value, property: params.value.property.toUpperCase() } : null]));
+  const currentKey = computed(() => hashKey([normalizedAggregateParams(params.value)]));
   const query = useQuery({
     queryKey: computed(() => dataQueryStatKeys.aggregate(params.value)),
     queryFn: async ({ queryKey: [, , target], signal }): Promise<OwnedAggregateResult> => {

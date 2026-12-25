@@ -7,7 +7,8 @@ import {
   type StatField,
   type StatIndicator,
   type StatIndicatorCode,
-  type StatMethod
+  type StatMethod,
+  type StatScopeParams
 } from '../stat-api';
 import type { CustomChartType } from '../stat-chart-options';
 import {
@@ -20,8 +21,10 @@ import {
   toggleStatMethods
 } from '../stat-model';
 import {
+  type ShpGeometryTarget,
   type StatAggregateQueryParams,
   type StatFieldTarget,
+  useShpGeometryQuery,
   useStatAggregateQuery,
   useStatFieldsQuery,
   useStatIndicatorsQuery,
@@ -62,8 +65,9 @@ const FALLBACK_INDICATORS: readonly StatIndicator[] = [
 
 /** 统计视图的统一状态机 */
 export type StatViewState =
-  | { readonly kind: 'unsupported-scope'; readonly scopeText: string }
+  | { readonly kind: 'scope-error'; readonly message: string }
   | { readonly kind: 'unsupported-layer' }
+  | { readonly kind: 'no-conditions' }
   | { readonly kind: 'no-fields' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'error' }
@@ -120,9 +124,14 @@ export interface ResultStatisticsOptions {
   readonly revision?: Readonly<Ref<number>>;
 }
 
+type ResolvedScope =
+  | { readonly kind: 'ready'; readonly params: StatScopeParams }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'error'; readonly message: string };
+
 /**
- * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、无面积图层自动降级、
- * 统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出
+ * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、空间范围（行政区/框选/多边形/SHP）与属性条件透传、
+ * 无面积图层自动降级、统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出
  */
 export function useResultStatistics({
   activeRun,
@@ -135,45 +144,76 @@ export function useResultStatistics({
   }
 
   const statActive = computed(() => displayMode.value !== 'table' && activeRun.value !== null);
-  const attributeScope = computed(() => {
+
+  const shpTarget = computed((): ShpGeometryTarget | null => {
     const run = activeRun.value;
-    if (!run || run.request.kind !== 'attribute') {
+    if (!statActive.value || !run || run.request.kind !== 'shp') {
       return null;
     }
-    return {
-      key: run.key,
-      property: run.code,
-      year: run.year,
-      xzqdm: run.request.xzqdm
-    };
+    return { fileId: run.request.fileId, file: run.request.file };
+  });
+  const shpQuery = useShpGeometryQuery(shpTarget);
+
+  const resolvedScope = computed((): ResolvedScope => {
+    const run = activeRun.value;
+    if (!run) {
+      return { kind: 'loading' };
+    }
+    if (run.request.kind === 'attribute') {
+      return { kind: 'ready', params: { xzqdm: run.request.xzqdm } };
+    }
+    if (run.request.kind === 'geometry') {
+      return { kind: 'ready', params: { geometry: run.request.geometry, relation: 'INTERSECTS' } };
+    }
+    if (shpQuery.isError.value) {
+      return { kind: 'error', message: 'SHP 文件解析失败，请重新上传有效的面图层' };
+    }
+    const parsed = shpQuery.data.value;
+    if (!parsed) {
+      return { kind: 'loading' };
+    }
+    if (!parsed.ok) {
+      return { kind: 'error', message: parsed.reason };
+    }
+    return { kind: 'ready', params: { geometry: parsed.geometry, relation: 'INTERSECTS' } };
   });
 
-  const layersQuery = useStatLayersQuery(computed(() => statActive.value && attributeScope.value !== null));
+  const layersQuery = useStatLayersQuery(statActive);
   const indicatorsQuery = useStatIndicatorsQuery(
-    computed(() => displayMode.value === 'custom' && attributeScope.value !== null)
+    computed(() => displayMode.value === 'custom' && activeRun.value !== null)
   );
 
-  // 图层支持校验：接口返回列表后核对当前对象是否在可统计清单中
+  // 图层支持校验：接口返回列表后核对当前对象是否在可统计清单中（兼容物理表名与 property+year）
   const layerSupported = computed((): 'pending' | 'supported' | 'unsupported' => {
-    const scope = attributeScope.value;
-    if (!scope) {
+    const run = activeRun.value;
+    if (!run) {
       return 'unsupported';
     }
     const layers = layersQuery.data.value;
     if (!layers) {
       return 'pending';
     }
-    const upper = scope.property.toUpperCase();
-    const matched = layers.some(item => item.property.toUpperCase() === upper && item.year === scope.year);
+    const lowerTable = run.request.layerCode.toLowerCase();
+    const upperProperty = run.code.toUpperCase();
+    const matched = layers.some(
+      item =>
+        item.tableName.toLowerCase() === lowerTable ||
+        (item.property.toUpperCase() === upperProperty && item.year === run.year)
+    );
     return matched ? 'supported' : 'unsupported';
   });
 
   const fieldTarget = computed((): StatFieldTarget | null => {
-    if (!statActive.value || layerSupported.value !== 'supported') {
+    const run = activeRun.value;
+    if (!statActive.value || !run || layerSupported.value !== 'supported') {
       return null;
     }
-    const scope = attributeScope.value;
-    return scope ? { property: scope.property, year: scope.year } : null;
+    return {
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: run.request.conditions
+    };
   });
   const fieldsQuery = useStatFieldsQuery(fieldTarget);
 
@@ -182,22 +222,22 @@ export function useResultStatistics({
   );
 
   const isLanduse = computed(() => {
-    const scope = attributeScope.value;
-    return scope ? isLanduseLayer(scope.property) : false;
+    const run = activeRun.value;
+    return run ? isLanduseLayer(run.code) : false;
   });
 
   const supportsArea = computed(() => {
-    const scope = attributeScope.value;
-    return scope ? !store.areaUnsupported.value.has(scope.key) : true;
+    const run = activeRun.value;
+    return run ? !store.areaUnsupported.value.has(run.key) : true;
   });
 
   const currentPrefs = computed((): LayerStatPreferences => {
-    const key = attributeScope.value?.key;
+    const key = activeRun.value?.key;
     return key ? (store.byLayer.value.get(key) ?? DEFAULT_PREFS) : DEFAULT_PREFS;
   });
 
   function updatePrefs(patch: Partial<LayerStatPreferences>): void {
-    const key = attributeScope.value?.key;
+    const key = activeRun.value?.key;
     if (!key) {
       return;
     }
@@ -232,25 +272,25 @@ export function useResultStatistics({
   const landuseLevel = computed(() => currentPrefs.value.landuseLevel);
 
   const overviewDimension = computed(() => {
-    const scope = attributeScope.value;
+    const run = activeRun.value;
     const fields = fieldsQuery.data.value;
-    if (!scope || !fields) {
+    if (!run || !fields) {
       return null;
     }
-    return pickDefaultDimension(scope.property, fields, 'overview');
+    return pickDefaultDimension(run.code, fields, 'overview');
   });
 
   const dimension = computed((): string | null => {
-    const scope = attributeScope.value;
+    const run = activeRun.value;
     const fields = fieldsQuery.data.value;
-    if (!scope || !fields) {
+    if (!run || !fields) {
       return null;
     }
     const saved = currentPrefs.value.dimension;
     if (saved && selectableFields.value.some(field => field.code === saved)) {
       return saved;
     }
-    return pickDefaultDimension(scope.property, fields, 'custom');
+    return pickDefaultDimension(run.code, fields, 'custom');
   });
 
   const indicator = computed((): StatIndicatorCode =>
@@ -270,15 +310,18 @@ export function useResultStatistics({
     if (displayMode.value !== 'chart' || layerSupported.value !== 'supported') {
       return null;
     }
-    const scope = attributeScope.value;
+    const run = activeRun.value;
+    const scope = resolvedScope.value;
     const dim = overviewDimension.value;
-    if (!scope || !dim) {
+    if (!run || scope.kind !== 'ready' || !dim) {
       return null;
     }
     return {
-      property: scope.property,
-      year: scope.year,
-      xzqdm: scope.xzqdm,
+      ...scope.params,
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: run.request.conditions,
       dimension: dim,
       indicator: overviewIndicator.value
     };
@@ -288,15 +331,18 @@ export function useResultStatistics({
     if (displayMode.value !== 'custom' || layerSupported.value !== 'supported') {
       return null;
     }
-    const scope = attributeScope.value;
+    const run = activeRun.value;
+    const scope = resolvedScope.value;
     const dim = dimension.value;
-    if (!scope || !dim) {
+    if (!run || scope.kind !== 'ready' || !dim) {
       return null;
     }
     return {
-      property: scope.property,
-      year: scope.year,
-      xzqdm: scope.xzqdm,
+      ...scope.params,
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: run.request.conditions,
       dimension: dim,
       indicator: indicator.value
     };
@@ -305,12 +351,12 @@ export function useResultStatistics({
   const overviewQuery = useStatAggregateQuery(overviewParams);
   const customQuery = useStatAggregateQuery(customParams);
 
-  // 同范围重新提交查询时，在 queryKey 同步后再按需刷新当前激活的统计缓存；新参数已在途拉取的不重复触发
+  // 同条件再次提交查询时，在 queryKey 同步后再按需刷新当前激活的统计缓存；新参数已在途拉取的不重复触发
   if (revision) {
     watch(
       revision,
       () => {
-        if (!statActive.value || attributeScope.value === null) {
+        if (!statActive.value || activeRun.value === null) {
           return;
         }
         if (layersQuery.isError.value && !layersQuery.isFetching.value) {
@@ -333,7 +379,7 @@ export function useResultStatistics({
 
   // 无图斑面积字段的图层首次请求 TBMJ 返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
   watch(
-    () => [overviewQuery.error.value, overviewParams.value?.indicator, attributeScope.value?.key] as const,
+    () => [overviewQuery.error.value, overviewParams.value?.indicator, activeRun.value?.key] as const,
     ([err, reqIndicator, key]) => {
       if (key && reqIndicator === 'TBMJ' && isMissingAreaError(err)) {
         markAreaUnsupported(key);
@@ -342,7 +388,7 @@ export function useResultStatistics({
     { immediate: true }
   );
   watch(
-    () => [customQuery.error.value, customParams.value?.indicator, attributeScope.value?.key] as const,
+    () => [customQuery.error.value, customParams.value?.indicator, activeRun.value?.key] as const,
     ([err, reqIndicator, key]) => {
       if (key && reqIndicator === 'TBMJ' && isMissingAreaError(err)) {
         markAreaUnsupported(key);
@@ -359,8 +405,9 @@ export function useResultStatistics({
     if (!run) {
       return { kind: 'loading' };
     }
-    if (run.request.kind !== 'attribute') {
-      return { kind: 'unsupported-scope', scopeText: run.summary.scope.text };
+    const scope = resolvedScope.value;
+    if (scope.kind === 'error') {
+      return { kind: 'scope-error', message: scope.message };
     }
     if (layersQuery.isError.value) {
       return { kind: 'error' };
@@ -378,7 +425,10 @@ export function useResultStatistics({
       return { kind: 'loading' };
     }
     if (selectableFields.value.length === 0) {
-      return { kind: 'no-fields' };
+      return run.request.conditions.trim() === '' ? { kind: 'no-conditions' } : { kind: 'no-fields' };
+    }
+    if (scope.kind === 'loading') {
+      return { kind: 'loading' };
     }
     // 即将降级为 COUNT 时保持 loading，不闪烁错误页
     if (reqParams?.indicator === 'TBMJ' && isMissingAreaError(query.error.value)) {
