@@ -61,7 +61,7 @@
 | `geometry-schema.ts` | 查询接口返回的 GeoJSON 几何（及其字符串）的 zod schema；2026-10-28 从 `features/resource-map/api.ts` 移来 |
 | `region/data/jiangsu-regions.json` | 本地静态区划目录：13 个市及 95 个区县，供指标 AI 计算、开发样例与离线测试使用 |
 | `region/api.ts` | 区划目录 `/api/query/region/tree` 与全量几何 `/api/query/region/tree/geometry` 的接口解析与索引构建（保留全部节点，含江苏省岛屿和功能区） |
-| `region/queries.ts` | 区划目录与全量几何的 TanStack Query 缓存（`staleTime: Infinity`、`structuralSharing: false`）、地图稳定后空闲预加载与统一边界加载器 |
+| `region/queries.ts` | 区划目录与全量几何的 TanStack Query 缓存（`staleTime: Infinity`、`structuralSharing: false`）、初始可见边界首屏立即请求、无可见边界时地图稳定后空闲预加载与统一边界加载器 |
 | `region/region-catalog.ts` | 区划目录模型（`createRegionCatalog`、`LOCAL_REGION_CATALOG`）与纯函数查询：市的列表、某个市的区县、按代码查找、路径、搜索、级联选项（ADR 0036） |
 | `region/region-geometry.ts` | 从市界、县界文件取区划的边界：按代码查找、合并多个要素、外包范围；文件只下载、解析一次 |
 | `region/region-style.ts` | `region` 分组的推导：选中区划的高亮（纯函数） |

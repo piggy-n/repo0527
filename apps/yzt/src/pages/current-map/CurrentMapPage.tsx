@@ -70,6 +70,7 @@ import { SwipeYearTags } from './SwipeYearTags';
 import { useCurrentLayers } from './layer-panel/useCurrentLayers';
 import { requestKindsOf } from './layer-panel/layer-hints';
 import { mapPageLayout } from './map-page-layout';
+import { useBoundaryFirstGate } from './useBoundaryFirstGate';
 
 // 功能标签、独立详情和底图分开管理，功能与详情同列上下排列（ADR 0070）
 const FUNCTION_PANELS = ['boundaries', 'legend', 'region-locate', 'coordinate-locate'] as const;
@@ -335,17 +336,31 @@ export const CurrentMapPage = defineComponent({
       }
     );
 
+    // 首屏优先渲染行政区边界，避免低级默认业务瓦片抢占连接与 MapLibre Worker 造成白屏阻塞；
+    // 目录树仍并行加载，边界渲染就绪、失败、超弱网保护上限或用户操作后永久放行
+    const boundaryGate = useBoundaryFirstGate({
+      boundaries,
+      sourceActivity: map.sourceActivity,
+      viewReady: () => map.viewState.value === 'ready',
+      dimension: map.dimension,
+      resourcesState: resources.state,
+      interacted: () => printOpen.value || map.activeTool.value !== BROWSE_TOOL || region.state.value.selected !== null
+    });
+
     map.registerTools(measure.tools);
     map.registerTools(location.tools);
     map.registerTools(pick.tools);
     map.bindStyle({
       basemap: basemap.deriveGroup,
       'basemap-labels': basemap.deriveLabelsGroup,
-      resources: resources.deriveGroup,
+      resources: () => (boundaryGate.holding.value ? EMPTY_GROUP : resources.deriveGroup()),
       selection: pick.deriveGroup,
       // 加强标注的要素原来的标注滤掉，两组读同一份状态、同一轮提交（ADR 0160）；打印浮层开着时撤掉加强，
       // 这个要素显示普通标注，同没有选中时的地图（ADR 0174）
-      'resource-labels': () => resources.deriveLabelsGroup(printOpen.value ? null : pick.labelEmphasis.value),
+      'resource-labels': () =>
+        boundaryGate.holding.value
+          ? EMPTY_GROUP
+          : resources.deriveLabelsGroup(printOpen.value ? null : pick.labelEmphasis.value),
       'model-labels': models.deriveLabelsGroup,
       'selection-labels': () => (printOpen.value ? EMPTY_GROUP : pick.deriveLabelsGroup()),
       // 选中市或区县、边界加载好后裁剪（ADR 0051 第 1 节、ADR 0199）。遮罩一直画在模型上面，漫游时区划不适用、撤掉遮罩，
@@ -357,7 +372,7 @@ export const CurrentMapPage = defineComponent({
     });
     map.bindScene(models.deriveContent);
     // 模型层插在画在模型上面的资源下面；没有时按 sceneBelow，在资源的最后（ADR 0161）
-    map.bindSceneSlot(() => resources.sceneSlot(layerList.overModels.value));
+    map.bindSceneSlot(() => (boundaryGate.holding.value ? undefined : resources.sceneSlot(layerList.overModels.value)));
 
     // 功能入口按显示状态开关；关闭定位面板不清掉区划和位置点
     // 按点击时右边是否显示决定：窄屏时让给了左边就是重新显示，不是关闭

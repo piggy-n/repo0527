@@ -1968,7 +1968,6 @@ describe('CurrentMapPage', () => {
       mock.get('/backend/api/query/attr/byId', () => HttpResponse.json(byIdFields({ DLMC: '水田', BSM: '320' }))),
       mock.get('/backend/api/query/scope/geojson', () => HttpResponse.json([{ guid, geom: JSON.stringify(square) }]))
     );
-    const boundaries = deferBoundaryFetch();
     const { wrapper, map } = await readyPage(await freshModules());
     await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
     await layerRow(wrapper, 'bgdc_dltb').trigger('contextmenu');
@@ -1977,7 +1976,6 @@ describe('CurrentMapPage', () => {
 
     await button(wrapper, '区划定位').trigger('click');
     await button(wrapper, '南京').trigger('click');
-    boundaries.release('city');
     await settle();
 
     await vi.waitFor(() => expect(map.layerOrder).toContain('region-clip-mask'));
@@ -2715,6 +2713,23 @@ describe('CurrentMapPage', () => {
   });
 
   describe('区划定位与其他相机操作的先后（每个用例重新导入页面，边界没有缓存）', () => {
+    it('首屏边界优先：边界加载期间左侧资源目录正常显示，地图先挂边界再挂默认业务图层', async () => {
+      const boundaries = deferBoundaryFetch();
+      const { wrapper, map } = await readyPage(await freshModules());
+      // 资源目录已并行加载并显示在当前图层列表中，但地图尚未挂载默认业务图层
+      await vi.waitFor(() => expect(wrapper.find('[data-current-row="resource:bgdc_dltb"]').exists()).toBe(true));
+      expect(addedLayersOf(map, 'resources')).toStrictEqual([]);
+      expect(map.geojson.has('boundaries-province')).toBe(false);
+
+      boundaries.release('city');
+      await vi.waitFor(() => expect(map.geojson.has('boundaries-province')).toBe(true));
+      // 模拟 MapLibre 边界切片完成事件后，再自动放行默认业务图层
+      const tile = { tileID: { key: 'province-0' }, state: 'loaded' };
+      map.fire('dataloading', { dataType: 'source', sourceId: 'boundaries-province', tile });
+      map.fire('sourcedata', { dataType: 'source', sourceId: 'boundaries-province', tile });
+      await vi.waitFor(() => expect(addedLayersOf(map, 'resources')).not.toStrictEqual([]));
+    });
+
     it('区划裁剪：边界到位后才启用掩码，仅裁切业务图层、底图注记和边界轮廓保持在掩码上面；回到全省后去掉（ADR 0051、0199）', async () => {
       const boundaries = deferBoundaryFetch();
       const { wrapper, map } = await readyPage(await freshModules());

@@ -43,6 +43,10 @@ export interface UseBoundariesOptions {
   readonly source?: 'api' | 'local';
 }
 
+function anyVisible({ visible }: BoundaryState): boolean {
+  return visible.province || visible.city || visible.county;
+}
+
 /** 创建行政区边界的拥有者，在页面的 setup 中调用；进入页面时按初始级别显示，存下的偏好读到后替换一次 */
 export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
   const { preferences, initialVisible, source = 'api' } = options;
@@ -52,10 +56,11 @@ export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
   // 状态不可变，变化时整体替换；值没变时不替换，推导不会重新执行
   const state = shallowRef<BoundaryState>(initial);
 
-  // 有查询缓存时接入全量区划几何：带地图预加载器时等画面稳定后空闲预加载，用户提前手动勾选边界时立即拉取
+  // 有查询缓存时接入全量区划几何：初始存在可见边界（默认省界）时立即拉取，避免被默认业务图层和 2 秒兜底拖慢；
+  // 初始全部关闭且带地图预加载器时，等画面稳定后空闲预加载，偏好恢复或用户手动勾选时立即拉取
   const queryClient = source === 'local' ? null : tryUseQueryClient();
   const hasPreloader = hasInjectionContext() && inject(MAP_RUNTIME_PRELOAD, null) !== null;
-  const eager = shallowRef(!hasPreloader);
+  const eager = shallowRef(!hasPreloader || anyVisible(initial));
   const geometryQuery = queryClient ? useRegionGeometryQuery(() => eager.value) : null;
 
   if (preferences) {
@@ -67,6 +72,9 @@ export function useBoundaries(options: UseBoundariesOptions = {}): Boundaries {
       restore: stored => {
         if (stored) {
           state.value = stored;
+          if (anyVisible(stored)) {
+            eager.value = true;
+          }
         }
       }
     });

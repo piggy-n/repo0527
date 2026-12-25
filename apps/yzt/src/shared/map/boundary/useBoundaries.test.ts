@@ -102,7 +102,7 @@ describe('useBoundaries', () => {
     expect(second.visible.value.city).toBe(false);
   });
 
-  it('有查询缓存与地图预加载器时等待预加载而不阻塞首屏，预加载到位或用户提前勾选后渲染接口边界', async () => {
+  it('初始存在可见边界（默认省界）时，即使带地图预加载器也立即拉取接口边界', async () => {
     const hits = vi.fn<() => void>();
     server.use(
       mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
@@ -115,6 +115,32 @@ describe('useBoundaries', () => {
     let owner: Boundaries | undefined;
     const Host = defineComponent(() => {
       owner = useBoundaries();
+      return () => null;
+    });
+    mount(Host, {
+      global: {
+        plugins: [[VueQueryPlugin, { queryClient }]],
+        provide: { [MAP_RUNTIME_PRELOAD as symbol]: () => undefined }
+      }
+    });
+
+    await vi.waitFor(() => expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']));
+    expect(hits).toHaveBeenCalledOnce();
+  });
+
+  it('初始边界全关且带地图预加载器时等待预加载，预加载到位后再勾选可立即渲染接口边界', async () => {
+    const hits = vi.fn<() => void>();
+    server.use(
+      mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
+        hits();
+        return HttpResponse.json(regionGeometryResponse());
+      })
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let owner: Boundaries | undefined;
+    const Host = defineComponent(() => {
+      owner = useBoundaries({ initialVisible: { province: false, city: false, county: false } });
       return () => null;
     });
     mount(Host, {
@@ -129,11 +155,12 @@ describe('useBoundaries', () => {
     expect(owner?.deriveGroup()).toStrictEqual({ sources: {}, layers: [] });
 
     await prefetchRegionGeometry(queryClient);
+    owner?.setVisible('province', true);
     await vi.waitFor(() => expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']));
     expect(hits).toHaveBeenCalledOnce();
   });
 
-  it('预加载尚未触发时，用户手动打开边界立即拉取接口几何', async () => {
+  it('初始边界全关且预加载尚未触发时，用户手动打开边界立即拉取接口几何', async () => {
     const hits = vi.fn<() => void>();
     server.use(
       mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () => {
@@ -145,7 +172,7 @@ describe('useBoundaries', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     let owner: Boundaries | undefined;
     const Host = defineComponent(() => {
-      owner = useBoundaries();
+      owner = useBoundaries({ initialVisible: { province: false, city: false, county: false } });
       return () => null;
     });
     mount(Host, {
@@ -159,9 +186,7 @@ describe('useBoundaries', () => {
     expect(hits).not.toHaveBeenCalled();
 
     owner?.setVisible('city', true);
-    await vi.waitFor(() =>
-      expect(owner && levelSources(owner)).toStrictEqual(['boundaries-city', 'boundaries-province'])
-    );
+    await vi.waitFor(() => expect(owner && levelSources(owner)).toStrictEqual(['boundaries-city']));
     expect(hits).toHaveBeenCalledOnce();
   });
 
@@ -178,7 +203,7 @@ describe('useBoundaries', () => {
     expect(owner && levelSources(owner)).toStrictEqual(['boundaries-province']);
   });
 
-  it('预加载或手动勾选失败后状态为 failed，调用 retry 或再次勾选可重新拉取恢复边界', async () => {
+  it('初始拉取或手动勾选失败后状态为 failed，调用 retry 或再次勾选可重新拉取恢复边界', async () => {
     let fail = true;
     const hits = vi.fn<() => void>();
     server.use(
@@ -204,12 +229,11 @@ describe('useBoundaries', () => {
       }
     });
 
-    // 预加载失败 -> 状态变为 failed
-    await prefetchRegionGeometry(queryClient);
+    // 初始自动拉取失败 -> 状态变为 failed
     await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
     expect(hits).toHaveBeenCalledTimes(1);
 
-    // 手动勾选某一级仍失败（此时 eager 已为 true）
+    // 手动勾选某一级仍失败
     owner?.setVisible('city', true);
     await vi.waitFor(() => expect(hits).toHaveBeenCalledTimes(2));
     await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
@@ -226,7 +250,7 @@ describe('useBoundaries', () => {
     expect(hits).toHaveBeenCalledTimes(3);
   });
 
-  it('预加载失败且用户未改勾选时，点击 retry 也能重新拉取并恢复边界', async () => {
+  it('拉取失败且用户未改勾选时，点击 retry 也能重新拉取并恢复边界', async () => {
     let fail = true;
     server.use(
       mock.get(`/backend${REGION_TREE_GEOMETRY_ENDPOINT}`, () =>
@@ -249,7 +273,6 @@ describe('useBoundaries', () => {
       }
     });
 
-    await prefetchRegionGeometry(queryClient);
     await vi.waitFor(() => expect(owner?.status.value).toBe('failed'));
 
     fail = false;
