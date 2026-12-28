@@ -762,7 +762,7 @@ describe('重复提交、定位与摘要跳转', () => {
     expect(query.results.columns.value).toStrictEqual([
       { prop: 'dlbm', label: '地类编码', important: true, enabled: true, named: true },
       { prop: 'zldwmc', label: '坐落单位名称', important: false, enabled: true, named: true },
-      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true, numeric: true },
       { prop: 'bz', label: 'bz', important: false, enabled: false, named: false },
       { prop: 'extra_col', label: 'extra_col', important: false, enabled: false, named: false }
     ]);

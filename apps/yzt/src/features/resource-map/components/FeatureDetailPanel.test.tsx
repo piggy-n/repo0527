@@ -4,6 +4,7 @@ import { provideMap } from '@mx/map-vue';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, nextTick, shallowRef } from 'vue';
+import rowStyles from '@/shared/map/feature-detail/FeatureDetailRows.module.scss';
 import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
 import type { ResourceTreeCategory } from '@/shared/resource-catalog/api';
 import { buildCatalog } from '@/shared/resource-catalog/catalog';
@@ -438,10 +439,10 @@ describe('FeatureDetailPanel', () => {
     const area = required(fields[2], '占地面积的行').get('dd');
     const lines = [...area.element.childNodes].filter(node => node.nodeType !== Node.COMMENT_NODE);
     expect(lines.map(node => node.textContent)).toStrictEqual(['12,085 平方米', '1.21 公顷 · 18.13 亩']);
-    expect(area.get('span').classes()).toContain(styles.secondary);
-    expect(area.classes()).toContain(styles.measured);
+    expect(area.get('span').classes()).toContain(rowStyles.secondary);
+    expect(area.classes()).toContain(rowStyles.measured);
     // 别的值没有第二行
-    expect(wrapper.findAll(`.${styles.secondary}`)).toHaveLength(1);
+    expect(wrapper.findAll(`.${rowStyles.secondary}`)).toHaveLength(1);
   });
 
   it('框选的列表：标题注明框选；渲染要素的写"地图上已画出的"，后端的写总数并提示低级别看不到高亮', async () => {

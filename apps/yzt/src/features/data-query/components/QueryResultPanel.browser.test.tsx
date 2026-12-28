@@ -24,6 +24,7 @@ import { QueryResultPanel, type ResultView } from './QueryResultPanel';
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 const EMPTY_GROUP: StyleGroup = { sources: {}, layers: [] };
 const GUID_A = '0000007508924045a3420bf70c036cbb';
+const GUID_B = '0000007508924045a3420bf70c036cbc';
 const POINT: Point = { type: 'Point', coordinates: [118.8, 32.05] };
 
 const THEME_CSS = `
@@ -105,6 +106,9 @@ const THEME_CSS = `
   --el-table-header-bg-color: var(--color-neutral-bg);
   --el-table-row-hover-bg-color: var(--color-primary-bg-light);
 }
+.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none;
+}
 .el-table__body .cell:empty::before {
   content: '-';
   color: var(--color-text-placeholder);
@@ -144,6 +148,7 @@ const ROWS: readonly ResultRecord[] = [
     bz: -9999
   },
   {
+    guid: GUID_B,
     region_code: '320105',
     dlbm: '内陆滩涂',
     dlmc: '内陆滩涂',
@@ -153,6 +158,21 @@ const ROWS: readonly ResultRecord[] = [
     tbbh: '154',
     qsdwmc: '建邺区兴隆街道',
     zldwmc: '建邺区兴隆街道',
+    tbxhmc: '',
+    sjnf: 2022,
+    wybm: '',
+    bz: ''
+  },
+  {
+    region_code: '320102',
+    dlbm: '水田',
+    dlmc: '水田',
+    qsxz: '集体土地所有权',
+    tbmj: 320.5,
+    bsm: '320102211000214799',
+    tbbh: '21401199',
+    qsdwmc: '玄武区孝陵卫街道',
+    zldwmc: '玄武区孝陵卫街道',
     tbxhmc: '',
     sjnf: 2022,
     wybm: '',
@@ -295,6 +315,25 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
                   <QueryFeatureDetail
                     detail={detailOwner}
                     collapsed={detailCollapsed.value}
+                    pager={{
+                      index: selected.value.guid === GUID_A ? 1 : 2,
+                      total: 2,
+                      hasPrev: selected.value.guid !== GUID_A,
+                      hasNext: selected.value.guid === GUID_A
+                    }}
+                    onNext={() => {
+                      const nextRow = ROWS[1];
+                      if (nextRow && typeof nextRow.guid === 'string') {
+                        detailOwner.locate({
+                          layerCode: run.key,
+                          resourceCode: run.code,
+                          resourceName: run.resourceName,
+                          year: run.year,
+                          guid: nextRow.guid,
+                          record: nextRow
+                        });
+                      }
+                    }}
                     onUpdate:collapsed={(next: boolean) => (detailCollapsed.value = next)}
                     onClose={detailOwner.close}
                   />
@@ -317,6 +356,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
                 result={result}
                 exporter={exporter}
                 view={view.value}
+                locatedGuid={selected.value?.guid ?? null}
                 onUpdate:view={(next: ResultView) => (view.value = next)}
                 onLocate={(row: ResultRecord) => {
                   if (typeof row.guid === 'string') {
@@ -376,19 +416,34 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       const locateButtons = [...resultPanel.querySelectorAll<HTMLButtonElement>('button')].filter(
         button => button.textContent?.trim() === '定位'
       );
-      expect(locateButtons).toHaveLength(2);
+      expect(locateButtons).toHaveLength(3);
       expect(locateButtons[0]?.disabled).toBe(false);
-      expect(locateButtons[1]?.disabled).toBe(true);
+      expect(locateButtons[1]?.disabled).toBe(false);
+      expect(locateButtons[2]?.disabled).toBe(true);
 
-      // 点击第一行定位：打开详情卡片，默认仅显示 4 个重要字段
+      // 数值列 17568.4 千分位格式化为 17,568.4 并带原值标记
+      expect(resultPanel.querySelector('[data-raw-value="17568.4"]')?.textContent).toBe('17,568.4');
+
+      // 点击第一行定位：打开详情卡片，表格第一行高亮且详情卡展示 1 / 2 翻页器，默认仅显示 4 个重要字段
       locateButtons[0]?.click();
       await nextTick();
       const detailWin = required(host.querySelector<HTMLElement>('[data-query-detail-window]'), '详情卡片');
       const tools = required(host.querySelector<HTMLElement>('[data-mock-tools]'), '右侧地图控制');
       expect(detailWin.querySelectorAll('dt')).toHaveLength(4);
+      expect(detailWin.querySelector('[data-detail-pager-count]')?.textContent?.trim()).toBe('1 / 2');
+      const firstRowCell = required(resultPanel.querySelector<HTMLElement>('.el-table__body tbody tr td'), '首行单元格');
+      expect(getComputedStyle(firstRowCell).backgroundColor).toBe('rgb(238, 243, 255)');
+      expect(getComputedStyle(firstRowCell).boxShadow).toContain('3px 0px 0px 0px inset');
       // 详情卡位于地图控制左侧、底部结果表上方，互不重叠
       expect(detailWin.getBoundingClientRect().right).toBeLessThanOrEqual(tools.getBoundingClientRect().left + 1);
       expect(detailWin.getBoundingClientRect().bottom).toBeLessThanOrEqual(resultPanel.getBoundingClientRect().top + 1);
+
+      // 点击详情翻页器「下一条」：切到 2 / 2 并同步高亮表格第二行
+      required(detailWin.querySelector<HTMLButtonElement>('button[aria-label="下一条"]'), '下一条按钮').click();
+      await nextTick();
+      expect(detailWin.querySelector('[data-detail-pager-count]')?.textContent?.trim()).toBe('2 / 2');
+      const bodyRows = [...resultPanel.querySelectorAll<HTMLElement>('.el-table__body tbody tr')];
+      expect(bodyRows[1]?.className).toContain('locatedRow');
 
       // 点击“显示全部”：展示全部字段并在卡片内部滚动，滚动到底部时「只显示重要字段」按钮下方仍保留 16px 留白，且不压住底部结果表
       const showAllBtn = required(
@@ -605,12 +660,13 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       run: () => Promise.resolve(false)
     };
 
+    const panelWidth = ref(1076);
     const Host = defineComponent({
       setup() {
         provideMap({ groups: [], camera: CAMERA });
         return () => (
           <div style={{ position: 'absolute', inset: '16px', display: 'flex', alignItems: 'flex-end' }}>
-            <div style={{ width: '1076px', maxHeight: '100%' }}>
+            <div style={{ width: `${panelWidth.value}px`, maxHeight: '100%' }}>
               <QueryResultPanel result={result} exporter={exporter} stats={stats} view="expanded" />
             </div>
           </div>
@@ -691,6 +747,17 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         '统计指标已选文案'
       );
       expect(indicatorPlaceholder.scrollWidth).toBeLessThanOrEqual(indicatorPlaceholder.clientWidth + 1);
+
+      // 1366px 办公屏宽度（结果面板 996px）：容器查询紧凑档生效，4 项配置仍在同一行且「图斑面积（公顷）」不截断
+      panelWidth.value = 996;
+      await nextTick();
+      const compactTop = ctrlLabels[0]?.getBoundingClientRect().top ?? 0;
+      for (const label of ctrlLabels) {
+        expect(Math.abs(label.getBoundingClientRect().top - compactTop)).toBeLessThanOrEqual(2);
+      }
+      expect(indicatorPlaceholder.scrollWidth).toBeLessThanOrEqual(indicatorPlaceholder.clientWidth + 1);
+      panelWidth.value = 1076;
+      await nextTick();
 
       const scrollEl = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-scroll]'), '自定义统计滚动区');
       expect(scrollEl.scrollHeight).toBeLessThanOrEqual(scrollEl.clientHeight + 2);

@@ -64,4 +64,30 @@ describe('ObjectTabs', () => {
     await wrapper.get('[data-object-tab="layer_2"]').trigger('click');
     expect(wrapper.emitted('select')).toStrictEqual([['layer_2']]);
   });
+
+  it('带属性条件的页签显示筛选微标并附带条件提示，无条件页签不显示微标', () => {
+    const wrapper = mount(ObjectTabs, {
+      props: {
+        tabs: [
+          {
+            key: 'layer_1',
+            label: '地类图斑 2025',
+            color: RESULT_COLORS[0],
+            filtered: true,
+            filterTooltip: '江苏省 范围内，且满足：地类编码 属于 水田'
+          },
+          { key: 'layer_2', label: '城镇村等用地 2025', color: RESULT_COLORS[1], filtered: false }
+        ],
+        current: 'layer_1',
+        label: '查询结果的对象'
+      }
+    });
+
+    const first = wrapper.get('[data-object-tab="layer_1"]');
+    const second = wrapper.get('[data-object-tab="layer_2"]');
+    expect(first.find('[data-tab-filtered]').exists()).toBe(true);
+    expect(first.attributes('title')).toBe('江苏省 范围内，且满足：地类编码 属于 水田');
+    expect(second.find('[data-tab-filtered]').exists()).toBe(false);
+    expect(second.attributes('title')).toBe('城镇村等用地 2025');
+  });
 });

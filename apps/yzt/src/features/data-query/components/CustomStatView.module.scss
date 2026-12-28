@@ -75,6 +75,37 @@
   width: 164px;
 }
 
+.dimensionSelect {
+  width: 164px;
+}
+
+// 1366px 办公屏（结果面板宽约 950～1036px）：微收配置项宽度与间距，保持 4 项单行排布且完整展示「图斑面积（公顷）」
+@container result-panel (max-width: 1036px) {
+  .configControls {
+    gap: 6px 8px;
+  }
+
+  .ctrlField {
+    gap: 6px;
+  }
+
+  .regionSelect {
+    width: 166px;
+  }
+
+  .select {
+    width: 160px;
+  }
+
+  .dimensionSelect {
+    width: 136px;
+  }
+
+  .methodBtn {
+    padding: 0 10px;
+  }
+}
+
 .methodGroup {
   display: inline-flex;
   align-items: center;

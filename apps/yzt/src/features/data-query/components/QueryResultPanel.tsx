@@ -12,7 +12,7 @@ import {
   ElTooltip,
   vLoading
 } from 'element-plus';
-import { computed, defineComponent, type PropType, ref, shallowRef, watch } from 'vue';
+import { computed, defineComponent, nextTick, type PropType, ref, shallowRef, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { useRegionCatalogQuery } from '@/shared/map/region/queries';
@@ -26,7 +26,7 @@ import {
   DEFAULT_COLUMN_FILTER,
   filterResultColumns
 } from '../column-filter';
-import { sentenceHead } from '../conditions';
+import { sentenceHead, sentenceText } from '../conditions';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
 import {
@@ -36,13 +36,13 @@ import {
   type StatPreferencesStore,
   useResultStatistics
 } from '../composables/useResultStatistics';
-import { formatResultCell, type ResultColumn } from '../resource-fields';
+import { formatResultCell, formatResultCellDetail, type ResultColumn } from '../resource-fields';
 import { formatStatInt } from '../stat-model';
 import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
 import { CustomStatView } from './CustomStatView';
 import { ExportButton } from './ExportButton';
-import { ObjectTabs } from './ObjectTabs';
+import { type ObjectTab, ObjectTabs } from './ObjectTabs';
 import styles from './QueryResultPanel.module.scss';
 import { StatChartView } from './StatChartView';
 
@@ -53,6 +53,45 @@ export type { ResultDisplayMode };
 
 // 空值与 -9999 / -999 占位值转为空串，交给全局表格空值样式统一显示 "-"
 const cellFormatter = ({ prop }: ResultColumn) => (row: ResultRecord) => formatResultCell(row[prop]);
+
+// 数值列单元格渲染：仅整理改写过的数值悬停展示完整原值，未改动值不弹多余提示
+const renderNumericCell =
+  (prop: string) =>
+  ({ row }: { row: ResultRecord }) => {
+    const cell = formatResultCellDetail(row[prop], true);
+    if (cell.text === '') {
+      return '';
+    }
+    if (cell.rawTooltip !== undefined) {
+      return (
+        <ElTooltip {...MAP_TOOLTIP_PROPS} content={`原始值：${cell.rawTooltip}`} placement="top">
+          <span class={styles.formattedNum} data-raw-value={cell.rawTooltip}>
+            {cell.text}
+          </span>
+        </ElTooltip>
+      );
+    }
+    return cell.text;
+  };
+
+// 将某查询对象的摘要拼成纯文本，供结果页签条件微标悬停查看
+function runSummaryText(run: LayerRun): string {
+  const { scope, clauses, match } = run.summary;
+  return sentenceText(sentenceHead(scope.text, clauses, match), clauses);
+}
+
+function toResultTab(item: LayerRun): ObjectTab {
+  if (item.summary.clauses.length > 0) {
+    return {
+      key: item.key,
+      label: item.label,
+      color: item.color,
+      filtered: true,
+      filterTooltip: runSummaryText(item)
+    };
+  }
+  return { key: item.key, label: item.label, color: item.color, filtered: false };
+}
 
 // 仅在切换到统计图表或自定义统计时挂载，避免属性表格视图或未安装 VueQuery 的独立测试触发统计查询
 const QueryStatHost = defineComponent({
@@ -114,6 +153,8 @@ export const QueryResultPanel = defineComponent({
     stale: { type: Boolean, default: false },
     /** 摘要里的字段名是否能点回条件表单（智能问数和已移出列表的对象不可点） */
     focusable: { type: Boolean, default: true },
+    /** 当前已定位要素的 guid（在属性表格中高亮该行并自动滚入视口） */
+    locatedGuid: { type: String as PropType<string | null>, default: null },
     /** 测试时注入统计状态拥有者 */
     stats: { type: Object as PropType<ResultStatistics>, default: undefined }
   },
@@ -133,6 +174,7 @@ export const QueryResultPanel = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const tableWrap = ref<HTMLElement>();
     useMapOverlay(element, 'bottom');
     const displayMode = ref<ResultDisplayMode>('table');
     const statStore = createStatPreferencesStore();
@@ -172,6 +214,19 @@ export const QueryResultPanel = defineComponent({
       next.set(key, nextFilter);
       columnFilters.value = next;
     };
+
+    // 连续核查切换定位要素时，将当前高亮行滚入属性表格可视区
+    watch(
+      () => [props.locatedGuid, displayMode.value, props.view] as const,
+      async ([guid, mode, view]) => {
+        if (!guid || mode !== 'table' || view === 'collapsed') {
+          return;
+        }
+        await nextTick();
+        const highlighted = tableWrap.value?.querySelector<HTMLElement>(`tr.${CSS.escape(styles.locatedRow ?? '')}`);
+        highlighted?.scrollIntoView({ block: 'nearest' });
+      }
+    );
 
     const switchDisplayMode = (next: ResultDisplayMode) => {
       displayMode.value = next;
@@ -215,26 +270,47 @@ export const QueryResultPanel = defineComponent({
       );
     };
 
+    // 随 locatedGuid 变化返回新函数引用，促使 ElTable 立即重算高亮行类名且平时不引发多余重绘
+    const rowClassName = computed(() => {
+      const target = props.locatedGuid;
+      const highlight = styles.locatedRow ?? '';
+      return ({ row }: { row: ResultRecord }) => (target !== null && row.guid === target ? highlight : '');
+    });
+
     const renderTable = () => {
       const columns = visibleColumns.value;
       const rows =
         columns.length === 0 && props.result.columns.value.length > 0 ? [] : (props.result.page.value?.list ?? []);
       return (
-        <div class={styles.table}>
-          <ElTable data={rows} height="100%" v-loading={showMask.value}>
+        <div ref={tableWrap} class={styles.table}>
+          <ElTable data={rows} height="100%" rowClassName={rowClassName.value} v-loading={showMask.value}>
             {{
               default: () => [
-                ...columns.map(column => (
-                  <ElTableColumn
-                    key={column.prop}
-                    prop={column.prop}
-                    label={column.label}
-                    minWidth={140}
-                    sortable
-                    showOverflowTooltip
-                    formatter={cellFormatter(column)}
-                  />
-                )),
+                ...columns.map(column =>
+                  column.numeric ? (
+                    <ElTableColumn
+                      key={column.prop}
+                      prop={column.prop}
+                      label={column.label}
+                      minWidth={140}
+                      align="right"
+                      className={styles.numericCell}
+                      sortable
+                    >
+                      {{ default: renderNumericCell(column.prop) }}
+                    </ElTableColumn>
+                  ) : (
+                    <ElTableColumn
+                      key={column.prop}
+                      prop={column.prop}
+                      label={column.label}
+                      minWidth={140}
+                      sortable
+                      showOverflowTooltip
+                      formatter={cellFormatter(column)}
+                    />
+                  )
+                ),
                 columns.length > 0 && (
                   <ElTableColumn key="__actions" label="操作" width="80" align="center" fixed="right">
                     {{ default: renderActionCell }}
@@ -364,7 +440,7 @@ export const QueryResultPanel = defineComponent({
                           class={styles.tabs}
                           label="查询结果的对象"
                           removable
-                          tabs={runs.map(item => ({ key: item.key, label: item.label, color: item.color }))}
+                          tabs={runs.map(toResultTab)}
                           current={run.key}
                           onSelect={(key: string) => emit('select', key)}
                           onRemove={(key: string) => emit('remove', key)}

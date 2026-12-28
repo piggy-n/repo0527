@@ -413,7 +413,7 @@ export const CustomStatView = defineComponent({
             <div class={styles.ctrlField}>
               <span class={styles.ctrlLabel}>统计维度</span>
               <ElSelect
-                class={styles.select}
+                class={[styles.select, styles.dimensionSelect]}
                 filterable
                 modelValue={props.stats.dimension.value ?? undefined}
                 placeholder="选择统计维度"

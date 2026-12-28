@@ -75,44 +75,63 @@
   }
 }
 
-// 字段两列：字段名在左（灰色 12），值在右，可能很长，按字换行
-.rows {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
+// 标题栏连续核查翻页器：紧邻收起/关闭按钮，连点鼠标不位移
+.pager {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-container);
 }
 
-.row {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: var(--space-sm);
-  padding: 6px 0;
-  border-bottom: 1px dashed var(--color-divider);
-  line-height: var(--line-height-base);
+.pagerBtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
 
-  dt {
-    overflow: hidden;
-    color: var(--color-text-secondary);
-    font-size: var(--font-size-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  &:hover:not(:disabled) {
+    background-color: var(--color-primary-bg);
+    color: var(--color-primary);
   }
 
-  dd {
-    margin: 0;
-    color: var(--color-text-primary);
-    font-size: var(--font-size-base);
-    word-break: break-all;
+  &:disabled {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
   }
 
-  .dim {
-    color: var(--color-text-placeholder);
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: 1px;
   }
 }
 
-// 没有配置名称时回退显示的字段编码
-.code {
-  color: var(--color-text-placeholder);
+.pagerCount {
+  padding: 0 5px;
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-tag);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.actionDivider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  background-color: var(--color-divider);
 }
 
 .more {

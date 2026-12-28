@@ -1,10 +1,10 @@
-import { Loading } from '@element-plus/icons-vue';
 import { useVirtualList } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
-import { ElIcon, ElTooltip } from 'element-plus';
+import { ElTooltip } from 'element-plus';
 import { computed, defineComponent, Fragment, type PropType, ref, type VNode, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { FeatureDetailRows } from '@/shared/map/feature-detail/FeatureDetailRows';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { FeatureField, FeatureRecord } from '../api';
 import { type DetailSpecOf, detailSpecOf } from '../detail-fields';
@@ -13,7 +13,6 @@ import {
   canShowAllFields,
   featureAlert,
   featureLabel,
-  type FeatureRow,
   featureRows,
   type PickCandidate,
   PICK_PAGE_SIZE
@@ -69,31 +68,6 @@ function renderTitle(title: string, meta: string, actions: VNode[] = [], hint?: 
     </div>
   );
 }
-
-// 没有叫法的显示字段编码；没有值的显示灰色的 -；有换算（面积）或附注的下面再一行灰色的，数字不从中间断开；
-// 还在加载的值（挂接的汇总）不写 -，spinning 时转圈
-const renderRow = ({ key, label, value, secondary, pending }: FeatureRow, spinning: boolean) => (
-  <div key={key} class={styles.row}>
-    <dt title={label ?? key}>{label ?? <span class={styles.code}>{key}</span>}</dt>
-    {pending ? (
-      <dd data-pending>
-        {spinning && (
-          <ElIcon class={['is-loading', styles.pending]} aria-label="正在加载">
-            <Loading />
-          </ElIcon>
-        )}
-      </dd>
-    ) : (
-      <dd
-        class={[value === null && styles.dim, secondary !== undefined && styles.measured]}
-        data-empty={value === null || undefined}
-      >
-        {value ?? '-'}
-        {secondary !== undefined && <span class={styles.secondary}>{secondary}</span>}
-      </dd>
-    )}
-  </div>
-);
 
 /**
  * 点选的内容（设计稿 5D.6，ADR 0047 第 7 节）：识别中、没有结果、失败、候选列表、详情。
@@ -155,9 +129,7 @@ export const FeatureDetailPanel = defineComponent({
       const rows = featureRows(code, properties, spec, { related, fields, all: showAll.value });
       return (
         <>
-          <dl key="rows" class={styles.rows}>
-            {rows.map(row => renderRow(row, relatedLoading.value))}
-          </dl>
+          <FeatureDetailRows key="rows" rows={rows} spinning={relatedLoading.value} />
           {status?.kind === 'failed' && related.some(row => rows.includes(row)) && (
             <PanelNotice
               key="related-failed"

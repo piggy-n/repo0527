@@ -1,0 +1,61 @@
+// 要素详情两列字段列表（现状底图与数据查询共用）：字段名在左（灰色 12、过长自动换行），值在右
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-sm);
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--color-divider);
+  line-height: var(--line-height-base);
+
+  // 字段名过长时换行完整显示（用户 2026-12-16）；行高 18 加上边距 2，第一行和值的第一行对齐
+  dt {
+    padding-top: 2px;
+    color: var(--color-text-secondary);
+    font-size: var(--font-size-xs);
+    line-height: var(--line-height-compact);
+    overflow-wrap: anywhere;
+  }
+
+  dd {
+    margin: 0;
+    color: var(--color-text-primary);
+    font-size: var(--font-size-base);
+    word-break: break-all;
+  }
+
+  .dim {
+    color: var(--color-text-placeholder);
+  }
+
+  // 有换算（面积）、附注的值按词折行，数字不从中间断开
+  .measured {
+    word-break: normal;
+  }
+}
+
+// 值下面灰色的换算或附注
+.secondary {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
+
+// 挂接的汇总还在加载：值的位置转圈，和值的文字一样大
+.pending {
+  color: var(--color-primary);
+  font-size: var(--font-size-base);
+  vertical-align: -2px;
+}
+
+// 字段名表里没有的字段编码
+.code {
+  color: var(--color-text-placeholder);
+}

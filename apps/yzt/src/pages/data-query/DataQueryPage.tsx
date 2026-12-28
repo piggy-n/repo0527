@@ -1,9 +1,9 @@
 import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
-import { defineComponent, ref, watch } from 'vue';
+import { computed, defineComponent, ref, watch } from 'vue';
 import type { ResultRecord } from '@/features/data-query/api';
 import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel';
-import { QueryFeatureDetail } from '@/features/data-query/components/QueryFeatureDetail';
+import { type DetailPager, QueryFeatureDetail } from '@/features/data-query/components/QueryFeatureDetail';
 import {
   notifyDrawn,
   notifyRemovedResults,
@@ -16,6 +16,7 @@ import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
 import { useBasemap } from '@/shared/map/basemap/useBasemap';
 import { useBoundaries } from '@/shared/map/boundary/useBoundaries';
+import { isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
 import { JIANGSU_CAMERA, JIANGSU_ZOOM_RANGE } from '@/shared/map/jiangsu';
 import { MapStatusNotice } from '@/shared/map/MapStatusNotice';
@@ -130,6 +131,38 @@ export const DataQueryPage = defineComponent({
       sides.activate('right');
     };
 
+    // 当页可定位要素列表与连续核查翻页状态（自动跳过缺少 32 位 guid 的行）
+    const locatableRows = computed(() => (results.page.value?.list ?? []).filter(row => isFeatureGuid(row.guid)));
+    const locatedGuid = computed(() => {
+      const selected = query.detail.selected.value;
+      const active = results.active.value;
+      return selected && active && selected.layerCode === active.key ? selected.guid : null;
+    });
+    const detailPager = computed((): DetailPager | null => {
+      const guid = locatedGuid.value;
+      if (!guid) {
+        return null;
+      }
+      const rows = locatableRows.value;
+      const index = rows.findIndex(row => row.guid === guid);
+      if (index < 0 || rows.length <= 1) {
+        return null;
+      }
+      return { index: index + 1, total: rows.length, hasPrev: index > 0, hasNext: index < rows.length - 1 };
+    });
+    const stepDetail = (delta: -1 | 1) => {
+      const guid = locatedGuid.value;
+      if (!guid) {
+        return;
+      }
+      const rows = locatableRows.value;
+      const index = rows.findIndex(row => row.guid === guid);
+      const nextRow = rows[index + delta];
+      if (nextRow) {
+        locateRow(nextRow);
+      }
+    };
+
     // 都在右上角：底图卡在地图控制的正上方
     const renderTools = () => (
       <div key="tools" class={styles.tools}>
@@ -182,6 +215,9 @@ export const DataQueryPage = defineComponent({
                   <QueryFeatureDetail
                     detail={query.detail}
                     collapsed={detailCollapsed.value}
+                    pager={detailPager.value}
+                    onPrev={() => stepDetail(-1)}
+                    onNext={() => stepDetail(1)}
                     onUpdate:collapsed={(value: boolean) => (detailCollapsed.value = value)}
                     onClose={query.detail.close}
                   />
@@ -205,6 +241,7 @@ export const DataQueryPage = defineComponent({
                     results.active.value.source === 'query' &&
                     query.layers.entries.value.some(entry => entry.key === results.active.value?.key)
                   }
+                  locatedGuid={locatedGuid.value}
                   onUpdate:view={(view: ResultView) => (resultView.value = view)}
                   onFocus={(key: string, field: string) => {
                     changeCollapsed(false);

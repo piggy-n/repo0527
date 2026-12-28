@@ -1,39 +1,44 @@
-import { ArrowDown, ArrowUp, Close, Loading } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Close, Loading } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import { ElButton, ElIcon } from 'element-plus';
 import { defineComponent, type PropType, ref } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { FeatureDetailRows } from '@/shared/map/feature-detail/FeatureDetailRows';
 import {
   canShowAllFields,
   detailRowsOf,
-  detailTitleOf,
-  type FeatureRow
+  detailTitleOf
 } from '@/shared/map/feature-detail/fields';
 import type { LocatedFeature, ResultFeatureDetail } from '../composables/useResultFeatureDetail';
 import styles from './QueryFeatureDetail.module.scss';
 
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : '未知错误');
+/** 当页可定位要素的连续翻页信息（自动跳过无 guid 的行） */
+export interface DetailPager {
+  /** 当前要素在当页可定位记录中的 1-based 序号 */
+  readonly index: number;
+  /** 当页可定位记录总数 */
+  readonly total: number;
+  readonly hasPrev: boolean;
+  readonly hasNext: boolean;
+}
 
-const renderRow = ({ key, label, value }: FeatureRow) => (
-  <div key={key} class={styles.row}>
-    <dt title={label ?? key}>{label ?? <span class={styles.code}>{key}</span>}</dt>
-    <dd class={value === null ? styles.dim : undefined} data-empty={value === null || undefined}>
-      {value ?? '-'}
-    </dd>
-  </div>
-);
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : '未知错误');
 
 /** 数据查询结果的要素详情卡片：外壳、字段展示与“默认重要字段 + 展开全部”规则同现状底图资源详情 */
 export const QueryFeatureDetail = defineComponent({
   name: 'QueryFeatureDetail',
   props: {
     detail: { type: Object as PropType<ResultFeatureDetail>, required: true },
-    collapsed: { type: Boolean, default: false }
+    collapsed: { type: Boolean, default: false },
+    /** 当页可定位记录的连续核查翻页信息（总计 > 1 条时在标题栏右侧显示） */
+    pager: { type: Object as PropType<DetailPager | null>, default: null }
   },
   emits: {
     close: () => true,
+    prev: () => true,
+    next: () => true,
     'update:collapsed': (value: boolean) => typeof value === 'boolean'
   },
   setup(props, { emit }) {
@@ -75,9 +80,7 @@ export const QueryFeatureDetail = defineComponent({
           </div>
           {current?.kind === 'ready' && (
             <>
-              <dl class={styles.rows}>
-                {detailRowsOf(current.detail.properties, current.detail.fields, showAll.value).map(renderRow)}
-              </dl>
+              <FeatureDetailRows rows={detailRowsOf(current.detail.properties, current.detail.fields, showAll.value)} />
               {canShowAllFields(current.detail.fields) && (
                 <div class={styles.more}>
                   <button type="button" class={styles.link} onClick={() => (showAll.value = !showAll.value)}>
@@ -121,17 +124,52 @@ export const QueryFeatureDetail = defineComponent({
         >
           <MxPanel floating headerTone="muted" flush={props.collapsed} title="资源详情" class={styles.shell}>
             {{
-              actions: () => [
-                <ElButton
-                  key="fold"
-                  link
-                  icon={props.collapsed ? ArrowDown : ArrowUp}
-                  aria-label={props.collapsed ? '展开资源详情' : '收起资源详情'}
-                  aria-expanded={!props.collapsed}
-                  onClick={() => emit('update:collapsed', !props.collapsed)}
-                />,
-                <ElButton key="close" link icon={Close} aria-label="关闭资源详情" onClick={() => emit('close')} />
-              ],
+              actions: () => {
+                const showPager = !props.collapsed && props.pager !== null && props.pager.total > 1;
+                return [
+                  showPager && props.pager && (
+                    <div key="pager" class={styles.pager} role="group" aria-label="切换定位要素" data-detail-pager>
+                      <button
+                        type="button"
+                        class={styles.pagerBtn}
+                        disabled={!props.pager.hasPrev}
+                        aria-label="上一条"
+                        title="上一条"
+                        onClick={() => emit('prev')}
+                      >
+                        <ElIcon>
+                          <ArrowLeft />
+                        </ElIcon>
+                      </button>
+                      <span class={styles.pagerCount} data-detail-pager-count>
+                        {props.pager.index} / {props.pager.total}
+                      </span>
+                      <button
+                        type="button"
+                        class={styles.pagerBtn}
+                        disabled={!props.pager.hasNext}
+                        aria-label="下一条"
+                        title="下一条"
+                        onClick={() => emit('next')}
+                      >
+                        <ElIcon>
+                          <ArrowRight />
+                        </ElIcon>
+                      </button>
+                    </div>
+                  ),
+                  showPager && <span key="pager-divider" class={styles.actionDivider} aria-hidden="true" />,
+                  <ElButton
+                    key="fold"
+                    link
+                    icon={props.collapsed ? ArrowDown : ArrowUp}
+                    aria-label={props.collapsed ? '展开资源详情' : '收起资源详情'}
+                    aria-expanded={!props.collapsed}
+                    onClick={() => emit('update:collapsed', !props.collapsed)}
+                  />,
+                  <ElButton key="close" link icon={Close} aria-label="关闭资源详情" onClick={() => emit('close')} />
+                ];
+              },
               default: () => (props.collapsed ? null : renderBody(target))
             }}
           </MxPanel>

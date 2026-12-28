@@ -84,6 +84,7 @@
 | `panel-group/usePanelGroup.ts` | 一组 Tab 面板：已打开的功能、当前的 Tab，页面级的界面状态 |
 | `panel-group/useSideExclusion.ts` | 窄屏时左边的资源面板和右边的面板只显示最后操作的一边，只推导显示 |
 | `panel-group/MapPanelGroup.tsx` | 一组 Tab 面板的外壳：Tab、关闭、内容的隐藏与 `active`（所在页面被缓存期间也为 false，ADR 0063），登记为贴右边的悬浮元素 |
+| `feature-detail/` | 要素详情的公共接口、字段推导、高亮分组与共用两列字段列表 `FeatureDetailRows.tsx`（现状底图与数据查询复用，长字段名自动换行） |
 
 ## 江苏的范围与默认视角（ADR 0033）
 

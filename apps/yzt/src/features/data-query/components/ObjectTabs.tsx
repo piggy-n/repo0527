@@ -1,8 +1,9 @@
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '@element-plus/icons-vue';
 import { useResizeObserver } from '@vueuse/core';
-import { ElButton } from 'element-plus';
+import { ElButton, ElTooltip } from 'element-plus';
 import { defineComponent, nextTick, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import styles from './ObjectTabs.module.scss';
 
 /** 一个页签：查询对象（资源名 年份）和它的结果颜色 */
@@ -12,6 +13,10 @@ export interface ObjectTab {
   readonly color: string;
   /** 没勾的对象：置灰 */
   readonly off?: boolean;
+  /** 是否带有属性筛选条件（结果页签展示轻量筛选微标） */
+  readonly filtered?: boolean;
+  /** 条件微标悬停提示（显示该对象的条件摘要） */
+  readonly filterTooltip?: string;
 }
 
 // 点左右箭头一次滚动可见宽度的这么多
@@ -76,7 +81,7 @@ export const ObjectTabs = defineComponent({
     };
     watch(() => props.current, reveal, { immediate: true });
     watch(
-      () => props.tabs.map(tab => `${tab.key}:${tab.label}`).join('\0'),
+      () => props.tabs.map(tab => `${tab.key}:${tab.label}:${tab.filtered ? '1' : '0'}`).join('\0'),
       () => {
         if (props.tabs.length <= 1) {
           expanded.value = false;
@@ -151,13 +156,24 @@ export const ObjectTabs = defineComponent({
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  title={tab.label}
+                  title={tab.filterTooltip ?? tab.label}
                   class={styles.tabTrigger}
                   data-object-tab={tab.key}
                   onClick={() => emit('select', tab.key)}
                 >
                   <span class={styles.dot} style={{ backgroundColor: tab.color }} />
                   <span class={styles.text}>{tab.label}</span>
+                  {tab.filtered && (
+                    <ElTooltip
+                      {...MAP_TOOLTIP_PROPS}
+                      content={tab.filterTooltip ?? '已设置属性筛选条件'}
+                      placement="top"
+                    >
+                      <span class={styles.filterBadge} data-tab-filtered aria-label="已设置属性筛选条件">
+                        <SvgIcon name="layer-filter" size={10} />
+                      </span>
+                    </ElTooltip>
+                  )}
                 </button>
                 {props.removable && (
                   <button

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { TableFieldMeta } from './api';
-import { buildResultColumns, formatResultCell } from './resource-fields';
+import { buildResultColumns, formatResultCell, formatResultCellDetail } from './resource-fields';
 
 describe('buildResultColumns 与 formatResultCell', () => {
   const META: readonly TableFieldMeta[] = [
@@ -26,7 +26,7 @@ describe('buildResultColumns 与 formatResultCell', () => {
     // GXSJ 不在 rows 中不出现；WYBM 无配置名回退字段代码 wybm；未配置的 extra_field 接在末尾
     expect(buildResultColumns(META, [row])).toStrictEqual([
       { prop: 'dlbm', label: '地类编码', important: true, enabled: true, named: true },
-      { prop: 'tbmj', label: '图斑面积', important: true, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: true, enabled: true, named: true, numeric: true },
       { prop: 'bsm', label: '标识码', important: false, enabled: false, named: true },
       { prop: 'wybm', label: 'wybm', important: false, enabled: false, named: false },
       { prop: 'extra_field', label: 'extra_field', important: false, enabled: false, named: false }
@@ -71,5 +71,44 @@ describe('buildResultColumns 与 formatResultCell', () => {
     expect(formatResultCell(0)).toBe('0');
     expect(formatResultCell(155.19)).toBe('155.19');
     expect(formatResultCell('旱地')).toBe('旱地');
+  });
+
+  it('数值列识别排除年份、编码、标识码及混合类型列；仅整理改写过的数值返回 rawTooltip', () => {
+    const meta: readonly TableFieldMeta[] = [
+      { code: 'TBMJ', name: '图斑面积', important: true, enabled: true },
+      { code: 'KCXS', name: '扣除地类系数', important: false, enabled: true },
+      { code: 'SJNF', name: '数据年份', important: false, enabled: true },
+      { code: 'TBBH', name: '图斑编号', important: false, enabled: true },
+      { code: 'DLBM', name: '地类编码', important: true, enabled: true },
+      { code: 'MIXED', name: '混合列', important: false, enabled: true }
+    ];
+    const rows = [
+      { tbmj: 17568.40125, kcxs: 0.0125, sjnf: 2025, tbbh: 21401158, dlbm: 101, mixed: 12 },
+      { tbmj: -9999, kcxs: 0, sjnf: 2025, tbbh: 21401159, dlbm: 103, mixed: '文本' }
+    ];
+    const cols = buildResultColumns(meta, rows);
+    expect(cols.filter(col => col.numeric).map(col => col.prop)).toStrictEqual(['tbmj', 'kcxs']);
+
+    // 未被改写的数值不附带 rawTooltip
+    expect(formatResultCellDetail(0, true)).toStrictEqual({ text: '0' });
+    expect(formatResultCellDetail(-0, true)).toStrictEqual({ text: '0' });
+    expect(formatResultCellDetail(155.19, true)).toStrictEqual({ text: '155.19' });
+    expect(formatResultCellDetail(0.0125, true)).toStrictEqual({ text: '0.0125' });
+    expect(formatResultCellDetail(0.000012, true)).toStrictEqual({ text: '0.000012' });
+    expect(formatResultCellDetail(-9999, true)).toStrictEqual({ text: '' });
+
+    // 经千分位或小数位整理的数值返回完整原始值
+    expect(formatResultCellDetail(17568.40125, true)).toStrictEqual({
+      text: '17,568.4013',
+      rawTooltip: '17568.40125'
+    });
+    expect(formatResultCellDetail(128904.63, true)).toStrictEqual({
+      text: '128,904.63',
+      rawTooltip: '128904.63'
+    });
+    expect(formatResultCellDetail(12.3456789, true)).toStrictEqual({
+      text: '12.3457',
+      rawTooltip: '12.3456789'
+    });
   });
 });

@@ -5,7 +5,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, shallowRef } from 'vue';
 import type { LocatedFeature, ResultDetailStatus, ResultFeatureDetail } from '../composables/useResultFeatureDetail';
-import { QueryFeatureDetail } from './QueryFeatureDetail';
+import { type DetailPager, QueryFeatureDetail } from './QueryFeatureDetail';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 const POINT: Point = { type: 'Point', coordinates: [118.8, 32.05] };
@@ -18,7 +18,7 @@ const TARGET: LocatedFeature = {
   record: { dlmc: '旱地', bsm: '3201' }
 };
 
-function mountDetail(initial: ResultDetailStatus, collapsed = false) {
+function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: DetailPager | null = null) {
   const selected = shallowRef<LocatedFeature | null>(TARGET);
   const status = shallowRef<ResultDetailStatus | null>(initial);
   const relocate = vi.fn<() => void>();
@@ -35,6 +35,8 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false) {
   };
   const collapsedEvents: boolean[] = [];
   const closedEvents: boolean[] = [];
+  let prevCount = 0;
+  let nextCount = 0;
   const Host = defineComponent({
     setup() {
       provideMap({ groups: [], camera: CAMERA });
@@ -42,13 +44,24 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false) {
         <QueryFeatureDetail
           detail={owner}
           collapsed={collapsed}
+          pager={pager}
+          onPrev={() => (prevCount += 1)}
+          onNext={() => (nextCount += 1)}
           onUpdate:collapsed={(value: boolean) => collapsedEvents.push(value)}
           onClose={() => closedEvents.push(true)}
         />
       );
     }
   });
-  return { wrapper: mount(Host), relocate, retry, collapsedEvents, closedEvents };
+  return {
+    wrapper: mount(Host),
+    relocate,
+    retry,
+    collapsedEvents,
+    closedEvents,
+    getPrevCount: () => prevCount,
+    getNextCount: () => nextCount
+  };
 }
 
 describe('QueryFeatureDetail', () => {
@@ -117,5 +130,35 @@ describe('QueryFeatureDetail', () => {
     await wrapper.get('button[aria-label="关闭资源详情"]').trigger('click');
     expect(collapsedEvents).toStrictEqual([true]);
     expect(closedEvents).toStrictEqual([true]);
+  });
+
+  it('标题栏连续核查翻页器在多条可定位要素时展示序号并响应上一条/下一条，首尾禁用、单条或收起时隐藏', async () => {
+    const ready: ResultDetailStatus = {
+      kind: 'ready',
+      detail: {
+        geometry: POINT,
+        fields: [{ code: 'dlmc', name: '地类名称', important: true }],
+        properties: { dlmc: '旱地' }
+      }
+    };
+
+    // 正常多条中间态
+    const middle = mountDetail(ready, false, { index: 2, total: 4, hasPrev: true, hasNext: true });
+    expect(middle.wrapper.get('[data-detail-pager-count]').text()).toBe('2 / 4');
+    await middle.wrapper.get('button[aria-label="上一条"]').trigger('click');
+    await middle.wrapper.get('button[aria-label="下一条"]').trigger('click');
+    expect(middle.getPrevCount()).toBe(1);
+    expect(middle.getNextCount()).toBe(1);
+
+    // 首条禁用上一条
+    const first = mountDetail(ready, false, { index: 1, total: 4, hasPrev: false, hasNext: true });
+    expect(first.wrapper.get('button[aria-label="上一条"]').attributes('disabled')).toBeDefined();
+    expect(first.wrapper.get('button[aria-label="下一条"]').attributes('disabled')).toBeUndefined();
+
+    // 单条或收起时不显示翻页器
+    const single = mountDetail(ready, false, { index: 1, total: 1, hasPrev: false, hasNext: false });
+    expect(single.wrapper.find('[data-detail-pager]').exists()).toBe(false);
+    const folded = mountDetail(ready, true, { index: 2, total: 4, hasPrev: true, hasNext: true });
+    expect(folded.wrapper.find('[data-detail-pager]').exists()).toBe(false);
   });
 });

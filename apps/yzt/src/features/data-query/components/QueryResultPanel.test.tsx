@@ -51,7 +51,8 @@ function mountPanel(
   focusable = true,
   stale = false,
   rows: readonly ResultRecord[] = [{ guid: VALID_GUID, dlmc: '水田', bz: -9999 }],
-  totalOverride?: number
+  totalOverride?: number,
+  locatedGuid: string | null = null
 ) {
   const run = makeRun(source);
   const focused: [string, string][] = [];
@@ -64,7 +65,7 @@ function mountPanel(
     active: computed(() => run),
     columns: computed(() => [
       { prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true },
-      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true },
+      { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true, numeric: true },
       { prop: 'bz', label: '备注', important: false, enabled: false, named: true },
       { prop: 'wybm', label: 'wybm', important: false, enabled: false, named: false }
     ]),
@@ -103,6 +104,7 @@ function mountPanel(
           view="expanded"
           stale={stale}
           focusable={focusable}
+          locatedGuid={locatedGuid}
           onFocus={(key: string, field: string) => focused.push([key, field])}
           onLocate={(row: ResultRecord) => located.push(row)}
           onRefresh={() => (refreshed += 1)}
@@ -145,6 +147,9 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(button.text()).toBe('地类编码');
     await button.trigger('click');
     expect(focused).toStrictEqual([['bgdc_dltb_2022', 'DLBM']]);
+
+    // 条件查询且有属性条件的结果页签显示筛选微标
+    expect(wrapper.find('[data-object-tab="bgdc_dltb_2022"] [data-tab-filtered]').exists()).toBe(true);
 
     await wrapper.get('button[aria-label="移除页签：地类图斑 2022"]').trigger('click');
     expect(removed).toStrictEqual(['bgdc_dltb_2022']);
@@ -191,10 +196,10 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(runExport).toHaveBeenCalledWith(['excel']);
   });
 
-  it('固定操作列：带合法 guid 的行可点击定位并回传行数据；缺少 guid 的行禁用定位；-9999 清洗为空串交给空值样式', async () => {
-    const firstRow: ResultRecord = { guid: VALID_GUID, dlmc: '水田', bz: -9999 };
-    const missingGuidRow: ResultRecord = { dlmc: '旱地', bz: '' };
-    const { wrapper, located } = mountPanel('query', true, false, [firstRow, missingGuidRow]);
+  it('固定操作列保持统一文案「定位」，定位行高亮显示；数值列千分位整理且仅被整理值带原值提示', async () => {
+    const firstRow: ResultRecord = { guid: VALID_GUID, dlmc: '水田', tbmj: 17568.40125, bz: -9999 };
+    const missingGuidRow: ResultRecord = { dlmc: '旱地', tbmj: 155.19, bz: '' };
+    const { wrapper, located } = mountPanel('query', true, false, [firstRow, missingGuidRow], undefined, VALID_GUID);
     await vi.waitFor(() =>
       expect(wrapper.findAll('button').filter(button => button.text() === '定位')).toHaveLength(2)
     );
@@ -202,6 +207,18 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(locateButtons).toHaveLength(2);
     expect(locateButtons[0]?.attributes('disabled')).toBeUndefined();
     expect(locateButtons[1]?.attributes('disabled')).toBeDefined();
+
+    // 当前定位行应用高亮类，第二行不高亮
+    const bodyRows = wrapper.findAll('.el-table__body tbody tr');
+    expect(bodyRows[0]?.classes().some(name => name.includes('locatedRow'))).toBe(true);
+    expect(bodyRows[1]?.classes().some(name => name.includes('locatedRow'))).toBe(false);
+
+    // 17568.40125 被整理为 17,568.4013 并带原值提示；155.19 未被整理不附带原值标记
+    const formatted = wrapper.findAll('[data-raw-value]');
+    expect(formatted).toHaveLength(1);
+    expect(formatted[0]?.text()).toBe('17,568.4013');
+    expect(formatted[0]?.attributes('data-raw-value')).toBe('17568.40125');
+    expect(wrapper.find('.el-table__body').text()).toContain('155.19');
 
     await locateButtons[0]?.trigger('click');
     expect(located).toStrictEqual([firstRow]);

@@ -61,7 +61,7 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  max-width: 184px;
+  max-width: 204px;
   height: 40px;
   padding: 0 10px;
   color: var(--color-text-secondary);
@@ -142,6 +142,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+// 带属性筛选条件的结果页签微标：极轻背景块，激活态随主色强调
+.filterBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-neutral-bg);
+  color: var(--color-text-secondary);
+
+  .on & {
+    background-color: var(--color-primary-bg);
+    color: var(--color-primary);
+  }
 }
 
 .remove {

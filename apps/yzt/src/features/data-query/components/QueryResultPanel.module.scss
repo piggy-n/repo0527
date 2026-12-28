@@ -162,6 +162,32 @@
 .table {
   flex: 1;
   min-height: 0;
+
+  // 当前在资源详情中定位的表格行：浅蓝底 + 左侧 3px 主色指示条，固定操作列保持同底色
+  :global(.el-table__body) tr.locatedRow > td:global(.el-table__cell) {
+    background-color: var(--color-primary-bg);
+  }
+
+  :global(.el-table__body) tr.locatedRow:hover > td:global(.el-table__cell) {
+    background-color: var(--color-primary-bg);
+  }
+
+  :global(.el-table__body) tr.locatedRow > td:global(.el-table__cell):first-child {
+    box-shadow: inset 3px 0 0 0 var(--color-primary);
+  }
+}
+
+.locatedRow {
+  // 导出模块类名供 ElTable rowClassName 挂载，样式由上方 .table 内选择器统一控制优先级
+  outline: none;
+}
+
+.numericCell {
+  font-variant-numeric: tabular-nums;
+}
+
+.formattedNum {
+  cursor: default;
 }
 
 // 紧凑分页容器：上下内边距由底栏统一控制为 8px，确保分页在底栏中垂直居中
