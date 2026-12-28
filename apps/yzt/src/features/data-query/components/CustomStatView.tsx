@@ -12,12 +12,16 @@ import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import {
   buildCustomChartOption,
   computeVisibleSlots,
+  CUSTOM_DUAL_AXIS_RESERVED_X,
+  CUSTOM_SINGLE_AXIS_RESERVED_X,
   type CustomChartType,
   customSlotWidthOf,
-  readChartZoomStart
+  readChartZoomStart,
+  resolveChartXAxisLabelLayout,
+  type XAxisLabelLayout
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
-import { buildStructuredOverview, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
+import { buildStructuredOverview, formatStatInt, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
 import styles from './CustomStatView.module.scss';
 
 function renderFallback(
@@ -74,6 +78,8 @@ export const CustomStatView = defineComponent({
     const chartInstance = shallowRef<ECharts | null>(null);
     const regionResetKey = ref(0);
     let lastVisibleSlots = -1;
+    let lastLabelLayout: XAxisLabelLayout | null = null;
+    let labelSyncFrame = 0;
 
     const isLanduseCode = computed(() => {
       const state = props.stats.customState.value;
@@ -108,10 +114,53 @@ export const CustomStatView = defineComponent({
       return buildStructuredOverview(state.data, props.stats.methods.value, isLanduseCode.value);
     });
 
+    function cancelLabelSync(): void {
+      if (labelSyncFrame !== 0) {
+        cancelAnimationFrame(labelSyncFrame);
+        labelSyncFrame = 0;
+      }
+    }
+
+    function reservedHorizontalOf(): number {
+      return props.stats.methods.value.length > 1 ? CUSTOM_DUAL_AXIS_RESERVED_X : CUSTOM_SINGLE_AXIS_RESERVED_X;
+    }
+
+    function syncXAxisLabels(): void {
+      const chart = chartInstance.value;
+      const host = chartEl.value;
+      const total = displayedItems.value.length;
+      if (!chart || !host || host.clientWidth <= 0 || total === 0) {
+        return;
+      }
+      const fallbackPlot = Math.max(120, host.clientWidth - reservedHorizontalOf());
+      const next = resolveChartXAxisLabelLayout(chart, total, fallbackPlot);
+      if (
+        lastLabelLayout &&
+        lastLabelLayout.interval === next.interval &&
+        Math.abs(lastLabelLayout.width - next.width) < 2
+      ) {
+        return;
+      }
+      lastLabelLayout = next;
+      chart.setOption({ xAxis: { axisLabel: next } });
+    }
+
+    function scheduleLabelSync(): void {
+      if (labelSyncFrame !== 0) {
+        return;
+      }
+      labelSyncFrame = requestAnimationFrame(() => {
+        labelSyncFrame = 0;
+        syncXAxisLabels();
+      });
+    }
+
     function disposeChart(): void {
+      cancelLabelSync();
       chartInstance.value?.dispose();
       chartInstance.value = null;
       lastVisibleSlots = -1;
+      lastLabelLayout = null;
     }
 
     function renderChart(preserveZoom = false): void {
@@ -125,24 +174,34 @@ export const CustomStatView = defineComponent({
       const existing = chartInstance.value && chartInstance.value.getDom() === host ? chartInstance.value : null;
       const startValue = preserveZoom ? readChartZoomStart(existing, items.length) : 0;
       if (!existing) {
+        cancelLabelSync();
         chartInstance.value?.dispose();
-        chartInstance.value = createStatChart(host);
+        const chart = createStatChart(host);
+        chart.on('datazoom', scheduleLabelSync);
+        chartInstance.value = chart;
       }
+      const reserved = reservedHorizontalOf();
       const slotWidth = customSlotWidthOf(items);
-      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6);
+      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6, reserved);
+      const plotWidth = host.clientWidth > 0 ? Math.max(120, host.clientWidth - reserved) : undefined;
       lastVisibleSlots = visibleSlots;
-      chartInstance.value?.setOption(
-        buildCustomChartOption(
-          state.data,
-          items,
-          props.stats.methods.value,
-          props.stats.chartType.value,
-          visibleSlots,
-          slotWidth,
-          startValue
-        ),
-        true
+      const option = buildCustomChartOption(
+        state.data,
+        items,
+        props.stats.methods.value,
+        props.stats.chartType.value,
+        visibleSlots,
+        slotWidth,
+        startValue,
+        plotWidth
       );
+      const xAxisLabel = (option.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
+      lastLabelLayout = xAxisLabel ?? null;
+      const activeChart = chartInstance.value;
+      activeChart?.setOption(option, true);
+      if (activeChart && typeof activeChart.convertToPixel === 'function') {
+        syncXAxisLabels();
+      }
     }
 
     watch(
@@ -168,9 +227,11 @@ export const CustomStatView = defineComponent({
       }
       chart.resize();
       const slotWidth = customSlotWidthOf(displayedItems.value);
-      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6);
+      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6, reservedHorizontalOf());
       if (visibleSlots !== lastVisibleSlots) {
         renderChart(true);
+      } else {
+        syncXAxisLabels();
       }
     });
 
@@ -361,7 +422,7 @@ export const CustomStatView = defineComponent({
       const options: readonly { readonly value: StatTopN; readonly label: string }[] = [
         { value: '15', label: '前 15 项' },
         { value: '30', label: '前 30 项' },
-        { value: 'all', label: `全部 (${total})` }
+        { value: 'all', label: `全部 (${formatStatInt(total)})` }
       ];
       return (
         <div class={styles.miniSegment} role="group" aria-label="展示数量">

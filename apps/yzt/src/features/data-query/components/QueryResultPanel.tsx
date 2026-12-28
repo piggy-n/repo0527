@@ -37,6 +37,7 @@ import {
   useResultStatistics
 } from '../composables/useResultStatistics';
 import { formatResultCell, type ResultColumn } from '../resource-fields';
+import { formatStatInt } from '../stat-model';
 import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
 import { CustomStatView } from './CustomStatView';
@@ -245,17 +246,19 @@ export const QueryResultPanel = defineComponent({
       );
     };
 
-    // 紧凑分页栏：上下留白 8px、垂直居中，为上方属性表格留出更多展示高度
+    // 紧凑分页栏：上下留白 8px、垂直居中，为上方属性表格留出更多展示高度；总条数使用千分位
     const renderPagination = () => (
       <div class={styles.pagination}>
         <ElPagination
           size="small"
-          layout="total, prev, pager, next, jumper"
+          layout="slot, prev, pager, next, jumper"
           total={props.result.total.value}
           pageSize={RESULT_PAGE_SIZE}
           currentPage={props.result.pageNum.value}
           onUpdate:current-page={(page: number) => props.result.setPage(page)}
-        />
+        >
+          <span class="el-pagination__total">共 {formatStatInt(props.result.total.value)} 条</span>
+        </ElPagination>
       </div>
     );
 
@@ -297,7 +300,7 @@ export const QueryResultPanel = defineComponent({
                   <span class={styles.meta}>
                     {!loading && !props.result.isError.value && (
                       <span key="count" data-query-count>
-                        {props.result.total.value} 条
+                        {formatStatInt(props.result.total.value)} 条
                       </span>
                     )}
                     {props.stale && (

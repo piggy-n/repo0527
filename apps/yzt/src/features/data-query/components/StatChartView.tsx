@@ -10,7 +10,10 @@ import {
   buildDonutChartOption,
   buildOverviewBarOption,
   computeVisibleSlots,
-  readChartZoomStart
+  OVERVIEW_BAR_RESERVED_X,
+  readChartZoomStart,
+  resolveChartXAxisLabelLayout,
+  type XAxisLabelLayout
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import {
@@ -65,6 +68,8 @@ export const StatChartView = defineComponent({
     const barInstance = shallowRef<ECharts | null>(null);
     const hoveredIndex = ref(-1);
     let lastBarSlots = -1;
+    let lastBarLabelLayout: XAxisLabelLayout | null = null;
+    let barLabelSyncFrame = 0;
 
     // 仅地类图斑按 DLBM 统计时启用《三调》13 个一级类归并与 A/K 二级类名称补齐；按其他字段统计时按普通分类展示
     const isLanduseCode = computed(() => {
@@ -110,12 +115,51 @@ export const StatChartView = defineComponent({
       return { value: formatStatInt(state.data.totalCount), sub: '个 · 图斑总数' };
     });
 
+    function cancelBarLabelSync(): void {
+      if (barLabelSyncFrame !== 0) {
+        cancelAnimationFrame(barLabelSyncFrame);
+        barLabelSyncFrame = 0;
+      }
+    }
+
+    function syncBarXAxisLabels(): void {
+      const bar = barInstance.value;
+      const host = barEl.value;
+      const total = displayItems.value.length;
+      if (!bar || !host || host.clientWidth <= 0 || total === 0) {
+        return;
+      }
+      const fallbackPlot = Math.max(120, host.clientWidth - OVERVIEW_BAR_RESERVED_X);
+      const next = resolveChartXAxisLabelLayout(bar, total, fallbackPlot);
+      if (
+        lastBarLabelLayout &&
+        lastBarLabelLayout.interval === next.interval &&
+        Math.abs(lastBarLabelLayout.width - next.width) < 2
+      ) {
+        return;
+      }
+      lastBarLabelLayout = next;
+      bar.setOption({ xAxis: { axisLabel: next } });
+    }
+
+    function scheduleBarLabelSync(): void {
+      if (barLabelSyncFrame !== 0) {
+        return;
+      }
+      barLabelSyncFrame = requestAnimationFrame(() => {
+        barLabelSyncFrame = 0;
+        syncBarXAxisLabels();
+      });
+    }
+
     function disposeCharts(): void {
+      cancelBarLabelSync();
       donutInstance.value?.dispose();
       donutInstance.value = null;
       barInstance.value?.dispose();
       barInstance.value = null;
       lastBarSlots = -1;
+      lastBarLabelLayout = null;
     }
 
     function syncHighlight(index: number, source: 'legend' | 'donut' | 'bar'): void {
@@ -185,6 +229,7 @@ export const StatChartView = defineComponent({
       donutInstance.value.setOption(buildDonutChartOption(items, area), true);
 
       if (!barInstance.value || barInstance.value.getDom() !== barHost) {
+        cancelBarLabelSync();
         barInstance.value?.dispose();
         const chart = createStatChart(barHost);
         chart.on('mouseover', params => {
@@ -193,11 +238,19 @@ export const StatChartView = defineComponent({
           }
         });
         chart.on('mouseout', () => syncHighlight(-1, 'bar'));
+        chart.on('datazoom', scheduleBarLabelSync);
         barInstance.value = chart;
       }
-      const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
+      const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4, OVERVIEW_BAR_RESERVED_X);
+      const plotWidth = barHost.clientWidth > 0 ? Math.max(120, barHost.clientWidth - OVERVIEW_BAR_RESERVED_X) : undefined;
       lastBarSlots = visibleSlots;
-      barInstance.value.setOption(buildOverviewBarOption(items, area, visibleSlots), true);
+      const barOption = buildOverviewBarOption(items, area, visibleSlots, 0, plotWidth);
+      const xAxisLabel = (barOption.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
+      lastBarLabelLayout = xAxisLabel ?? null;
+      barInstance.value.setOption(barOption, true);
+      if (typeof barInstance.value.convertToPixel === 'function') {
+        syncBarXAxisLabels();
+      }
     }
 
     watch(
@@ -218,11 +271,27 @@ export const StatChartView = defineComponent({
       const bar = barInstance.value;
       if (bar && barHost && displayItems.value.length > 0) {
         bar.resize();
-        const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4);
+        const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4, OVERVIEW_BAR_RESERVED_X);
         if (visibleSlots !== lastBarSlots) {
           const startValue = readChartZoomStart(bar, displayItems.value.length);
+          const plotWidth =
+            barHost.clientWidth > 0 ? Math.max(120, barHost.clientWidth - OVERVIEW_BAR_RESERVED_X) : undefined;
           lastBarSlots = visibleSlots;
-          bar.setOption(buildOverviewBarOption(displayItems.value, supportsArea.value, visibleSlots, startValue), true);
+          const barOption = buildOverviewBarOption(
+            displayItems.value,
+            supportsArea.value,
+            visibleSlots,
+            startValue,
+            plotWidth
+          );
+          const xAxisLabel = (barOption.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
+          lastBarLabelLayout = xAxisLabel ?? null;
+          bar.setOption(barOption, true);
+          if (typeof bar.convertToPixel === 'function') {
+            syncBarXAxisLabels();
+          }
+        } else {
+          syncBarXAxisLabels();
         }
       }
     });

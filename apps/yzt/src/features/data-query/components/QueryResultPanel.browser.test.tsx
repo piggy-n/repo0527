@@ -390,7 +390,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(detailWin.getBoundingClientRect().right).toBeLessThanOrEqual(tools.getBoundingClientRect().left + 1);
       expect(detailWin.getBoundingClientRect().bottom).toBeLessThanOrEqual(resultPanel.getBoundingClientRect().top + 1);
 
-      // 点击“显示全部”：展示全部字段并在卡片内部滚动，仍不压住底部结果表
+      // 点击“显示全部”：展示全部字段并在卡片内部滚动，滚动到底部时「只显示重要字段」按钮下方仍保留 16px 留白，且不压住底部结果表
       const showAllBtn = required(
         [...detailWin.querySelectorAll<HTMLButtonElement>('button')].find(btn => btn.textContent?.trim() === '显示全部'),
         '显示全部按钮'
@@ -402,6 +402,14 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(detailWin.querySelectorAll('dt')).toHaveLength(DETAIL_FIELDS.length);
       expect(detailWin.getBoundingClientRect().bottom).toBeLessThanOrEqual(resultPanel.getBoundingClientRect().top + 1);
       expect(scrollBox.scrollHeight).toBeGreaterThan(scrollBox.clientHeight);
+      scrollBox.scrollTop = scrollBox.scrollHeight;
+      const collapseBtn = required(
+        [...detailWin.querySelectorAll<HTMLButtonElement>('button')].find(
+          btn => btn.textContent?.trim() === '只显示重要字段'
+        ),
+        '只显示重要字段按钮'
+      );
+      expect(Math.round(scrollBox.getBoundingClientRect().bottom - collapseBtn.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(15);
 
       // 打开列设置浮层：默认全部 12 列，切“重要字段”仅保留 4 列 + 操作列
       const colBtn = required(resultPanel.querySelector<HTMLButtonElement>('button[aria-label="列设置"]'), '列设置按钮');
@@ -619,6 +627,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       const expectedCustomHeight = shortScreen ? 488 : 504;
       const resultPanel = required(host.querySelector<HTMLElement>('[data-query-result]'), '结果面板');
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
+      expect(resultPanel.querySelector('[data-query-count]')?.textContent?.trim()).toBe('18,658,551 条');
 
       // 切到统计图表：高度保持默认展开高度，渲染环形图与柱状图两块 ECharts 画布，无列设置按钮
       const chartRadio = required(

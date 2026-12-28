@@ -5,8 +5,11 @@ import {
   buildCustomChartOption,
   buildOverviewBarOption,
   computeVisibleSlots,
+  computeXAxisLabelLayout,
   customSlotWidthOf,
-  readChartZoomStart
+  readChartVisibleSpan,
+  readChartZoomStart,
+  resolveChartXAxisLabelLayout
 } from './stat-chart-options';
 import type { StatDisplayItem } from './stat-model';
 
@@ -121,5 +124,41 @@ describe('stat-chart-options 图表配置', () => {
     expect(readChartZoomStart({ getOption: () => ({ dataZoom: [{ startValue: 5 }] }) }, 10)).toBe(5);
     expect(readChartZoomStart({ getOption: () => ({ dataZoom: [{ start: 50 }] }) }, 11)).toBe(5);
     expect(readChartZoomStart(null, 10)).toBe(0);
+  });
+
+  it('按单柱可用宽度动态截断 X 轴标签并在过密（如全部 58 项展开）时自动步长抽稀避免重叠', () => {
+    // 单柱宽裕：每柱展示并按可用宽度截断
+    expect(computeXAxisLabelLayout(800, 5)).toStrictEqual({
+      width: 152,
+      interval: 0,
+      ellipsis: '...',
+      hideOverlap: true
+    });
+
+    // 刚好容纳 1 字 + ...（slotWidth = 36.36px）：仍每柱展示不重叠
+    expect(computeXAxisLabelLayout(800, 22)).toStrictEqual({
+      width: 28,
+      interval: 0,
+      ellipsis: '...',
+      hideOverlap: true
+    });
+
+    // 58 个分类全部展开到 860px（单柱 14.8px）：自动按步长抽稀并计算每段可用宽
+    const dense = computeXAxisLabelLayout(860, 58);
+    expect(dense.interval).toBe(2);
+    expect(dense.width).toBe(36);
+    expect(dense.ellipsis).toBe('...');
+    expect(dense.hideOverlap).toBe(true);
+
+    // 读取百分比缩放区间并结合 convertToPixel 推算真实像素槽距
+    const fakeZoomedChart = {
+      getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
+      convertToPixel: (_finder: { readonly xAxisIndex: number }, value: number) => 60 + value * 14
+    };
+    expect(readChartVisibleSpan(fakeZoomedChart, 58)).toStrictEqual([0, 57]);
+    const resolved = resolveChartXAxisLabelLayout(fakeZoomedChart, 58, 900);
+    expect(resolved.interval).toBe(2);
+    expect(resolved.width).toBe(34);
+    expect(resolved.hideOverlap).toBe(true);
   });
 });

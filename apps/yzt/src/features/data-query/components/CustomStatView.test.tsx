@@ -12,29 +12,44 @@ interface FakeChart {
   readonly dom: HTMLElement;
   readonly options: unknown[];
   zoomStart: number;
+  zoomEnd: number | undefined;
+  readonly listeners: Map<string, () => void>;
   readonly setOption: ReturnType<typeof vi.fn<(option: unknown) => void>>;
   readonly resize: ReturnType<typeof vi.fn<() => void>>;
   readonly dispose: ReturnType<typeof vi.fn<() => void>>;
   readonly getDom: () => HTMLElement;
   readonly getOption: () => unknown;
   readonly getDataURL: ReturnType<typeof vi.fn<() => string>>;
+  readonly on: ReturnType<typeof vi.fn<(event: string, handler: () => void) => void>>;
 }
 
 const charts = vi.hoisted((): FakeChart[] => []);
 vi.mock('../stat-chart-runtime', () => ({
   createStatChart: (dom: HTMLElement) => {
+    const listeners = new Map<string, () => void>();
     const chart: FakeChart = {
       dom,
       options: [],
       zoomStart: 0,
+      zoomEnd: undefined,
+      listeners,
       setOption: vi.fn<(option: unknown) => void>(option => {
         chart.options.push(option);
       }),
       resize: vi.fn<() => void>(),
       dispose: vi.fn<() => void>(),
       getDom: () => dom,
-      getOption: () => ({ dataZoom: [{ startValue: chart.zoomStart }] }),
-      getDataURL: vi.fn<() => string>(() => 'data:image/png;base64,')
+      getOption: () => ({
+        dataZoom: [
+          chart.zoomEnd === undefined
+            ? { startValue: chart.zoomStart }
+            : { startValue: chart.zoomStart, endValue: chart.zoomEnd }
+        ]
+      }),
+      getDataURL: vi.fn<() => string>(() => 'data:image/png;base64,'),
+      on: vi.fn<(event: string, handler: () => void) => void>((event, handler) => {
+        listeners.set(event, handler);
+      })
     };
     charts.push(chart);
     return chart;
@@ -219,9 +234,57 @@ describe('CustomStatView', () => {
     // 容器宽度变化导致可见柱数变化：重建配置但保留 startValue = 8
     Object.defineProperty(chart.dom, 'clientWidth', { configurable: true, value: 860 });
     observed.get(chart.dom)?.();
-    expect(chart.setOption).toHaveBeenCalledTimes(callsAfterMount + 1);
-    const lastOption = chart.options.at(-1) as { dataZoom?: readonly { startValue?: number; endValue?: number }[] };
-    expect(lastOption.dataZoom?.[0]?.startValue).toBe(8);
+    const fullOption = chart.options
+      .toReversed()
+      .find(item => typeof item === 'object' && item !== null && 'dataZoom' in item) as
+      | { dataZoom?: readonly { startValue?: number; endValue?: number }[] }
+      | undefined;
+    expect(fullOption?.dataZoom?.[0]?.startValue).toBe(8);
+  });
+
+  it('切换至全部多分类并拉宽 DataZoom 视窗时，动态更新 X 轴截断宽度与抽稀步长避免重叠', async () => {
+    const items58 = Array.from({ length: 58 }, (_, index) => ({
+      code: `c${index}`,
+      name: `较长地类分类名称${index}`,
+      count: 100 - index,
+      sum: 1000 - index * 10,
+      avg: 10,
+      ratio: Number((100 / 58).toFixed(2))
+    }));
+    const data58: StatAggregateResult = {
+      ...buildManyItemsResult(),
+      categoryCount: 58,
+      items: items58
+    };
+    const { stats } = makeStats(data58, ['sum', 'avg'], 'all');
+    mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const chart = required(charts[0], '自定义统计图表实例');
+    Object.defineProperty(chart.dom, 'clientWidth', { configurable: true, value: 960 });
+    chart.zoomStart = 0;
+    chart.zoomEnd = 57;
+
+    // 触发 datazoom 事件并推进一帧动画帧，验证实时更新 X 轴防重叠配置
+    const rafCallbacks: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb);
+      return rafCallbacks.length;
+    });
+    chart.listeners.get('datazoom')?.();
+    for (const cb of rafCallbacks) {
+      cb(0);
+    }
+
+    const lastPatch = chart.options.at(-1) as {
+      xAxis?: { axisLabel?: { width?: number; interval?: number; ellipsis?: string; hideOverlap?: boolean } };
+    };
+    expect(lastPatch.xAxis?.axisLabel).toMatchObject({
+      ellipsis: '...',
+      hideOverlap: true
+    });
+    expect(lastPatch.xAxis?.axisLabel?.interval).toBeGreaterThan(0);
+    expect(lastPatch.xAxis?.axisLabel?.width).toBeGreaterThanOrEqual(28);
   });
 
   it('统计配置区标题简洁为“统计配置”与“重置”，不含二次筛选表述，支持行政区划多选与上限回退', async () => {

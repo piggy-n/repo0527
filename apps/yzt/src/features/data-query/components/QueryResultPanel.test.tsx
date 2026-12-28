@@ -50,12 +50,14 @@ function mountPanel(
   source: RunSource,
   focusable = true,
   stale = false,
-  rows: readonly ResultRecord[] = [{ guid: VALID_GUID, dlmc: '水田', bz: -9999 }]
+  rows: readonly ResultRecord[] = [{ guid: VALID_GUID, dlmc: '水田', bz: -9999 }],
+  totalOverride?: number
 ) {
   const run = makeRun(source);
   const focused: [string, string][] = [];
   const located: ResultRecord[] = [];
   const removed: string[] = [];
+  const totalCount = totalOverride ?? rows.length;
   const result: QueryResults = {
     runs: shallowRef([run]),
     active: computed(() => run),
@@ -65,8 +67,8 @@ function mountPanel(
       { prop: 'bz', label: '备注', important: false, enabled: false, named: true },
       { prop: 'wybm', label: 'wybm', important: false, enabled: false, named: false }
     ]),
-    page: computed(() => ({ total: rows.length, pageNum: 1, pages: 1, list: [...rows] })),
-    total: computed(() => rows.length),
+    page: computed(() => ({ total: totalCount, pageNum: 1, pages: 1, list: [...rows] })),
+    total: computed(() => totalCount),
     pageNum: ref(1),
     initialLoading: computed(() => false),
     refreshing: computed(() => false),
@@ -120,8 +122,16 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     document.body.innerHTML = '';
   });
 
-  it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码；结果页签 × 触发 remove', async () => {
-    const { wrapper, focused, removed } = mountPanel('query', true);
+  it('条件查询且对象仍在列表中时，字段可点击并带上对象 key 和字段代码；结果页签 × 触发 remove；总条数使用千分位', async () => {
+    const { wrapper, focused, removed } = mountPanel(
+      'query',
+      true,
+      false,
+      [{ guid: VALID_GUID, dlmc: '水田', bz: -9999 }],
+      18_658_551
+    );
+    expect(wrapper.get('[data-query-count]').text()).toBe('18,658,551 条');
+    expect(wrapper.get('.el-pagination__total').text()).toBe('共 18,658,551 条');
     const button = wrapper.get('[data-query-summary] button');
     expect(button.text()).toBe('地类编码');
     await button.trigger('click');

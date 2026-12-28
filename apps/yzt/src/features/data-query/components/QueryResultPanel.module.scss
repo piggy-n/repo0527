@@ -68,6 +68,7 @@
   height: 24px;
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 // 视图切换：左侧「属性表格 | 统计图表」为一次查询结果直出，细竖线右侧独立「自定义统计」按钮

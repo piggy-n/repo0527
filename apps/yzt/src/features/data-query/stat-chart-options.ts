@@ -45,12 +45,54 @@ interface MetricDescriptor {
   readonly color: string;
 }
 
+/** 按当前绘图区宽度与可见柱数推导的 X 轴标签防重叠布局 */
+export interface XAxisLabelLayout {
+  readonly width: number;
+  readonly interval: number;
+  readonly ellipsis: string;
+  readonly hideOverlap: true;
+}
+
+/** 统计图绘图区左右预留宽度估算（用于初始渲染前的槽位与标签预算） */
+export const OVERVIEW_BAR_RESERVED_X = 76;
+export const CUSTOM_SINGLE_AXIS_RESERVED_X = 88;
+export const CUSTOM_DUAL_AXIS_RESERVED_X = 148;
+
+const X_LABEL_GAP = 8;
+// 12px 普惠体下 1 个中文字符（12px）+ 省略号（~11px）+ 余量
+const X_LABEL_MIN_WIDTH = 28;
+const X_LABEL_MAX_WIDTH = 180;
+const X_LABEL_MIN_SLOT = X_LABEL_MIN_WIDTH + X_LABEL_GAP;
+
 /** 按容器宽和单柱水平槽宽估算初始可见柱数，确保 X 轴标签正向水平不拥挤 */
-export function computeVisibleSlots(containerWidth: number, minSlotWidth: number, fallbackCount: number): number {
+export function computeVisibleSlots(
+  containerWidth: number,
+  minSlotWidth: number,
+  fallbackCount: number,
+  reservedHorizontal = 88
+): number {
   if (containerWidth <= 0) {
     return fallbackCount;
   }
-  return Math.max(3, Math.floor((containerWidth - 56) / minSlotWidth));
+  return Math.max(3, Math.floor((containerWidth - reservedHorizontal) / minSlotWidth));
+}
+
+/**
+ * 根据绘图区水平宽度与当前可见类目数计算 X 轴标签的动态宽度和抽稀间隔：
+ * - 单柱可用槽宽 >= 36px 时每柱展示，按可用宽度截断加省略号（最窄仍可清晰显示 1 字 + ...）
+ * - 更密集（如缩放展开全部 58 项）时按最小可读槽宽自动步长抽稀，并开启 hideOverlap 兜底不重叠
+ */
+export function computeXAxisLabelLayout(plotWidth: number, visibleCount: number): XAxisLabelLayout {
+  const safePlot = Math.max(80, plotWidth);
+  const count = Math.max(1, Math.round(visibleCount));
+  const slotWidth = safePlot / count;
+  if (slotWidth >= X_LABEL_MIN_SLOT) {
+    const width = Math.min(X_LABEL_MAX_WIDTH, Math.max(X_LABEL_MIN_WIDTH, Math.floor(slotWidth - X_LABEL_GAP)));
+    return { width, interval: 0, ellipsis: '...', hideOverlap: true };
+  }
+  const step = Math.ceil(X_LABEL_MIN_SLOT / slotWidth);
+  const width = Math.min(X_LABEL_MAX_WIDTH, Math.max(X_LABEL_MIN_WIDTH, Math.floor(slotWidth * step - X_LABEL_GAP)));
+  return { width, interval: Math.max(0, step - 1), ellipsis: '...', hideOverlap: true };
 }
 
 // 夹紧横向 dataZoom 视窗起止下标，保证容器宽度变化后保留用户当前滚动位置且不越界
@@ -60,23 +102,69 @@ function clampedZoomRange(total: number, visibleSlots: number, startValue: numbe
   return [start, Math.min(total - 1, start + visibleSlots - 1)];
 }
 
-/** 读取图表当前横向 dataZoom 的起始类目下标，未启用缩放或尚未初始化时返回 0 */
-export function readChartZoomStart(chart: { readonly getOption: () => unknown } | null, total: number): number {
+/** 读取图表当前横向 dataZoom 的可见起止类目下标，未启用缩放时返回全量区间 */
+export function readChartVisibleSpan(
+  chart: { readonly getOption: () => unknown } | null,
+  total: number
+): readonly [number, number] {
+  const last = Math.max(0, total - 1);
   if (!chart || total <= 1) {
-    return 0;
+    return [0, last];
   }
-  const option = chart.getOption() as { dataZoom?: readonly { startValue?: unknown; start?: unknown }[] } | undefined;
+  const option = chart.getOption() as
+    | { dataZoom?: readonly { startValue?: unknown; endValue?: unknown; start?: unknown; end?: unknown }[] }
+    | undefined;
   const zoom = option?.dataZoom?.[0];
   if (!zoom) {
-    return 0;
+    return [0, last];
   }
-  if (typeof zoom.startValue === 'number' && Number.isFinite(zoom.startValue)) {
-    return zoom.startValue;
+  const startRaw =
+    typeof zoom.startValue === 'number' && Number.isFinite(zoom.startValue)
+      ? Math.round(zoom.startValue)
+      : typeof zoom.start === 'number' && Number.isFinite(zoom.start)
+        ? Math.round((zoom.start / 100) * last)
+        : 0;
+  const endRaw =
+    typeof zoom.endValue === 'number' && Number.isFinite(zoom.endValue)
+      ? Math.round(zoom.endValue)
+      : typeof zoom.end === 'number' && Number.isFinite(zoom.end)
+        ? Math.round((zoom.end / 100) * last)
+        : last;
+  const start = Math.max(0, Math.min(last, startRaw));
+  const end = Math.max(start, Math.min(last, endRaw));
+  return [start, end];
+}
+
+/** 读取图表当前横向 dataZoom 的起始类目下标，未启用缩放或尚未初始化时返回 0 */
+export function readChartZoomStart(chart: { readonly getOption: () => unknown } | null, total: number): number {
+  return readChartVisibleSpan(chart, total)[0];
+}
+
+interface PixelMeasurableChart {
+  readonly getOption: () => unknown;
+  readonly convertToPixel?: (finder: { readonly xAxisIndex: number }, value: number) => unknown;
+}
+
+/** 根据已渲染图表的真实像素槽距计算当前缩放视窗下的 X 轴防重叠标签布局 */
+export function resolveChartXAxisLabelLayout(
+  chart: PixelMeasurableChart | null,
+  total: number,
+  fallbackPlotWidth: number
+): XAxisLabelLayout {
+  const [startIdx, endIdx] = readChartVisibleSpan(chart, total);
+  const visibleCount = Math.max(1, endIdx - startIdx + 1);
+  let plotWidth = fallbackPlotWidth;
+  if (chart && typeof chart.convertToPixel === 'function' && endIdx > startIdx) {
+    const startPx = chart.convertToPixel({ xAxisIndex: 0 }, startIdx);
+    const endPx = chart.convertToPixel({ xAxisIndex: 0 }, endIdx);
+    if (typeof startPx === 'number' && typeof endPx === 'number' && Number.isFinite(startPx) && Number.isFinite(endPx)) {
+      const spanPx = Math.abs(endPx - startPx);
+      if (spanPx > 0) {
+        plotWidth = (spanPx / (endIdx - startIdx)) * visibleCount;
+      }
+    }
   }
-  if (typeof zoom.start === 'number' && Number.isFinite(zoom.start)) {
-    return Math.round((zoom.start / 100) * (total - 1));
-  }
-  return 0;
+  return computeXAxisLabelLayout(plotWidth, visibleCount);
 }
 
 function escapeHtml(text: string): string {
@@ -147,10 +235,13 @@ export function buildOverviewBarOption(
   items: readonly StatDisplayItem[],
   supportsArea: boolean,
   visibleSlots: number,
-  startValue = 0
+  startValue = 0,
+  plotWidth?: number
 ): StatChartOption {
   const zoomed = items.length > visibleSlots;
   const [zoomStart, zoomEnd] = clampedZoomRange(items.length, visibleSlots, startValue);
+  const visibleCount = zoomed ? zoomEnd - zoomStart + 1 : Math.max(1, items.length);
+  const labelLayout = computeXAxisLabelLayout(plotWidth ?? visibleCount * 68, visibleCount);
   return {
     animationDuration: 320,
     textStyle: { fontFamily: FONT_FAMILY },
@@ -215,11 +306,10 @@ export function buildOverviewBarOption(
       axisLine: { lineStyle: { color: '#E6EBF3' } },
       axisTick: { show: false },
       axisLabel: {
-        interval: 0,
+        ...labelLayout,
         rotate: 0,
         color: '#4B5563',
         fontSize: 12,
-        width: 64,
         overflow: 'truncate'
       }
     },
@@ -315,11 +405,14 @@ export function buildCustomChartOption(
   chartType: CustomChartType,
   visibleSlots: number,
   slotWidth: number,
-  startValue = 0
+  startValue = 0,
+  plotWidth?: number
 ): StatChartOption {
   const descriptors = methods.map(method => metricDescriptorOf(data, method));
   const zoomed = items.length > visibleSlots;
   const [zoomStart, zoomEnd] = clampedZoomRange(items.length, visibleSlots, startValue);
+  const visibleCount = zoomed ? zoomEnd - zoomStart + 1 : Math.max(1, items.length);
+  const labelLayout = computeXAxisLabelLayout(plotWidth ?? visibleCount * slotWidth, visibleCount);
   const isLine = chartType === 'line';
 
   const yAxis = descriptors.map((desc, index) => ({
@@ -448,11 +541,10 @@ export function buildCustomChartOption(
       axisLine: { lineStyle: { color: '#E6EBF3' } },
       axisTick: { show: false },
       axisLabel: {
-        interval: 0,
+        ...labelLayout,
         rotate: 0,
         color: '#4B5563',
         fontSize: 12,
-        width: slotWidth - 12,
         overflow: 'truncate'
       }
     },
