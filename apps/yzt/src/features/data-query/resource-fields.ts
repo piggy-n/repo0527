@@ -188,6 +188,46 @@ export function formatResultCell(value: unknown, numeric = false): string {
   return formatResultCellDetail(value, numeric).text;
 }
 
+/** 结果表列排序状态 */
+export interface ResultSortState {
+  readonly prop: string;
+  readonly order: 'ascending' | 'descending';
+}
+
+/**
+ * 按指定列对当页记录做稳定客户端排序：空值与 -9999 / -999 占位值始终排在末尾；
+ * 数值比较优先，文本按中文序自然排序（供 ElTable 渲染与详情连续翻页共用同一展示顺序）
+ */
+export function sortResultRows(
+  rows: readonly ResultRecord[],
+  sort: ResultSortState | null
+): readonly ResultRecord[] {
+  if (!sort || rows.length <= 1) {
+    return rows;
+  }
+  const { prop, order } = sort;
+  const direction = order === 'ascending' ? 1 : -1;
+  return rows.toSorted((rowA, rowB) => {
+    const rawA = rowA[prop];
+    const rawB = rowB[prop];
+    const emptyA = isEmptyValue(rawA);
+    const emptyB = isEmptyValue(rawB);
+    if (emptyA && emptyB) {
+      return 0;
+    }
+    if (emptyA) {
+      return 1;
+    }
+    if (emptyB) {
+      return -1;
+    }
+    if (typeof rawA === 'number' && typeof rawB === 'number' && Number.isFinite(rawA) && Number.isFinite(rawB)) {
+      return (rawA - rawB) * direction;
+    }
+    return plainText(rawA).localeCompare(plainText(rawB), 'zh-CN', { numeric: true }) * direction;
+  });
+}
+
 /** 图层的表名：资源代码_年份，同瓦片集的名称；查询接口的 layerCode 就是它 */
 export function layerCodeOf(code: string, year: number): string {
   return `${code}_${year}`;

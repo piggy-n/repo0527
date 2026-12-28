@@ -171,4 +171,44 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     expect(query.stale.value).toBe(false);
     expect(primaryBtn().text()).toBe('查询');
   });
+
+  it('保存方案与查询方案浮层支持点击外部与 Esc 关闭；重命名编辑态按 Esc 先退出编辑，点击历史时间下拉不误关', async () => {
+    const { wrapper, query } = await mountPanel();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await flushPromises();
+
+    // 打开保存方案浮层 -> 单击外部关闭（useLightDismiss 监听 document capture 的 pointerdown + click）
+    await wrapper.get('[data-save-preset-trigger]').trigger('click');
+    expect(wrapper.find('input[data-save-preset-input]').exists()).toBe(true);
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }));
+    document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10, detail: 1 }));
+    await flushPromises();
+    expect(wrapper.find('input[data-save-preset-input]').exists()).toBe(false);
+
+    // 存入一条常用方案并打开查询方案浮层
+    query.savePreset('测试方案');
+    await wrapper.get('[data-query-presets-trigger]').trigger('click');
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    // 点击挂到 body 的时间筛选下拉 popper（.mx-query-presets-popper）不关闭浮层
+    const popper = document.createElement('div');
+    popper.className = 'mx-query-presets-popper';
+    document.body.appendChild(popper);
+    popper.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 20 }));
+    popper.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 20, clientY: 20, detail: 1 }));
+    await flushPromises();
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    // 进入内联重命名后按第一次 Esc 仅取消重命名，浮层保持打开；第二次 Esc 关闭浮层
+    await wrapper.get('[data-preset-action="rename"]').trigger('click');
+    expect(wrapper.find('input[data-preset-rename-input]').exists()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('input[data-preset-rename-input]').exists()).toBe(false);
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(false);
+  });
 });

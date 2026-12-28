@@ -364,7 +364,22 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       return { ok: false, reason: '该方案中的资源在当前目录中均不可用' };
     }
     setMode('query');
-    layers.replace(restored, target.currentKey);
+    const preservedColors = new Map(results.runs.value.map(run => [run.key, run.color]));
+    layers.replace(restored, target.currentKey, preservedColors);
+    // 同步清理已不在方案里的条件查询结果并对齐顺序，避免下轮 watcher 再弹“已移除结果”冲突提示
+    const nextKeys = layers.entries.value.map(entry => entry.key);
+    const kept = new Set(nextKeys);
+    const dropped = results.runs.value.filter(run => run.source === 'query' && !kept.has(run.key));
+    if (dropped.length > 0) {
+      const droppedKeys = new Set(dropped.map(run => run.key));
+      results.drop(droppedKeys, layers.current.value);
+      const last = submitted.value;
+      if (last) {
+        const objects = new Map([...last.objects].filter(([key]) => !droppedKeys.has(key)));
+        submitted.value = objects.size === 0 ? null : { ...last, objects };
+      }
+    }
+    results.reorder(nextKeys);
     if (target.scope.kind === 'province') {
       scope.setRegion(null);
     } else if (target.scope.kind === 'region') {
@@ -415,12 +430,14 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       layers.setCurrent(activeRun.key);
     }
     submitted.value = signature.value;
-    // 提交成功后将本次查询快照自动记入历史查询（SHP 文件不持久化，范围按全省记录）
-    presets.recordHistory({
-      objects: entries.map(presetObjectOf),
-      currentKey: layers.current.value,
-      scope: presetScopeOf()
-    });
+    // 提交成功后将可持久化的查询快照自动记入历史查询（本地 SHP 二进制文件无法持久化，不伪装成全省记录）
+    if (check.target.kind !== 'shp') {
+      presets.recordHistory({
+        objects: entries.map(presetObjectOf),
+        currentKey: layers.current.value,
+        scope: presetScopeOf()
+      });
+    }
     return { kind: 'submitted' };
   }
 

@@ -66,4 +66,42 @@ describe('createAreaAnalyzer', () => {
     controller.abort();
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
+
+  it('在 Worker 里零拷贝解析 SHP 查询范围并在中止时抛出 AbortError', async () => {
+    const ring = [
+      [118.8, 32],
+      [118.8, 32.02],
+      [118.82, 32.02],
+      [118.82, 32],
+      [118.8, 32]
+    ];
+    const view = new DataView(new ArrayBuffer(100 + 8 + 44 + 4 + 16 * ring.length));
+    view.setInt32(0, 9994);
+    view.setInt32(24, view.byteLength / 2);
+    view.setInt32(28, 1000, true);
+    view.setInt32(32, 5, true);
+    view.setInt32(100, 1);
+    view.setInt32(104, (44 + 4 + 16 * ring.length) / 2);
+    view.setInt32(108, 5, true);
+    view.setInt32(108 + 36, 1, true);
+    view.setInt32(108 + 40, ring.length, true);
+    view.setInt32(108 + 44, 0, true);
+    let offset = 108 + 48;
+    for (const [x = 0, y = 0] of ring) {
+      view.setFloat64(offset, x, true);
+      view.setFloat64(offset + 8, y, true);
+      offset += 16;
+    }
+    const shpFile = new File([view.buffer], 'scope.shp');
+
+    using analyzer = createAreaAnalyzer(createWorker);
+    const parsed = await analyzer.readShpScope(shpFile, new AbortController().signal);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.ok && JSON.parse(parsed.geometry)).toMatchObject({ type: 'Polygon' });
+
+    const controller = new AbortController();
+    const aborted = analyzer.readShpScope(shpFile, controller.signal);
+    controller.abort();
+    await expect(aborted).rejects.toMatchObject({ name: 'AbortError' });
+  });
 });

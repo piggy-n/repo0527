@@ -2,6 +2,8 @@
 import { strToU8, zipSync } from 'fflate';
 import type { MultiPolygon, Polygon, Position } from 'geojson';
 import { describe, expect, it } from 'vitest';
+import { ANALYSIS_VERTICES, AREA_LIMITS, prepareScopeGeometry } from '@/shared/map/area/area-geometry';
+import { required } from '@/shared/testing/required';
 import { readShpGeometry, type ShpGeometryResult } from './shp-geometry';
 
 const failureReason = (result: ShpGeometryResult): string | null => (result.ok ? null : result.reason);
@@ -191,5 +193,30 @@ describe('readShpGeometry', () => {
     }
     const bombResult = await readShpGeometry(toFile('bomb.zip', zipBomb));
     expect(failureReason(bombResult)).toContain('上限');
+  });
+
+  it('高密多边形自动抽稀至 ANALYSIS_VERTICES 上限内，超 AREA_LIMITS.vertices 顶点数直接拒绝', async () => {
+    // 构造 6000 顶点圆环：解析后自动抽稀到 <= 5000 顶点，避免超大 JSON 阻塞接口
+    const count = 6000;
+    const denseRing: Position[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const angle = (2 * Math.PI * i) / count;
+      denseRing.push([118.8 + 0.05 * Math.cos(angle), 32.05 + 0.05 * Math.sin(angle)]);
+    }
+    denseRing.push(required(denseRing[0], '起点'));
+    const denseResult = await readShpGeometry(toFile('dense.shp', makeShpBytes(5, [[denseRing]])));
+    const parsed = JSON.parse(required(denseResult.ok ? denseResult.geometry : null, '抽稀后的几何')) as Polygon;
+    expect(parsed.type).toBe('Polygon');
+    expect((parsed.coordinates[0]?.length ?? 0) - 1).toBeLessThanOrEqual(ANALYSIS_VERTICES);
+
+    // 超过 AREA_LIMITS.vertices（500,000）顶点直接返回顶点超限错误
+    const oversized: Position[] = Array.from({ length: AREA_LIMITS.vertices + 2 }, (_, i) => [
+      118.8 + (i % 100) * 0.0001,
+      32.0 + Math.floor(i / 100) * 0.0001
+    ]);
+    oversized.push([118.8, 32.0]);
+    const overResult = prepareScopeGeometry([[oversized]]);
+    expect(overResult.ok).toBe(false);
+    expect(overResult.ok ? '' : overResult.reason).toContain('超过 500,000 个上限');
   });
 });

@@ -7,7 +7,7 @@ import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, re
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { saveFile } from '@/shared/file-transfer';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
-import type { ResultStatistics, StatTopN } from '../composables/useResultStatistics';
+import type { CustomRegionTarget, ResultStatistics, StatTopN } from '../composables/useResultStatistics';
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import {
   buildCustomChartOption,
@@ -22,7 +22,7 @@ import {
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import { buildStructuredOverview, formatStatInt, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
-import { validateCustomRegionSelection } from '../stat-region';
+import { type CustomRegionScope, validateCustomRegionSelection } from '../stat-region';
 import styles from './CustomStatView.module.scss';
 
 function renderFallback(
@@ -76,7 +76,9 @@ export const CustomStatView = defineComponent({
   props: {
     stats: { type: Object as PropType<ResultStatistics>, required: true },
     /** 当前查询对象的显示名称（导出图片命名用） */
-    targetLabel: { type: String, default: '查询结果' }
+    targetLabel: { type: String, default: '查询结果' },
+    /** 当前查询对象标识（用于绑定行政区划多选草稿，防止切换页签串写到其他对象） */
+    targetKey: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     switchTable: () => true
@@ -86,10 +88,16 @@ export const CustomStatView = defineComponent({
     const chartEl = ref<HTMLElement>();
     const chartInstance = shallowRef<ECharts | null>(null);
     const regionResetKey = ref(0);
-    // 级联展开期间暂存勾选草稿，收起面板时统一提交一次聚合，避免连选多个区县连发多次大表请求
+    // 级联展开期间暂存带归属对象与作用域的勾选草稿，收起、切页签、导出或卸载时提交至原对象
+    interface RegionDraft {
+      readonly key: string | null;
+      readonly scope: CustomRegionScope;
+      readonly initialCodes: readonly string[];
+      readonly codes: readonly string[];
+    }
     const regionDropdownOpen = ref(false);
-    const draftRegions = ref<readonly string[] | null>(null);
-    const displayedRegions = computed(() => [...(draftRegions.value ?? props.stats.customRegions.value)]);
+    const draftRegions = ref<RegionDraft | null>(null);
+    const displayedRegions = computed(() => [...(draftRegions.value?.codes ?? props.stats.customRegions.value)]);
     let lastVisibleSlots = -1;
     let lastLabelLayout: XAxisLabelLayout | null = null;
     let labelSyncFrame = 0;
@@ -248,7 +256,35 @@ export const CustomStatView = defineComponent({
       }
     });
 
-    onBeforeUnmount(disposeChart);
+    const commitRegions = (codes: readonly string[], target?: CustomRegionTarget) => {
+      const sameTarget = !target || target.key === props.targetKey;
+      if (sameTarget && sameCodeSet(codes, props.stats.customRegions.value)) {
+        return;
+      }
+      const result = target ? props.stats.setCustomRegions(codes, target) : props.stats.setCustomRegions(codes);
+      if (!result.accepted) {
+        ElMessage.warning({ message: result.reason, grouping: true });
+        if (sameTarget) {
+          regionResetKey.value += 1;
+        }
+      }
+    };
+
+    const flushRegionDraft = () => {
+      const pending = draftRegions.value;
+      draftRegions.value = null;
+      regionDropdownOpen.value = false;
+      if (!pending || sameCodeSet(pending.codes, pending.initialCodes)) {
+        return;
+      }
+      const target = pending.key !== null ? { key: pending.key, scope: pending.scope } : undefined;
+      commitRegions(pending.codes, target);
+    };
+
+    onBeforeUnmount(() => {
+      flushRegionDraft();
+      disposeChart();
+    });
 
     const downloadPng = () => {
       const chart = chartInstance.value;
@@ -283,10 +319,20 @@ export const CustomStatView = defineComponent({
     };
 
     watch(
-      () => props.stats.customRegionScope.value,
-      () => {
+      () => [props.targetKey, props.stats.customRegionScope.value] as const,
+      ([nextKey]) => {
+        const pending = draftRegions.value;
         regionDropdownOpen.value = false;
         draftRegions.value = null;
+        // 切换结果页签时把草稿提交回原对象；同一对象因重新查询导致范围变更时丢弃旧草稿
+        if (
+          pending &&
+          pending.key !== null &&
+          pending.key !== nextKey &&
+          !sameCodeSet(pending.codes, pending.initialCodes)
+        ) {
+          commitRegions(pending.codes, { key: pending.key, scope: pending.scope });
+        }
       }
     );
     watch(
@@ -298,45 +344,56 @@ export const CustomStatView = defineComponent({
       }
     );
 
-    const commitRegions = (codes: readonly string[]) => {
-      if (sameCodeSet(codes, props.stats.customRegions.value)) {
-        return;
-      }
-      const result = props.stats.setCustomRegions(codes);
-      if (!result.accepted) {
-        ElMessage.warning({ message: result.reason, grouping: true });
-        regionResetKey.value += 1;
-      }
-    };
-
     const handleRegionsVisibleChange = (visible: boolean) => {
-      regionDropdownOpen.value = visible;
       if (visible) {
-        draftRegions.value = [...props.stats.customRegions.value];
+        regionDropdownOpen.value = true;
+        const current = [...props.stats.customRegions.value];
+        draftRegions.value = {
+          key: props.targetKey,
+          scope: props.stats.customRegionScope.value,
+          initialCodes: current,
+          codes: current
+        };
         return;
       }
-      const pending = draftRegions.value;
-      draftRegions.value = null;
-      if (pending !== null) {
-        commitRegions(pending);
-      }
+      flushRegionDraft();
     };
 
     const handleRegionsChange = (value: unknown) => {
       const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
       if (regionDropdownOpen.value) {
-        const checked = validateCustomRegionSelection(props.stats.customRegionScope.value, codes);
+        const activeScope = draftRegions.value?.scope ?? props.stats.customRegionScope.value;
+        const initialCodes = draftRegions.value?.initialCodes ?? props.stats.customRegions.value;
+        const checked = validateCustomRegionSelection(activeScope, codes);
         if (!checked.ok) {
           ElMessage.warning({ message: checked.reason, grouping: true });
           // 生成新数组引用驱使级联回退刚勾上的超限项，同时保持下拉面板不关闭
-          draftRegions.value = [...(draftRegions.value ?? props.stats.customRegions.value)];
+          draftRegions.value = {
+            key: draftRegions.value?.key ?? props.targetKey,
+            scope: activeScope,
+            initialCodes,
+            codes: [...(draftRegions.value?.codes ?? props.stats.customRegions.value)]
+          };
           return;
         }
-        draftRegions.value = checked.selectedCodes;
+        draftRegions.value = {
+          key: draftRegions.value?.key ?? props.targetKey,
+          scope: activeScope,
+          initialCodes,
+          codes: checked.selectedCodes
+        };
         return;
       }
       draftRegions.value = null;
       commitRegions(codes);
+    };
+
+    const handleExportCsv = async () => {
+      if (draftRegions.value !== null) {
+        flushRegionDraft();
+        await nextTick();
+      }
+      await props.stats.exportCsv();
     };
 
     const handleReset = () => {
@@ -651,7 +708,7 @@ export const CustomStatView = defineComponent({
                       size="small"
                       icon={Download}
                       loading={props.stats.exportingCsv.value}
-                      onClick={() => void props.stats.exportCsv()}
+                      onClick={() => void handleExportCsv()}
                     >
                       导出 CSV
                     </ElButton>

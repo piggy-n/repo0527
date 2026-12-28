@@ -106,7 +106,7 @@ function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode)
 }
 
 describe('useResultStatistics 统计状态拥有者', () => {
-  it('属性表格模式下不发统计请求；无属性条件且无可统计字段返回 no-conditions，有条件却无可统计字段返回 no-fields', async () => {
+  it('属性表格模式下不发统计请求；图层的 /fields 无可用维度时返回 no-fields', async () => {
     const requested: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', ({ request }) => {
@@ -131,7 +131,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(requested).toStrictEqual([]);
 
     mode.value = 'chart';
-    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-conditions' }));
+    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-fields' }));
 
     run.value = makeRun({
       request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "BSM = '1'" }
@@ -214,7 +214,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
-      conditions: "DLBM IN ('0101','0102')"
+      conditions: ''
     });
     expect(aggregateBody).toStrictEqual({
       layerCode: 'bgdc_dltb_2025',
@@ -491,26 +491,23 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
   });
 
-  it('同参数再次提交（revision 递增）刷新统计缓存；更改 conditions 后按新条件重新拉取字段与聚合', async () => {
+  it('同参数再次提交（revision 递增）刷新统计缓存；更改非字典条件时复用 /fields 并按新条件重新聚合', async () => {
     let aggregateCalls = 0;
-    const seenConditions: string[] = [];
+    const seenFieldConditions: string[] = [];
+    const seenAggregateConditions: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
       mock.post('/backend/api/query-stat/fields', async ({ request }) => {
         const body = (await request.json()) as { conditions: string };
-        seenConditions.push(body.conditions);
-        if (body.conditions.includes('QSXZ')) {
-          return HttpResponse.json(
-            envelope([{ name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }])
-          );
-        }
+        seenFieldConditions.push(body.conditions);
         return HttpResponse.json(
           envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
         );
       }),
       mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
-        const body = (await request.json()) as { dimension: string };
+        const body = (await request.json()) as { dimension: string; conditions: string };
         aggregateCalls += 1;
+        seenAggregateConditions.push(body.conditions);
         return HttpResponse.json(
           envelope({
             layerCode: 'bgdc_dltb_2025',
@@ -518,7 +515,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
             year: 2025,
             xzqdm: '320000',
             dimension: body.dimension,
-            dimensionName: body.dimension === 'QSXZ' ? '权属性质' : '地类编码',
+            dimensionName: '地类编码',
             indicator: 'TBMJ',
             indicatorName: '图斑面积',
             unit: '公顷',
@@ -526,17 +523,17 @@ describe('useResultStatistics 统计状态拥有者', () => {
             totalCount: aggregateCalls * 100,
             totalSum: aggregateCalls * 50,
             avgPerCategory: aggregateCalls * 50,
-            maxName: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
+            maxName: '水田',
             maxSum: aggregateCalls * 50,
             maxRatio: 100,
-            minName: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
+            minName: '水田',
             minSum: aggregateCalls * 50,
             minRatio: 100,
             overview: '概况',
             items: [
               {
-                code: body.dimension === 'QSXZ' ? '30' : '0101',
-                name: body.dimension === 'QSXZ' ? '集体土地所有权' : '水田',
+                code: '0101',
+                name: '水田',
                 count: aggregateCalls * 100,
                 sum: aggregateCalls * 50,
                 avg: 0.5,
@@ -561,17 +558,26 @@ describe('useResultStatistics 统计状态拥有者', () => {
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 200 } })
     );
 
-    // 修改属性筛选条件：重新按新条件拉取维度字段并更新图表维度
+    // 改为面积/非字典文本条件：/fields 不透传 conditions 避免被后端过滤为空，聚合请求透传最新 conditions
     run.value = makeRun({
-      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "QSXZ = '30'" }
+      request: {
+        kind: 'attribute',
+        layerCode: 'bgdc_dltb_2025',
+        xzqdm: '320000',
+        conditions: "TBMJ >= 10 AND DLMC LIKE '%林%'"
+      }
     });
-    await vi.waitFor(() =>
-      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'QSXZ' } })
-    );
-    expect(seenConditions).toStrictEqual(["DLBM IN ('0101')", "QSXZ = '30'"]);
+    await vi.waitFor(() => expect(aggregateCalls).toBe(3));
+    expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM', totalCount: 300 } });
+    expect(seenFieldConditions).toStrictEqual(['']);
+    expect(seenAggregateConditions).toStrictEqual([
+      "DLBM IN ('0101')",
+      "DLBM IN ('0101')",
+      "TBMJ >= 10 AND DLMC LIKE '%林%'"
+    ]);
   });
 
-  it('自定义统计维度独立于属性条件拉取全量可选字段，聚合与导出继续透传快照 conditions（选项 A）', async () => {
+  it('统计图表与自定义统计共用 /fields（conditions 传空），聚合与导出继续透传快照 conditions', async () => {
     const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
     const fieldConditions: string[] = [];
     const aggregateBodies: { dimension?: string; xzqdm?: string; conditions?: string }[] = [];
@@ -590,18 +596,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
       mock.post('/backend/api/query-stat/fields', async ({ request }) => {
         const body = (await request.json()) as { conditions: string };
         fieldConditions.push(body.conditions);
-        if (body.conditions === '') {
-          return HttpResponse.json(
-            envelope([
-              { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
-              { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
-            ])
-          );
-        }
         return HttpResponse.json(
           envelope([
             { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
-            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: false, dict: 'd_qsxz' }
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
           ])
         );
       }),
@@ -644,10 +642,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
     const { owner, mode } = mountOwner(makeRun(), 'chart');
     await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
 
-    // 切到自定义统计：/fields 传空 conditions 拉取全量可选维度，聚合与导出仍透传快照 conditions
+    // 切到自定义统计：直接复用同一份 /fields 缓存，聚合与导出仍透传快照 conditions
     mode.value = 'custom';
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(fieldConditions).toStrictEqual(["DLBM IN ('0101')", '']);
+    expect(fieldConditions).toStrictEqual(['']);
     expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ']);
     expect(owner.dimension.value).toBe('QSXZ');
     expect(aggregateBodies.at(-1)).toMatchObject({
@@ -801,5 +799,27 @@ describe('useResultStatistics 统计状态拥有者', () => {
         message: '统计维度仅支持属性条件中已选中的非数值型字段：QSXZ'
       })
     );
+  });
+
+  it('setCustomRegions 显式指定目标对象时写入原对象而非当前激活对象', async () => {
+    const runA = makeRun({
+      key: 'bgdc_dltb_2025',
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' }
+    });
+    const runB = makeRun({
+      key: 'bgdc_dltb_2024',
+      year: 2024,
+      label: '地类图斑 2024',
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2024', xzqdm: '320000', conditions: '' }
+    });
+    const { owner, run } = mountOwner(runA, 'table');
+    const scopeA = owner.customRegionScope.value;
+    // 先切到对象 B，再按显式目标将草稿提交回对象 A
+    run.value = runB;
+    expect(owner.setCustomRegions(['320102'], { key: runA.key, scope: scopeA })).toStrictEqual({ accepted: true });
+    // 对象 B 不受污染，切回对象 A 时保留提交的玄武区
+    expect(owner.customRegions.value).toStrictEqual([]);
+    run.value = runA;
+    expect(owner.customRegions.value).toStrictEqual(['320102']);
   });
 });

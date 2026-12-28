@@ -79,7 +79,7 @@ const conditionsSchema: z.ZodType<ObjectConditions> = z.object({
 
 const drawnShapeSchema: z.ZodType<DrawnShape> = z.object({
   kind: z.enum(['rectangle', 'polygon']),
-  pixelSize: z.number().positive(),
+  pixelSize: z.number().positive().nullable(),
   polygon: z.object({
     type: z.literal('Polygon'),
     coordinates: z.array(z.array(z.tuple([z.number(), z.number()])).min(4)).min(1)
@@ -118,10 +118,26 @@ const historyRecordSchema: z.ZodType<HistoryQueryRecord> = z.object({
   scope: presetScopeSchema
 });
 
-/** 读出 IndexedDB 时的校验规则：任一项结构非法则整条忽略，由调用方按空列表恢复 */
+function tolerantListSchema<T>(itemSchema: z.ZodType<T>, max: number): z.ZodType<readonly T[]> {
+  return z.array(z.unknown()).transform(items => {
+    const valid: T[] = [];
+    for (const item of items) {
+      const parsed = itemSchema.safeParse(item);
+      if (parsed.success) {
+        valid.push(parsed.data);
+        if (valid.length >= max) {
+          break;
+        }
+      }
+    }
+    return valid;
+  });
+}
+
+/** 读出 IndexedDB 时的校验规则：对每条记录逐项宽容校验，仅剔除单条非法项，避免单条异常导致整库作废 */
 export const storedQueryPresetsSchema: z.ZodType<StoredQueryPresets> = z.object({
-  saved: z.array(savedPresetSchema).max(MAX_SAVED_PRESETS),
-  history: z.array(historyRecordSchema).max(MAX_HISTORY_QUERIES)
+  saved: tolerantListSchema(savedPresetSchema, MAX_SAVED_PRESETS),
+  history: tolerantListSchema(historyRecordSchema, MAX_HISTORY_QUERIES)
 });
 
 /** 将 ObjectConditions 拷贝为普通对象，避免 Vue 响应式代理进入 IndexedDB */
@@ -307,6 +323,23 @@ export function withRecordedHistory(
   const targetKey = historyContentKey(record);
   const deduped = history.filter(item => historyContentKey(item) !== targetKey);
   return [record, ...deduped].slice(0, MAX_HISTORY_QUERIES);
+}
+
+/** 将异步读取完成前内存里新增的方案与历史记录合并到库中旧数据之上，避免首屏竞态覆写清空历史 */
+export function mergeStoredPresets(stored: StoredQueryPresets, pending: StoredQueryPresets): StoredQueryPresets {
+  let saved = normalizeSavedOrder(stored.saved);
+  const existingIds = new Set(saved.map(item => item.id));
+  for (const item of [...pending.saved].toReversed()) {
+    if (!existingIds.has(item.id)) {
+      saved = withSavedPreset(saved, item);
+      existingIds.add(item.id);
+    }
+  }
+  let history: readonly HistoryQueryRecord[] = stored.history.slice(0, MAX_HISTORY_QUERIES);
+  for (const item of [...pending.history].toReversed()) {
+    history = withRecordedHistory(history, item);
+  }
+  return { saved, history };
 }
 
 /** 关键词检索：匹配方案名（若有）、范围文字以及各查询对象名称/年份/代码 */

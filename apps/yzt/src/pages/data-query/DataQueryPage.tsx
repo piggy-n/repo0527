@@ -1,6 +1,6 @@
 import { MapCanvas, provideMap } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
-import { computed, defineComponent, ref, watch } from 'vue';
+import { computed, defineComponent, ref, shallowRef, watch } from 'vue';
 import type { ResultRecord } from '@/features/data-query/api';
 import { DataQueryPanel } from '@/features/data-query/components/DataQueryPanel';
 import { type DetailPager, QueryFeatureDetail } from '@/features/data-query/components/QueryFeatureDetail';
@@ -132,8 +132,19 @@ export const DataQueryPage = defineComponent({
       sides.activate('right');
     };
 
-    // 当页可定位要素列表与连续核查翻页状态（自动跳过缺少 32 位 guid 的行）
-    const locatableRows = computed(() => (results.page.value?.list ?? []).filter(row => isFeatureGuid(row.guid)));
+    // 当页可定位要素列表与连续核查翻页状态：与结果表当前排序后的展示顺序严格一致（自动跳过缺少 32 位 guid 的行）
+    const orderedRows = shallowRef<readonly ResultRecord[] | null>(null);
+    watch(
+      () => results.runs.value.length,
+      count => {
+        if (count === 0) {
+          orderedRows.value = null;
+        }
+      }
+    );
+    const locatableRows = computed(() =>
+      (orderedRows.value ?? results.page.value?.list ?? []).filter(row => isFeatureGuid(row.guid))
+    );
     const locatedGuid = computed(() => {
       const selected = query.detail.selected.value;
       const active = results.active.value;
@@ -249,6 +260,7 @@ export const DataQueryPage = defineComponent({
                     query.focusField(key, field);
                   }}
                   onLocate={locateRow}
+                  onOrderedRows={(rows: readonly ResultRecord[]) => (orderedRows.value = rows)}
                   onRefresh={() => notifySubmit(query.submit())}
                   onSelect={query.showResult}
                   onRemove={query.removeResult}

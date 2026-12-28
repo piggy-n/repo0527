@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import type { TableFieldMeta } from './api';
-import { buildResultColumns, formatResultCell, formatResultCellDetail } from './resource-fields';
+import { buildResultColumns, formatResultCell, formatResultCellDetail, sortResultRows } from './resource-fields';
 
 describe('buildResultColumns 与 formatResultCell', () => {
   const META: readonly TableFieldMeta[] = [
@@ -110,5 +110,37 @@ describe('buildResultColumns 与 formatResultCell', () => {
       text: '12.3457',
       rawTooltip: '12.3456789'
     });
+  });
+
+  it('sortResultRows 按数值或中文顺序排序，空值与 -9999/-999 始终置底', () => {
+    const rows = [
+      { id: 'empty', name: '', area: -9999 },
+      { id: 'c', name: '林地', area: 120 },
+      { id: 'a', name: '耕地', area: 5.5 },
+      { id: 'null', name: null, area: null },
+      { id: 'b', name: '草地', area: 30 }
+    ];
+
+    expect(sortResultRows(rows, null)).toBe(rows);
+    expect(sortResultRows(rows, { prop: 'area', order: 'ascending' }).map(r => r.id)).toStrictEqual([
+      'a',
+      'b',
+      'c',
+      'empty',
+      'null'
+    ]);
+    expect(sortResultRows(rows, { prop: 'area', order: 'descending' }).map(r => r.id)).toStrictEqual([
+      'c',
+      'b',
+      'a',
+      'empty',
+      'null'
+    ]);
+    // 文本列升序、降序均将空值排在末尾
+    const textAsc = sortResultRows(rows, { prop: 'name', order: 'ascending' }).map(r => r.id);
+    expect(textAsc.slice(-2)).toStrictEqual(['empty', 'null']);
+    const textDesc = sortResultRows(rows, { prop: 'name', order: 'descending' }).map(r => r.id);
+    expect(textDesc.slice(-2)).toStrictEqual(['empty', 'null']);
+    expect(textDesc.slice(0, 3)).toStrictEqual(textAsc.slice(0, 3).toReversed());
   });
 });

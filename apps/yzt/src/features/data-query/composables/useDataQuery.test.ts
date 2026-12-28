@@ -903,4 +903,82 @@ describe('重复提交、定位与摘要跳转', () => {
 
     await vi.waitFor(() => expect(query.detail.status.value?.kind).toBe('ready'));
   });
+
+  it('页面重新挂载后 SHP 文件 fileId 全局单调递增，不与上一次挂载的文件缓存撞车', async () => {
+    const sharedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = await setup(sharedClient);
+    first.query.scope.chooseFile(new File(['a'], 'a.zip'));
+    const firstScope = first.query.scope.scope.value;
+    const firstId = required(firstScope?.kind === 'shp' ? firstScope.file.id : null, '首次挂载 fileId');
+    first.wrapper.unmount();
+
+    const second = await setup(sharedClient);
+    second.query.scope.chooseFile(new File(['b'], 'b.zip'));
+    const secondScope = second.query.scope.scope.value;
+    const secondId = required(secondScope?.kind === 'shp' ? secondScope.file.id : null, '再次挂载 fileId');
+    expect(secondId).toBeGreaterThan(firstId);
+  });
+
+  it('applyPreset 静默移除旧结果且保留同对象配色；SHP 范围查询不伪造全省历史记录', async () => {
+    const { query } = await setup();
+    server.use(
+      mock.post('/backend/api/query/scope/shp/page', () => HttpResponse.json(PAGE)),
+      mock.post('/backend/api/query/scope/shp', () => HttpResponse.json(FEATURES))
+    );
+
+    // 提交两个对象：[hydl(色1), dltb(色0)]
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    const dltbRunColor = required(
+      query.results.runs.value.find(run => run.key === 'bgdc_dltb_2022')?.color,
+      '地类图斑结果颜色'
+    );
+    expect(query.presets.history.value).toHaveLength(1);
+
+    // 回填含 gyssp（新）与 dltb（保留）的方案：移出 hydl 不应触发 removedResults 冲突提示，且 dltb 保持原配色
+    const applied = query.applyPreset({
+      objects: [
+        {
+          code: 'csxhjctb_gyssp',
+          year: 2025,
+          name: '公用设施点层',
+          checked: true,
+          conditions: EMPTY_CONDITIONS,
+          conditionCount: 0
+        },
+        {
+          code: 'bgdc_dltb',
+          year: 2022,
+          name: '地类图斑',
+          checked: true,
+          conditions: EMPTY_CONDITIONS,
+          conditionCount: 0
+        }
+      ],
+      currentKey: 'bgdc_dltb_2022',
+      scope: { kind: 'province' }
+    });
+    await nextTick();
+    expect(applied).toStrictEqual({ ok: true, skipped: 0 });
+    expect(query.removedResults.value).toBeNull();
+    expect(query.results.runs.value.map(run => run.key)).toStrictEqual(['bgdc_dltb_2022']);
+    const dltbEntry = required(
+      query.layers.entries.value.find(entry => entry.key === 'bgdc_dltb_2022'),
+      '回填后的地类图斑对象'
+    );
+    const gysspEntry = required(
+      query.layers.entries.value.find(entry => entry.key === 'csxhjctb_gyssp_2025'),
+      '回填后的新对象'
+    );
+    expect(dltbEntry.color).toBe(dltbRunColor);
+    expect(gysspEntry.color).not.toBe(dltbRunColor);
+
+    // SHP 范围查询不写入伪造的“江苏省”历史记录
+    query.scope.chooseFile(new File(['zip'], 'local.zip'));
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(query.presets.history.value).toHaveLength(1);
+  });
 });

@@ -1,6 +1,6 @@
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput } from 'element-plus';
-import { defineComponent, nextTick, onMounted, type PropType, ref } from 'vue';
+import { defineComponent, nextTick, onMounted, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
 import {
   defaultPresetName,
@@ -25,7 +25,18 @@ export const SavePresetPopover = defineComponent({
   },
   setup(props, { emit }) {
     const name = ref(defaultPresetName(props.snapshot.objects, props.snapshot.scope));
+    const dirty = ref(false);
     const inputRef = ref<{ focus?: () => void; select?: () => void }>();
+
+    // 用户未手动改名时，随左侧查询快照同步刷新默认方案名
+    watch(
+      () => defaultPresetName(props.snapshot.objects, props.snapshot.scope),
+      next => {
+        if (!dirty.value) {
+          name.value = next;
+        }
+      }
+    );
 
     onMounted(() => {
       void nextTick(() => {
@@ -76,7 +87,10 @@ export const SavePresetPopover = defineComponent({
               placeholder="方案名称"
               aria-label="方案名称"
               data-save-preset-input
-              onUpdate:modelValue={(value: string) => (name.value = value)}
+              onUpdate:modelValue={(value: string) => {
+                dirty.value = true;
+                name.value = value;
+              }}
               onKeydown={(event: KeyboardEvent | Event) => {
                 if (event instanceof KeyboardEvent) {
                   handleKeydown(event);

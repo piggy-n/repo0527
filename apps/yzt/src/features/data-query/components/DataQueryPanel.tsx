@@ -4,6 +4,7 @@ import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput, ElMessage, ElTooltip } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import { useLightDismiss } from '@/shared/map/popover/useLightDismiss';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
@@ -60,6 +61,10 @@ export const DataQueryPanel = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const saveTriggerRef = ref<HTMLElement>();
+    const presetsTriggerRef = ref<HTMLElement>();
+    const popoverHostRef = ref<HTMLElement>();
+    const presetsPopoverRef = ref<{ cancelRenameIfEditing?: () => boolean }>();
     useMapOverlay(element, 'left');
     const keyword = ref('');
     // 资源目录默认不打开，点"选择资源""添加资源"才打开（用户 2026-12-09）
@@ -78,6 +83,21 @@ export const DataQueryPanel = defineComponent({
     const togglePopover = (target: 'save' | 'presets') => {
       activePopover.value = activePopover.value === target ? 'none' : target;
     };
+    useLightDismiss({
+      active: () => activePopover.value !== 'none',
+      contains: target =>
+        popoverHostRef.value?.contains(target) === true ||
+        saveTriggerRef.value?.contains(target) === true ||
+        presetsTriggerRef.value?.contains(target) === true ||
+        (target instanceof Element && target.closest('.mx-query-presets-popper') !== null),
+      onOutside: closePopover,
+      onEscape: () => {
+        if (activePopover.value === 'presets' && presetsPopoverRef.value?.cancelRenameIfEditing?.()) {
+          return;
+        }
+        closePopover();
+      }
+    });
     watch(
       () => [props.collapsed, props.query.mode.value, pickerOpen.value] as const,
       ([isCollapsed, currentMode, isPickerOpen]) => {
@@ -483,7 +503,7 @@ export const DataQueryPanel = defineComponent({
                     content={hasObjects ? '保存当前为方案' : '请先选择查询对象'}
                     placement="top"
                   >
-                    <span class={styles.stepIconWrap}>
+                    <span ref={saveTriggerRef} class={styles.stepIconWrap}>
                       <ElButton
                         class={[styles.headerIcon, activePopover.value === 'save' && styles.headerIconActive]}
                         link
@@ -497,7 +517,7 @@ export const DataQueryPanel = defineComponent({
                     </span>
                   </ElTooltip>,
                   <ElTooltip key="presets" {...MAP_TOOLTIP_PROPS} content="查询方案" placement="top">
-                    <span class={styles.stepIconWrap}>
+                    <span ref={presetsTriggerRef} class={styles.stepIconWrap}>
                       <ElButton
                         class={[styles.headerIcon, activePopover.value === 'presets' && styles.headerIconActive]}
                         link
@@ -525,22 +545,25 @@ export const DataQueryPanel = defineComponent({
             {mode === 'query' ? renderQuery() : renderAi()}
           </div>
           {mode === 'query' && activePopover.value === 'save' && hasObjects && (
-            <SavePresetPopover
-              key="save-popover"
-              snapshot={props.query.presetSnapshot()}
-              isShp={props.query.scope.scope.value?.kind === 'shp'}
-              onSave={handleSavePreset}
-              onClose={closePopover}
-            />
+            <div ref={popoverHostRef} key="save-popover">
+              <SavePresetPopover
+                snapshot={props.query.presetSnapshot()}
+                isShp={props.query.scope.scope.value?.kind === 'shp'}
+                onSave={handleSavePreset}
+                onClose={closePopover}
+              />
+            </div>
           )}
           {mode === 'query' && activePopover.value === 'presets' && (
-            <QueryPresetsPopover
-              key="presets-popover"
-              presets={props.query.presets}
-              onApply={handleApplyPreset}
-              onPromote={handlePromoteHistory}
-              onClose={closePopover}
-            />
+            <div ref={popoverHostRef} key="presets-popover">
+              <QueryPresetsPopover
+                ref={presetsPopoverRef}
+                presets={props.query.presets}
+                onApply={handleApplyPreset}
+                onPromote={handlePromoteHistory}
+                onClose={closePopover}
+              />
+            </div>
           )}
         </div>
       );

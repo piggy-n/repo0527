@@ -129,6 +129,76 @@ describe('usePreference：恢复', () => {
     expect(deferred.entries.get(KEY)).toStrictEqual({ version: 1, value: { count: 5 } });
   });
 
+  it('mergeOnTouch 开启时：读取前操作仍等待旧数据合并且慢读取不提前超时覆写，读取异常时禁止覆盖旧库', async () => {
+    const deferred = deferredStore();
+    const lifetime = new AbortController();
+    const errors: unknown[] = [];
+    const scope: PreferenceScope = {
+      store: deferred.store,
+      key: item => `zhangsan/${item}`,
+      signal: lifetime.signal,
+      onError: error => errors.push(error)
+    };
+    const state = shallowRef<Counter>({ count: 0 });
+    const effect = effectScope();
+    effect.run(() =>
+      usePreference(scope, {
+        name: NAME,
+        version: 1,
+        schema,
+        mergeOnTouch: true,
+        snapshot: () => state.value,
+        restore: stored => {
+          if (stored) {
+            state.value = { count: stored.count + state.value.count };
+          }
+        }
+      })
+    );
+
+    // 超过常规超时上限仍未读完时，不放弃旧数据也不覆写存储
+    state.value = { count: 2 };
+    await vi.advanceTimersByTimeAsync(PREFERENCE_READ_TIMEOUT * 2);
+    expect(deferred.entries.has(KEY)).toBe(false);
+
+    // 旧数据到达后合并并把合并后的快照防抖写回
+    deferred.resolveRead({ version: 1, value: { count: 10 } });
+    await flushReads();
+    expect(state.value).toStrictEqual({ count: 12 });
+    await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+    expect(deferred.entries.get(KEY)).toStrictEqual({ version: 1, value: { count: 12 } });
+    effect.stop();
+
+    // 读取 I/O 报错时禁止后续写回，防止空内存覆写旧库
+    const failure = new Error('IndexedDB 暂时不可用');
+    const brokenStore = createMemoryStore({ [KEY]: { version: 1, value: { count: 99 } } });
+    const setSpy = vi.spyOn(brokenStore, 'set');
+    const brokenScope: PreferenceScope = {
+      store: { ...brokenStore, get: () => Promise.reject(failure) },
+      key: item => `zhangsan/${item}`,
+      signal: new AbortController().signal,
+      onError: error => errors.push(error)
+    };
+    const brokenState = shallowRef<Counter>({ count: 0 });
+    const brokenEffect = effectScope();
+    brokenEffect.run(() =>
+      usePreference(brokenScope, {
+        name: NAME,
+        version: 1,
+        schema,
+        mergeOnTouch: true,
+        snapshot: () => brokenState.value,
+        restore: () => undefined
+      })
+    );
+    await flushReads();
+    brokenState.value = { count: 1 };
+    await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+    brokenEffect.stop();
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(errors).toStrictEqual([failure]);
+  });
+
   it('拥有者的 restore 抛错：交给 onError', async () => {
     const failure = new Error('合并失败');
     const lifetime = new AbortController();

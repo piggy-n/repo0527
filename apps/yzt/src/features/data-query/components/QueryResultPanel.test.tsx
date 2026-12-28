@@ -1,6 +1,7 @@
 import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
+import { ElTable } from 'element-plus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import type { ResultRecord } from '../api';
@@ -610,5 +611,74 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     await vi.waitFor(() =>
       expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
     );
+  });
+
+  it('表格列头自定义排序同步重排渲染行并通过 orderedRows 通知外部详情翻页顺序，翻页或重查时自动重置排序', async () => {
+    const run = makeRun('query');
+    const pageNum = ref(1);
+    const revision = ref(1);
+    const rows: readonly ResultRecord[] = [
+      { guid: 'g1', dlmc: '林地', tbmj: 120 },
+      { guid: 'g2', dlmc: '未填写', tbmj: -9999 },
+      { guid: 'g3', dlmc: '水田', tbmj: 15 }
+    ];
+    const emittedOrders: (readonly (string | undefined)[])[] = [];
+    const result: QueryResults = {
+      runs: shallowRef([run]),
+      active: computed(() => run),
+      columns: computed(() => [
+        { prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true },
+        { prop: 'tbmj', label: '图斑面积', important: false, enabled: true, named: true, numeric: true }
+      ]),
+      page: computed(() => ({ total: 3, pageNum: pageNum.value, pages: 2, list: [...rows] })),
+      total: computed(() => 3),
+      pageNum,
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision,
+      submit: () => undefined,
+      clear: () => undefined,
+      drop: () => undefined,
+      reorder: () => undefined,
+      setActive: () => undefined,
+      setPage: () => undefined,
+      refresh: async () => undefined,
+      deriveGroup: () => ({ sources: {}, layers: [] })
+    };
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: async () => false
+    };
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => (
+          <QueryResultPanel
+            result={result}
+            exporter={exporter}
+            view="expanded"
+            onOrderedRows={(ordered: readonly ResultRecord[]) =>
+              emittedOrders.push(ordered.map(item => (typeof item.guid === 'string' ? item.guid : undefined)))
+            }
+          />
+        );
+      }
+    });
+    const wrapper = mount(Host, { attachTo: document.body });
+    expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']);
+
+    // 触发按 tbmj 升序排序：15 -> 120 -> -9999（空占位始终在最后）
+    const table = wrapper.findComponent(ElTable);
+    table.vm.$emit('sort-change', { prop: 'tbmj', order: 'ascending' });
+    await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g3', 'g1', 'g2']));
+
+    // 翻页时清空排序并恢复原始行序
+    pageNum.value = 2;
+    await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']));
   });
 });

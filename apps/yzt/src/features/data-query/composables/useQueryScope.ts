@@ -68,13 +68,15 @@ const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选区
 /** 行政区默认的江苏省 */
 export { PROVINCE_NAME };
 
+// 模块级单调递增文件标识：避免 DataQueryPage 未 keepAlive 重挂载后归零与全局 QueryClient 缓存撞车
+let nextFileId = 1;
+
 export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QueryScopeOwner {
   const regionCatalog = useRegionCatalogQuery();
   const file = shallowRef<ShpFile | null>(null);
   const region = shallowRef<string | null>(null);
   // 选了 shp 但还没选文件
   const pending = shallowRef<'shp' | null>(null);
-  let nextFileId = 1;
   const draw = useShapeDraw(map, {
     onStart: () => {
       file.value = null;

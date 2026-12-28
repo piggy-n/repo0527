@@ -291,3 +291,54 @@ export function prepareArea(polygons: PolygonCoordinates, notices: readonly stri
     }
   };
 }
+
+/** 空间查询/统计范围几何整理结果（不做最小/最大面积拦截，仅校验节点上限、按需简化并修复自相交） */
+export type PreparedScopeGeometry =
+  | { readonly ok: true; readonly geometry: Polygon | MultiPolygon }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * 整理用于后端空间统计的面几何：限制原始节点上限、清除退化环、超过 ANALYSIS_VERTICES 时逐步简化并修复自相交/重叠；
+ * 不限制最小/最大面积，以兼容小图斑或全域范围统计
+ */
+export function prepareScopeGeometry(polygons: PolygonCoordinates): PreparedScopeGeometry {
+  const raw = countVertices(polygons, ring => ring.length);
+  if (raw > AREA_LIMITS.vertices) {
+    return {
+      ok: false,
+      reason: `范围包含 ${raw.toLocaleString('zh-CN')} 个节点，超过 ${AREA_LIMITS.vertices.toLocaleString('zh-CN')} 个上限，请简化后上传`
+    };
+  }
+  const kept: Position[][][] = [];
+  for (const [outer = [], ...holes] of polygons) {
+    const shell = cleanRing(outer);
+    if (!shell) {
+      continue;
+    }
+    const inner = holes.map(cleanRing).filter((ring): ring is Position[] => ring !== null);
+    kept.push([shell, ...inner]);
+  }
+  if (kept.length === 0) {
+    return { ok: false, reason: '上传的 SHP 文件中未包含有效的面几何，无法统计' };
+  }
+  const input: MultiPolygon = { type: 'MultiPolygon', coordinates: kept };
+  let simplified: AreaGeometry;
+  try {
+    [simplified] = simplifyTo(input, ANALYSIS_VERTICES, MAX_TOLERANCE);
+  } catch {
+    const cleaned = normalize(input);
+    if (!cleaned) {
+      return { ok: false, reason: '上传的 SHP 文件中面几何无效或无面积，无法统计' };
+    }
+    [simplified] = simplifyTo(cleaned, ANALYSIS_VERTICES, MAX_TOLERANCE);
+  }
+  const normalized = normalize(simplified);
+  if (!normalized || normalized.coordinates.length === 0) {
+    return { ok: false, reason: '上传的 SHP 文件中面几何无效或无面积，无法统计' };
+  }
+  const geometry: Polygon | MultiPolygon =
+    normalized.coordinates.length === 1 && normalized.coordinates[0]
+      ? { type: 'Polygon', coordinates: normalized.coordinates[0] }
+      : normalized;
+  return { ok: true, geometry };
+}

@@ -368,7 +368,7 @@ export const StatChartView = defineComponent({
         });
       }
       if (state.kind === 'error') {
-        return renderFallback('danger', '统计数据加载失败', {
+        return renderFallback('danger', state.message ?? '统计数据加载失败', {
           label: '重新加载',
           onClick: props.stats.retry
         });

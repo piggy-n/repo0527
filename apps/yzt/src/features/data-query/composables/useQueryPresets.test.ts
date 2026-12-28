@@ -131,4 +131,56 @@ describe('useQueryPresets 持久化与操作', () => {
     expect(owner.saved.value).toHaveLength(0);
     effect.stop();
   });
+
+  it('首屏异步读取完成前写入新方案或历史时，旧库记录不会被覆写清空，而是在恢复后合并写回', async () => {
+    vi.useFakeTimers();
+    const memory = createMemoryStore();
+    let resolveRead: ((value: unknown) => void) | undefined;
+    const deferredStore = {
+      ...memory,
+      get: () =>
+        new Promise(resolve => {
+          resolveRead = resolve;
+        })
+    };
+    const { scope } = makeScope(deferredStore);
+    let tick = 5000;
+    const effect = effectScope();
+    const owner = required(
+      effect.run(() => useQueryPresets({ preferences: scope, now: () => (tick += 1000) })),
+      '延迟读取的方案拥有者'
+    );
+
+    // 异步读取完成前先新增一条方案与一条历史
+    owner.save('首屏新方案', PAYLOAD);
+    owner.recordHistory({
+      objects: [
+        { code: 'bgdc_gdzl', year: 2025, name: '耕地资源', checked: true, conditions: EMPTY_CONDITIONS, conditionCount: 0 }
+      ],
+      currentKey: 'bgdc_gdzl_2025',
+      scope: { kind: 'province' }
+    });
+
+    // 此时旧库才返回历史已保存的数据
+    required(resolveRead, '延迟读取回调')({
+      version: 1,
+      value: {
+        saved: [{ id: 's-old', name: '原有方案', pinned: true, ...PAYLOAD }],
+        history: [{ id: 'h-old', savedAt: 1000, ...PAYLOAD }]
+      }
+    });
+    await flushReads();
+
+    expect(owner.saved.value.map(item => item.name)).toStrictEqual(['原有方案', '首屏新方案']);
+    expect(owner.history.value).toHaveLength(2);
+    expect(owner.history.value[1]?.id).toBe('h-old');
+
+    await vi.advanceTimersByTimeAsync(PREFERENCE_WRITE_DEBOUNCE);
+    const persisted = memory.entries.get('admin/data-query-presets') as {
+      value: { saved: readonly { name: string }[]; history: readonly { id: string }[] };
+    };
+    expect(persisted.value.saved.map(item => item.name)).toStrictEqual(['原有方案', '首屏新方案']);
+    expect(persisted.value.history).toHaveLength(2);
+    effect.stop();
+  });
 });

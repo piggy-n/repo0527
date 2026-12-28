@@ -3,7 +3,13 @@ import { ElCascader, ElMessage } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
-import type { CustomRegionChangeResult, ResultStatistics, StatTopN, StatViewState } from '../composables/useResultStatistics';
+import type {
+  CustomRegionChangeResult,
+  CustomRegionTarget,
+  ResultStatistics,
+  StatTopN,
+  StatViewState
+} from '../composables/useResultStatistics';
 import type { StatAggregateResult, StatMethod } from '../stat-api';
 import type { CustomRegionScope } from '../stat-region';
 import { CustomStatView } from './CustomStatView';
@@ -111,8 +117,9 @@ interface MakeStatsOverrides {
   readonly customRegionScope?: CustomRegionScope;
   readonly customRegions?: readonly string[];
   readonly canResetCustom?: boolean;
-  readonly setCustomRegions?: (codes: readonly string[]) => CustomRegionChangeResult;
+  readonly setCustomRegions?: (codes: readonly string[], target?: CustomRegionTarget) => CustomRegionChangeResult;
   readonly resetCustom?: () => void;
+  readonly exportCsv?: () => Promise<boolean>;
 }
 
 const DEFAULT_SCOPE: CustomRegionScope = {
@@ -147,7 +154,8 @@ function makeStats(
   const customRegions = ref<readonly string[]>(overrides.customRegions ?? []);
   const canResetCustom = ref(overrides.canResetCustom ?? false);
   const resetCustom = vi.fn<() => void>(overrides.resetCustom ?? (() => undefined));
-  const setCustomRegions = vi.fn<(codes: readonly string[]) => CustomRegionChangeResult>(
+  const exportCsv = vi.fn<() => Promise<boolean>>(overrides.exportCsv ?? (async () => true));
+  const setCustomRegions = vi.fn<(codes: readonly string[], target?: CustomRegionTarget) => CustomRegionChangeResult>(
     overrides.setCustomRegions ??
       (codes => {
         customRegions.value = codes;
@@ -190,9 +198,9 @@ function makeStats(
       overviewCollapsed.value = next;
     },
     retry: () => undefined,
-    exportCsv: async () => true
+    exportCsv
   };
-  return { stats, overviewCollapsed, resetCustom, setCustomRegions, canResetCustom };
+  return { stats, overviewCollapsed, resetCustom, setCustomRegions, exportCsv, canResetCustom };
 }
 
 afterEach(() => {
@@ -374,5 +382,56 @@ describe('CustomStatView', () => {
     await nextTick();
     expect(setCustomRegions).toHaveBeenCalledTimes(2);
     expect(setCustomRegions).toHaveBeenLastCalledWith([]);
+  });
+
+  it('行政区划下拉未收起时切换页签、点导出 CSV 或卸载，均把草稿提交到原对象而非串写新对象', async () => {
+    const calls: string[] = [];
+    const { stats, setCustomRegions, exportCsv } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      setCustomRegions: (codes, target) => {
+        calls.push(`set:${target?.key ?? 'active'}:${codes.join(',')}`);
+        return { accepted: true };
+      },
+      exportCsv: async () => {
+        calls.push('export');
+        return true;
+      }
+    });
+    const wrapper = mount(CustomStatView, { props: { stats, targetKey: 'layer_a' } });
+    await nextTick();
+
+    // 展开但未修改就切换页签：不产生多余提交
+    const cascader = wrapper.findComponent(ElCascader);
+    cascader.vm.$emit('visibleChange', true);
+    await wrapper.setProps({ targetKey: 'layer_b' });
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(0);
+
+    // 在 layer_b 展开并勾选玄武区后直接切回 layer_a：草稿精准提交回 layer_b
+    cascader.vm.$emit('visibleChange', true);
+    cascader.vm.$emit('update:modelValue', ['320102']);
+    await wrapper.setProps({ targetKey: 'layer_a' });
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(1);
+    expect(setCustomRegions).toHaveBeenLastCalledWith(['320102'], { key: 'layer_b', scope: DEFAULT_SCOPE });
+
+    // 展开并勾选秦淮区后直接点“导出 CSV”：先落盘草稿再调用 exportCsv
+    calls.length = 0;
+    cascader.vm.$emit('visibleChange', true);
+    cascader.vm.$emit('update:modelValue', ['320104']);
+    const exportBtn = required(
+      wrapper.findAll('button').find(btn => btn.text().includes('导出 CSV')),
+      '导出 CSV 按钮'
+    );
+    await exportBtn.trigger('click');
+    await nextTick();
+    expect(exportCsv).toHaveBeenCalledTimes(1);
+    expect(calls).toStrictEqual(['set:layer_a:320104', 'export']);
+
+    // 展开并勾选建邺区后直接卸载（切回表格/统计图表）：卸载前自动提交到 layer_a
+    calls.length = 0;
+    cascader.vm.$emit('visibleChange', true);
+    cascader.vm.$emit('update:modelValue', ['320105']);
+    wrapper.unmount();
+    expect(calls).toStrictEqual(['set:layer_a:320105']);
   });
 });

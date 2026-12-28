@@ -36,7 +36,13 @@ import {
   type StatPreferencesStore,
   useResultStatistics
 } from '../composables/useResultStatistics';
-import { formatResultCell, formatResultCellDetail, type ResultColumn } from '../resource-fields';
+import {
+  formatResultCell,
+  formatResultCellDetail,
+  type ResultColumn,
+  type ResultSortState,
+  sortResultRows
+} from '../resource-fields';
 import { formatStatInt } from '../stat-model';
 import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
@@ -131,6 +137,7 @@ const QueryStatHost = defineComponent({
           key="custom"
           stats={current}
           targetLabel={props.run?.label ?? '查询结果'}
+          targetKey={props.run?.key ?? null}
           onSwitchTable={() => emit('switchTable')}
         />
       );
@@ -168,6 +175,8 @@ export const QueryResultPanel = defineComponent({
     focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
     /** 点击结果行操作列的定位 */
     locate: (row: ResultRecord) => typeof row === 'object',
+    /** 表格当前实际展示顺序（含列头排序后顺序，供详情连续翻页对齐） */
+    orderedRows: (rows: readonly ResultRecord[]) => Array.isArray(rows),
     /** 条件过时时点击顶栏警示图标立即重新查询 */
     refresh: () => true,
     close: () => true
@@ -175,9 +184,11 @@ export const QueryResultPanel = defineComponent({
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
     const tableWrap = ref<HTMLElement>();
+    const tableRef = ref<{ clearSort?: () => void }>();
     useMapOverlay(element, 'bottom');
     const displayMode = ref<ResultDisplayMode>('table');
     const statStore = createStatPreferencesStore();
+    const sortState = shallowRef<ResultSortState | null>(null);
     const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
     const showMask = useDelayedFlag(() => props.result.refreshing.value);
     // 按结果对象独立保存列显示过滤与统计视图偏好，对象被移出或清空结果时同步清理
@@ -205,6 +216,31 @@ export const QueryResultPanel = defineComponent({
       return key ? (columnFilters.value.get(key) ?? DEFAULT_COLUMN_FILTER) : DEFAULT_COLUMN_FILTER;
     });
     const visibleColumns = computed(() => filterResultColumns(props.result.columns.value, currentFilter.value));
+    const sortedRows = computed(() => sortResultRows(props.result.page.value?.list ?? [], sortState.value));
+    // 切换对象、翻页或新提交查询时清掉列头排序，防止跨对象残留无效排序列
+    watch(
+      () => [props.result.active.value?.key, props.result.pageNum.value, props.result.revision.value] as const,
+      () => {
+        if (sortState.value !== null) {
+          sortState.value = null;
+          tableRef.value?.clearSort?.();
+        }
+      }
+    );
+    watch(
+      sortedRows,
+      rows => {
+        emit('orderedRows', rows);
+      },
+      { immediate: true, flush: 'sync' }
+    );
+    const handleSortChange = ({ prop, order }: { readonly prop?: string | null; readonly order?: string | null }) => {
+      if (prop && (order === 'ascending' || order === 'descending')) {
+        sortState.value = { prop, order };
+      } else {
+        sortState.value = null;
+      }
+    };
     const updateColumnFilter = (nextFilter: ColumnFilter) => {
       const key = props.result.active.value?.key;
       if (!key) {
@@ -279,11 +315,17 @@ export const QueryResultPanel = defineComponent({
 
     const renderTable = () => {
       const columns = visibleColumns.value;
-      const rows =
-        columns.length === 0 && props.result.columns.value.length > 0 ? [] : (props.result.page.value?.list ?? []);
+      const rows = columns.length === 0 && props.result.columns.value.length > 0 ? [] : [...sortedRows.value];
       return (
         <div ref={tableWrap} class={styles.table}>
-          <ElTable data={rows} height="100%" rowClassName={rowClassName.value} v-loading={showMask.value}>
+          <ElTable
+            ref={tableRef}
+            data={rows}
+            height="100%"
+            rowClassName={rowClassName.value}
+            v-loading={showMask.value}
+            onSort-change={handleSortChange}
+          >
             {{
               default: () => [
                 ...columns.map(column =>
@@ -295,7 +337,7 @@ export const QueryResultPanel = defineComponent({
                       minWidth={140}
                       align="right"
                       className={styles.numericCell}
-                      sortable
+                      sortable="custom"
                     >
                       {{ default: renderNumericCell(column.prop) }}
                     </ElTableColumn>
@@ -305,7 +347,7 @@ export const QueryResultPanel = defineComponent({
                       prop={column.prop}
                       label={column.label}
                       minWidth={140}
-                      sortable
+                      sortable="custom"
                       showOverflowTooltip
                       formatter={cellFormatter(column)}
                     />

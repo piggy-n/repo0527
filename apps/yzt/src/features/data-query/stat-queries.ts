@@ -1,5 +1,6 @@
 import { hashKey, useQuery } from '@tanstack/vue-query';
-import { computed, type ComputedRef, type MaybeRefOrGetter, shallowRef, toValue, watch } from 'vue';
+import { computed, type ComputedRef, type MaybeRefOrGetter, onScopeDispose, shallowRef, toValue, watch } from 'vue';
+import { createAreaAnalyzer } from '@/shared/map/area/area-analyzer';
 import { readShpGeometry, type ShpGeometryResult } from './shp-geometry';
 import {
   fetchStatAggregate,
@@ -67,17 +68,20 @@ export function useStatIndicatorsQuery(enabled: MaybeRefOrGetter<boolean>) {
   });
 }
 
-/** 将上传的 SHP / ZIP 文件解析为 GeoJSON 几何字符串，按 fileId 长期缓存 */
+/** 将上传的 SHP / ZIP 文件在 Worker 中异步解析并按需简化为 GeoJSON 几何字符串，按 fileId 长期缓存 */
 export function useShpGeometryQuery(target: ComputedRef<ShpGeometryTarget | null>) {
+  // Worker 在首次 SHP 解析请求时才按需创建，作用域销毁时释放（ADR 0023、0025）
+  const analyzer = typeof Worker === 'undefined' ? null : createAreaAnalyzer();
+  onScopeDispose(() => analyzer?.[Symbol.dispose]());
   const currentId = computed(() => target.value?.fileId ?? null);
   const query = useQuery({
     queryKey: computed(() => dataQueryStatKeys.shpGeometry(currentId.value)),
-    queryFn: async (): Promise<{ readonly fileId: number; readonly result: ShpGeometryResult }> => {
+    queryFn: async ({ signal }): Promise<{ readonly fileId: number; readonly result: ShpGeometryResult }> => {
       const current = target.value;
       if (!current) {
         throw new Error('缺少 SHP 文件');
       }
-      return { fileId: current.fileId, result: await readShpGeometry(current.file) };
+      return { fileId: current.fileId, result: await readShpGeometry(current.file, { analyzer, signal }) };
     },
     enabled: computed(() => target.value !== null),
     staleTime: Infinity

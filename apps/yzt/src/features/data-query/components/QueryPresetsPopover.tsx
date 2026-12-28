@@ -102,7 +102,7 @@ export const QueryPresetsPopover = defineComponent({
     promote: (id: string) => typeof id === 'string',
     close: () => true
   },
-  setup(props, { emit }) {
+  setup(props, { emit, expose }) {
     const activeTab = ref<PresetTab>('saved');
     const keyword = ref('');
     const timeFilter = ref<HistoryTimeFilter>('all');
@@ -110,6 +110,17 @@ export const QueryPresetsPopover = defineComponent({
     const renamingId = ref<string | null>(null);
     const renameDraft = ref('');
     const renameInputRef = ref<{ focus?: () => void; select?: () => void }>();
+
+    // Esc 关闭浮层前优先取消内联重命名编辑态
+    expose({
+      cancelRenameIfEditing: () => {
+        if (renamingId.value === null) {
+          return false;
+        }
+        renamingId.value = null;
+        return true;
+      }
+    });
 
     const filteredSaved = computed(() =>
       props.presets.saved.value.filter(item => matchesPresetKeyword(item, keyword.value))
@@ -189,6 +200,9 @@ export const QueryPresetsPopover = defineComponent({
               }
             }}
             onKeydown={(event: KeyboardEvent) => {
+              if (event.target !== event.currentTarget) {
+                return;
+              }
               if (!isRenaming && (event.key === 'Enter' || event.key === ' ')) {
                 event.preventDefault();
                 emit('apply', item);
@@ -287,6 +301,9 @@ export const QueryPresetsPopover = defineComponent({
           data-history-card={item.id}
           onClick={() => emit('apply', item)}
           onKeydown={(event: KeyboardEvent) => {
+            if (event.target !== event.currentTarget) {
+              return;
+            }
             if (event.key === 'Enter' || event.key === ' ') {
               event.preventDefault();
               emit('apply', item);
@@ -402,6 +419,7 @@ export const QueryPresetsPopover = defineComponent({
             {!isSaved && (
               <ElSelect
                 class={styles.timeSelect}
+                popperClass="mx-query-presets-popper"
                 size="small"
                 modelValue={timeFilter.value}
                 aria-label="时间范围"

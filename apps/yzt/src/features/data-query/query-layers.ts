@@ -60,6 +60,41 @@ export function withAdded(
   return fresh.length === 0 ? entries : [...fresh, ...entries];
 }
 
+/** 整批替换为方案中的对象：仍在结果中的对象保留原配色，其余对象按先后分配未占用颜色 */
+export function withReplaced(
+  items: readonly QueryLayerEntry[],
+  preservedColors?: ReadonlyMap<string, string>
+): readonly QueryLayerEntry[] {
+  const unique: QueryLayerEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!seen.has(item.key)) {
+      seen.add(item.key);
+      unique.push(item);
+    }
+  }
+  // 先预留保留对象的配色，避免排在前面的新对象抢占同色
+  const used: string[] = [];
+  for (const item of unique) {
+    const kept = preservedColors?.get(item.key);
+    if (kept !== undefined) {
+      used.push(kept);
+    }
+  }
+  const next: QueryLayerEntry[] = [];
+  for (const item of unique) {
+    const kept = preservedColors?.get(item.key);
+    if (kept !== undefined) {
+      next.push({ ...item, color: kept });
+      continue;
+    }
+    const color = nextResultColor(used);
+    used.push(color);
+    next.push({ ...item, color });
+  }
+  return next;
+}
+
 /** 移出一些项；都不在列表里时返回原来的数组 */
 export function withRemoved(
   entries: readonly QueryLayerEntry[],

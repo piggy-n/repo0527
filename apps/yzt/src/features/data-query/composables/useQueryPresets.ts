@@ -6,9 +6,8 @@ import {
   defaultPresetName,
   EMPTY_QUERY_PRESETS,
   type HistoryQueryRecord,
-  MAX_HISTORY_QUERIES,
   MAX_PRESET_NAME_LENGTH,
-  normalizeSavedOrder,
+  mergeStoredPresets,
   type QueryPresetPayload,
   type SavedQueryPreset,
   type StoredQueryPresets,
@@ -64,15 +63,13 @@ export function useQueryPresets(options: QueryPresetsOptions = {}): QueryPresets
       name: 'data-query-presets',
       version: PREFERENCE_VERSION,
       schema: storedQueryPresetsSchema,
+      mergeOnTouch: true,
       snapshot: () => state.value,
       restore: stored => {
         if (!stored) {
           return;
         }
-        state.value = {
-          saved: normalizeSavedOrder(stored.saved),
-          history: stored.history.slice(0, MAX_HISTORY_QUERIES)
-        };
+        state.value = mergeStoredPresets(stored, state.value);
       }
     });
   }

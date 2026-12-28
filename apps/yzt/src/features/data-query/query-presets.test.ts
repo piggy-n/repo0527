@@ -9,6 +9,7 @@ import {
   matchesHistoryTime,
   matchesPresetKeyword,
   MAX_HISTORY_QUERIES,
+  mergeStoredPresets,
   type PresetObject,
   presetConditionCount,
   presetScopeText,
@@ -72,12 +73,16 @@ function makeSaved(id: string, name: string, pinned = false): SavedQueryPreset {
 }
 
 describe('query-presets 纯逻辑与 schema 校验', () => {
-  it('校验含行政区与绘制几何的完整存储结构，并拒绝非法几何或空对象方案', () => {
+  it('校验含行政区与绘制几何（含 pixelSize: null）的存储结构，单条损坏时仅剔除损坏项而非整包作废', () => {
     const valid = {
       saved: [
         {
           ...makeSaved('p1', '框选方案', true),
           scope: { kind: 'shape', shape: SAMPLE_SHAPE }
+        },
+        {
+          ...makeSaved('p-null-px', '无像素尺寸方案', false),
+          scope: { kind: 'shape', shape: { ...SAMPLE_SHAPE, pixelSize: null } }
         }
       ],
       history: [
@@ -90,31 +95,62 @@ describe('query-presets 纯逻辑与 schema 校验', () => {
         }
       ]
     };
-    expect(storedQueryPresetsSchema.safeParse(valid).success).toBe(true);
+    const parsedValid = storedQueryPresetsSchema.safeParse(valid);
+    expect(parsedValid.success).toBe(true);
+    expect(parsedValid.data?.saved).toHaveLength(2);
 
-    // 缺少对象的非法方案被拒绝
-    expect(
-      storedQueryPresetsSchema.safeParse({
-        saved: [{ ...makeSaved('p2', '空方案'), objects: [] }],
-        history: []
-      }).success
-    ).toBe(false);
-
-    // 顶点不足 4 个的非法多边形被拒绝
-    expect(
-      storedQueryPresetsSchema.safeParse({
-        saved: [
-          {
-            ...makeSaved('p3', '坏几何'),
-            scope: {
-              kind: 'shape',
-              shape: { kind: 'polygon', pixelSize: 0.001, polygon: { type: 'Polygon', coordinates: [[[118, 32]]] } }
-            }
+    // 含空对象与坏几何的损坏项只会被逐项剔除，保留同批合法记录
+    const mixed = storedQueryPresetsSchema.safeParse({
+      saved: [
+        makeSaved('p-good', '正常方案'),
+        { ...makeSaved('p-empty', '空方案'), objects: [] },
+        {
+          ...makeSaved('p-bad-geom', '坏几何'),
+          scope: {
+            kind: 'shape',
+            shape: { kind: 'polygon', pixelSize: 0.001, polygon: { type: 'Polygon', coordinates: [[[118, 32]]] } }
           }
-        ],
-        history: []
-      }).success
-    ).toBe(false);
+        }
+      ],
+      history: [
+        { id: 'h-bad', savedAt: -1, objects: [], currentKey: null, scope: { kind: 'province' } },
+        {
+          id: 'h-good',
+          savedAt: 1_700_000_000_000,
+          objects: [OBJ_DLTB],
+          currentKey: 'bgdc_dltb_2025',
+          scope: { kind: 'province' }
+        }
+      ]
+    });
+    expect(mixed.success).toBe(true);
+    expect(mixed.data?.saved.map(item => item.id)).toStrictEqual(['p-good']);
+    expect(mixed.data?.history.map(item => item.id)).toStrictEqual(['h-good']);
+  });
+
+  it('mergeStoredPresets 将恢复前新增的方案与历史合并到旧库之上且不丢失旧记录', () => {
+    const oldSaved = makeSaved('s-old', '旧方案', true);
+    const newSaved = makeSaved('s-new', '新方案', false);
+    const oldHistory: HistoryQueryRecord = {
+      id: 'h-old',
+      savedAt: 1000,
+      objects: [OBJ_DLTB],
+      currentKey: 'bgdc_dltb_2025',
+      scope: { kind: 'province' }
+    };
+    const newHistory: HistoryQueryRecord = {
+      id: 'h-new',
+      savedAt: 2000,
+      objects: [OBJ_GDZL],
+      currentKey: 'bgdc_gdzl_2025',
+      scope: { kind: 'province' }
+    };
+    const merged = mergeStoredPresets(
+      { saved: [oldSaved], history: [oldHistory] },
+      { saved: [newSaved], history: [newHistory] }
+    );
+    expect(merged.saved.map(item => item.id)).toStrictEqual(['s-old', 's-new']);
+    expect(merged.history.map(item => item.id)).toStrictEqual(['h-new', 'h-old']);
   });
 
   it('常用方案的保存、置顶/取消置顶、重命名与删除顺序符合规则', () => {

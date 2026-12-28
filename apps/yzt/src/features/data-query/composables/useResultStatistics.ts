@@ -93,6 +93,12 @@ export type CustomRegionChangeResult =
   | { readonly accepted: true }
   | { readonly accepted: false; readonly reason: string };
 
+/** 提交自定义区划草稿时显式绑定的目标对象与快照作用域（防止切页签串写） */
+export interface CustomRegionTarget {
+  readonly key: string;
+  readonly scope: CustomRegionScope;
+}
+
 /** 可跨面板切换持久化的统计偏好容器（由 QueryResultPanel 持有） */
 export interface StatPreferencesStore {
   readonly byLayer: Ref<ReadonlyMap<string, LayerStatPreferences>>;
@@ -135,7 +141,10 @@ export interface ResultStatistics {
   readonly toggleMethod: (method: StatMethod) => void;
   readonly setChartType: (type: CustomChartType) => void;
   readonly setTopN: (topN: StatTopN) => void;
-  readonly setCustomRegions: (codes: readonly string[]) => CustomRegionChangeResult;
+  readonly setCustomRegions: (
+    codes: readonly string[],
+    target?: CustomRegionTarget
+  ) => CustomRegionChangeResult;
   readonly resetCustom: () => void;
   readonly setOverviewCollapsed: (collapsed: boolean) => void;
   readonly retry: () => void;
@@ -171,9 +180,9 @@ function businessErrorMessage(error: unknown): string | undefined {
 /**
  * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、空间范围与行政区划快照多选筛选、
  * 无面积图层自动降级、统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出。
- * - 统计图表：直接展示一次查询结果（/fields 与 /aggregate 均透传本次查询快照的范围与 conditions）
- * - 自定义统计：维度与指标独立于属性条件（/fields 不传 conditions 拉取后端全量可选维度），
- *   行政区划多选范围严格锁定于上次已执行查询快照，聚合与导出保持透传快照 conditions
+ * - 两个视图共享 /fields（conditions 传空）拉取图层全量可选维度，避免面积/数值/非字典筛选条件导致无可用维度；
+ * - 统计图表与自定义统计的 /aggregate 及 /export 均透传本次查询快照的范围与 conditions；
+ * - 自定义统计的行政区划多选范围严格锁定于上次已执行查询快照
  */
 export function useResultStatistics({
   activeRun,
@@ -247,22 +256,10 @@ export function useResultStatistics({
     return matched ? 'supported' : 'unsupported';
   });
 
-  // 统计图表按本次查询 conditions 获取维度；自定义统计不传 conditions 获取后端全量可选维度
-  const overviewFieldTarget = computed((): StatFieldTarget | null => {
+  // 统计图表与自定义统计共用全量可选维度（/fields 不传 conditions，避免面积/文本等非字典筛选导致 selectable 为空）
+  const fieldTarget = computed((): StatFieldTarget | null => {
     const run = activeRun.value;
-    if (displayMode.value !== 'chart' || !run || layerSupported.value !== 'supported') {
-      return null;
-    }
-    return {
-      layerCode: run.request.layerCode,
-      property: run.code.toUpperCase(),
-      year: run.year,
-      conditions: run.request.conditions
-    };
-  });
-  const customFieldTarget = computed((): StatFieldTarget | null => {
-    const run = activeRun.value;
-    if (displayMode.value !== 'custom' || !run || layerSupported.value !== 'supported') {
+    if (!statActive.value || !run || layerSupported.value !== 'supported') {
       return null;
     }
     return {
@@ -272,14 +269,10 @@ export function useResultStatistics({
       conditions: ''
     };
   });
-  const overviewFieldsQuery = useStatFieldsQuery(overviewFieldTarget);
-  const customFieldsQuery = useStatFieldsQuery(customFieldTarget);
+  const fieldsQuery = useStatFieldsQuery(fieldTarget);
 
-  const overviewSelectableFields = computed((): readonly StatField[] =>
-    overviewFieldsQuery.data.value ? selectableFieldsOf(overviewFieldsQuery.data.value) : []
-  );
   const selectableFields = computed((): readonly StatField[] =>
-    customFieldsQuery.data.value ? selectableFieldsOf(customFieldsQuery.data.value) : []
+    fieldsQuery.data.value ? selectableFieldsOf(fieldsQuery.data.value) : []
   );
 
   const isLanduse = computed(() => {
@@ -334,7 +327,7 @@ export function useResultStatistics({
 
   const overviewDimension = computed(() => {
     const run = activeRun.value;
-    const fields = overviewFieldsQuery.data.value;
+    const fields = fieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -343,7 +336,7 @@ export function useResultStatistics({
 
   const defaultCustomDimension = computed(() => {
     const run = activeRun.value;
-    const fields = customFieldsQuery.data.value;
+    const fields = fieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -352,7 +345,7 @@ export function useResultStatistics({
 
   const dimension = computed((): string | null => {
     const run = activeRun.value;
-    const fields = customFieldsQuery.data.value;
+    const fields = fieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -479,19 +472,15 @@ export function useResultStatistics({
           void layersQuery.refetch();
           return;
         }
+        if (fieldsQuery.isError.value && !fieldsQuery.isFetching.value) {
+          void fieldsQuery.refetch();
+          return;
+        }
         if (displayMode.value === 'chart') {
-          if (overviewFieldsQuery.isError.value && !overviewFieldsQuery.isFetching.value) {
-            void overviewFieldsQuery.refetch();
-            return;
-          }
           if (overviewParams.value !== null && !overviewQuery.isFetching.value) {
             void overviewQuery.refetch();
           }
         } else if (displayMode.value === 'custom') {
-          if (customFieldsQuery.isError.value && !customFieldsQuery.isFetching.value) {
-            void customFieldsQuery.refetch();
-            return;
-          }
           if (customParams.value !== null && !customQuery.isFetching.value) {
             void customQuery.refetch();
           }
@@ -522,12 +511,9 @@ export function useResultStatistics({
   );
 
   function deriveViewState(
-    fieldsQuery: ReturnType<typeof useStatFieldsQuery>,
-    selectableList: readonly StatField[],
     query: ReturnType<typeof useStatAggregateQuery>,
     reqParams: StatAggregateQueryParams | null,
-    scope: ResolvedScope,
-    allowNoConditionsState: boolean
+    scope: ResolvedScope
   ): StatViewState {
     const run = activeRun.value;
     if (!run) {
@@ -551,10 +537,8 @@ export function useResultStatistics({
     if (!fieldsQuery.data.value) {
       return { kind: 'loading' };
     }
-    if (selectableList.length === 0) {
-      return allowNoConditionsState && run.request.conditions.trim() === ''
-        ? { kind: 'no-conditions' }
-        : { kind: 'no-fields' };
+    if (selectableFields.value.length === 0) {
+      return { kind: 'no-fields' };
     }
     if (scope.kind === 'loading') {
       return { kind: 'loading' };
@@ -577,26 +561,8 @@ export function useResultStatistics({
     return { kind: 'ready', data };
   }
 
-  const overviewState = computed(() =>
-    deriveViewState(
-      overviewFieldsQuery,
-      overviewSelectableFields.value,
-      overviewQuery,
-      overviewParams.value,
-      resolvedScope.value,
-      true
-    )
-  );
-  const customState = computed(() =>
-    deriveViewState(
-      customFieldsQuery,
-      selectableFields.value,
-      customQuery,
-      customParams.value,
-      customResolvedScope.value,
-      false
-    )
-  );
+  const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value, resolvedScope.value));
+  const customState = computed(() => deriveViewState(customQuery, customParams.value, customResolvedScope.value));
 
   const exportingCsv = ref(false);
   const exports = new LatestController();
@@ -631,17 +597,13 @@ export function useResultStatistics({
       void layersQuery.refetch();
       return;
     }
+    if (fieldsQuery.isError.value) {
+      void fieldsQuery.refetch();
+      return;
+    }
     if (displayMode.value === 'chart') {
-      if (overviewFieldsQuery.isError.value) {
-        void overviewFieldsQuery.refetch();
-        return;
-      }
       void overviewQuery.refetch();
     } else if (displayMode.value === 'custom') {
-      if (customFieldsQuery.isError.value) {
-        void customFieldsQuery.refetch();
-        return;
-      }
       void customQuery.refetch();
     }
   }
@@ -681,19 +643,24 @@ export function useResultStatistics({
     },
     setChartType: type => updatePrefs({ chartType: type }),
     setTopN: next => updatePrefs({ topN: next }),
-    setCustomRegions: codes => {
-      const scope = customRegionScope.value;
-      if (scope.kind !== 'selectable') {
+    setCustomRegions: (codes, target) => {
+      const key = target?.key ?? activeRun.value?.key;
+      const scope = target?.scope ?? customRegionScope.value;
+      if (!key || scope.kind !== 'selectable') {
         return { accepted: true };
       }
       const resolved = resolveCustomRegionXzqdm(scope, codes, catalog.value);
       if (!resolved.ok) {
         return { accepted: false, reason: resolved.reason };
       }
-      updatePrefs({
+      const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
+      const next = new Map(store.byLayer.value);
+      next.set(key, {
+        ...prev,
         customRegions: resolved.selectedCodes,
-        customRegionsBase: baseScopeKey.value
+        customRegionsBase: target ? `attr:${scope.baseCode}` : baseScopeKey.value
       });
+      store.byLayer.value = next;
       return { accepted: true };
     },
     resetCustom: () =>

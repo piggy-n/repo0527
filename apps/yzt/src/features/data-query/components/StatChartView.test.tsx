@@ -57,8 +57,8 @@ class ResizeObserverStub {
   disconnect() {}
 }
 
-function makeStats(data: StatAggregateResult, isLanduse = false): ResultStatistics {
-  const overviewState = shallowRef<StatViewState>({ kind: 'ready', data });
+function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?: StatViewState): ResultStatistics {
+  const overviewState = shallowRef<StatViewState>(stateOverride ?? { kind: 'ready', data });
   return {
     isLanduse: computed(() => isLanduse),
     supportsArea: computed(() => true),
@@ -230,5 +230,42 @@ describe('StatChartView', () => {
     expect(wrapper.text()).toContain('分类面积构成');
     expect(wrapper.text()).toContain('集体土地所有权');
     expect(wrapper.text()).not.toContain('其他土地');
+  });
+
+  it('业务错误状态透传 state.message，无具体消息时回退默认失败文案', async () => {
+    const dummy: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: null,
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 0,
+      totalCount: 0,
+      totalSum: 0,
+      avgPerCategory: 0,
+      maxName: '',
+      maxSum: 0,
+      maxRatio: 0,
+      minName: '',
+      minSum: 0,
+      minRatio: 0,
+      overview: '',
+      items: []
+    };
+
+    const withMessage = mount(StatChartView, {
+      props: { stats: makeStats(dummy, false, { kind: 'error', message: '空间范围超限，请缩小查询区域' }) }
+    });
+    expect(withMessage.text()).toContain('空间范围超限，请缩小查询区域');
+    expect(withMessage.text()).not.toContain('统计数据加载失败');
+
+    const fallback = mount(StatChartView, {
+      props: { stats: makeStats(dummy, false, { kind: 'error' }) }
+    });
+    expect(fallback.text()).toContain('统计数据加载失败');
   });
 });

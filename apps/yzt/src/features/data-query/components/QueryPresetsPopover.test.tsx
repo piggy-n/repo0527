@@ -66,6 +66,22 @@ describe('SavePresetPopover', () => {
     await wrapper.get('[data-save-preset-submit]').trigger('click');
     expect(saved).toStrictEqual(['自定义水田方案']);
   });
+
+  it('未手动编辑前默认方案名随 snapshot 实时同步，手动编辑后不再被覆盖', async () => {
+    const wrapper = mount(SavePresetPopover, {
+      props: { snapshot: REGION_PAYLOAD },
+      attachTo: document.body
+    });
+    const input = wrapper.get<HTMLInputElement>('input[data-save-preset-input]');
+    expect(input.element.value).toBe('地类图斑 2025 · 南京市');
+
+    await wrapper.setProps({ snapshot: PROVINCE_PAYLOAD });
+    expect(input.element.value).toBe('耕地资源 2025 · 江苏省');
+
+    await input.setValue('手工命名');
+    await wrapper.setProps({ snapshot: REGION_PAYLOAD });
+    expect(input.element.value).toBe('手工命名');
+  });
 });
 
 describe('QueryPresetsPopover', () => {
@@ -113,10 +129,20 @@ describe('QueryPresetsPopover', () => {
     await wrapper.get('[data-preset-rename-save]').trigger('click');
     expect(presets.saved.value.find(item => item.id === p2.id)?.name).toBe('全省优等耕地');
 
+    // 在卡片内部子按钮（置顶/重命名/删除）上按 Enter/Space 不会冒泡触发回填卡片
+    const pinBtn = wrapper.get(`[data-preset-card="${p1.id}"] [data-preset-action="pin"]`);
+    await pinBtn.trigger('keydown', { key: 'Enter' });
+    await pinBtn.trigger('keydown', { key: ' ' });
+    expect(applied).toHaveLength(0);
+
+    // 在卡片本体上按 Enter 仍正常触发回填
+    await wrapper.get(`[data-preset-card="${p1.id}"]`).trigger('keydown', { key: 'Enter' });
+    expect(applied).toHaveLength(1);
+
     // 点击卡片触发回填
     await wrapper.get(`[data-preset-card="${p1.id}"]`).trigger('click');
-    expect(applied).toHaveLength(1);
-    expect(applied[0]?.scope).toStrictEqual(REGION_PAYLOAD.scope);
+    expect(applied).toHaveLength(2);
+    expect(applied[1]?.scope).toStrictEqual(REGION_PAYLOAD.scope);
 
     // 点击清空图标展开内联确认并清空常用方案
     await wrapper.get('[data-presets-clear]').trigger('click');

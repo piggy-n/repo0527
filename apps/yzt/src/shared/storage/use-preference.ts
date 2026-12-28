@@ -24,6 +24,11 @@ export interface PreferenceOptions<T> {
    * 拥有者按自己的规则把它合并进当前状态，不直接使用
    */
   readonly restore: (stored: T | null) => void;
+  /**
+   * 集合追加型数据开启：即使在异步读取完成前用户已操作过，依然把库中旧值交给 restore 合并后再写回，
+   * 不因超时或读取异常用局部内存态覆写整库
+   */
+  readonly mergeOnTouch?: boolean;
 }
 
 /**
@@ -35,7 +40,7 @@ export function usePreference<T>(scope: PreferenceScope, options: PreferenceOpti
   if (!getCurrentScope()) {
     throw new Error('usePreference 只能在组件的 setup 或 effectScope 中调用');
   }
-  const { name, version, schema, snapshot, restore } = options;
+  const { name, version, schema, snapshot, restore, mergeOnTouch = false } = options;
   const { store, signal, onError } = scope;
   if (signal.aborted) {
     return;
@@ -54,15 +59,16 @@ export function usePreference<T>(scope: PreferenceScope, options: PreferenceOpti
 
   let settled = false;
   let restoring = false;
-  // 恢复之前状态就变了：用户已经操作过，放弃恢复
+  // 恢复之前状态就变了：普通偏好放弃恢复，mergeOnTouch 偏好等待旧值合并后再写入
   let touched = false;
+  let writeBlocked = false;
   let ended = false;
   let pending: { readonly value: T } | null = null;
   let writeTimer: ReturnType<typeof setTimeout> | undefined;
 
   const write = () => {
     clearTimeout(writeTimer);
-    if (!pending) {
+    if (!pending || writeBlocked) {
       return;
     }
     const { value } = pending;
@@ -71,6 +77,9 @@ export function usePreference<T>(scope: PreferenceScope, options: PreferenceOpti
   };
 
   const schedule = (value: T) => {
+    if (writeBlocked) {
+      return;
+    }
     pending = { value };
     clearTimeout(writeTimer);
     writeTimer = setTimeout(write, PREFERENCE_WRITE_DEBOUNCE);
@@ -89,36 +98,42 @@ export function usePreference<T>(scope: PreferenceScope, options: PreferenceOpti
     { flush: 'sync' }
   );
 
-  const settle = (stored: T | null) => {
+  const settle = (stored: T | null, failed = false) => {
     if (settled || ended) {
       return;
     }
     settled = true;
     clearTimeout(readTimer);
+    if (failed && mergeOnTouch) {
+      // 集合型数据读取 I/O 失败时禁止写回，防止用空/局部内存态覆盖磁盘中可能完好的历史
+      writeBlocked = true;
+    }
     restoring = true;
     try {
-      restore(touched ? null : stored);
+      restore(touched && !mergeOnTouch ? null : stored);
     } finally {
       restoring = false;
     }
-    // 恢复之前的操作也要保存下来
+    // 恢复之前的操作也要保存下来（mergeOnTouch 在恢复合并后的完整快照上安排写入）
     if (touched) {
       schedule(snapshot());
     }
   };
 
-  const readTimer = setTimeout(() => settle(null), PREFERENCE_READ_TIMEOUT);
+  const readTimer = mergeOnTouch ? undefined : setTimeout(() => settle(null), PREFERENCE_READ_TIMEOUT);
   // 只有读取本身的失败按读取失败处理；拥有者的 restore 抛错不算
-  const read = async (): Promise<T | null> => {
+  const read = async (): Promise<{ readonly value: T | null; readonly failed: boolean }> => {
     try {
       const parsed = record.safeParse(await store.get(key));
-      return parsed.success ? parsed.data.value : null;
+      return { value: parsed.success ? parsed.data.value : null, failed: false };
     } catch (error) {
       onError(error);
-      return null;
+      return { value: null, failed: true };
     }
   };
-  void read().then(settle).catch(onError);
+  void read()
+    .then(({ value, failed }) => settle(value, failed))
+    .catch(onError);
 
   // 刷新、关闭标签页不走 Vue 的卸载流程：页面隐藏时尽力提交，浏览器退出前不保证写完（ADR 0042 第 6 节）
   const onVisibilityChange = () => {
