@@ -4,6 +4,7 @@ import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
 import type { ResultStatistics, StatViewState } from '../composables/useResultStatistics';
 import type { StatAggregateResult } from '../stat-api';
+import type { CustomRegionScope } from '../stat-region';
 import { StatChartView } from './StatChartView';
 
 interface FakeChart {
@@ -69,6 +70,16 @@ function makeStats(data: StatAggregateResult, isLanduse = false): ResultStatisti
     methods: computed(() => ['sum']),
     chartType: computed(() => 'bar'),
     topN: computed(() => '15'),
+    customRegionScope: computed((): CustomRegionScope => ({
+      kind: 'selectable',
+      baseCode: '320000',
+      baseName: '江苏省',
+      options: [],
+      allowedCodes: new Set(),
+      placeholder: '全部（江苏省）'
+    })),
+    customRegions: computed(() => []),
+    canResetCustom: computed(() => false),
     overviewCollapsed: ref(false),
     overviewState: computed(() => overviewState.value),
     customState: computed(() => ({ kind: 'loading' })),
@@ -79,6 +90,8 @@ function makeStats(data: StatAggregateResult, isLanduse = false): ResultStatisti
     toggleMethod: () => undefined,
     setChartType: () => undefined,
     setTopN: () => undefined,
+    setCustomRegions: () => ({ accepted: true }),
+    resetCustom: () => undefined,
     setOverviewCollapsed: () => undefined,
     retry: () => undefined,
     exportCsv: async () => true

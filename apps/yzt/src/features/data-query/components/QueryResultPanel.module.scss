@@ -1,4 +1,4 @@
-// 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 488（矮屏 472），
+// 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 504（矮屏 488），
 // 最大化占满整列，收起只留 48 高的标题栏；声明容器查询供统计视图按自身宽度自适应
 .root {
   display: flex;
@@ -20,11 +20,11 @@
 }
 
 .expandedCustom {
-  height: 488px;
+  height: 504px;
   max-height: 100%;
 
   @media (height < 820px) {
-    height: 472px;
+    height: 488px;
   }
 }
 
@@ -70,11 +70,59 @@
   font-size: var(--font-size-xs);
 }
 
-// 统计图表 | 自定义统计 | 属性表格：标题栏右边、图标按钮前面
+// 视图切换：左侧「属性表格 | 统计图表」为一次查询结果直出，细竖线右侧独立「自定义统计」按钮
+.viewGroup {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-left: auto;
+}
+
 .views {
   flex: none;
   align-self: center;
-  margin-left: auto;
+}
+
+.viewDivider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  background-color: var(--color-divider);
+}
+
+.customToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  padding: 0 11px;
+  border: 1px solid var(--color-primary-border-hover);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover:not(.customToggleActive) {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-bg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: 1px;
+  }
+}
+
+.customToggleActive {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary);
+  color: var(--color-text-inverse);
+  font-weight: var(--font-weight-semibold);
 }
 
 // 标题栏下面一行：左侧下划线对象页签（主） | 细竖线 | 右侧查询条件与只读浅灰摘要盒（次）

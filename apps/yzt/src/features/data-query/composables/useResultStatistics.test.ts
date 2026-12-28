@@ -6,6 +6,7 @@ import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import * as fileTransfer from '@/shared/file-transfer';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import type { LayerRun } from './useQueryResults';
 import {
   createStatPreferencesStore,
@@ -568,5 +569,237 @@ describe('useResultStatistics 统计状态拥有者', () => {
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'QSXZ' } })
     );
     expect(seenConditions).toStrictEqual(["DLBM IN ('0101')", "QSXZ = '30'"]);
+  });
+
+  it('自定义统计维度独立于属性条件拉取全量可选字段，聚合与导出继续透传快照 conditions（选项 A）', async () => {
+    const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
+    const fieldConditions: string[] = [];
+    const aggregateBodies: { dimension?: string; xzqdm?: string; conditions?: string }[] = [];
+    let exportedBody: unknown = null;
+
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.get('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([
+            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
+            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', async ({ request }) => {
+        const body = (await request.json()) as { conditions: string };
+        fieldConditions.push(body.conditions);
+        if (body.conditions === '') {
+          return HttpResponse.json(
+            envelope([
+              { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+              { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
+            ])
+          );
+        }
+        return HttpResponse.json(
+          envelope([
+            { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: false, dict: 'd_qsxz' }
+          ])
+        );
+      }),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { dimension?: string; xzqdm?: string; conditions?: string };
+        aggregateBodies.push(body);
+        const dim = body.dimension ?? 'DLBM';
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: body.xzqdm ?? '320000',
+            dimension: dim,
+            dimensionName: dim === 'QSXZ' ? '权属性质' : '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 100,
+            totalSum: 50,
+            avgPerCategory: 50,
+            maxName: '水田',
+            maxSum: 50,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 50,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '30', name: '集体土地所有权', count: 100, sum: 50, avg: 0.5, ratio: 100 }]
+          })
+        );
+      }),
+      mock.post('/backend/api/query-stat/export', async ({ request }) => {
+        exportedBody = await request.json();
+        return new HttpResponse('csv', { headers: { 'Content-Type': 'text/csv;charset=UTF-8' } });
+      })
+    );
+
+    const { owner, mode } = mountOwner(makeRun(), 'chart');
+    await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+
+    // 切到自定义统计：/fields 传空 conditions 拉取全量可选维度，聚合与导出仍透传快照 conditions
+    mode.value = 'custom';
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(fieldConditions).toStrictEqual(["DLBM IN ('0101')", '']);
+    expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ']);
+    expect(owner.dimension.value).toBe('QSXZ');
+    expect(aggregateBodies.at(-1)).toMatchObject({
+      dimension: 'QSXZ',
+      conditions: "DLBM IN ('0101')"
+    });
+
+    expect(await owner.exportCsv()).toBe(true);
+    expect(saveSpy).toHaveBeenCalledTimes(1);
+    expect(exportedBody).toMatchObject({
+      dimension: 'QSXZ',
+      conditions: "DLBM IN ('0101')"
+    });
+  });
+
+  it('自定义统计行政区划多选支持逗号拼接、单市折叠、超 9 区县拦截、重置与快照切换自动复位', async () => {
+    const requestedXzqdm: string[] = [];
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.get('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([
+            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { xzqdm?: string };
+        requestedXzqdm.push(body.xzqdm ?? '');
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: body.xzqdm ?? null,
+            dimension: 'QSXZ',
+            dimensionName: '权属性质',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 100,
+            totalSum: 50,
+            avgPerCategory: 50,
+            maxName: '集体',
+            maxSum: 50,
+            maxRatio: 100,
+            minName: '集体',
+            minSum: 50,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '30', name: '集体', count: 100, sum: 50, avg: 0.5, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    const { owner, run } = mountOwner(
+      makeRun({
+        request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' }
+      }),
+      'custom'
+    );
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(owner.customRegionScope.value).toMatchObject({ kind: 'selectable', baseCode: '320000' });
+    expect(owner.canResetCustom.value).toBe(false);
+    expect(requestedXzqdm).toStrictEqual(['320000']);
+
+    // 多选 2 个区县：逗号拼接发往后端
+    expect(owner.setCustomRegions(['320102', '320104'])).toStrictEqual({ accepted: true });
+    expect(owner.canResetCustom.value).toBe(true);
+    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe('320102,320104'));
+
+    // 省级基准下勾选南京全部 11 个区县：折叠为市码 320100
+    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
+    expect(owner.setCustomRegions(nanjingAll)).toStrictEqual({ accepted: true });
+    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe('320100'));
+
+    // 跨市选择 10 个区县：拒绝并不发非法请求
+    const countBefore = requestedXzqdm.length;
+    const crossTen = [
+      ...LOCAL_REGION_CATALOG.districtsOf('320100')
+        .slice(0, 5)
+        .map(item => item.code),
+      ...LOCAL_REGION_CATALOG.districtsOf('320200')
+        .slice(0, 5)
+        .map(item => item.code)
+    ];
+    expect(owner.setCustomRegions(crossTen)).toStrictEqual({
+      accepted: false,
+      reason: '当前最多同时选择 9 个区县'
+    });
+    expect(requestedXzqdm).toHaveLength(countBefore);
+
+    // 点击重置：清掉多选区划并恢复基准全省统计
+    owner.resetCustom();
+    expect(owner.customRegions.value).toStrictEqual([]);
+    expect(owner.canResetCustom.value).toBe(false);
+    await vi.waitFor(() => expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { xzqdm: '320000' } }));
+
+    // 新的查询快照缩到南京市并选定玄武区，再执行末级区县查询后自动锁定并清空旧选值
+    run.value = makeRun({
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320100', conditions: '' }
+    });
+    await vi.waitFor(() => expect(owner.customRegionScope.value).toMatchObject({ kind: 'selectable', baseCode: '320100' }));
+    expect(owner.setCustomRegions(['320102'])).toStrictEqual({ accepted: true });
+    expect(owner.customRegions.value).toStrictEqual(['320102']);
+
+    run.value = makeRun({
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320102', conditions: '' }
+    });
+    expect(owner.customRegionScope.value).toMatchObject({
+      kind: 'locked',
+      reason: 'leaf',
+      label: '南京市 / 玄武区'
+    });
+    expect(owner.customRegions.value).toStrictEqual([]);
+  });
+
+  it('聚合接口返回非缺面积业务错误（code 40000）时将后端错误信息透传到视图状态', async () => {
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.get('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(envelope([{ code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积' }]))
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', () =>
+        HttpResponse.json({
+          success: false,
+          code: 40000,
+          data: null,
+          msg: '统计维度仅支持属性条件中已选中的非数值型字段：QSXZ'
+        })
+      )
+    );
+
+    const { owner } = mountOwner(makeRun(), 'custom');
+    await vi.waitFor(() =>
+      expect(owner.customState.value).toStrictEqual({
+        kind: 'error',
+        message: '统计维度仅支持属性条件中已选中的非数值型字段：QSXZ'
+      })
+    );
   });
 });

@@ -1,9 +1,11 @@
 import { mount } from '@vue/test-utils';
+import { ElCascader, ElMessage } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
-import type { ResultStatistics, StatTopN, StatViewState } from '../composables/useResultStatistics';
+import type { CustomRegionChangeResult, ResultStatistics, StatTopN, StatViewState } from '../composables/useResultStatistics';
 import type { StatAggregateResult, StatMethod } from '../stat-api';
+import type { CustomRegionScope } from '../stat-region';
 import { CustomStatView } from './CustomStatView';
 
 interface FakeChart {
@@ -89,11 +91,53 @@ function buildManyItemsResult(): StatAggregateResult {
   };
 }
 
-function makeStats(data: StatAggregateResult, initialMethods: readonly StatMethod[], initialTopN: StatTopN) {
-  const customState = shallowRef<StatViewState>({ kind: 'ready', data });
+interface MakeStatsOverrides {
+  readonly state?: StatViewState;
+  readonly customRegionScope?: CustomRegionScope;
+  readonly customRegions?: readonly string[];
+  readonly canResetCustom?: boolean;
+  readonly setCustomRegions?: (codes: readonly string[]) => CustomRegionChangeResult;
+  readonly resetCustom?: () => void;
+}
+
+const DEFAULT_SCOPE: CustomRegionScope = {
+  kind: 'selectable',
+  baseCode: '320000',
+  baseName: '江苏省',
+  options: [
+    {
+      value: '320100',
+      label: '南京市',
+      children: [
+        { value: '320102', label: '玄武区' },
+        { value: '320104', label: '秦淮区' }
+      ]
+    }
+  ],
+  allowedCodes: new Set(['320102', '320104']),
+  placeholder: '全部（江苏省）'
+};
+
+function makeStats(
+  data: StatAggregateResult,
+  initialMethods: readonly StatMethod[],
+  initialTopN: StatTopN,
+  overrides: MakeStatsOverrides = {}
+) {
+  const customState = shallowRef<StatViewState>(overrides.state ?? { kind: 'ready', data });
   const methods = ref<readonly StatMethod[]>(initialMethods);
   const topN = ref<StatTopN>(initialTopN);
   const overviewCollapsed = ref(false);
+  const customRegions = ref<readonly string[]>(overrides.customRegions ?? []);
+  const canResetCustom = ref(overrides.canResetCustom ?? false);
+  const resetCustom = vi.fn<() => void>(overrides.resetCustom ?? (() => undefined));
+  const setCustomRegions = vi.fn<(codes: readonly string[]) => CustomRegionChangeResult>(
+    overrides.setCustomRegions ??
+      (codes => {
+        customRegions.value = codes;
+        return { accepted: true };
+      })
+  );
   const stats: ResultStatistics = {
     isLanduse: computed(() => true),
     supportsArea: computed(() => true),
@@ -109,6 +153,9 @@ function makeStats(data: StatAggregateResult, initialMethods: readonly StatMetho
     methods: computed(() => methods.value),
     chartType: computed(() => 'bar'),
     topN: computed(() => topN.value),
+    customRegionScope: computed(() => overrides.customRegionScope ?? DEFAULT_SCOPE),
+    customRegions: computed(() => customRegions.value),
+    canResetCustom: computed(() => canResetCustom.value),
     overviewCollapsed,
     overviewState: computed(() => ({ kind: 'loading' })),
     customState: computed(() => customState.value),
@@ -121,19 +168,22 @@ function makeStats(data: StatAggregateResult, initialMethods: readonly StatMetho
     setTopN: next => {
       topN.value = next;
     },
+    setCustomRegions,
+    resetCustom,
     setOverviewCollapsed: next => {
       overviewCollapsed.value = next;
     },
     retry: () => undefined,
     exportCsv: async () => true
   };
-  return { stats, overviewCollapsed };
+  return { stats, overviewCollapsed, resetCustom, setCustomRegions, canResetCustom };
 }
 
 afterEach(() => {
   charts.length = 0;
   observed.clear();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('CustomStatView', () => {
@@ -172,5 +222,61 @@ describe('CustomStatView', () => {
     expect(chart.setOption).toHaveBeenCalledTimes(callsAfterMount + 1);
     const lastOption = chart.options.at(-1) as { dataZoom?: readonly { startValue?: number; endValue?: number }[] };
     expect(lastOption.dataZoom?.[0]?.startValue).toBe(8);
+  });
+
+  it('统计配置区标题简洁为“统计配置”与“重置”，不含二次筛选表述，支持行政区划多选与上限回退', async () => {
+    const warn = vi.spyOn(ElMessage, 'warning').mockImplementation(() => ({ close: () => undefined }));
+    const { stats, resetCustom, canResetCustom } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      setCustomRegions: codes =>
+        codes.length > 2 ? { accepted: false, reason: '当前最多同时选择 9 个区县' } : { accepted: true }
+    });
+    const wrapper = mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const text = wrapper.text();
+    expect(text).toContain('统计配置');
+    expect(text).toContain('行政区划');
+    expect(text).toContain('重置');
+    expect(text).not.toContain('二次筛选');
+    expect(text).not.toContain('二次统计');
+    expect(text).not.toContain('二次分析');
+
+    const resetBtn = wrapper.get('[data-custom-stat-reset]');
+    expect(resetBtn.attributes('disabled')).toBeDefined();
+    canResetCustom.value = true;
+    await nextTick();
+    expect(resetBtn.attributes('disabled')).toBeUndefined();
+    await resetBtn.trigger('click');
+    expect(resetCustom).toHaveBeenCalledTimes(1);
+
+    expect(wrapper.find('[data-custom-region-cascader]').exists()).toBe(true);
+    expect(wrapper.find('[data-custom-region-locked]').exists()).toBe(false);
+
+    // 触发超出数量上限时提示警告并重挂载级联选择器以清除未生效勾选
+    const cascader = wrapper.findComponent(ElCascader);
+    cascader.vm.$emit('update:modelValue', ['320102', '320104', '320105']);
+    await nextTick();
+    expect(warn).toHaveBeenCalledWith({ message: '当前最多同时选择 9 个区县', grouping: true });
+  });
+
+  it('末级区县或空间范围快照下行政区划呈锁定禁用态，业务错误透传服务端文案且保留配置区', async () => {
+    const { stats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      customRegionScope: {
+        kind: 'locked',
+        reason: 'leaf',
+        label: '南京市 / 玄武区',
+        tooltip: '当前查询已限定至末级区县'
+      },
+      state: { kind: 'error', message: '统计维度仅支持属性条件中已选中的非数值型字段：QSXZ' }
+    });
+    const wrapper = mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    expect(wrapper.find('[data-custom-region-cascader]').exists()).toBe(false);
+    const locked = wrapper.get('[data-custom-region-locked]');
+    expect(locked.get<HTMLInputElement>('input').element.value).toBe('南京市 / 玄武区');
+    expect(locked.get<HTMLInputElement>('input').element.disabled).toBe(true);
+    expect(wrapper.find('[data-custom-stat-toolbar]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('统计维度仅支持属性条件中已选中的非数值型字段：QSXZ');
   });
 });

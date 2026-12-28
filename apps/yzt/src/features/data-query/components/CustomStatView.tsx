@@ -2,7 +2,7 @@ import { Download, InfoFilled, Picture, WarningFilled } from '@element-plus/icon
 import { MxTitle } from '@mx/ui';
 import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
-import { ElButton, ElIcon, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { ElButton, ElCascader, ElIcon, ElInput, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { saveFile } from '@/shared/file-transfer';
@@ -52,8 +52,10 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
+const CUSTOM_REGION_PROPS = { multiple: true, emitPath: false, expandTrigger: 'hover' } as const;
+
 /**
- * 查询结果「自定义统计」视图：轻盈三组参数配置（统计维度 | 统计指标 | 计算方法）、
+ * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划多选 | 统计维度 | 统计指标 | 计算方法 | 重置）、
  * 4 列两层高对比「统计概况」（支持收起/展开）以及单/双纵轴水平缩放柱状图/折线图（支持导出 CSV 与下载 PNG）
  */
 export const CustomStatView = defineComponent({
@@ -70,6 +72,7 @@ export const CustomStatView = defineComponent({
     const showSkeleton = useDelayedFlag(() => props.stats.customState.value.kind === 'loading');
     const chartEl = ref<HTMLElement>();
     const chartInstance = shallowRef<ECharts | null>(null);
+    const regionResetKey = ref(0);
     let lastVisibleSlots = -1;
 
     const isLanduseCode = computed(() => {
@@ -205,6 +208,54 @@ export const CustomStatView = defineComponent({
       return null;
     };
 
+    const handleRegionsChange = (value: unknown) => {
+      const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+      const result = props.stats.setCustomRegions(codes);
+      if (!result.accepted) {
+        ElMessage.warning({ message: result.reason, grouping: true });
+        regionResetKey.value += 1;
+      }
+    };
+
+    const renderRegionControl = () => {
+      const scope = props.stats.customRegionScope.value;
+      if (scope.kind === 'locked') {
+        return (
+          <ElTooltip {...MAP_TOOLTIP_PROPS} content={scope.tooltip} placement="top" disabled={!scope.tooltip}>
+            <span class={styles.regionWrap} data-custom-region-locked>
+              <ElInput
+                class={styles.regionSelect}
+                modelValue={scope.label}
+                readonly
+                disabled
+                aria-label="行政区划"
+              />
+            </span>
+          </ElTooltip>
+        );
+      }
+      return (
+        <span class={styles.regionWrap} data-custom-region-cascader>
+          <ElCascader
+            key={`${scope.baseCode}:${regionResetKey.value}`}
+            class={styles.regionSelect}
+            modelValue={[...props.stats.customRegions.value]}
+            options={[...scope.options]}
+            props={CUSTOM_REGION_PROPS}
+            collapseTags
+            collapseTagsTooltip
+            maxCollapseTags={1}
+            showAllLevels={false}
+            filterable
+            clearable
+            placeholder={scope.placeholder}
+            aria-label="行政区划"
+            onUpdate:modelValue={handleRegionsChange}
+          />
+        </span>
+      );
+    };
+
     const renderToolbar = () => {
       const fields = props.stats.selectableFields.value;
       const indicators = props.stats.indicators.value;
@@ -214,8 +265,22 @@ export const CustomStatView = defineComponent({
         <section class={styles.configCard} data-custom-stat-toolbar>
           <div class={styles.configHead}>
             <MxTitle level="section">统计配置</MxTitle>
+            <ElButton
+              class={styles.resetBtn}
+              link
+              type="primary"
+              disabled={!props.stats.canResetCustom.value}
+              data-custom-stat-reset
+              onClick={props.stats.resetCustom}
+            >
+              重置
+            </ElButton>
           </div>
           <div class={styles.configControls}>
+            <div class={styles.ctrlField}>
+              <span class={styles.ctrlLabel}>行政区划</span>
+              {renderRegionControl()}
+            </div>
             <div class={styles.ctrlField}>
               <span class={styles.ctrlLabel}>统计维度</span>
               <ElSelect
@@ -384,7 +449,7 @@ export const CustomStatView = defineComponent({
               <div class={styles.scroll} />
             )
           ) : state.kind === 'error' ? (
-            renderFallback('danger', '统计数据加载失败', {
+            renderFallback('danger', state.message ?? '统计数据加载失败', {
               label: '重新加载',
               onClick: props.stats.retry
             })

@@ -1,6 +1,8 @@
 import { LatestController } from '@mx/utils';
 import { computed, type ComputedRef, getCurrentScope, onScopeDispose, readonly, type Ref, ref, shallowRef, watch } from 'vue';
 import { saveFile } from '@/shared/file-transfer';
+import { ApiError } from '@/shared/http/errors';
+import { LOCAL_REGION_CATALOG, type RegionCatalog } from '@/shared/map/region/region-catalog';
 import {
   exportStatCsv,
   type StatAggregateResult,
@@ -30,6 +32,12 @@ import {
   useStatIndicatorsQuery,
   useStatLayersQuery
 } from '../stat-queries';
+import {
+  type CustomRegionScope,
+  deriveCustomRegionScope,
+  resolveCustomRegionXzqdm,
+  snapshotScopeKeyOf
+} from '../stat-region';
 import type { LayerRun } from './useQueryResults';
 
 /** 结果面板的三种展示视图 */
@@ -46,6 +54,10 @@ export interface LayerStatPreferences {
   readonly methods: readonly StatMethod[];
   readonly chartType: CustomChartType;
   readonly topN: StatTopN;
+  /** 自定义统计行政区划多选值（末级区划码列表，空表示沿用主查询快照范围） */
+  readonly customRegions: readonly string[];
+  /** customRegions 对应的主查询快照范围键；主查询范围变动后自动复位 */
+  readonly customRegionsBase: string | null;
 }
 
 const DEFAULT_PREFS: LayerStatPreferences = {
@@ -54,7 +66,9 @@ const DEFAULT_PREFS: LayerStatPreferences = {
   indicator: 'TBMJ',
   methods: ['sum', 'avg'],
   chartType: 'bar',
-  topN: '15'
+  topN: '15',
+  customRegions: [],
+  customRegionsBase: null
 };
 
 /** 后端固定指标在接口尚未返回时的静态回退列表（与 /api/query-stat/indicators 一致） */
@@ -70,9 +84,14 @@ export type StatViewState =
   | { readonly kind: 'no-conditions' }
   | { readonly kind: 'no-fields' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'error' }
+  | { readonly kind: 'error'; readonly message?: string }
   | { readonly kind: 'empty'; readonly data: StatAggregateResult }
   | { readonly kind: 'ready'; readonly data: StatAggregateResult };
+
+/** 自定义统计区划选择结果 */
+export type CustomRegionChangeResult =
+  | { readonly accepted: true }
+  | { readonly accepted: false; readonly reason: string };
 
 /** 可跨面板切换持久化的统计偏好容器（由 QueryResultPanel 持有） */
 export interface StatPreferencesStore {
@@ -101,6 +120,11 @@ export interface ResultStatistics {
   readonly methods: ComputedRef<readonly StatMethod[]>;
   readonly chartType: ComputedRef<CustomChartType>;
   readonly topN: ComputedRef<StatTopN>;
+  /** 自定义统计行政区划可选范围（锁定于上次已执行查询快照） */
+  readonly customRegionScope: ComputedRef<CustomRegionScope>;
+  /** 自定义统计已选末级行政区划代码列表 */
+  readonly customRegions: ComputedRef<readonly string[]>;
+  readonly canResetCustom: ComputedRef<boolean>;
   readonly overviewCollapsed: Readonly<Ref<boolean>>;
   readonly overviewState: ComputedRef<StatViewState>;
   readonly customState: ComputedRef<StatViewState>;
@@ -111,6 +135,8 @@ export interface ResultStatistics {
   readonly toggleMethod: (method: StatMethod) => void;
   readonly setChartType: (type: CustomChartType) => void;
   readonly setTopN: (topN: StatTopN) => void;
+  readonly setCustomRegions: (codes: readonly string[]) => CustomRegionChangeResult;
+  readonly resetCustom: () => void;
   readonly setOverviewCollapsed: (collapsed: boolean) => void;
   readonly retry: () => void;
   readonly exportCsv: () => Promise<boolean>;
@@ -122,6 +148,8 @@ export interface ResultStatisticsOptions {
   readonly store: StatPreferencesStore;
   /** 每次提交查询递增，用于同参数再次提交时刷新当前激活的统计查询缓存（ADR 0039） */
   readonly revision?: Readonly<Ref<number>>;
+  /** 行政区划目录（默认回退本地目录，页面层可传入接口拉取的实时目录） */
+  readonly regionCatalog?: ComputedRef<RegionCatalog>;
 }
 
 type ResolvedScope =
@@ -129,21 +157,37 @@ type ResolvedScope =
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message: string };
 
+function sameMethodList(a: readonly StatMethod[], b: readonly StatMethod[]): boolean {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function businessErrorMessage(error: unknown): string | undefined {
+  if (error instanceof ApiError && error.kind === 'business' && error.message.trim() !== '') {
+    return error.message;
+  }
+  return undefined;
+}
+
 /**
- * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、空间范围（行政区/框选/多边形/SHP）与属性条件透传、
- * 无面积图层自动降级、统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出
+ * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、空间范围与行政区划快照多选筛选、
+ * 无面积图层自动降级、统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出。
+ * - 统计图表：直接展示一次查询结果（/fields 与 /aggregate 均透传本次查询快照的范围与 conditions）
+ * - 自定义统计：维度与指标独立于属性条件（/fields 不传 conditions 拉取后端全量可选维度），
+ *   行政区划多选范围严格锁定于上次已执行查询快照，聚合与导出保持透传快照 conditions
  */
 export function useResultStatistics({
   activeRun,
   displayMode,
   store,
-  revision
+  revision,
+  regionCatalog
 }: ResultStatisticsOptions): ResultStatistics {
   if (!getCurrentScope()) {
     throw new Error('useResultStatistics 只能在组件的 setup 或 effectScope 中调用');
   }
 
   const statActive = computed(() => displayMode.value !== 'table' && activeRun.value !== null);
+  const catalog = computed(() => regionCatalog?.value ?? LOCAL_REGION_CATALOG);
 
   const shpTarget = computed((): ShpGeometryTarget | null => {
     const run = activeRun.value;
@@ -203,9 +247,10 @@ export function useResultStatistics({
     return matched ? 'supported' : 'unsupported';
   });
 
-  const fieldTarget = computed((): StatFieldTarget | null => {
+  // 统计图表按本次查询 conditions 获取维度；自定义统计不传 conditions 获取后端全量可选维度
+  const overviewFieldTarget = computed((): StatFieldTarget | null => {
     const run = activeRun.value;
-    if (!statActive.value || !run || layerSupported.value !== 'supported') {
+    if (displayMode.value !== 'chart' || !run || layerSupported.value !== 'supported') {
       return null;
     }
     return {
@@ -215,10 +260,26 @@ export function useResultStatistics({
       conditions: run.request.conditions
     };
   });
-  const fieldsQuery = useStatFieldsQuery(fieldTarget);
+  const customFieldTarget = computed((): StatFieldTarget | null => {
+    const run = activeRun.value;
+    if (displayMode.value !== 'custom' || !run || layerSupported.value !== 'supported') {
+      return null;
+    }
+    return {
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: ''
+    };
+  });
+  const overviewFieldsQuery = useStatFieldsQuery(overviewFieldTarget);
+  const customFieldsQuery = useStatFieldsQuery(customFieldTarget);
 
+  const overviewSelectableFields = computed((): readonly StatField[] =>
+    overviewFieldsQuery.data.value ? selectableFieldsOf(overviewFieldsQuery.data.value) : []
+  );
   const selectableFields = computed((): readonly StatField[] =>
-    fieldsQuery.data.value ? selectableFieldsOf(fieldsQuery.data.value) : []
+    customFieldsQuery.data.value ? selectableFieldsOf(customFieldsQuery.data.value) : []
   );
 
   const isLanduse = computed(() => {
@@ -273,16 +334,25 @@ export function useResultStatistics({
 
   const overviewDimension = computed(() => {
     const run = activeRun.value;
-    const fields = fieldsQuery.data.value;
+    const fields = overviewFieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
     return pickDefaultDimension(run.code, fields, 'overview');
   });
 
+  const defaultCustomDimension = computed(() => {
+    const run = activeRun.value;
+    const fields = customFieldsQuery.data.value;
+    if (!run || !fields) {
+      return null;
+    }
+    return pickDefaultDimension(run.code, fields, 'custom');
+  });
+
   const dimension = computed((): string | null => {
     const run = activeRun.value;
-    const fields = fieldsQuery.data.value;
+    const fields = customFieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -290,8 +360,13 @@ export function useResultStatistics({
     if (saved && selectableFields.value.some(field => field.code === saved)) {
       return saved;
     }
-    return pickDefaultDimension(run.code, fields, 'custom');
+    return defaultCustomDimension.value;
   });
+
+  const defaultIndicator = computed((): StatIndicatorCode => (supportsArea.value ? 'TBMJ' : 'COUNT'));
+  const defaultMethods = computed((): readonly StatMethod[] =>
+    sanitizeMethodsForIndicator(DEFAULT_PREFS.methods, defaultIndicator.value)
+  );
 
   const indicator = computed((): StatIndicatorCode =>
     supportsArea.value ? currentPrefs.value.indicator : 'COUNT'
@@ -303,6 +378,47 @@ export function useResultStatistics({
 
   const chartType = computed(() => currentPrefs.value.chartType);
   const topN = computed(() => currentPrefs.value.topN);
+
+  // 自定义统计的行政区划可选范围严格绑定上次已执行查询的快照（activeRun.request），不随左侧草稿变动
+  const baseScopeKey = computed(() => (activeRun.value ? snapshotScopeKeyOf(activeRun.value.request) : null));
+  const customRegionScope = computed((): CustomRegionScope => deriveCustomRegionScope(activeRun.value, catalog.value));
+  const rawCustomRegions = computed((): readonly string[] =>
+    baseScopeKey.value !== null && currentPrefs.value.customRegionsBase === baseScopeKey.value
+      ? currentPrefs.value.customRegions
+      : []
+  );
+  const customRegionResolution = computed(() =>
+    resolveCustomRegionXzqdm(customRegionScope.value, rawCustomRegions.value, catalog.value)
+  );
+  const customRegions = computed((): readonly string[] =>
+    customRegionResolution.value.ok ? customRegionResolution.value.selectedCodes : []
+  );
+
+  const customResolvedScope = computed((): ResolvedScope => {
+    const scope = customRegionScope.value;
+    if (scope.kind === 'selectable') {
+      const resolved = customRegionResolution.value;
+      const xzqdm = resolved.ok ? resolved.xzqdm : scope.baseCode;
+      return { kind: 'ready', params: { xzqdm } };
+    }
+    return resolvedScope.value;
+  });
+
+  const canResetCustom = computed(() => {
+    if (customRegions.value.length > 0) {
+      return true;
+    }
+    if (dimension.value !== null && defaultCustomDimension.value !== null && dimension.value !== defaultCustomDimension.value) {
+      return true;
+    }
+    if (indicator.value !== defaultIndicator.value) {
+      return true;
+    }
+    if (!sameMethodList(methods.value, defaultMethods.value)) {
+      return true;
+    }
+    return chartType.value !== DEFAULT_PREFS.chartType || topN.value !== DEFAULT_PREFS.topN;
+  });
 
   const overviewIndicator = computed((): StatIndicatorCode => (supportsArea.value ? 'TBMJ' : 'COUNT'));
 
@@ -332,7 +448,7 @@ export function useResultStatistics({
       return null;
     }
     const run = activeRun.value;
-    const scope = resolvedScope.value;
+    const scope = customResolvedScope.value;
     const dim = dimension.value;
     if (!run || scope.kind !== 'ready' || !dim) {
       return null;
@@ -363,14 +479,22 @@ export function useResultStatistics({
           void layersQuery.refetch();
           return;
         }
-        if (fieldsQuery.isError.value && !fieldsQuery.isFetching.value) {
-          void fieldsQuery.refetch();
-          return;
-        }
-        if (displayMode.value === 'chart' && overviewParams.value !== null && !overviewQuery.isFetching.value) {
-          void overviewQuery.refetch();
-        } else if (displayMode.value === 'custom' && customParams.value !== null && !customQuery.isFetching.value) {
-          void customQuery.refetch();
+        if (displayMode.value === 'chart') {
+          if (overviewFieldsQuery.isError.value && !overviewFieldsQuery.isFetching.value) {
+            void overviewFieldsQuery.refetch();
+            return;
+          }
+          if (overviewParams.value !== null && !overviewQuery.isFetching.value) {
+            void overviewQuery.refetch();
+          }
+        } else if (displayMode.value === 'custom') {
+          if (customFieldsQuery.isError.value && !customFieldsQuery.isFetching.value) {
+            void customFieldsQuery.refetch();
+            return;
+          }
+          if (customParams.value !== null && !customQuery.isFetching.value) {
+            void customQuery.refetch();
+          }
         }
       },
       { flush: 'post' }
@@ -398,14 +522,17 @@ export function useResultStatistics({
   );
 
   function deriveViewState(
+    fieldsQuery: ReturnType<typeof useStatFieldsQuery>,
+    selectableList: readonly StatField[],
     query: ReturnType<typeof useStatAggregateQuery>,
-    reqParams: StatAggregateQueryParams | null
+    reqParams: StatAggregateQueryParams | null,
+    scope: ResolvedScope,
+    allowNoConditionsState: boolean
   ): StatViewState {
     const run = activeRun.value;
     if (!run) {
       return { kind: 'loading' };
     }
-    const scope = resolvedScope.value;
     if (scope.kind === 'error') {
       return { kind: 'scope-error', message: scope.message };
     }
@@ -424,8 +551,10 @@ export function useResultStatistics({
     if (!fieldsQuery.data.value) {
       return { kind: 'loading' };
     }
-    if (selectableFields.value.length === 0) {
-      return run.request.conditions.trim() === '' ? { kind: 'no-conditions' } : { kind: 'no-fields' };
+    if (selectableList.length === 0) {
+      return allowNoConditionsState && run.request.conditions.trim() === ''
+        ? { kind: 'no-conditions' }
+        : { kind: 'no-fields' };
     }
     if (scope.kind === 'loading') {
       return { kind: 'loading' };
@@ -435,7 +564,8 @@ export function useResultStatistics({
       return { kind: 'loading' };
     }
     if (query.isError.value) {
-      return { kind: 'error' };
+      const message = businessErrorMessage(query.error.value);
+      return message === undefined ? { kind: 'error' } : { kind: 'error', message };
     }
     const data = query.data.value;
     if (!data) {
@@ -447,8 +577,26 @@ export function useResultStatistics({
     return { kind: 'ready', data };
   }
 
-  const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value));
-  const customState = computed(() => deriveViewState(customQuery, customParams.value));
+  const overviewState = computed(() =>
+    deriveViewState(
+      overviewFieldsQuery,
+      overviewSelectableFields.value,
+      overviewQuery,
+      overviewParams.value,
+      resolvedScope.value,
+      true
+    )
+  );
+  const customState = computed(() =>
+    deriveViewState(
+      customFieldsQuery,
+      selectableFields.value,
+      customQuery,
+      customParams.value,
+      customResolvedScope.value,
+      false
+    )
+  );
 
   const exportingCsv = ref(false);
   const exports = new LatestController();
@@ -483,13 +631,17 @@ export function useResultStatistics({
       void layersQuery.refetch();
       return;
     }
-    if (fieldsQuery.isError.value) {
-      void fieldsQuery.refetch();
-      return;
-    }
     if (displayMode.value === 'chart') {
+      if (overviewFieldsQuery.isError.value) {
+        void overviewFieldsQuery.refetch();
+        return;
+      }
       void overviewQuery.refetch();
     } else if (displayMode.value === 'custom') {
+      if (customFieldsQuery.isError.value) {
+        void customFieldsQuery.refetch();
+        return;
+      }
       void customQuery.refetch();
     }
   }
@@ -505,6 +657,9 @@ export function useResultStatistics({
     methods,
     chartType,
     topN,
+    customRegionScope,
+    customRegions,
+    canResetCustom,
     overviewCollapsed: readonly(store.overviewCollapsed),
     overviewState,
     customState,
@@ -526,6 +681,31 @@ export function useResultStatistics({
     },
     setChartType: type => updatePrefs({ chartType: type }),
     setTopN: next => updatePrefs({ topN: next }),
+    setCustomRegions: codes => {
+      const scope = customRegionScope.value;
+      if (scope.kind !== 'selectable') {
+        return { accepted: true };
+      }
+      const resolved = resolveCustomRegionXzqdm(scope, codes, catalog.value);
+      if (!resolved.ok) {
+        return { accepted: false, reason: resolved.reason };
+      }
+      updatePrefs({
+        customRegions: resolved.selectedCodes,
+        customRegionsBase: baseScopeKey.value
+      });
+      return { accepted: true };
+    },
+    resetCustom: () =>
+      updatePrefs({
+        dimension: null,
+        indicator: defaultIndicator.value,
+        methods: defaultMethods.value,
+        chartType: DEFAULT_PREFS.chartType,
+        topN: DEFAULT_PREFS.topN,
+        customRegions: [],
+        customRegionsBase: baseScopeKey.value
+      }),
     setOverviewCollapsed: collapsed => {
       store.overviewCollapsed.value = collapsed;
     },

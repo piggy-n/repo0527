@@ -6,6 +6,7 @@ import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, nextTick, ref, shallowRef } from 'vue';
 import type { FeatureField } from '@/shared/map/feature-detail/api';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import { required } from '@/shared/testing/required';
 import type { ResultRecord, TableFieldMeta } from '../api';
 import type { QueryExport } from '../composables/useQueryExport';
@@ -16,6 +17,7 @@ import { buildResultColumns } from '../resource-fields';
 import type { StatAggregateResult, StatIndicatorCode, StatMethod } from '../stat-api';
 import type { CustomChartType } from '../stat-chart-options';
 import { type LanduseStatLevel, toggleStatMethods } from '../stat-model';
+import { deriveCustomRegionScope } from '../stat-region';
 import { QueryFeatureDetail } from './QueryFeatureDetail';
 import { QueryResultPanel, type ResultView } from './QueryResultPanel';
 
@@ -49,6 +51,7 @@ const THEME_CSS = `
   --color-primary-border-hover: #9fb3ff;
   --color-primary-bg: #eef3ff;
   --color-primary-bg-light: #f3f6ff;
+  --color-primary-bg-lighter: #fbfcff;
   --color-text-title: #1f2937;
   --color-text-strong: #2f3a4f;
   --color-text-primary: #333333;
@@ -56,6 +59,7 @@ const THEME_CSS = `
   --color-text-secondary: #8a94a6;
   --color-text-placeholder: #9aa5b8;
   --color-text-disabled: #c7ced9;
+  --color-text-inverse: #ffffff;
   --color-border: #e6ebf3;
   --color-border-light: #edf1f7;
   --color-divider: #edf1f7;
@@ -419,7 +423,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     }
   });
 
-  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 488px，概况支持收起展开且图表画布正常绘制', async () => {
+  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 504px，概况支持收起展开且图表画布正常绘制', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.position = 'relative';
     host.style.width = '1440px';
@@ -509,6 +513,8 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const methods = ref<readonly StatMethod[]>(['sum', 'avg']);
     const chartType = ref<CustomChartType>('bar');
     const overviewCollapsed = ref(false);
+    const customRegions = ref<readonly string[]>([]);
+    const customRegionScope = computed(() => deriveCustomRegionScope(run, LOCAL_REGION_CATALOG));
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
       supportsArea: computed(() => true),
@@ -526,6 +532,9 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       methods: computed(() => methods.value),
       chartType: computed(() => chartType.value),
       topN: computed(() => '15'),
+      customRegionScope,
+      customRegions: computed(() => customRegions.value),
+      canResetCustom: computed(() => customRegions.value.length > 0),
       overviewCollapsed,
       overviewState: computed((): StatViewState => ({ kind: 'ready', data: overviewData })),
       customState: computed((): StatViewState => ({ kind: 'ready', data: customData })),
@@ -544,6 +553,13 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         chartType.value = next;
       },
       setTopN: ignore,
+      setCustomRegions: next => {
+        customRegions.value = next;
+        return { accepted: true };
+      },
+      resetCustom: () => {
+        customRegions.value = [];
+      },
       setOverviewCollapsed: next => {
         overviewCollapsed.value = next;
       },
@@ -600,7 +616,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       await nextTick();
       const shortScreen = window.innerHeight < 820;
       const expectedBaseHeight = shortScreen ? 296 : 320;
-      const expectedCustomHeight = shortScreen ? 472 : 488;
+      const expectedCustomHeight = shortScreen ? 488 : 504;
       const resultPanel = required(host.querySelector<HTMLElement>('[data-query-result]'), '结果面板');
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
 
@@ -627,17 +643,43 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(panelBottom + 1);
       }
 
-      // 切到自定义统计：自动增高，4 列概况无溢出，图表画布可见且概况支持收起展开
-      const customRadio = required(
-        [...resultPanel.querySelectorAll<HTMLElement>('label.el-radio-button')].find(el => el.textContent?.trim() === '自定义统计'),
+      // 切到自定义统计：独立按钮无多余装饰，自动增高，统计配置单行排布且 4 列概况无溢出，图表画布可见
+      const customToggle = required(
+        resultPanel.querySelector<HTMLButtonElement>('button[data-view-mode="custom"]'),
         '自定义统计按钮'
       );
-      customRadio.click();
+      expect(customToggle.textContent?.trim()).toBe('自定义统计');
+      customToggle.click();
       await vi.waitFor(() => {
         expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedCustomHeight);
         const canvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
         expect(canvas?.getBoundingClientRect().height).toBeGreaterThan(140);
       });
+
+      const toolbar = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-toolbar]'), '统计配置区');
+      expect(toolbar.querySelector('[data-custom-region-cascader]')).not.toBeNull();
+      expect(toolbar.textContent).toContain('统计配置');
+      expect(toolbar.textContent).toContain('重置');
+      expect(resultPanel.textContent).not.toContain('二次筛选');
+      expect(resultPanel.textContent).not.toContain('二次统计');
+      expect(resultPanel.textContent).not.toContain('二次分析');
+
+      // 桌面宽度下 4 项配置控件排在一行不换行，且「图斑面积（公顷）」完整展示不截断
+      const ctrlLabels = [...toolbar.querySelectorAll<HTMLElement>('span')].filter(el =>
+        ['行政区划', '统计维度', '统计指标', '计算方法'].includes(el.textContent?.trim() ?? '')
+      );
+      expect(ctrlLabels).toHaveLength(4);
+      const firstTop = ctrlLabels[0]?.getBoundingClientRect().top ?? 0;
+      for (const label of ctrlLabels) {
+        expect(Math.abs(label.getBoundingClientRect().top - firstTop)).toBeLessThanOrEqual(2);
+      }
+      const indicatorPlaceholder = required(
+        [...toolbar.querySelectorAll<HTMLElement>('.el-select__selected-item span')].find(
+          el => el.textContent?.trim() === '图斑面积（公顷）'
+        ),
+        '统计指标已选文案'
+      );
+      expect(indicatorPlaceholder.scrollWidth).toBeLessThanOrEqual(indicatorPlaceholder.clientWidth + 1);
 
       const scrollEl = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-scroll]'), '自定义统计滚动区');
       expect(scrollEl.scrollHeight).toBeLessThanOrEqual(scrollEl.clientHeight + 2);

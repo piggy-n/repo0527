@@ -10,6 +10,7 @@ import type { ResultStatistics, StatViewState } from '../composables/useResultSt
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import type { CustomChartType } from '../stat-chart-options';
 import type { LanduseStatLevel } from '../stat-model';
+import type { CustomRegionScope } from '../stat-region';
 import { RESULT_COLORS } from '../result-layers';
 import { QueryResultPanel } from './QueryResultPanel';
 
@@ -359,6 +360,16 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       methods: computed(() => methods.value),
       chartType: computed(() => chartType.value),
       topN: computed(() => '15'),
+      customRegionScope: computed((): CustomRegionScope => ({
+        kind: 'selectable',
+        baseCode: '320000',
+        baseName: '江苏省',
+        options: [],
+        allowedCodes: new Set(),
+        placeholder: '全部（江苏省）'
+      })),
+      customRegions: computed(() => []),
+      canResetCustom: computed(() => false),
       overviewCollapsed,
       overviewState: computed(() => overviewState.value),
       customState: computed(() => customState.value),
@@ -375,6 +386,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         chartType.value = value;
       },
       setTopN: () => undefined,
+      setCustomRegions: () => ({ accepted: true }),
+      resetCustom: () => undefined,
       setOverviewCollapsed: value => {
         overviewCollapsed.value = value;
       },
@@ -418,9 +431,13 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     });
     const wrapper = mount(Host, { attachTo: document.body });
 
-    // 默认在属性表格：列设置和分页存在
+    // 默认在属性表格：列设置和分页存在；顶栏一次结果视图与独立「自定义统计」文字按钮清晰分隔
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
     expect(wrapper.find('footer').exists()).toBe(true);
+    expect(wrapper.findAll('label.el-radio-button').map(el => el.text())).toStrictEqual(['属性表格', '统计图表']);
+    const customToggle = wrapper.get('button[data-view-mode="custom"]');
+    expect(customToggle.text()).toBe('自定义统计');
+    expect(customToggle.find('svg').exists()).toBe(false);
 
     // 切到统计图表：隐藏列设置与分页，未加属性条件空态支持一键切回属性表格
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
@@ -434,8 +451,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
 
     // 切到自定义统计：面板高度切换至自定义统计模式，失败态可点击重新加载
-    const customRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '自定义统计');
-    await customRadio?.trigger('click');
+    await customToggle.trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
     expect(wrapper.find('[data-custom-stat-toolbar]').exists()).toBe(true);
     const retryBtn = wrapper.findAll('button').find(btn => btn.text() === '重新加载');
@@ -469,6 +485,14 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       methods: computed(() => ['sum']),
       chartType: computed(() => 'bar'),
       topN: computed(() => '15'),
+      customRegionScope: computed((): CustomRegionScope => ({
+        kind: 'locked',
+        reason: 'spatial',
+        label: '框选区域',
+        tooltip: '空间范围查询暂不支持按行政区划筛选'
+      })),
+      customRegions: computed(() => []),
+      canResetCustom: computed(() => false),
       overviewCollapsed: ref(false),
       overviewState: computed(() => ({ kind: 'loading' })),
       customState: computed(() => ({ kind: 'loading' })),
@@ -479,6 +503,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       toggleMethod: () => undefined,
       setChartType: () => undefined,
       setTopN: () => undefined,
+      setCustomRegions: () => ({ accepted: true }),
+      resetCustom: () => undefined,
       setOverviewCollapsed: () => undefined,
       retry: () => undefined,
       exportCsv: async () => true
@@ -530,8 +556,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
 
     // 切到自定义统计后再次提交空间查询保持在自定义统计；清空结果才重置为属性表格
-    const customRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '自定义统计');
-    await customRadio?.trigger('click');
+    await wrapper.get('button[data-view-mode="custom"]').trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
 
     revision.value += 1;

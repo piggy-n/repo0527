@@ -15,6 +15,8 @@ import {
 import { computed, defineComponent, type PropType, ref, shallowRef, watch } from 'vue';
 import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { isFeatureGuid } from '@/shared/map/feature-detail/api';
+import { useRegionCatalogQuery } from '@/shared/map/region/queries';
+import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TableLoadError } from '@/shared/table/TableLoadError';
 import { TableSkeleton } from '@/shared/table/TableSkeleton';
@@ -65,13 +67,15 @@ const QueryStatHost = defineComponent({
     switchTable: () => true
   },
   setup(props, { emit }) {
+    const regionCatalogQuery = props.injectedStats ? null : useRegionCatalogQuery();
     const owned = props.injectedStats
       ? null
       : useResultStatistics({
           activeRun: computed(() => props.run),
           displayMode: computed(() => props.mode),
           store: props.store,
-          revision: computed(() => props.revision)
+          revision: computed(() => props.revision),
+          regionCatalog: computed(() => regionCatalogQuery?.catalog.value ?? LOCAL_REGION_CATALOG)
         });
     const stats = computed(() => props.injectedStats ?? owned);
     return () => {
@@ -306,21 +310,32 @@ export const QueryResultPanel = defineComponent({
                       </ElTooltip>
                     )}
                   </span>
-                  <ElRadioGroup
-                    class={styles.views}
-                    size="small"
-                    modelValue={mode}
-                    aria-label="结果的展示方式"
-                    onUpdate:modelValue={(value: string | number | boolean | undefined) => {
-                      if (value === 'chart' || value === 'custom' || value === 'table') {
-                        switchDisplayMode(value);
-                      }
-                    }}
-                  >
-                    <ElRadioButton value="chart">统计图表</ElRadioButton>
-                    <ElRadioButton value="custom">自定义统计</ElRadioButton>
-                    <ElRadioButton value="table">属性表格</ElRadioButton>
-                  </ElRadioGroup>
+                  <div class={styles.viewGroup}>
+                    <ElRadioGroup
+                      class={styles.views}
+                      size="small"
+                      modelValue={mode === 'custom' ? '' : mode}
+                      aria-label="查询结果视图"
+                      onUpdate:modelValue={(value: string | number | boolean | undefined) => {
+                        if (value === 'chart' || value === 'table') {
+                          switchDisplayMode(value);
+                        }
+                      }}
+                    >
+                      <ElRadioButton value="table">属性表格</ElRadioButton>
+                      <ElRadioButton value="chart">统计图表</ElRadioButton>
+                    </ElRadioGroup>
+                    <span class={styles.viewDivider} aria-hidden="true" />
+                    <button
+                      type="button"
+                      class={[styles.customToggle, mode === 'custom' && styles.customToggleActive]}
+                      aria-pressed={mode === 'custom'}
+                      data-view-mode="custom"
+                      onClick={() => switchDisplayMode('custom')}
+                    >
+                      自定义统计
+                    </button>
+                  </div>
                 </div>
               ),
               // 标题栏下面：左侧下划线对象页签 | 细竖线 | 右侧无框查询条件语境
