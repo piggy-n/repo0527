@@ -459,8 +459,16 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       results.clear();
       submitted.value = null;
     },
-    // 切到智能问数时隐藏条件查询的预览层，避免跨模式图层叠放撞色
-    derivePreview: () =>
-      mode.value === 'ai' ? previewGroup([], tileBase) : previewGroup(checkedEntries.value.map(previewLayerOf), tileBase)
+    // 切到智能问数隐藏条件查询预览层；已查出结果的对象跳过浅色预览，避免与结果层叠放过绘与重复拉取瓦片
+    derivePreview: () => {
+      if (mode.value === 'ai') {
+        return previewGroup([], tileBase);
+      }
+      const queried = new Set(results.runs.value.map(run => run.key));
+      return previewGroup(
+        checkedEntries.value.filter(entry => !queried.has(entry.key)).map(previewLayerOf),
+        tileBase
+      );
+    }
   };
 }

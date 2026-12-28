@@ -6,7 +6,7 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { defineComponent } from 'vue';
-import { regionTreeResponse } from '@/shared/map/region/test-data';
+import { regionGeometryResponse, regionTreeResponse } from '@/shared/map/region/test-data';
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { required } from '@/shared/testing/required';
 import { EMPTY_CONDITIONS, withValue } from '../conditions';
@@ -17,6 +17,10 @@ const server = setupServer(
   mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
   mock.get('*/resource-min-zooms.json', () => HttpResponse.json({})),
   mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse())),
+  mock.get('/backend/api/query/region/tree/geometry', () => HttpResponse.json(regionGeometryResponse())),
+  mock.get('/backend/api/query/attr/page', () =>
+    HttpResponse.json({ total: 1, pageNum: 1, pages: 1, list: [{ mc: '测试' }] })
+  ),
   mock.get('/backend/resource-management/layer/attribute-dict', () =>
     HttpResponse.json({
       code: 200,
@@ -140,5 +144,31 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     await removeTabBtn.trigger('click');
     await flushPromises();
     expect(query.layers.entries.value.map(entry => entry.key)).toStrictEqual(['bgdc_dltb_2022']);
+  });
+
+  it('结果过时时底部查询按钮文案切为“重新查询”，再次查询后恢复为“查询”', async () => {
+    const { wrapper, query } = await mountPanel();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await vi.waitFor(() => expect(query.fieldsOf('bgdc_dltb_2022').status).toBe('ready'));
+    await flushPromises();
+
+    const primaryBtn = () => wrapper.get('footer button.el-button--primary');
+    expect(primaryBtn().text()).toBe('查询');
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(primaryBtn().text()).toBe('查询');
+
+    // 修改查询范围造成结果过时：主按钮变为「重新查询」
+    query.scope.setRegion('320100');
+    await flushPromises();
+    expect(query.stale.value).toBe(true);
+    expect(primaryBtn().text()).toBe('重新查询');
+
+    // 重新提交后恢复「查询」
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    await flushPromises();
+    expect(query.stale.value).toBe(false);
+    expect(primaryBtn().text()).toBe('查询');
   });
 });

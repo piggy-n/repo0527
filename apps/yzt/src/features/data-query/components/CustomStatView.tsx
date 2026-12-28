@@ -22,6 +22,7 @@ import {
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import { buildStructuredOverview, formatStatInt, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
+import { validateCustomRegionSelection } from '../stat-region';
 import styles from './CustomStatView.module.scss';
 
 function renderFallback(
@@ -58,6 +59,14 @@ function dataUrlToBlob(dataUrl: string): Blob {
 
 const CUSTOM_REGION_PROPS = { multiple: true, emitPath: false, expandTrigger: 'hover' } as const;
 
+function sameCodeSet(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  const setB = new Set(b);
+  return a.every(code => setB.has(code));
+}
+
 /**
  * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划多选 | 统计维度 | 统计指标 | 计算方法 | 重置）、
  * 4 列两层高对比「统计概况」（支持收起/展开）以及单/双纵轴水平缩放柱状图/折线图（支持导出 CSV 与下载 PNG）
@@ -77,6 +86,10 @@ export const CustomStatView = defineComponent({
     const chartEl = ref<HTMLElement>();
     const chartInstance = shallowRef<ECharts | null>(null);
     const regionResetKey = ref(0);
+    // 级联展开期间暂存勾选草稿，收起面板时统一提交一次聚合，避免连选多个区县连发多次大表请求
+    const regionDropdownOpen = ref(false);
+    const draftRegions = ref<readonly string[] | null>(null);
+    const displayedRegions = computed(() => [...(draftRegions.value ?? props.stats.customRegions.value)]);
     let lastVisibleSlots = -1;
     let lastLabelLayout: XAxisLabelLayout | null = null;
     let labelSyncFrame = 0;
@@ -269,13 +282,67 @@ export const CustomStatView = defineComponent({
       return null;
     };
 
-    const handleRegionsChange = (value: unknown) => {
-      const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+    watch(
+      () => props.stats.customRegionScope.value,
+      () => {
+        regionDropdownOpen.value = false;
+        draftRegions.value = null;
+      }
+    );
+    watch(
+      () => props.stats.customRegions.value,
+      () => {
+        if (!regionDropdownOpen.value) {
+          draftRegions.value = null;
+        }
+      }
+    );
+
+    const commitRegions = (codes: readonly string[]) => {
+      if (sameCodeSet(codes, props.stats.customRegions.value)) {
+        return;
+      }
       const result = props.stats.setCustomRegions(codes);
       if (!result.accepted) {
         ElMessage.warning({ message: result.reason, grouping: true });
         regionResetKey.value += 1;
       }
+    };
+
+    const handleRegionsVisibleChange = (visible: boolean) => {
+      regionDropdownOpen.value = visible;
+      if (visible) {
+        draftRegions.value = [...props.stats.customRegions.value];
+        return;
+      }
+      const pending = draftRegions.value;
+      draftRegions.value = null;
+      if (pending !== null) {
+        commitRegions(pending);
+      }
+    };
+
+    const handleRegionsChange = (value: unknown) => {
+      const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
+      if (regionDropdownOpen.value) {
+        const checked = validateCustomRegionSelection(props.stats.customRegionScope.value, codes);
+        if (!checked.ok) {
+          ElMessage.warning({ message: checked.reason, grouping: true });
+          // 生成新数组引用驱使级联回退刚勾上的超限项，同时保持下拉面板不关闭
+          draftRegions.value = [...(draftRegions.value ?? props.stats.customRegions.value)];
+          return;
+        }
+        draftRegions.value = checked.selectedCodes;
+        return;
+      }
+      draftRegions.value = null;
+      commitRegions(codes);
+    };
+
+    const handleReset = () => {
+      regionDropdownOpen.value = false;
+      draftRegions.value = null;
+      props.stats.resetCustom();
     };
 
     const renderRegionControl = () => {
@@ -300,7 +367,7 @@ export const CustomStatView = defineComponent({
           <ElCascader
             key={`${scope.baseCode}:${regionResetKey.value}`}
             class={styles.regionSelect}
-            modelValue={[...props.stats.customRegions.value]}
+            modelValue={displayedRegions.value}
             options={[...scope.options]}
             props={CUSTOM_REGION_PROPS}
             collapseTags
@@ -311,6 +378,7 @@ export const CustomStatView = defineComponent({
             clearable
             placeholder={scope.placeholder}
             aria-label="行政区划"
+            onVisibleChange={handleRegionsVisibleChange}
             onUpdate:modelValue={handleRegionsChange}
           />
         </span>
@@ -332,7 +400,7 @@ export const CustomStatView = defineComponent({
               type="primary"
               disabled={!props.stats.canResetCustom.value}
               data-custom-stat-reset
-              onClick={props.stats.resetCustom}
+              onClick={handleReset}
             >
               重置
             </ElButton>

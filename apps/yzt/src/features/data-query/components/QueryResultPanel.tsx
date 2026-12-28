@@ -127,6 +127,8 @@ export const QueryResultPanel = defineComponent({
     focus: (key: string, field: string) => typeof key === 'string' && typeof field === 'string',
     /** 点击结果行操作列的定位 */
     locate: (row: ResultRecord) => typeof row === 'object',
+    /** 条件过时时点击顶栏警示图标立即重新查询 */
+    refresh: () => true,
     close: () => true
   },
   setup(props, { emit }) {
@@ -304,12 +306,23 @@ export const QueryResultPanel = defineComponent({
                       </span>
                     )}
                     {props.stale && (
-                      <ElTooltip key="stale" {...MAP_TOOLTIP_PROPS} content="条件已改动，点查询更新" placement="top">
-                        <span class={styles.stale} role="img" aria-label="条件已改动" tabindex={0} data-query-stale>
+                      <ElTooltip
+                        key="stale"
+                        {...MAP_TOOLTIP_PROPS}
+                        content="条件已改动，点击立即重新查询"
+                        placement="top"
+                      >
+                        <button
+                          type="button"
+                          class={styles.stale}
+                          aria-label="条件已改动，点击重新查询"
+                          data-query-stale
+                          onClick={() => emit('refresh')}
+                        >
                           <ElIcon>
                             <Warning />
                           </ElIcon>
-                        </span>
+                        </button>
                       </ElTooltip>
                     )}
                   </span>
@@ -363,7 +376,7 @@ export const QueryResultPanel = defineComponent({
                         </div>
                       </div>
                     ),
-              // 右上角图标按钮：列设置（仅属性表格）、导出、收起、最大化、关闭
+              // 右上角图标按钮：列设置与导出（仅属性表格）、收起、最大化、关闭
               actions: () => (
                 <div class={styles.tools}>
                   {!collapsed && mode === 'table' && (
@@ -374,13 +387,15 @@ export const QueryResultPanel = defineComponent({
                       onUpdate={updateColumnFilter}
                     />
                   )}
-                  <ExportButton
-                    key="export"
-                    exporter={props.exporter}
-                    target={run?.label}
-                    targetColor={run?.color}
-                    stale={props.stale}
-                  />
+                  {mode === 'table' && (
+                    <ExportButton
+                      key="export"
+                      exporter={props.exporter}
+                      target={run?.label}
+                      targetColor={run?.color}
+                      stale={props.stale}
+                    />
+                  )}
                   <ElButton
                     key="collapse"
                     link

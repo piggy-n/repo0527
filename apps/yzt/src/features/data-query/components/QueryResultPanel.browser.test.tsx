@@ -642,6 +642,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         expect(canvases[1]?.getBoundingClientRect().width).toBeGreaterThan(200);
       });
       expect(resultPanel.querySelector('button[aria-label="列设置"]')).toBeNull();
+      expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
       const statChartView = required(resultPanel.querySelector<HTMLElement>('[data-stat-chart-view]'), '统计图表容器');
       expect(statChartView.scrollHeight).toBeLessThanOrEqual(statChartView.clientHeight + 2);
@@ -666,6 +667,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       });
 
       const toolbar = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-toolbar]'), '统计配置区');
+      expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
       expect(toolbar.querySelector('[data-custom-region-cascader]')).not.toBeNull();
       expect(toolbar.textContent).toContain('统计配置');
       expect(toolbar.textContent).toContain('重置');

@@ -125,11 +125,12 @@ const DEFAULT_SCOPE: CustomRegionScope = {
       label: '南京市',
       children: [
         { value: '320102', label: '玄武区' },
-        { value: '320104', label: '秦淮区' }
+        { value: '320104', label: '秦淮区' },
+        { value: '320105', label: '建邺区' }
       ]
     }
   ],
-  allowedCodes: new Set(['320102', '320104']),
+  allowedCodes: new Set(['320102', '320104', '320105']),
   placeholder: '全部（江苏省）'
 };
 
@@ -341,5 +342,37 @@ describe('CustomStatView', () => {
     expect(locked.get<HTMLInputElement>('input').element.disabled).toBe(true);
     expect(wrapper.find('[data-custom-stat-toolbar]').exists()).toBe(true);
     expect(wrapper.text()).toContain('统计维度仅支持属性条件中已选中的非数值型字段：QSXZ');
+  });
+
+  it('行政区划下拉展开期间连续勾选仅暂存草稿，收起面板后统一提交一次；下拉关闭时清空立即生效', async () => {
+    const { stats, setCustomRegions } = makeStats(buildManyItemsResult(), ['sum'], '15');
+    const wrapper = mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const cascader = wrapper.findComponent(ElCascader);
+    // 展开下拉连续勾选 2 个区县：期间不发请求
+    cascader.vm.$emit('visibleChange', true);
+    cascader.vm.$emit('update:modelValue', ['320102']);
+    cascader.vm.$emit('update:modelValue', ['320102', '320104']);
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(0);
+
+    // 收起下拉面板：一次性提交合并后的区划列表
+    cascader.vm.$emit('visibleChange', false);
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(1);
+    expect(setCustomRegions).toHaveBeenLastCalledWith(['320102', '320104']);
+
+    // 再次展开未作变动直接收起：不重复触发提交
+    cascader.vm.$emit('visibleChange', true);
+    cascader.vm.$emit('visibleChange', false);
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(1);
+
+    // 下拉关闭状态下点清空或移标签：立即提交
+    cascader.vm.$emit('update:modelValue', []);
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenCalledTimes(2);
+    expect(setCustomRegions).toHaveBeenLastCalledWith([]);
   });
 });

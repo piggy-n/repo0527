@@ -57,6 +57,7 @@ function mountPanel(
   const focused: [string, string][] = [];
   const located: ResultRecord[] = [];
   const removed: string[] = [];
+  let refreshed = 0;
   const totalCount = totalOverride ?? rows.length;
   const result: QueryResults = {
     runs: shallowRef([run]),
@@ -104,12 +105,20 @@ function mountPanel(
           focusable={focusable}
           onFocus={(key: string, field: string) => focused.push([key, field])}
           onLocate={(row: ResultRecord) => located.push(row)}
+          onRefresh={() => (refreshed += 1)}
           onRemove={(key: string) => removed.push(key)}
         />
       );
     }
   });
-  return { wrapper: mount(Host, { attachTo: document.body }), focused, located, removed, runExport };
+  return {
+    wrapper: mount(Host, { attachTo: document.body }),
+    focused,
+    located,
+    removed,
+    getRefreshed: () => refreshed,
+    runExport
+  };
 }
 
 describe('QueryResultPanel 摘要跳转与导出弹框', () => {
@@ -150,8 +159,11 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(removed.wrapper.find('[data-query-summary] button').exists()).toBe(false);
   });
 
-  it('导出改为下拉浮层：带 MxTitle 与对象名称，去掉 zip 灰字，未选格式禁用确定，过时时给出说明', async () => {
-    const { wrapper, runExport } = mountPanel('query', true, true);
+  it('导出改为下拉浮层：带 MxTitle 与对象名称，去掉 zip 灰字，未选格式禁用确定，过时图标可点击触发重新查询', async () => {
+    const { wrapper, runExport, getRefreshed } = mountPanel('query', true, true);
+    await wrapper.get('button[data-query-stale]').trigger('click');
+    expect(getRefreshed()).toBe(1);
+
     await wrapper.get('button[aria-label="导出"]').trigger('click');
     await vi.waitFor(() => expect(document.querySelector('[data-export-popover]')).not.toBeNull());
     expect(document.querySelector('.el-dialog')).toBeNull();
@@ -441,28 +453,32 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     });
     const wrapper = mount(Host, { attachTo: document.body });
 
-    // 默认在属性表格：列设置和分页存在；顶栏一次结果视图与独立「自定义统计」文字按钮清晰分隔
+    // 默认在属性表格：列设置、导出按钮与分页均存在；顶栏一次结果视图与独立「自定义统计」文字按钮清晰分隔
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="导出"]').exists()).toBe(true);
     expect(wrapper.find('footer').exists()).toBe(true);
     expect(wrapper.findAll('label.el-radio-button').map(el => el.text())).toStrictEqual(['属性表格', '统计图表']);
     const customToggle = wrapper.get('button[data-view-mode="custom"]');
     expect(customToggle.text()).toBe('自定义统计');
     expect(customToggle.find('svg').exists()).toBe(false);
 
-    // 切到统计图表：隐藏列设置与分页，未加属性条件空态支持一键切回属性表格
+    // 切到统计图表：隐藏列设置、顶栏导出与分页，未加属性条件空态支持一键切回属性表格
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
     await chartRadio?.trigger('click');
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(false);
+    expect(wrapper.find('button[aria-label="导出"]').exists()).toBe(false);
     expect(wrapper.find('footer').exists()).toBe(false);
     expect(wrapper.text()).toContain('请先添加属性筛选条件后再查看统计图表');
 
     const backBtn = wrapper.findAll('button').find(btn => btn.text() === '切到属性表格');
     await backBtn?.trigger('click');
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(true);
+    expect(wrapper.find('button[aria-label="导出"]').exists()).toBe(true);
 
-    // 切到自定义统计：面板高度切换至自定义统计模式，失败态可点击重新加载
+    // 切到自定义统计：同样隐藏顶栏导出，面板高度切换至自定义统计模式，失败态可点击重新加载
     await customToggle.trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
+    expect(wrapper.find('button[aria-label="导出"]').exists()).toBe(false);
     expect(wrapper.find('[data-custom-stat-toolbar]').exists()).toBe(true);
     const retryBtn = wrapper.findAll('button').find(btn => btn.text() === '重新加载');
     await retryBtn?.trigger('click');

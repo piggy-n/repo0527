@@ -211,6 +211,7 @@ export const DataQueryPage = defineComponent({
                     query.focusField(key, field);
                   }}
                   onLocate={locateRow}
+                  onRefresh={() => notifySubmit(query.submit())}
                   onSelect={query.showResult}
                   onRemove={query.removeResult}
                   onClose={query.closeResults}

@@ -7,7 +7,8 @@ import {
   deriveCustomRegionScope,
   MAX_CUSTOM_REGION_COUNT,
   resolveCustomRegionXzqdm,
-  snapshotScopeKeyOf
+  snapshotScopeKeyOf,
+  validateCustomRegionSelection
 } from './stat-region';
 
 function asSelectable(scope: CustomRegionScope) {
@@ -125,5 +126,26 @@ describe('stat-region 自定义统计行政区划快照推导', () => {
     expect(
       snapshotScopeKeyOf({ kind: 'shp', layerCode: 'a', file: new File([], 'a.shp'), fileId: 3, conditions: '' })
     ).toBe('shp:3');
+  });
+
+  it('validateCustomRegionSelection 在级联展开期间放行单市全选与 9 区县以内，拦截跨市超限', () => {
+    const provinceRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: '' });
+    const provinceScope = deriveCustomRegionScope(provinceRun, LOCAL_REGION_CATALOG);
+    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
+
+    expect(validateCustomRegionSelection(provinceScope, ['320102', '320104'])).toStrictEqual({
+      ok: true,
+      selectedCodes: ['320102', '320104']
+    });
+    expect(validateCustomRegionSelection(provinceScope, nanjingAll)).toStrictEqual({
+      ok: true,
+      selectedCodes: nanjingAll
+    });
+    expect(
+      validateCustomRegionSelection(provinceScope, [...nanjingAll.slice(0, MAX_CUSTOM_REGION_COUNT), '320205'])
+    ).toStrictEqual({
+      ok: false,
+      reason: `当前最多同时选择 ${MAX_CUSTOM_REGION_COUNT} 个区县`
+    });
   });
 });

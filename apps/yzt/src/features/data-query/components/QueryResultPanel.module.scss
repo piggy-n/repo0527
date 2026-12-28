@@ -174,13 +174,29 @@
   display: inline-flex;
 }
 
-// 条件改了还没再查：一个警示图标，悬停看说明（用户 2026-12-09）
+// 条件改了还没再查：可点击的警示图标按钮，悬停提示并支持直接重新查询
 .stale {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--color-warning);
   font-size: var(--font-size-base);
-  cursor: help;
+  cursor: pointer;
+
+  &:hover {
+    background-color: var(--color-warning-bg);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary-border-hover);
+    outline-offset: 1px;
+  }
 }
 
 .summaryLabel {

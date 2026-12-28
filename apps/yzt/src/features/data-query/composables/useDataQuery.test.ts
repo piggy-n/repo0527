@@ -482,6 +482,9 @@ describe('移出查过的对象', () => {
     expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
     expect(query.removedResults.value).toStrictEqual({ labels: ['地类图斑 2022'] });
     expect(query.stale.value).toBe(false);
+    // 剩余对象仍有查询结果，暂隐藏其重复预览层；清空结果后恢复预览
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual([]);
+    query.closeResults();
     expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
   });
 });
@@ -511,7 +514,7 @@ describe('结果过时', () => {
 });
 
 describe('预览', () => {
-  it('预览画全部查询对象，点资源画点', async () => {
+  it('预览画未查出结果的查询对象，点资源画点；已有查询结果的对象自动隐藏预览，清空结果后恢复', async () => {
     const { query } = await setup();
     query.layers.toggleYear('bgdc_dltb', 2022);
     query.layers.toggleYear('csxhjctb_gyssp', 2025);
@@ -521,6 +524,22 @@ describe('预览', () => {
       'query-preview-bgdc_dltb_2022-fill',
       'query-preview-bgdc_dltb_2022-line',
       'query-preview-csxhjctb_gyssp_2025-point'
+    ]);
+
+    // 查询后已有结果的对象自动隐藏浅色预览，避免与结果层叠放重绘
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    expect(query.derivePreview().layers).toStrictEqual([]);
+
+    // 期间新加入尚未查询的对象立即画预览，已查对象保持隐藏
+    query.layers.toggleYear('csxhjctb_hydl', 2025);
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
+
+    // 清空结果后全部勾中对象的预览恢复显示
+    query.closeResults();
+    expect(Object.keys(query.derivePreview().sources)).toStrictEqual([
+      'query-preview-bgdc_dltb_2022',
+      'query-preview-csxhjctb_gyssp_2025',
+      'query-preview-csxhjctb_hydl_2025'
     ]);
   });
 });
@@ -676,16 +695,18 @@ describe('重复提交、定位与摘要跳转', () => {
     // 当前在 bgdc_dltb_2022，将其取消勾选后提交
     query.layers.setChecked('bgdc_dltb_2022', false);
     expect(query.layers.current.value).toBe('bgdc_dltb_2022');
-    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
-    expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
-    expect(query.layers.current.value).toBe('csxhjctb_hydl_2025');
-
-    // 切到智能问数隐藏条件查询预览层，切回条件查询恢复
+    // 切到智能问数隐藏未查对象的条件查询预览层，切回条件查询恢复
     expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
     query.setMode('ai');
     expect(query.derivePreview().layers).toStrictEqual([]);
     query.setMode('query');
     expect(Object.keys(query.derivePreview().sources)).toStrictEqual(['query-preview-csxhjctb_hydl_2025']);
+
+    expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+    expect(query.results.active.value?.key).toBe('csxhjctb_hydl_2025');
+    expect(query.layers.current.value).toBe('csxhjctb_hydl_2025');
+    // 查询成功后已查对象自动隐藏浅色预览
+    expect(query.derivePreview().layers).toStrictEqual([]);
   });
 
   it('多图层空间查询部分失败时，drawn 报告 partial 及失败数', async () => {

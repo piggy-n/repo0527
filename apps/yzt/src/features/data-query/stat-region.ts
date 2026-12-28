@@ -169,3 +169,41 @@ export function resolveCustomRegionXzqdm(
   }
   return { ok: true, xzqdm: unique.join(','), narrowed: true, selectedCodes: unique };
 }
+
+/**
+ * 校验级联草稿选值是否符合单市折叠或 9 区县上限规则（仅依赖 scope.options，用于下拉展开期间即时校验）
+ */
+export function validateCustomRegionSelection(
+  scope: CustomRegionScope,
+  rawSelected: readonly string[]
+): { readonly ok: true; readonly selectedCodes: readonly string[] } | { readonly ok: false; readonly reason: string } {
+  if (scope.kind !== 'selectable') {
+    return { ok: true, selectedCodes: [] };
+  }
+  const unique: string[] = [];
+  const seen = new Set<string>();
+  for (const code of rawSelected) {
+    if (scope.allowedCodes.has(code) && !seen.has(code)) {
+      seen.add(code);
+      unique.push(code);
+    }
+  }
+  if (unique.length === 0 || unique.length === scope.allowedCodes.size) {
+    return { ok: true, selectedCodes: [] };
+  }
+  if (unique.length <= MAX_CUSTOM_REGION_COUNT) {
+    return { ok: true, selectedCodes: unique };
+  }
+  // 省级基准下恰好全选单个地市的全部区县时，后续会折叠为单个市级代码，因此放行
+  const singleCityMatch = scope.options.some(node => {
+    const children = node.children;
+    if (!children || children.length === 0 || children.length !== unique.length) {
+      return false;
+    }
+    return children.every(child => seen.has(child.value));
+  });
+  if (singleCityMatch) {
+    return { ok: true, selectedCodes: unique };
+  }
+  return { ok: false, reason: `当前最多同时选择 ${MAX_CUSTOM_REGION_COUNT} 个区县` };
+}

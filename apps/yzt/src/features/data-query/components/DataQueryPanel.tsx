@@ -282,7 +282,7 @@ export const DataQueryPanel = defineComponent({
         hasObjects && (
           <footer key="footer" class={styles.footer}>
             <ElButton type="primary" loading={props.query.busy.value} onClick={() => emit('submit')}>
-              查询
+              {props.query.stale.value ? '重新查询' : '查询'}
             </ElButton>
             {/* 同结果栏的关闭：清掉结果区和地图上的结果（用户 2026-12-09） */}
             <ElButton disabled={props.query.results.runs.value.length === 0} onClick={props.query.closeResults}>
