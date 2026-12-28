@@ -15,6 +15,7 @@ import type { QueryResults } from '../composables/useQueryResults';
 import { useQueryScope } from '../composables/useQueryScope';
 import type { ResultFeatureDetail } from '../composables/useResultFeatureDetail';
 import { useNaturalLanguage } from '../composables/useNaturalLanguage';
+import { useQueryPresets } from '../composables/useQueryPresets';
 import { DataQueryPanel } from './DataQueryPanel';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
@@ -62,6 +63,7 @@ const THEME_CSS = `
   --color-primary-border-hover: #9fb3ff;
   --color-primary-bg: #eef3ff;
   --color-primary-bg-light: #f3f6ff;
+  --color-primary-bg-lighter: #fbfcff;
   --color-primary-alpha-12: rgba(89, 126, 247, 0.12);
   --color-text-title: #1f2937;
   --color-text-strong: #2f3a4f;
@@ -75,15 +77,19 @@ const THEME_CSS = `
   --color-border-light: #edf1f7;
   --color-neutral-bg: #eef1f5;
   --color-neutral-bg-light: #f1f4f8;
+  --color-bg-page: #f5f7fb;
   --color-bg-container: #ffffff;
   --color-bg-mask: rgba(255, 255, 255, 0.96);
   --color-warning: #f0a020;
+  --color-warning-bg: #fff7e8;
+  --color-warning-text: #b46b00;
   --color-danger: #e64b4b;
   --color-danger-bg: rgba(245, 108, 108, 0.16);
   --font-family-base: 'Alibaba PuHuiTi', 'Microsoft YaHei', sans-serif;
   --font-size-xs: 12px;
   --font-size-base: 14px;
   --font-size-lg: 16px;
+  --font-weight-regular: 400;
   --font-weight-semibold: 600;
   --line-height-compact: 18px;
   --space-xs: 4px;
@@ -95,6 +101,7 @@ const THEME_CSS = `
   --radius-md: 8px;
   --shadow-sm: 0 4px 16px rgba(25, 55, 110, 0.08);
   --shadow-md: 0 6px 18px rgba(20, 52, 105, 0.16);
+  --shadow-lg: 0 8px 24px rgba(20, 52, 105, 0.16);
   --el-font-family: var(--font-family-base);
   --el-font-size-base: var(--font-size-base);
   --el-border-color: var(--color-primary-border);
@@ -170,6 +177,7 @@ async function setup(height: number) {
       const mode = ref<QueryMode>('query');
       const layers = useQueryLayers();
       const scope = useQueryScope(map);
+      const presets = useQueryPresets();
       const results = createFakeResults();
       const exporter = createFakeExporter();
       const natural = useNaturalLanguage();
@@ -184,10 +192,14 @@ async function setup(height: number) {
         },
         layers,
         scope,
+        presets,
         results,
         detail: createFakeDetail(),
         exporter,
         natural,
+        presetSnapshot: () => ({ objects: [], currentKey: null, scope: { kind: 'province' } }),
+        savePreset: () => null,
+        applyPreset: () => ({ ok: true, skipped: 0 }),
         resourceOf: code => CATALOG.resources.get(code),
         fieldsOf: () => fieldsState,
         retryFields: ignore,
@@ -508,5 +520,71 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     matchToggle.click();
     await nextTick();
     expect(ctx.host.querySelector('[data-condition-match] [role="radiogroup"]')).toBeNull();
+  });
+
+  it('标题栏外置保存方案与查询方案入口互斥展开，浮层宽 320px 贴右侧展开且方案列表限高内部滚动', async () => {
+    using ctx = await setup(860);
+    const saveBtn = required(ctx.host.querySelector<HTMLButtonElement>('button[aria-label="保存当前为方案"]'), '保存方案按钮');
+    const presetsBtn = required(ctx.host.querySelector<HTMLButtonElement>('button[aria-label="查询方案"]'), '查询方案按钮');
+    expect(saveBtn.disabled).toBe(true);
+
+    ctx.query.layers.toggleYear('bgdc_dltb', 2025);
+    for (let i = 1; i <= 8; i += 1) {
+      ctx.query.presets.save(`测试方案 ${i}`, {
+        objects: [
+          {
+            code: 'bgdc_dltb',
+            year: 2025,
+            name: '地类图斑',
+            checked: true,
+            conditions: EMPTY_CONDITIONS,
+            conditionCount: i % 3
+          }
+        ],
+        currentKey: 'bgdc_dltb_2025',
+        scope: { kind: 'province' }
+      });
+    }
+    const firstPreset = required(ctx.query.presets.saved.value[0], '第一条方案');
+    ctx.query.presets.togglePin(firstPreset.id);
+    await nextTick();
+
+    expect(saveBtn.disabled).toBe(false);
+    const panel = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '面板');
+    const panelRect = panel.getBoundingClientRect();
+
+    // 打开保存浮层：宽 320px，位于面板右侧
+    saveBtn.click();
+    await nextTick();
+    const savePop = required(ctx.host.querySelector<HTMLElement>('[data-save-preset-popover]'), '保存方案浮层');
+    expect(Math.round(savePop.getBoundingClientRect().width)).toBe(320);
+    expect(savePop.getBoundingClientRect().left).toBeGreaterThanOrEqual(panelRect.right + 11);
+
+    // 点击查询方案互斥关闭保存浮层，列表宽 320px、高度不超过 420px 且内部可滚动
+    presetsBtn.click();
+    await nextTick();
+    expect(ctx.host.querySelector('[data-save-preset-popover]')).toBeNull();
+    const listPop = required(ctx.host.querySelector<HTMLElement>('[data-query-presets-popover]'), '查询方案浮层');
+    const listRect = listPop.getBoundingClientRect();
+    expect(Math.round(listRect.width)).toBe(320);
+    expect(listRect.height).toBeLessThanOrEqual(420.5);
+    expect(listRect.left).toBeGreaterThanOrEqual(panelRect.right + 11);
+
+    const cards = [...listPop.querySelectorAll<HTMLElement>('[data-preset-card]')];
+    expect(cards).toHaveLength(8);
+    const scrollBox = required(cards[0]?.parentElement, '方案滚动容器');
+    expect(scrollBox.scrollHeight).toBeGreaterThan(scrollBox.clientHeight);
+
+    // 聚焦卡片显现右侧操作图标时，卡片高度及下方相邻卡片位置零像素偏移（无抖动）
+    const firstCard = required(cards[0], '第一张卡片');
+    const secondCard = required(cards[1], '第二张卡片');
+    const rectBefore = firstCard.getBoundingClientRect();
+    const nextTopBefore = secondCard.getBoundingClientRect().top;
+    firstCard.focus();
+    await nextTick();
+    const rectAfter = firstCard.getBoundingClientRect();
+    expect(rectAfter.height).toBe(rectBefore.height);
+    expect(rectAfter.top).toBe(rectBefore.top);
+    expect(secondCard.getBoundingClientRect().top).toBe(nextTopBefore);
   });
 });

@@ -314,7 +314,8 @@ describe('usePreference：开关（ADR 0140）', () => {
     ['resource-year-symbols', 'VITE_PREFERENCE_RESOURCE_SYMBOLS'],
     ['resource-panel', 'VITE_PREFERENCE_RESOURCE_PANEL'],
     ['scene-models', 'VITE_PREFERENCE_SCENE_MODELS'],
-    ['current-layers', 'VITE_PREFERENCE_CURRENT_LAYERS']
+    ['current-layers', 'VITE_PREFERENCE_CURRENT_LAYERS'],
+    ['data-query-presets', 'VITE_PREFERENCE_DATA_QUERY_PRESETS']
   ] as const;
   const STORED = { version: 1, value: { count: 3 } };
 

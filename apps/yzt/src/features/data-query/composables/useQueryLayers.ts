@@ -40,6 +40,8 @@ export interface QueryLayers {
   readonly moveTo: (key: string, to: number) => void;
   readonly remove: (key: string) => void;
   readonly setConditions: (key: string, conditions: ObjectConditions) => void;
+  /** 用方案回填整批查询对象（重新分配配色，上限按 MAX_QUERY_OBJECTS 截断） */
+  readonly replace: (entries: readonly QueryLayerEntry[], currentKey?: string | null) => void;
   /** 清空列表 */
   readonly clear: () => void;
 }
@@ -100,6 +102,14 @@ export function useQueryLayers(): QueryLayers {
     moveTo: (key, to) => commit(withMoved(entries.value, key, to)),
     remove: key => commit(withRemoved(entries.value, new Set([key]))),
     setConditions: (key, conditions) => commit(withConditions(entries.value, key, conditions)),
+    replace: (items, preferredCurrent = null) => {
+      const next = withAdded([], items.slice(0, MAX_QUERY_OBJECTS));
+      entries.value = next;
+      current.value =
+        preferredCurrent !== null && next.some(entry => entry.key === preferredCurrent)
+          ? preferredCurrent
+          : (next[0]?.key ?? null);
+    },
     clear: () => commit([])
   };
 }

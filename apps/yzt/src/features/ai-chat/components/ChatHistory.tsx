@@ -1,6 +1,7 @@
-import { ChatLineRound, Clock, Delete, Search } from '@element-plus/icons-vue';
+import { ChatLineRound, Clock, Search } from '@element-plus/icons-vue';
 import { ElButton, ElIcon, ElInput, ElSkeleton, ElSkeletonItem } from 'element-plus';
 import { computed, defineComponent, type PropType, ref } from 'vue';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import type { AiSession } from '../api';
 import { formatSeconds } from '../chat-result';
 import { historySections, historyTime, sessionTitle } from '../history';
@@ -105,12 +106,13 @@ export const ChatHistory = defineComponent({
           <ElButton
             class={styles.remove}
             link
-            icon={Delete}
             loading={removing}
             disabled={busy}
             aria-label={`删除"${sessionTitle(session)}"`}
             onClick={() => emit('remove', id)}
-          />
+          >
+            {{ icon: () => <SvgIcon name="trash" /> }}
+          </ElButton>
         </li>
       );
     };

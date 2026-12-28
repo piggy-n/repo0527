@@ -1,17 +1,20 @@
-import { ArrowDown, ArrowUp, Delete, Refresh, Search } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
-import { ElButton, ElInput, ElTooltip } from 'element-plus';
-import { type Component, computed, defineComponent, type PropType, ref, watch } from 'vue';
-import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { ElButton, ElInput, ElMessage, ElTooltip } from 'element-plus';
+import { computed, defineComponent, type PropType, ref, watch } from 'vue';
+import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
 import type { DataQuery, QueryMode } from '../composables/useDataQuery';
+import type { QueryPresetPayload } from '../query-presets';
 import { MAX_QUERY_OBJECTS } from '../result-layers';
 import { ConditionForm } from './ConditionForm';
 import { ObjectTabs } from './ObjectTabs';
+import { QueryPresetsPopover } from './QueryPresetsPopover';
 import { type ObjectRow, QueryObjectList } from './QueryObjectList';
 import { ResourceYearTree } from './ResourceYearTree';
+import { SavePresetPopover } from './SavePresetPopover';
 import { ScopeStep } from './ScopeStep';
 import styles from './DataQueryPanel.module.scss';
 
@@ -30,10 +33,12 @@ const STEPS: Readonly<Record<StepId, { readonly no: number; readonly title: stri
 
 // 步骤标题栏右边的图标按钮，悬停看说明，移出立即关闭（同地图页的提示，用户 2026-12-09）；
 // 外面包一层 span 接收悬停和移出，避免禁用态无提示或点击变禁用后提示框残留
-const renderStepIcon = (key: string, icon: Component, label: string, onClick: () => void, disabled = false) => (
+const renderStepIcon = (key: string, icon: IconName, label: string, onClick: () => void, disabled = false) => (
   <ElTooltip key={key} {...MAP_TOOLTIP_PROPS} content={label} placement="top">
     <span class={styles.stepIconWrap}>
-      <ElButton class={styles.stepIcon} link icon={icon} aria-label={label} disabled={disabled} onClick={onClick} />
+      <ElButton class={styles.stepIcon} link aria-label={label} disabled={disabled} onClick={onClick}>
+        {{ icon: () => <SvgIcon name={icon} size={15} /> }}
+      </ElButton>
     </span>
   </ElTooltip>
 );
@@ -59,11 +64,64 @@ export const DataQueryPanel = defineComponent({
     const keyword = ref('');
     // 资源目录默认不打开，点"选择资源""添加资源"才打开（用户 2026-12-09）
     const pickerOpen = ref(false);
+    // 顶栏外移的「保存当前」与「查询方案」贴边浮层（互斥展开）
+    const activePopover = ref<'none' | 'save' | 'presets'>('none');
     // 三个步骤都能收起（用户 2026-12-09），只记在面板里
     const folded = ref<ReadonlySet<StepId>>(new Set());
     const close = () => {
       pickerOpen.value = false;
       keyword.value = '';
+    };
+    const closePopover = () => {
+      activePopover.value = 'none';
+    };
+    const togglePopover = (target: 'save' | 'presets') => {
+      activePopover.value = activePopover.value === target ? 'none' : target;
+    };
+    watch(
+      () => [props.collapsed, props.query.mode.value, pickerOpen.value] as const,
+      ([isCollapsed, currentMode, isPickerOpen]) => {
+        if (isCollapsed || currentMode !== 'query' || isPickerOpen) {
+          closePopover();
+        }
+      }
+    );
+    watch(
+      () => props.query.layers.entries.value.length,
+      count => {
+        if (count === 0 && activePopover.value === 'save') {
+          closePopover();
+        }
+      }
+    );
+
+    const handleSavePreset = (name: string) => {
+      const created = props.query.savePreset(name);
+      if (created) {
+        closePopover();
+        ElMessage.success({ message: '已保存常用方案', grouping: true });
+      }
+    };
+
+    const handleApplyPreset = (target: QueryPresetPayload) => {
+      const outcome = props.query.applyPreset(target);
+      if (!outcome.ok) {
+        ElMessage.warning({ message: outcome.reason, grouping: true });
+        return;
+      }
+      closePopover();
+      if (outcome.skipped > 0) {
+        ElMessage.warning({ message: `已回填方案，跳过 ${outcome.skipped} 个不可用资源`, grouping: true });
+      } else {
+        ElMessage.success({ message: '已回填查询条件', grouping: true });
+      }
+    };
+
+    const handlePromoteHistory = (id: string) => {
+      const created = props.query.presets.promoteHistory(id);
+      if (created) {
+        ElMessage.success({ message: '已加入常用方案', grouping: true });
+      }
     };
     // 摘要里点了条件：关掉资源目录、回到条件查询，并确保步骤 ③ 展开
     watch(
@@ -151,7 +209,7 @@ export const DataQueryPanel = defineComponent({
             'objects',
             [!open && count > 0 && <span class={styles.stepSummary}>{count} 项</span>],
             // 清空对象时画的范围、shp 一起清掉（用户 2026-12-09）
-            [count > 0 && renderStepIcon('clear', Delete, '清空查询对象', props.query.clearObjects)]
+            [count > 0 && renderStepIcon('clear', 'trash', '清空查询对象', props.query.clearObjects)]
           )}
           {!open ? null : count === 0 ? (
             <button type="button" class={styles.pickEmpty} onClick={() => (pickerOpen.value = true)}>
@@ -214,7 +272,7 @@ export const DataQueryPanel = defineComponent({
             [
               entry &&
                 fields.length > 0 &&
-                renderStepIcon('clear', Delete, '清除属性条件', () => query.layers.setConditions(entry.key, EMPTY_CONDITIONS), !dirty)
+                renderStepIcon('clear', 'trash', '清除属性条件', () => query.layers.setConditions(entry.key, EMPTY_CONDITIONS), !dirty)
             ],
             entry !== null
           )}
@@ -388,6 +446,7 @@ export const DataQueryPanel = defineComponent({
         );
       }
       const mode = props.query.mode.value;
+      const hasObjects = props.query.layers.entries.value.length > 0;
       // 选资源时面板换成资源目录，占满所在列的高度
       if (mode === 'query' && pickerOpen.value) {
         return (
@@ -416,17 +475,73 @@ export const DataQueryPanel = defineComponent({
                 );
               })}
               <span class={styles.tabFill} />
-              <button
-                type="button"
-                class={styles.collapse}
-                aria-label="收起数据查询"
-                onClick={() => emit('update:collapsed', true)}
-              >
-                <SvgIcon name="panel-collapse" size={16} />
-              </button>
+              <div class={styles.headerTools}>
+                {mode === 'query' && [
+                  <ElTooltip
+                    key="save"
+                    {...MAP_TOOLTIP_PROPS}
+                    content={hasObjects ? '保存当前为方案' : '请先选择查询对象'}
+                    placement="top"
+                  >
+                    <span class={styles.stepIconWrap}>
+                      <ElButton
+                        class={[styles.headerIcon, activePopover.value === 'save' && styles.headerIconActive]}
+                        link
+                        aria-label="保存当前为方案"
+                        disabled={!hasObjects}
+                        data-save-preset-trigger
+                        onClick={() => togglePopover('save')}
+                      >
+                        {{ icon: () => <SvgIcon name="preset-save" size={16} /> }}
+                      </ElButton>
+                    </span>
+                  </ElTooltip>,
+                  <ElTooltip key="presets" {...MAP_TOOLTIP_PROPS} content="查询方案" placement="top">
+                    <span class={styles.stepIconWrap}>
+                      <ElButton
+                        class={[styles.headerIcon, activePopover.value === 'presets' && styles.headerIconActive]}
+                        link
+                        aria-label="查询方案"
+                        data-query-presets-trigger
+                        onClick={() => togglePopover('presets')}
+                      >
+                        {{ icon: () => <SvgIcon name="preset-list" size={16} /> }}
+                      </ElButton>
+                    </span>
+                  </ElTooltip>
+                ]}
+                <ElTooltip key="collapse" {...MAP_TOOLTIP_PROPS} content="收起数据查询" placement="top">
+                  <button
+                    type="button"
+                    class={styles.collapse}
+                    aria-label="收起数据查询"
+                    onClick={() => emit('update:collapsed', true)}
+                  >
+                    <SvgIcon name="panel-collapse" size={16} />
+                  </button>
+                </ElTooltip>
+              </div>
             </div>
             {mode === 'query' ? renderQuery() : renderAi()}
           </div>
+          {mode === 'query' && activePopover.value === 'save' && hasObjects && (
+            <SavePresetPopover
+              key="save-popover"
+              snapshot={props.query.presetSnapshot()}
+              isShp={props.query.scope.scope.value?.kind === 'shp'}
+              onSave={handleSavePreset}
+              onClose={closePopover}
+            />
+          )}
+          {mode === 'query' && activePopover.value === 'presets' && (
+            <QueryPresetsPopover
+              key="presets-popover"
+              presets={props.query.presets}
+              onApply={handleApplyPreset}
+              onPromote={handlePromoteHistory}
+              onClose={closePopover}
+            />
+          )}
         </div>
       );
     };

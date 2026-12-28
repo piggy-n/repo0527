@@ -415,27 +415,32 @@ export function buildCustomChartOption(
   const labelLayout = computeXAxisLabelLayout(plotWidth ?? visibleCount * slotWidth, visibleCount);
   const isLine = chartType === 'line';
 
-  const yAxis = descriptors.map((desc, index) => ({
-    type: 'value' as const,
-    name: desc.axisName,
-    nameGap: 10,
-    nameTextStyle: {
-      color: index === 0 ? '#8A94A6' : desc.color,
-      fontSize: 12,
-      align: index === 0 ? ('left' as const) : ('right' as const),
-      padding: [0, 0, 0, 0]
-    },
-    position: index === 0 ? ('left' as const) : ('right' as const),
-    splitNumber: 3,
-    axisLine: { show: false },
-    axisTick: { show: false },
-    splitLine: index === 0 ? { lineStyle: { color: '#EDF1F7', type: 'dashed' as const } } : { show: false },
-    axisLabel: {
-      color: index === 0 ? '#8A94A6' : desc.color,
-      fontSize: 12,
-      formatter: (value: number) => formatStatDecimal(value, desc.unit === '%' ? 1 : 2)
-    }
-  }));
+  const isDualAxis = descriptors.length > 1;
+  const yAxis = descriptors.map((desc, index) => {
+    // 双纵轴时左右纵轴单位与刻度均跟随各自系列颜色，单纵轴保持中性灰避免视觉过噪
+    const axisColor = isDualAxis ? desc.color : '#8A94A6';
+    return {
+      type: 'value' as const,
+      name: desc.axisName,
+      nameGap: 10,
+      nameTextStyle: {
+        color: axisColor,
+        fontSize: 12,
+        align: index === 0 ? ('left' as const) : ('right' as const),
+        padding: [0, 0, 0, 0]
+      },
+      position: index === 0 ? ('left' as const) : ('right' as const),
+      splitNumber: 3,
+      axisLine: { show: false },
+      axisTick: { show: false },
+      splitLine: index === 0 ? { lineStyle: { color: '#EDF1F7', type: 'dashed' as const } } : { show: false },
+      axisLabel: {
+        color: axisColor,
+        fontSize: 12,
+        formatter: (value: number) => formatStatDecimal(value, desc.unit === '%' ? 1 : 2)
+      }
+    };
+  });
 
   const series: (BarSeriesOption | LineSeriesOption)[] = descriptors.map((desc, index) => {
     // 保留 6 位小数避免大区域按万公顷/万个换算时小类目被提前截断为 0，展示精度交由坐标轴与提示控制

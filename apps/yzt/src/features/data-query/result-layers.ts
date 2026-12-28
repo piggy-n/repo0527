@@ -15,6 +15,9 @@ export const RESULT_GROUP = 'query-result';
 /** 全省的行政区划代码：没选范围时用 */
 export const PROVINCE_CODE = '320000';
 
+/** 全省默认行政区划名称 */
+export const PROVINCE_NAME = '江苏省';
+
 /** 预览和结果的画法：点层画点，其余画面和线 */
 export type LayerShape = 'point' | 'polygon';
 

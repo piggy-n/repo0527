@@ -62,6 +62,8 @@ export interface ShapeDraw {
   readonly toggle: (kind: ShapeKind) => void;
   /** 退出绘制，画完的范围保留 */
   readonly stop: () => void;
+  /** 从已保存的几何恢复地图上的范围图形（会先退出正在进行的绘制） */
+  readonly restore: (shape: DrawnShape) => void;
   /** 清掉画完的范围和正在画的 */
   readonly clear: () => void;
   /** 绑定到 draw 分组 */
@@ -285,6 +287,15 @@ export function useShapeDraw(
       if (kind !== null) {
         map.releaseTool(DRAW_TOOL_IDS[kind]);
       }
+    },
+    restore: next => {
+      const kind = active.value;
+      if (kind !== null) {
+        map.releaseTool(DRAW_TOOL_IDS[kind]);
+      }
+      cancelGesture();
+      draft.value = null;
+      shape.value = next;
     },
     clear: () => {
       shape.value = null;

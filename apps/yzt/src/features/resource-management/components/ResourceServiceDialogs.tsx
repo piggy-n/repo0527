@@ -1,4 +1,4 @@
-import { CopyDocument, Delete, Plus } from '@element-plus/icons-vue';
+import { CopyDocument, Plus } from '@element-plus/icons-vue';
 import { useClipboard } from '@vueuse/core';
 import { MxTitle } from '@mx/ui';
 import {
@@ -140,8 +140,8 @@ export const ResourceServiceDialogs = defineComponent({
               <ElButton size="small" link type="primary" onClick={() => owner.edit(item)}>
                 {{ icon: () => <SvgIcon name="tree-node-edit" />, default: () => '编辑' }}
               </ElButton>
-              <ElButton size="small" link type="danger" icon={Delete} onClick={() => owner.requestRemoval(item)}>
-                删除
+              <ElButton size="small" link type="danger" onClick={() => owner.requestRemoval(item)}>
+                {{ icon: () => <SvgIcon name="trash" />, default: () => '删除' }}
               </ElButton>
             </div>
           </div>

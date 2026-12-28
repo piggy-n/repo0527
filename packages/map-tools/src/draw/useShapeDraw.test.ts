@@ -233,4 +233,32 @@ describe('useShapeDraw 操作与提示', () => {
     draw.stop();
     expect(draw.hint.value).toBeNull();
   });
+
+  it('restore 恢复已保存的绘制范围，并退出正在进行的绘制工具与草稿', () => {
+    const { draw, send, activeTool } = setup();
+    draw.toggle('polygon');
+    send('polygon', pointer('click', 10, 10));
+    expect(activeTool.value).toBe(DRAW_TOOL_IDS.polygon);
+
+    const saved: DrawnShape = {
+      kind: 'rectangle',
+      pixelSize: 0.002,
+      polygon: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [118.5, 32.0],
+            [118.8, 32.0],
+            [118.8, 32.3],
+            [118.5, 32.3],
+            [118.5, 32.0]
+          ]
+        ]
+      }
+    };
+    draw.restore(saved);
+    expect(activeTool.value).toBe('browse');
+    expect(draw.shape.value).toStrictEqual(saved);
+    expect(draw.deriveGroup().sources).toBeDefined();
+  });
 });

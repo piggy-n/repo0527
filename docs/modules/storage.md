@@ -56,6 +56,7 @@ if (preferences) {
 | `useResourcePanelLayout` | `resource-panel` | 资源图层面板是否收起、"图层"段（下段）的高度比例（ADR 0157） | 读到后整体替换 |
 | `useSceneModels` | `scene-models` | 加入的三维模型（图层里的先后）、隐藏的、白膜换过的效果（ADR 0167）；关掉名称的、名称改过的外观（`unlabeled`、`labels`，后加的可选项，版本不变，ADR 0194） | 清单到了才合并：清单里没有了的丢掉，效果只留白膜、清单里还有的；名称的外观和默认相同的项不留；合并时不飞过去 |
 | `useCurrentLayers`（`pages/current-map/layer-panel`） | `current-layers` | 图层列表的顺序：资源和模型的键，从上到下（ADR 0167）；记的总是有模型的那一套怎样穿插，二维、三维各一套时是三维的（ADR 0169） | 在加入、移出、移动时写；目录、清单都到了以后丢掉没有了的行（也写回去），之前操作时给还没到的项留着位置 |
+| `useQueryPresets`（`features/data-query`） | `data-query-presets` | 数据查询的常用方案（上限 100 条，含置顶）与历史查询（滚动保留上限 200 条），每条含查询对象、行政区或框选/多边形绘制几何（SHP 不持久化）与属性条件快照（版本 1） | 读到后整理去重替换；仅回填左侧表单不自动触发查询 |
 
 ## 开关（ADR 0140）
 
@@ -120,6 +121,7 @@ if (preferences) {
 | `idb-store.browser.test.ts` | 真实的 IndexedDB：读写删、复制品、跨实例保留、数据库之间隔离、不能克隆的值以失败结束 | Chromium 无界面版 |
 | `features/resource-map/symbol-defaults.test.ts` | 发布的默认符号换成测试自己的一份：没调过的用户看到它；以前存下的覆盖照样读出、叠加在上面、读出后不写回；改动和新的默认比较，恢复默认回到它；默认方式是统一样式时选的分类样式记下、保存后再打开还在，预览、取值的改动和恢复不丢掉它 | jsdom |
 | `features/resource-map/symbol-defaults/export-snippet.browser.test.ts` | 真实的 IndexedDB 上运行片段原文：读的库、仓库、键和应用一致；导出所有账号的符号、不带别的偏好；只开只读事务；库不存在时不打开不新建，列出的库不准时中止建库；没有符号时不下载 | Chromium 无界面版 |
+| `features/data-query/composables/useQueryPresets.test.ts` | 数据查询常用方案与历史查询的读写、恢复、偏好开关关闭时静默回退与账号隔离 | jsdom |
 | `features/resource-map/symbol-defaults/import.test.ts` | 导入：输入不对时的说明、选账号、叠加和差异、样式方式、跳过的部分、`--only`、固定格式和再导入没有变化；仓库里的文件通过校验、取值在规则里、是固定格式 | Node |
 
 - 发布的默认符号改坏 21 处（叠加 3 处、样式方式的推导和整理 7 处、片段 4 处、导入 7 处），都由断言发现。两处起初没被发现："不先确认库存在"，中止建库同样不会留下空库，两道保护重复，改成断言"不调用 `open`"后发现；"写出时不按 code 排序"，用例里合并的顺序碰巧已经排好，改成先有发布默认的资源排在后面后发现

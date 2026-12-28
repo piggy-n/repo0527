@@ -8,11 +8,20 @@ import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import type { Resource, ResourceCatalog } from '@/shared/resource-catalog/catalog';
 import { useResourceCatalogQuery } from '@/shared/resource-catalog/queries';
+import type { PreferenceScope } from '@/shared/storage/preference-scope';
 import type { AttributeField, QueryRequest, ResultRecord, TableFieldMeta } from '../api';
 import { conditionClauses, conditionsSql, hasFilledCondition, invalidConditionReason, quoteValue } from '../conditions';
 import type { NaturalRule } from '../natural-language';
 import { useAttributeFieldsQueries } from '../queries';
-import type { QueryLayerEntry } from '../query-layers';
+import { newEntry, type QueryLayerEntry } from '../query-layers';
+import {
+  cloneConditions,
+  countFilledConditions,
+  type PresetObject,
+  type PresetScope,
+  type QueryPresetPayload,
+  type SavedQueryPreset
+} from '../query-presets';
 import { layerCodeOf } from '../resource-fields';
 import {
   type LayerShape,
@@ -25,6 +34,7 @@ import {
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
+import { type QueryPresets, useQueryPresets } from './useQueryPresets';
 import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
 import { PROVINCE_NAME, type QueryScopeOwner, type ScopeTarget, useQueryScope } from './useQueryScope';
 import { type ResultFeatureDetail, useResultFeatureDetail } from './useResultFeatureDetail';
@@ -50,6 +60,11 @@ export interface FieldFocus {
   readonly field: string;
 }
 
+/** 回填一条查询方案或历史记录的结果 */
+export type ApplyPresetResult =
+  | { readonly ok: true; readonly skipped: number }
+  | { readonly ok: false; readonly reason: string };
+
 export interface DataQueryOptions {
   readonly map: Pick<
     MapContext,
@@ -57,6 +72,8 @@ export interface DataQueryOptions {
   >;
   /** 测试时传入 */
   readonly loader?: RegionBoundaryLoader;
+  /** 页面提供的偏好范围，用于本地查询方案与历史查询持久化 */
+  readonly preferences?: PreferenceScope | null;
 }
 
 /** 数据查询（docs/modules/data-query.md）：查询对象、范围、属性条件、结果和导出，在页面的 setup 中调用；全部点查询才查 */
@@ -86,10 +103,17 @@ export interface DataQuery {
   readonly setMode: (mode: QueryMode) => void;
   readonly layers: QueryLayers;
   readonly scope: QueryScopeOwner;
+  readonly presets: QueryPresets;
   readonly results: QueryResults;
   readonly detail: ResultFeatureDetail;
   readonly exporter: QueryExport;
   readonly natural: NaturalLanguage;
+  /** 采集当前左侧配置快照（供保存方案预览与写入使用，本地 SHP 降级为全省） */
+  readonly presetSnapshot: () => QueryPresetPayload;
+  /** 将当前左侧查询对象、范围与属性条件保存为常用方案 */
+  readonly savePreset: (name: string) => SavedQueryPreset | null;
+  /** 仅回填左侧表单（对象、范围含框选/多边形几何、属性条件），不自动提交查询 */
+  readonly applyPreset: (target: QueryPresetPayload) => ApplyPresetResult;
   readonly resourceOf: (code: string) => Resource | undefined;
   readonly fieldsOf: (key: string) => FieldsState;
   readonly retryFields: (key: string) => void;
@@ -131,7 +155,7 @@ function requestOf(layerCode: string, conditions: string, target: ScopeTarget): 
   return { kind: 'shp', layerCode, fileId: target.file.id, file: target.file.file, conditions };
 }
 
-export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
+export function useDataQuery({ map, loader, preferences }: DataQueryOptions): DataQuery {
   const catalogQuery = useResourceCatalogQuery();
   const regionCatalog = useRegionCatalogQuery();
   const catalog = computed(() => catalogQuery.data.value ?? null);
@@ -144,6 +168,7 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
   const mode = ref<QueryMode>('query');
   const layers = useQueryLayers();
   const scope = useQueryScope(map);
+  const presets = useQueryPresets({ preferences });
   const results = useQueryResults({
     map,
     ...(loader && { loader }),
@@ -277,6 +302,79 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     }
   });
 
+  const presetScopeOf = (): PresetScope => {
+    const current = scope.scope.value;
+    if (current === null || current.kind === 'shp') {
+      return { kind: 'province' };
+    }
+    if (current.kind === 'region') {
+      return { kind: 'region', code: current.code, label: scope.summary.value.text };
+    }
+    return { kind: 'shape', shape: current.shape };
+  };
+
+  const presetObjectOf = (entry: QueryLayerEntry): PresetObject => {
+    const state = fieldsOf(entry.key);
+    const conditionCount =
+      state.status === 'ready'
+        ? conditionClauses(state.fields, entry.conditions).length
+        : countFilledConditions(entry.conditions);
+    return {
+      code: entry.code,
+      year: entry.year,
+      name: resourceOf(entry.code)?.name ?? entry.code,
+      checked: entry.checked,
+      conditions: entry.conditions,
+      conditionCount
+    };
+  };
+
+  const presetSnapshot = (): QueryPresetPayload => ({
+    objects: layers.entries.value.map(presetObjectOf),
+    currentKey: layers.current.value,
+    scope: presetScopeOf()
+  });
+
+  const savePreset = (name: string): SavedQueryPreset | null => {
+    if (layers.entries.value.length === 0) {
+      return null;
+    }
+    return presets.save(name, presetSnapshot());
+  };
+
+  const applyPreset = (target: QueryPresetPayload): ApplyPresetResult => {
+    const available = catalog.value;
+    const restored: QueryLayerEntry[] = [];
+    let skipped = 0;
+    for (const item of target.objects) {
+      if (available) {
+        const resource = available.resources.get(item.code);
+        if (!resource || !resource.years.includes(item.year)) {
+          skipped += 1;
+          continue;
+        }
+      }
+      restored.push({
+        ...newEntry(item.code, item.year),
+        checked: item.checked,
+        conditions: cloneConditions(item.conditions)
+      });
+    }
+    if (restored.length === 0) {
+      return { ok: false, reason: '该方案中的资源在当前目录中均不可用' };
+    }
+    setMode('query');
+    layers.replace(restored, target.currentKey);
+    if (target.scope.kind === 'province') {
+      scope.setRegion(null);
+    } else if (target.scope.kind === 'region') {
+      scope.setRegion(target.scope.code);
+    } else {
+      scope.setShape(target.scope.shape);
+    }
+    return { ok: true, skipped };
+  };
+
   function submit(): SubmitResult {
     if (layers.entries.value.length === 0) {
       return { kind: 'invalid', reason: '请先选择资源' };
@@ -317,6 +415,12 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
       layers.setCurrent(activeRun.key);
     }
     submitted.value = signature.value;
+    // 提交成功后将本次查询快照自动记入历史查询（SHP 文件不持久化，范围按全省记录）
+    presets.recordHistory({
+      objects: entries.map(presetObjectOf),
+      currentKey: layers.current.value,
+      scope: presetScopeOf()
+    });
     return { kind: 'submitted' };
   }
 
@@ -380,10 +484,14 @@ export function useDataQuery({ map, loader }: DataQueryOptions): DataQuery {
     setMode,
     layers,
     scope,
+    presets,
     results,
     detail,
     exporter,
     natural,
+    presetSnapshot,
+    savePreset,
+    applyPreset,
     resourceOf,
     fieldsOf,
     retryFields: key => {

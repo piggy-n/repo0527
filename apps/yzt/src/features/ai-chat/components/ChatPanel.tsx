@@ -1,7 +1,8 @@
-import { ArrowLeft, Clock, Delete, Plus, Promotion } from '@element-plus/icons-vue';
+import { ArrowLeft, Clock, Plus, Promotion } from '@element-plus/icons-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import { ElButton, ElInput, ElMessage, ElMessageBox } from 'element-plus';
 import { defineComponent, onBeforeUnmount, type PropType, ref } from 'vue';
+import { SvgIcon } from '@/shared/icons/SvgIcon';
 import { statsText } from '../chat-result';
 import type { AiChat } from '../composables/useAiChat';
 import { useAiSessionRemoval } from '../composables/useAiSessionRemoval';
@@ -108,12 +109,11 @@ export const ChatPanel = defineComponent({
         return [
           <ElButton
             link
-            icon={Delete}
             disabled={!sessions?.length || removal.clearing.value}
             loading={removal.clearing.value}
             onClick={() => void removeAll()}
           >
-            删除全部
+            {{ icon: () => <SvgIcon name="trash" />, default: () => '删除全部' }}
           </ElButton>
         ];
       }

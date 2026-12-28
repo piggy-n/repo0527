@@ -132,6 +132,7 @@ export default defineConfig(({ mode }) => {
         VITE_PREFERENCE_RESOURCE_PANEL: 'true',
         VITE_PREFERENCE_SCENE_MODELS: 'true',
         VITE_PREFERENCE_CURRENT_LAYERS: 'true',
+        VITE_PREFERENCE_DATA_QUERY_PRESETS: 'true',
         VITE_LAYER_HINTS_ENABLED: 'true',
         VITE_LAYER_HINT_LOADING: 'true',
         VITE_LAYER_HINT_FAILED: 'true',

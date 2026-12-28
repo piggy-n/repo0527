@@ -25,8 +25,10 @@
   grid-template-rows: auto minmax(0, 1fr);
 }
 
-// 面板占左边一列的全高，按内容最高到这一列，表单在面板内部滚动
+// 面板占左边一列的全高，按内容最高到这一列，表单在面板内部滚动；抬高层级让右侧贴边方案浮层浮在结果栏之上
 .left {
+  position: relative;
+  z-index: 2;
   grid-row: 1 / -1;
   grid-column: 1;
   display: flex;

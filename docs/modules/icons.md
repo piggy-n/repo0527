@@ -206,7 +206,7 @@ packages/icons/
 | `menu-list` | `list-details` | 数据下载页面内导航的数据列表（2026-11-02 加入，ADR 0127） |
 | `menu-dictionary` | `book-2` | 系统管理页面内导航的字典项管理；字典分类树和关联字典弹窗里分类节点前的图标（2026-11-29 加入） |
 | `draw-rectangle` / `file-upload` | `marquee-2` / `file-upload` | 数据查询空间选择方式的框选、shp 导入（2026-10-28 加入；多边形沿用 `geometry-polygon`，行政区沿用 `map-region-locate`） |
-| `vertex-edit` / `undo` / `trash` | `edit` / `arrow-back-up` / `trash` | 自定义范围弹窗的编辑节点、撤销、删除节点（2026-10-31 加入，ADR 0121）；`trash` 也是树的行尾删除 |
+| `vertex-edit` / `undo` / `trash` | `edit` / `arrow-back-up` / `trash` | 自定义范围弹窗的编辑节点、撤销、删除节点（2026-10-31 加入，ADR 0121）；`trash` 统一用于全站各处的删除与清空（树行尾删除、图层/服务删除、数据查询左右面板清空与删除、AI 历史对话删除，2026-12-28 统一） |
 | `tree-node-add` / `tree-node-edit` | `plus` / `pencil`（描边 1.5，和 `trash` 一致；`layer-add` 也是加号，但描边 2、按图层面板的用途起名，不复用） | 资源目录树、字典分类树的行尾新增、编辑（2026-11-29，需求要求编辑换成笔画更简洁的图标），见 [theme.md](../design/theme.md)"树的行尾操作"；`tree-node-edit` 也是资源模块"编辑"按钮的图标（2026-12-01） |
 | `tree-node-transfer` | `folder-symlink`（描边 1.5） | 资源目录的调入资源（2026-12-01 在行尾，2026-12-07 起在目录设置弹窗里），箭头进文件夹；`folder-down` 的箭头在外面朝下，像下载，没用 |
 | `tree-node-settings` | `settings`（描边 1.5） | 资源目录树的行尾设置（2026-12-07），打开目录设置弹窗 |
@@ -221,6 +221,7 @@ packages/icons/
 | `readout-pointer` / `readout-center` | 自绘，仿 `pointer`（鼠标指针）/ `focus-2`（和 `focus` 同一个图形，按用途另起名字） | 状态栏经纬度前面的图标：鼠标所在位置、画布中心（ADR 0171，取代文字"中心"） |
 | `readout-eye-height` / `readout-eye-below` | 自绘：地面线加向上、向下的箭头 | 三维状态栏的视点高度、视点在地表以下（ADR 0171） |
 | `readout-bearing` / `readout-pitch` | 自绘：顺时针的圆弧加箭头 / 地面线和斜线夹一个角 | 状态栏的旋转、俯仰（ADR 0171） |
+| `preset-save` / `preset-list` / `pin` / `star` / `clock` | 自绘（24 × 24、描边 1.5、圆角端点，2026-12-28 加入）：带加号书签 / 极简方案册 / 图钉 / 轻盈五角星 / 时钟 | 数据查询面板顶栏的保存当前方案、查询方案入口，以及方案浮层卡片的置顶、收藏星标、历史时间 |
 
 以后再加 Tabler 的图标照同样的做法，并补进这张表。
 

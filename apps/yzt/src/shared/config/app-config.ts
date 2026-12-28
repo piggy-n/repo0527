@@ -75,7 +75,11 @@ function preferenceSwitches() {
     'resource-year-symbols': item('VITE_PREFERENCE_RESOURCE_SYMBOLS', import.meta.env.VITE_PREFERENCE_RESOURCE_SYMBOLS),
     'resource-panel': item('VITE_PREFERENCE_RESOURCE_PANEL', import.meta.env.VITE_PREFERENCE_RESOURCE_PANEL),
     'scene-models': item('VITE_PREFERENCE_SCENE_MODELS', import.meta.env.VITE_PREFERENCE_SCENE_MODELS),
-    'current-layers': item('VITE_PREFERENCE_CURRENT_LAYERS', import.meta.env.VITE_PREFERENCE_CURRENT_LAYERS)
+    'current-layers': item('VITE_PREFERENCE_CURRENT_LAYERS', import.meta.env.VITE_PREFERENCE_CURRENT_LAYERS),
+    'data-query-presets': item(
+      'VITE_PREFERENCE_DATA_QUERY_PRESETS',
+      import.meta.env.VITE_PREFERENCE_DATA_QUERY_PRESETS
+    )
   };
 }
 

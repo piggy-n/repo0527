@@ -40,10 +40,11 @@ export const DataQueryPage = defineComponent({
       camera: JIANGSU_CAMERA
     });
     const { goToDefaultView } = useDefaultView(map);
-    // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认只显示省界（同旧页面）
-    const basemap = useBasemap({ preferences: usePreferenceScope() });
+    // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；数据查询方案与历史按账号持久化
+    const preferences = usePreferenceScope();
+    const basemap = useBasemap({ preferences });
     const boundaries = useBoundaries();
-    const query = useDataQuery({ map });
+    const query = useDataQuery({ map, preferences });
     const { results } = query;
 
     map.registerTools(query.scope.draw.tools);

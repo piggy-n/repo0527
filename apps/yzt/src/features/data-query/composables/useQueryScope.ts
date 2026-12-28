@@ -4,7 +4,7 @@ import { computed, type ComputedRef, type ShallowRef, shallowReadonly, shallowRe
 import { type DrawnShape, queryGeometry, type ShapeDraw, type ShapeKind, useShapeDraw } from '@mx/map-tools';
 import { useRegionCatalogQuery } from '@/shared/map/region/queries';
 import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
-import { PROVINCE_CODE } from '../result-layers';
+import { PROVINCE_CODE, PROVINCE_NAME } from '../result-layers';
 
 /** 上传的 shp：id 每选一次加 1，查询缓存按它区分不同的文件 */
 export interface ShpFile {
@@ -51,6 +51,8 @@ export interface QueryScopeOwner {
   readonly chooseFile: (file: File) => void;
   /** 选了江苏省、市或区县；江苏省的代码和 null 都是全省 */
   readonly setRegion: (code: string | null) => void;
+  /** 恢复已保存的框选或多边形几何（清除原行政区与 shp） */
+  readonly setShape: (shape: DrawnShape) => void;
   /** 结束正在画的范围（界面不显示了，如清空了查询对象、换到智能问数），画好的保留 */
   readonly stopDrawing: () => void;
   /** 清掉地图上画的范围、选的 shp 和正在画的（清空查询对象时），行政区保留 */
@@ -64,7 +66,7 @@ export interface QueryScopeOwner {
 const SHAPE_NAMES: Readonly<Record<ShapeKind, string>> = { rectangle: '框选区域', polygon: '多边形区域' };
 
 /** 行政区默认的江苏省 */
-export const PROVINCE_NAME = '江苏省';
+export { PROVINCE_NAME };
 
 export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QueryScopeOwner {
   const regionCatalog = useRegionCatalogQuery();
@@ -169,6 +171,10 @@ export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QuerySco
       }
       clearAll();
       region.value = next;
+    },
+    setShape: next => {
+      clearAll();
+      draw.restore(next);
     },
     stopDrawing: () => draw.stop(),
     clearDrawn: () => {

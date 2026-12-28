@@ -1,0 +1,419 @@
+// 查询方案 / 保存方案贴边浮层：与左侧条件查询面板等宽（320px），限高位于底部结果面板上方、超出内部滚动
+
+.popover {
+  position: absolute;
+  top: 0;
+  left: calc(100% + var(--space-md));
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 320px;
+  max-height: 420px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-container);
+  box-shadow: var(--shadow-lg);
+
+  @media (height < 820px) {
+    max-height: 360px;
+  }
+}
+
+.savePopover {
+  max-height: none;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  height: 44px;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--color-border-light);
+  background-color: var(--color-neutral-bg-light);
+}
+
+.iconBtn:global(.el-button) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-base);
+
+  &:hover:not(:global(.is-disabled)),
+  &:focus-visible:not(:global(.is-disabled)) {
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+
+  &:global(.is-disabled),
+  &:global(.is-disabled):hover {
+    background: none;
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+}
+
+.iconBtnDanger:global(.el-button):hover:not(:global(.is-disabled)),
+.iconBtnDanger:global(.el-button):focus-visible:not(:global(.is-disabled)) {
+  background-color: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.iconBtnActive:global(.el-button) {
+  background-color: var(--color-primary-bg);
+  color: var(--color-primary);
+}
+
+.iconBtnWrap {
+  display: inline-flex;
+}
+
+// 保存当前方案主体
+.saveBody {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.savePreview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg-light);
+  font-size: var(--font-size-xs);
+}
+
+.shpNote {
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning-text);
+  font-size: var(--font-size-xs);
+  line-height: var(--line-height-compact);
+}
+
+.saveActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-sm);
+}
+
+// 方案列表：双页签 + 右侧清空图标
+.tabRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 10px 0 14px;
+  border-bottom: 1px solid var(--color-border-light);
+  background-color: var(--color-bg-container);
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.tabBtn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-regular);
+  font: inherit;
+  font-size: var(--font-size-base);
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.tabActive {
+  color: var(--color-primary);
+  font-weight: var(--font-weight-semibold);
+
+  &::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: -1px;
+    left: 0;
+    height: 2px;
+    border-radius: 999px;
+    background-color: var(--color-primary);
+  }
+}
+
+.tabCount {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+// 清空内联确认条
+.confirmBar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: 6px 12px 6px 14px;
+  border-bottom: 1px solid var(--color-border-light);
+  background-color: var(--color-danger-bg);
+  font-size: var(--font-size-xs);
+}
+
+.confirmText {
+  color: var(--color-danger);
+  font-weight: var(--font-weight-semibold);
+}
+
+.confirmActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+// 搜索与时间范围筛选栏
+.filterRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-sm);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--color-border-light);
+  background-color: var(--color-bg-container);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeSelect {
+  flex: none;
+  width: 96px;
+}
+
+// 内部滚动卡片区
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 8px;
+  overflow-y: auto;
+  background-color: var(--color-bg-page);
+}
+
+.empty {
+  padding: 28px 12px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-container);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary-border);
+    background-color: var(--color-primary-bg-lighter);
+
+    .cardActions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .cardTitle,
+    .historySubject {
+      color: var(--color-primary);
+    }
+  }
+
+  &:focus-within {
+    .cardActions {
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+}
+
+.pinBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-primary-bg);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+}
+
+.seqBadge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-neutral-bg);
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.cardTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-title);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.renameRow {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+// 始终占位并通过透明度切换显隐，避免悬停卡片时高度或标题宽度发生抖动
+.cardActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cardBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 24px;
+}
+
+.objectsLine {
+  overflow: hidden;
+  color: var(--color-text-regular);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.historyTime {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.historySubject {
+  overflow: hidden;
+  color: var(--color-text-title);
+  font-size: var(--font-size-base);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.objectYear {
+  margin-left: 3px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.objectSep {
+  margin: 0 5px;
+  color: var(--color-text-disabled);
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  font-size: var(--font-size-xs);
+}
+
+.scopeItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+
+.scopeText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.condTag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}

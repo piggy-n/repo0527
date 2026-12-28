@@ -22,6 +22,7 @@ declare global {
     readonly VITE_PREFERENCE_RESOURCE_PANEL?: string;
     readonly VITE_PREFERENCE_SCENE_MODELS?: string;
     readonly VITE_PREFERENCE_CURRENT_LAYERS?: string;
+    readonly VITE_PREFERENCE_DATA_QUERY_PRESETS?: string;
     readonly VITE_LAYER_HINTS_ENABLED?: string;
     readonly VITE_LAYER_HINT_LOADING?: string;
     readonly VITE_LAYER_HINT_FAILED?: string;

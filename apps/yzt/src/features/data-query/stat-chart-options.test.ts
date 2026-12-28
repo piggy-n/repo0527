@@ -77,13 +77,58 @@ describe('stat-chart-options 图表配置', () => {
       visible,
       slotWidth
     );
-    const yAxes = option.yAxis as readonly { name?: string; position?: string }[];
+    const yAxes = option.yAxis as readonly {
+      name?: string;
+      position?: string;
+      nameTextStyle?: { color?: string };
+      axisLabel?: { color?: string };
+    }[];
     expect(yAxes).toHaveLength(2);
-    expect(yAxes[0]).toMatchObject({ name: '万公顷', position: 'left' });
-    expect(yAxes[1]).toMatchObject({ name: '公顷/个', position: 'right' });
+    expect(yAxes[0]).toMatchObject({
+      name: '万公顷',
+      position: 'left',
+      nameTextStyle: { color: '#597EF7' },
+      axisLabel: { color: '#597EF7' }
+    });
+    expect(yAxes[1]).toMatchObject({
+      name: '公顷/个',
+      position: 'right',
+      nameTextStyle: { color: '#F0A020' },
+      axisLabel: { color: '#F0A020' }
+    });
     const xAxis = option.xAxis as { axisLabel?: { rotate?: number } };
     expect(xAxis.axisLabel?.rotate).toBe(0);
     expect(Array.isArray(option.dataZoom) && option.dataZoom.length).toBe(2);
+
+    // 任意双轴组合（如均值 + 占比）两侧纵轴均跟随对应系列色；单纵轴保持中性灰
+    const avgRatioOption = buildCustomChartOption(
+      AGGREGATE_RESULT,
+      AGGREGATE_RESULT.items,
+      ['avg', 'ratio'],
+      'line',
+      visible,
+      slotWidth
+    );
+    const avgRatioAxes = avgRatioOption.yAxis as readonly {
+      nameTextStyle?: { color?: string };
+      axisLabel?: { color?: string };
+    }[];
+    expect(avgRatioAxes[0]).toMatchObject({ nameTextStyle: { color: '#F0A020' }, axisLabel: { color: '#F0A020' } });
+    expect(avgRatioAxes[1]).toMatchObject({ nameTextStyle: { color: '#1F9D57' }, axisLabel: { color: '#1F9D57' } });
+
+    const singleOption = buildCustomChartOption(
+      AGGREGATE_RESULT,
+      AGGREGATE_RESULT.items,
+      ['sum'],
+      'bar',
+      visible,
+      slotWidth
+    );
+    const singleAxes = singleOption.yAxis as readonly {
+      nameTextStyle?: { color?: string };
+      axisLabel?: { color?: string };
+    }[];
+    expect(singleAxes[0]).toMatchObject({ nameTextStyle: { color: '#8A94A6' }, axisLabel: { color: '#8A94A6' } });
   });
 
   it('折线图模式生成 smooth line 系列', () => {
