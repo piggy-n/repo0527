@@ -50,6 +50,7 @@ export const ExportButton = defineComponent({
 
     useEventListener(document, 'keydown', (event: KeyboardEvent) => {
       if (open.value && event.key === 'Escape') {
+        event.preventDefault();
         close();
         triggerRef.value?.querySelector('button')?.focus();
       }

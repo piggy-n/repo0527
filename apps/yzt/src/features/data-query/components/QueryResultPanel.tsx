@@ -235,6 +235,14 @@ export const QueryResultPanel = defineComponent({
         }
       }
     );
+    // 通过列设置隐藏当前排序列时同步清除排序，避免无箭头却仍按隐藏列排序
+    watch(visibleColumns, cols => {
+      const current = sortState.value;
+      if (current !== null && !cols.some(col => col.prop.toLowerCase() === current.prop.toLowerCase())) {
+        sortState.value = null;
+        tableRef.value?.clearSort?.();
+      }
+    });
     watch(
       sortedRows,
       rows => {

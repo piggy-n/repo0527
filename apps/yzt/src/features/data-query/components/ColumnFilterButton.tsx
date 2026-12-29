@@ -1,4 +1,5 @@
 import { Search, Setting } from '@element-plus/icons-vue';
+import { useEventListener } from '@vueuse/core';
 import { ElButton, ElCheckbox, ElInput, ElPopover, ElTooltip } from 'element-plus';
 import { computed, defineComponent, type PropType, ref } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
@@ -30,8 +31,18 @@ export const ColumnFilterButton = defineComponent({
   },
   setup(props, { emit }) {
     // ElPopover 不支持受控 visible 兼顾点击外部关闭，开关交由组件内部管理，这里仅同步记录展开态（同 HeaderMessages）
+    const popover = ref<InstanceType<typeof ElPopover>>();
+    const triggerRef = ref<HTMLElement>();
     const open = ref(false);
     const keyword = ref('');
+
+    useEventListener(document, 'keydown', (event: KeyboardEvent) => {
+      if (open.value && event.key === 'Escape') {
+        event.preventDefault();
+        popover.value?.hide();
+        triggerRef.value?.querySelector('button')?.focus();
+      }
+    });
 
     const visibleSet = computed(() => visiblePropSet(props.columns, props.filter));
     const filtered = computed(() => props.columns.length > 0 && visibleSet.value.size < props.columns.length);
@@ -168,6 +179,7 @@ export const ColumnFilterButton = defineComponent({
           : '列设置';
       return (
         <ElPopover
+          ref={popover}
           role="dialog"
           trigger="click"
           placement="top-end"
@@ -184,7 +196,7 @@ export const ColumnFilterButton = defineComponent({
         >
           {{
             reference: () => (
-              <span class={styles.trigger}>
+              <span ref={triggerRef} class={styles.trigger}>
                 <ElTooltip {...MAP_TOOLTIP_PROPS} content={tip} placement="top" disabled={open.value}>
                   <span class={styles.trigger}>
                     <ElButton

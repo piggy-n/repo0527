@@ -705,7 +705,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         );
       }
     });
-    const wrapper = mount(Host, { attachTo: document.body });
+    // 弹框的开关跟着 Element 过渡的钩子，关闭默认过渡替身以验证 Esc 关闭列设置
+    const wrapper = mount(Host, { global: { stubs: { transition: false } }, attachTo: document.body });
     expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']);
 
     // 触发按 tbmj 升序排序：15 -> 120 -> -9999（空占位始终在最后）
@@ -723,7 +724,33 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     );
     expect(emittedOrders.at(-1)).toStrictEqual(['g3', 'g1', 'g2']);
 
-    // 翻页时清空排序并恢复原始行序
+    // 在列设置中隐藏当前排序列 tbmj：同步清除排序并恢复原始行序
+    await wrapper.get('button[aria-label="列设置"]').trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="列设置"]').attributes('aria-expanded')).toBe('true')
+    );
+    const checkboxes = [
+      ...document.querySelectorAll<HTMLLabelElement>('[data-column-filter-popover] label.el-checkbox')
+    ];
+    const tbmjLabel = checkboxes.find(label => label.textContent?.includes('图斑面积'));
+    tbmjLabel?.click();
+    await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']));
+
+    // 列设置浮层打开时按 Esc：消费事件（preventDefault）并关闭列设置浮层
+    const colEsc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(colEsc);
+    expect(colEsc.defaultPrevented).toBe(true);
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="列设置"]').attributes('aria-expanded')).toBe('false')
+    );
+
+    // 恢复列并重新排序，翻页时清空排序并恢复原始行序
+    tbmjLabel?.click();
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th .cell').map(el => el.text())).toContain('图斑面积')
+    );
+    wrapper.findComponent(ElTable).vm.$emit('sort-change', { prop: 'tbmj', order: 'ascending' });
+    await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g3', 'g1', 'g2']));
     pageNum.value = 2;
     await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']));
   });

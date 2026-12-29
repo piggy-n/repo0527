@@ -63,7 +63,11 @@ function stubNarrow() {
 function mountPage() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return mount(DataQueryPage, {
-    global: { plugins: [createPinia(), [VueQueryPlugin, { queryClient }]], stubs: { MapCanvas: true } },
+    // 导出与列设置 ElPopover 的开关依赖 Element 过渡钩子，关闭默认过渡替身
+    global: {
+      plugins: [createPinia(), [VueQueryPlugin, { queryClient }]],
+      stubs: { MapCanvas: true, transition: false }
+    },
     attachTo: document.body
   });
 }
@@ -186,6 +190,27 @@ describe('DataQueryPage 的行政区边界', () => {
       .find(btn => btn.text().trim() === '定位')
       ?.trigger('click');
     await vi.waitFor(() => expect(wrapper.find('[data-query-detail-window]').exists()).toBe(true));
+
+    // 打开结果栏「导出」与「列设置」浮层后按 Esc：只收起对应浮层，不穿透关闭资源详情
+    await wrapper.get('button[aria-label="导出"]').trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="导出"]').attributes('aria-expanded')).toBe('true')
+    );
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="导出"]').attributes('aria-expanded')).toBe('false')
+    );
+    expect(wrapper.find('[data-query-detail-window]').exists()).toBe(true);
+
+    await wrapper.get('button[aria-label="列设置"]').trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="列设置"]').attributes('aria-expanded')).toBe('true')
+    );
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    await vi.waitFor(() =>
+      expect(wrapper.get('button[aria-label="列设置"]').attributes('aria-expanded')).toBe('false')
+    );
+    expect(wrapper.find('[data-query-detail-window]').exists()).toBe(true);
 
     // 模拟焦点落在 .maplibregl-canvas-container 上按 Esc：浏览态应正常关闭详情卡
     const canvas = document.createElement('div');
