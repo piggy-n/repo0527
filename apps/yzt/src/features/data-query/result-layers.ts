@@ -153,7 +153,12 @@ export function previewGroup(layers: readonly PreviewLayer[], tileBase: string):
   return { sources, layers: styleLayers };
 }
 
-// 结果的样式：面和线画边线，点画带白边的点，颜色是对象的；当前对象的线粗一些、点大一些；空间类的要素可能是点、线、面，都画
+// 结果的面填充透明度：当前对象略深以突出焦点，非当前对象偏淡避免多资源叠加发脏或压盖底图地名
+const RESULT_FILL_OPACITY = 0.1;
+const RESULT_CURRENT_FILL_OPACITY = 0.2;
+
+// 结果的样式：面画半透明填充加实线边，线画实线，点画带白边的实心点，颜色是对象的；
+// 当前对象的填充更深、线粗一些、点大一些；空间类的要素可能是点、线、面，都画
 function resultLayers(
   source: string,
   sourceLayer: string | null,
@@ -162,6 +167,13 @@ function resultLayers(
   current: boolean
 ): LayerSpecification[] {
   const common = { source, ...(sourceLayer !== null && { 'source-layer': sourceLayer }) };
+  const fill: LayerSpecification = {
+    id: `${source}-fill`,
+    type: 'fill',
+    ...common,
+    filter: POLYGONS,
+    paint: { 'fill-color': color, 'fill-opacity': current ? RESULT_CURRENT_FILL_OPACITY : RESULT_FILL_OPACITY }
+  };
   const line: LayerSpecification = {
     id: `${source}-line`,
     type: 'line',
@@ -183,9 +195,9 @@ function resultLayers(
     }
   };
   if (shape === 'mixed') {
-    return [line, point];
+    return [fill, line, point];
   }
-  return shape === 'point' ? [point] : [line];
+  return shape === 'point' ? [point] : [fill, line];
 }
 
 /** 空间查询命中的要素转成 GeoJSON；属性放主键，用不到别的 */

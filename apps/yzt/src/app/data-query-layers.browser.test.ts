@@ -40,6 +40,20 @@ const POINTS: ResultFeatures = [
   { guid: 'b', geom: { type: 'Point', coordinates: [118.85, 32.02] } }
 ];
 
+const LINES: ResultFeatures = [
+  {
+    guid: 'd',
+    geom: {
+      type: 'LineString',
+      coordinates: [
+        [118.74, 32.04],
+        [118.82, 32.04],
+        [118.82, 32.08]
+      ]
+    }
+  }
+];
+
 const AREAS: ResultFeatures = [
   {
     guid: 'c',
@@ -132,12 +146,13 @@ describe('数据查询的结果与画的范围', () => {
     expect(ctx.errors).toStrictEqual([]);
     expect(ctx.view.state).toBe('ready');
     expect(renderedCount(map, `${RESULT_GROUP}-${SCHOOL_POINTS.key}-point`)).toBe(2);
+    expect(renderedCount(map, `${RESULT_GROUP}-${SCHOOL_POINTS.key}-fill`)).toBe(0);
     expect(renderedCount(map, `${RESULT_GROUP}-${SCHOOL_POINTS.key}-line`)).toBe(0);
     expect(renderedCount(map, 'draw-fill')).toBeGreaterThan(0);
     expect(renderedCount(map, 'draw-line-completed')).toBeGreaterThan(0);
   });
 
-  it('命中的面画成红色边线，不画成点', async () => {
+  it('命中的面画出半透明填充和边线，不画成点', async () => {
     using ctx = setup();
     const { map, session } = ctx;
     await nextRender(map, '首次渲染完成');
@@ -154,7 +169,30 @@ describe('数据查询的结果与画的范围', () => {
     await rendered;
 
     expect(ctx.errors).toStrictEqual([]);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-fill`)).toBeGreaterThan(0);
     expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-line`)).toBeGreaterThan(0);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-point`)).toBe(0);
+  });
+
+  it('命中的线只画边线，不被面填充图层误填充', async () => {
+    using ctx = setup();
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+
+    const rendered = nextRender(map, '结果渲染完成');
+    session.style.setGroup(
+      RESULT_GROUP,
+      resultGroup(
+        [{ ...PARCELS, request: geometryRequest(PARCELS.key), color: RESULT_COLORS[0] }],
+        [featureCollection(LINES)],
+        ''
+      )
+    );
+    await rendered;
+
+    expect(ctx.errors).toStrictEqual([]);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-line`)).toBeGreaterThan(0);
+    expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-fill`)).toBe(0);
     expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-point`)).toBe(0);
   });
 });

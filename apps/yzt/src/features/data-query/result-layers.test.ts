@@ -132,9 +132,20 @@ describe('resultGroup', () => {
   };
   const points = featureCollection([{ guid: 'a', geom: { type: 'Point', coordinates: [118, 32] } }]);
 
-  it('属性类按查询的区划和条件出 MVT；面层画边线', () => {
+  it('属性类按查询的区划和条件出 MVT；面层画半透明填充与边线，填充仅匹配面几何', () => {
     const group = resultGroup([{ ...TOWN, request: attribute, color: FIRST }], [null], BASE);
-    expect(group.layers.map(({ id }) => id)).toStrictEqual([`${RESULT_GROUP}-bgdc_czcdyd_2025-line`]);
+    expect(group.layers.map(({ id, type }) => [id, type])).toStrictEqual([
+      [`${RESULT_GROUP}-bgdc_czcdyd_2025-fill`, 'fill'],
+      [`${RESULT_GROUP}-bgdc_czcdyd_2025-line`, 'line']
+    ]);
+    const [fill] = group.layers;
+    expect(fill && 'filter' in fill ? fill.filter : null).toStrictEqual([
+      'match',
+      ['geometry-type'],
+      ['Polygon', 'MultiPolygon'],
+      true,
+      false
+    ]);
     const query = tilesQuery(vectorSource(group, `${RESULT_GROUP}-bgdc_czcdyd_2025`));
     expect([query.get('layerCode'), query.get('xzqdm'), query.get('conditions')]).toStrictEqual([
       'bgdc_czcdyd_2025',
@@ -151,6 +162,7 @@ describe('resultGroup', () => {
     const group = resultGroup([{ ...SCHOOL_POINTS, request: geometry, color: FIRST }], [points], BASE);
     expect(group.sources[`${RESULT_GROUP}-csxhjctb_xxp_2022`]).toStrictEqual({ type: 'geojson', data: points });
     expect(group.layers.map(({ id }) => id)).toStrictEqual([
+      `${RESULT_GROUP}-csxhjctb_xxp_2022-fill`,
       `${RESULT_GROUP}-csxhjctb_xxp_2022-line`,
       `${RESULT_GROUP}-csxhjctb_xxp_2022-point`
     ]);
@@ -173,7 +185,7 @@ describe('resultGroup', () => {
     expect(group.layers.at(-1)?.id).toBe(`${RESULT_GROUP}-csxhjctb_xxp_2022-point`);
   });
 
-  it('各用自己的颜色；当前对象画在最上面，线粗一些', () => {
+  it('各用自己的颜色；当前对象画在最上面，面填充更深、线粗一些', () => {
     const second = RESULT_COLORS[1];
     const layers = [
       { ...SCHOOL_POINTS, request: geometry, color: FIRST },
@@ -181,11 +193,13 @@ describe('resultGroup', () => {
     ];
     const group = resultGroup(layers, [points, null], BASE, 'bgdc_czcdyd_2025');
     expect(group.layers.map(layer => [layer.id, layer.paint])).toStrictEqual([
+      [`${RESULT_GROUP}-csxhjctb_xxp_2022-fill`, { 'fill-color': FIRST, 'fill-opacity': 0.1 }],
       [`${RESULT_GROUP}-csxhjctb_xxp_2022-line`, { 'line-color': FIRST, 'line-width': 2 }],
       [
         `${RESULT_GROUP}-csxhjctb_xxp_2022-point`,
         { 'circle-radius': 5, 'circle-color': FIRST, 'circle-stroke-width': 2, 'circle-stroke-color': '#FFFFFF' }
       ],
+      [`${RESULT_GROUP}-bgdc_czcdyd_2025-fill`, { 'fill-color': second, 'fill-opacity': 0.2 }],
       [`${RESULT_GROUP}-bgdc_czcdyd_2025-line`, { 'line-color': second, 'line-width': 3 }]
     ]);
   });
