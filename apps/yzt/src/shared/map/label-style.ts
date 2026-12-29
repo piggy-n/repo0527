@@ -52,6 +52,34 @@ export type LabelColorField = (typeof LABEL_COLOR_FIELDS)[number];
 
 const channel = (component: number) => Math.round(component * 255);
 
+/**
+ * 取色器的预设色（两行各 10 个，正好排满 Element 的预设区）：列按色相从红到玫红，最后一列是黑白；
+ * 上行是深色，下行是同一列和白色 1 : 1 混合的浅色
+ */
+export const COLOR_PRESETS: readonly string[] = [
+  '#D9433F', '#E07B39', '#C79212', '#77A82E', '#2FA663', '#16B3B3', '#2278BE', '#7A4FC0', '#B03A6B', '#000000',
+  '#ECA19F', '#F0BD9C', '#E3C989', '#BBD497', '#97D3B1', '#8BD9D9', '#91BCDF', '#BDA7E0', '#D89DB5', '#FFFFFF'
+];
+
+// SDF 符号的着色器（symbol_sdf.vertex.glsl）在不透明度低于 0.1 时整个不画：点的图标和标注的文字不低于 10%，0 仍是 0
+const MIN_SDF_OPACITY = 0.1;
+
+/** SDF 符号（点的图标、标注的文字）用的不透明度 */
+export function sdfOpacity(opacity: number): number {
+  return opacity === 0 ? 0 : Math.max(opacity, MIN_SDF_OPACITY);
+}
+
+/** 编辑器里写出的色值：#RRGGBB，半透明时后面加百分比，如"#C74F98 35%"；解析不了时原样返回 */
+export function colorLabel(value: string): string {
+  const parsed = Color.parse(value);
+  if (!parsed) {
+    return value;
+  }
+  const [r, g, b, a] = parsed.rgb;
+  const hex = `#${[r, g, b].map(component => channel(component).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  return a < 1 ? `${hex} ${Math.round(a * 100)}%` : hex;
+}
+
 /** 颜色规范化成 rgba(r, g, b, a)：r、g、b 是 0～255 的整数，a 保留两位小数；解析不了时为 null */
 export function normalizeColor(value: string): string | null {
   const parsed = Color.parse(value);

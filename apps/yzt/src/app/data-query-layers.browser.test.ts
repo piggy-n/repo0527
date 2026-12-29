@@ -1,8 +1,19 @@
-import { type CameraState, MapLibreView, MapSession } from '@mx/map-core';
+import type { LayerSpecification } from '@maplibre/maplibre-gl-style-spec';
+import { type CameraState, MapLibreView, MapSession, type StyleGroup } from '@mx/map-core';
 import { drawGroup, polygonOf } from '@mx/map-tools';
+import type { FeatureCollection } from 'geojson';
 import { Map as MapLibreMap } from 'maplibre-gl';
 import { describe, expect, it } from 'vitest';
 import type { QueryRequest, ResultFeatures } from '@/features/data-query/api';
+import {
+  QUERY_LABELS_GROUP,
+  type QueryLabelEntry,
+  queryLabelsGroup,
+  queryLabelTargets,
+  querySelectionLabelsGroup,
+  SELECTION_LABELS_GROUP
+} from '@/features/data-query/query-labels';
+import { newEntry } from '@/features/data-query/query-layers';
 import {
   featureCollection,
   type MapLayer,
@@ -10,6 +21,7 @@ import {
   RESULT_GROUP,
   resultGroup
 } from '@/features/data-query/result-layers';
+import type { Resource } from '@/shared/resource-catalog/catalog';
 
 // 数据查询的空间结果和画的范围放在真实 MapLibre 上：分组推导出来的图层能画出要素、没有报错。
 // 放在 app 里：要用原生地图等渲染完成、查画出的要素，只有 app 和 MapLibre 适配器能导入 maplibre-gl
@@ -32,6 +44,13 @@ const geometryRequest = (layerCode: string): QueryRequest => ({
   geometry: JSON.stringify(RECTANGLE),
   bounds: [118.7, 31.98, 118.9, 32.1],
   conditions: ''
+});
+
+const withoutSourceLayer = (group: StyleGroup): StyleGroup => ({
+  sources: group.sources,
+  layers: group.layers.map(
+    layer => Object.fromEntries(Object.entries(layer).filter(([key]) => key !== 'source-layer')) as LayerSpecification
+  )
 });
 
 // 接口返回的形状：点层是点，地类图斑是面
@@ -94,11 +113,11 @@ function nextRender(map: MapLibreMap, label: string): Promise<void> {
   });
 }
 
-function setup() {
+function setup(camera: CameraState = CAMERA, groups: readonly string[] = [RESULT_GROUP, 'draw']) {
   const container = document.body.appendChild(document.createElement('div'));
   container.style.width = '800px';
   container.style.height = '600px';
-  const session = new MapSession({ groups: [RESULT_GROUP, 'draw'], camera: CAMERA });
+  const session = new MapSession({ groups, camera });
   const errors: unknown[] = [];
   let created: MapLibreMap | undefined;
   const view = new MapLibreView({
@@ -194,5 +213,86 @@ describe('数据查询的结果与画的范围', () => {
     expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-line`)).toBeGreaterThan(0);
     expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-fill`)).toBe(0);
     expect(renderedCount(map, `${RESULT_GROUP}-${PARCELS.key}-point`)).toBe(0);
+  });
+
+  it('属性查询结果开启标注与定位加强标注：MapLibre 正常渲染文字并过滤 -9999，加强标注替换原标注', async () => {
+    const center: [number, number] = [118.8, 32.05];
+    using ctx = setup(
+      { center, zoom: 16, bearing: 0, pitch: 0 },
+      [RESULT_GROUP, QUERY_LABELS_GROUP, SELECTION_LABELS_GROUP]
+    );
+    const { map, session } = ctx;
+    await nextRender(map, '首次渲染完成');
+
+    const schoolResource: Resource = {
+      code: 'csxhjctb_xxp',
+      name: '学校点层',
+      geometry: 'circle',
+      years: [2022],
+      categoryId: '测试',
+      index: 0
+    };
+    const entry = { ...newEntry('csxhjctb_xxp', 2022), color: RESULT_COLORS[0] };
+    const guidA = '1'.repeat(32);
+    const guidB = '2'.repeat(32);
+    const guidPlaceholder = '3'.repeat(32);
+    const sourceId = `${RESULT_GROUP}-${entry.key}`;
+    const data: FeatureCollection = {
+      type: 'FeatureCollection',
+      features: [
+        { type: 'Feature', properties: { guid: guidA, name: '琅琊路小学' }, geometry: { type: 'Point', coordinates: [118.797, 32.05] } },
+        { type: 'Feature', properties: { guid: guidB, name: '拉萨路小学' }, geometry: { type: 'Point', coordinates: [118.803, 32.05] } },
+        { type: 'Feature', properties: { guid: guidPlaceholder, name: '-9999' }, geometry: { type: 'Point', coordinates: [118.8, 32.052] } }
+      ]
+    };
+    const run = {
+      key: entry.key,
+      code: entry.code,
+      year: entry.year,
+      resourceName: schoolResource.name,
+      source: 'query' as const,
+      label: '学校点层 2022',
+      fileName: '学校点层-2022',
+      shape: 'point' as const,
+      request: { kind: 'attribute' as const, layerCode: entry.key, xzqdm: '320100', conditions: '' },
+      color: entry.color,
+      summary: { scope: { option: 'region' as const, text: '南京市' }, match: 'AND' as const, clauses: [] }
+    };
+    const labels = new Map<string, QueryLabelEntry>([[entry.key, { labeled: true, override: {} }]]);
+    const targets = queryLabelTargets({
+      entries: [entry],
+      runs: [run],
+      currentKey: entry.key,
+      resourceOf: code => (code === schoolResource.code ? schoolResource : undefined),
+      labels
+    });
+    const emphasis = { key: entry.key, guid: guidA };
+    const resultDerived = resultGroup([run], [null], 'http://localhost/backend/api/query/mvt', entry.key);
+    const resultWithGeoJson: StyleGroup = {
+      sources: { [sourceId]: { type: 'geojson', data } },
+      layers: withoutSourceLayer(resultDerived).layers
+    };
+
+    const rendered = nextRender(map, '标注渲染完成');
+    session.style.setGroups({
+      [RESULT_GROUP]: resultWithGeoJson,
+      [QUERY_LABELS_GROUP]: withoutSourceLayer(queryLabelsGroup(targets, emphasis)),
+      [SELECTION_LABELS_GROUP]: withoutSourceLayer(querySelectionLabelsGroup(targets, emphasis))
+    });
+    await rendered;
+
+    expect(ctx.errors).toStrictEqual([]);
+    expect(ctx.view.state).toBe('ready');
+    // 普通标注层含拉萨路小学与过滤为空的占位点，不含已加强的琅琊路小学；加强层只画琅琊路小学
+    const normalGuids = map
+      .queryRenderedFeatures({ layers: [`${QUERY_LABELS_GROUP}-${entry.key}`] })
+      .map(feature => String(feature.properties?.guid));
+    const emphasisGuids = map
+      .queryRenderedFeatures({ layers: [`${SELECTION_LABELS_GROUP}-${entry.key}`] })
+      .map(feature => String(feature.properties?.guid));
+    expect(normalGuids).toContain(guidB);
+    expect(normalGuids).not.toContain(guidA);
+    expect(emphasisGuids).toContain(guidA);
+    expect(emphasisGuids).not.toContain(guidB);
   });
 });

@@ -10,6 +10,7 @@ import type { AttributeField } from '../api';
 import { EMPTY_CONDITIONS, withField, withValue } from '../conditions';
 import type { DataQuery, FieldsState, QueryMode } from '../composables/useDataQuery';
 import type { QueryExport } from '../composables/useQueryExport';
+import { useQueryLabels } from '../composables/useQueryLabels';
 import { useQueryLayers } from '../composables/useQueryLayers';
 import type { QueryResults } from '../composables/useQueryResults';
 import { useQueryScope } from '../composables/useQueryScope';
@@ -64,6 +65,7 @@ const THEME_CSS = `
   --color-primary-bg: #eef3ff;
   --color-primary-bg-light: #f3f6ff;
   --color-primary-bg-lighter: #fbfcff;
+  --color-primary-alpha-10: rgba(89, 126, 247, 0.1);
   --color-primary-alpha-12: rgba(89, 126, 247, 0.12);
   --color-text-title: #1f2937;
   --color-text-strong: #2f3a4f;
@@ -158,7 +160,7 @@ function createFakeExporter(): QueryExport {
   };
 }
 
-async function setup(height: number) {
+async function setup(height: number, labelBottomLimit?: () => number | null | undefined) {
   const host = document.body.appendChild(document.createElement('div'));
   host.style.display = 'flex';
   host.style.flexDirection = 'column';
@@ -179,6 +181,14 @@ async function setup(height: number) {
       const scope = useQueryScope(map);
       const presets = useQueryPresets();
       const results = createFakeResults();
+      const detail = createFakeDetail();
+      const labels = useQueryLabels({
+        mode,
+        layers,
+        results,
+        detail,
+        resourceOf: code => CATALOG.resources.get(code)
+      });
       const exporter = createFakeExporter();
       const natural = useNaturalLanguage();
       const fieldsState: FieldsState = { status: 'ready', fields: FIELDS };
@@ -194,7 +204,8 @@ async function setup(height: number) {
         scope,
         presets,
         results,
-        detail: createFakeDetail(),
+        detail,
+        labels,
         exporter,
         natural,
         presetSnapshot: () => ({ objects: [], currentKey: null, scope: { kind: 'province' } }),
@@ -219,7 +230,7 @@ async function setup(height: number) {
       };
       return () => (
         <div style={{ display: 'flex', flexDirection: 'column', height: `${height - 32}px`, minHeight: '0' }}>
-          <DataQueryPanel query={required(query, '数据查询拥有者')} />
+          <DataQueryPanel query={required(query, '数据查询拥有者')} labelBottomLimit={labelBottomLimit} />
         </div>
       );
     }
@@ -586,5 +597,47 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(rectAfter.height).toBe(rectBefore.height);
     expect(rectAfter.top).toBe(rectBefore.top);
     expect(secondCard.getBoundingClientRect().top).toBe(nextTopBefore);
+  });
+
+  it('行尾标注入口展开 300px 浮层且不越过结果面板下界，开关默认关闭并可切换启用', async () => {
+    using ctx = await setup(860, () => 520);
+    ctx.query.layers.toggleYear('bgdc_dltb', 2025);
+    await nextTick();
+
+    const panel = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '面板');
+    const row = required(ctx.host.querySelector<HTMLElement>('[data-object-row="bgdc_dltb_2025"]'), '对象行');
+    const trigger = required(
+      row.querySelector<HTMLButtonElement>('[data-label-trigger="bgdc_dltb_2025"]'),
+      '行尾标注按钮'
+    );
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+
+    trigger.click();
+    await nextTick();
+
+    const popover = required(document.body.querySelector<HTMLElement>('[data-layer-popover]'), '标注浮层');
+    const editor = required(popover.querySelector<HTMLElement>('[data-label-editor="bgdc_dltb_2025"]'), '标注编辑器');
+    const switchInput = required(
+      editor.querySelector<HTMLInputElement>('input[role="switch"][aria-label="显示地类图斑的标注"]'),
+      '显示标注开关'
+    );
+    expect(switchInput.getAttribute('aria-checked')).toBe('false');
+
+    await vi.waitFor(() => {
+      const panelRect = panel.getBoundingClientRect();
+      const popRect = popover.getBoundingClientRect();
+      expect(Math.round(popRect.width)).toBe(300);
+      expect(Math.round(popRect.left - panelRect.right)).toBe(10);
+      expect(popRect.bottom).toBeLessThanOrEqual(520.5);
+      expect(popover.scrollWidth).toBeLessThanOrEqual(popover.clientWidth + 1);
+    });
+
+    // 打开开关后状态切换为开启，浮层仍受下界限制
+    switchInput.click();
+    await nextTick();
+    await vi.waitFor(() => {
+      expect(switchInput.getAttribute('aria-checked')).toBe('true');
+      expect(popover.getBoundingClientRect().bottom).toBeLessThanOrEqual(520.5);
+    });
   });
 });

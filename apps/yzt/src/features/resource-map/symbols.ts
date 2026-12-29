@@ -8,7 +8,7 @@ import {
   type SymbolLayerSpecification
 } from '@maplibre/maplibre-gl-style-spec';
 import type { StyleImages } from '@mx/map-core';
-import { normalizeColor } from '@/shared/map/label-style';
+import { colorLabel, normalizeColor, sdfOpacity } from '@/shared/map/label-style';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import type { ClassItem, SymbolClasses } from './classification';
 import {
@@ -79,14 +79,7 @@ const BASE_STOPS: Readonly<Record<'circle' | 'line', SizeStops>> = {
   ]
 };
 
-// SDF 符号的着色器（symbol_sdf.vertex.glsl）在不透明度低于 0.1 时整个不画，面、线和改版前的圆点还淡淡可见：
-// 点的图标和标注的文字不低于 10%，0 仍是 0（ADR 0159 第 2 节、ADR 0160）
-const MIN_SDF_OPACITY = 0.1;
-
-/** SDF 符号（点的图标、标注的文字）用的不透明度 */
-export function sdfOpacity(opacity: number): number {
-  return opacity === 0 ? 0 : Math.max(opacity, MIN_SDF_OPACITY);
-}
+export { sdfOpacity };
 
 /** 点的描边宽度（像素，不随缩放） */
 export const POINT_STROKE_WIDTHS = [0, 1, 2, 3] as const;
@@ -191,18 +184,7 @@ export function isColorField(field: SymbolField): field is ColorField {
 // 0～1 的颜色分量换成 0～255 的整数
 const channel = (component: number) => Math.round(component * 255);
 
-export { normalizeColor };
-
-/** 编辑器里写出的色值：#RRGGBB，半透明时后面加百分比，如"#C74F98 35%"；解析不了时原样返回 */
-export function colorLabel(value: string): string {
-  const parsed = Color.parse(value);
-  if (!parsed) {
-    return value;
-  }
-  const [r, g, b, a] = parsed.rgb;
-  const hex = `#${[r, g, b].map(component => channel(component).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-  return a < 1 ? `${hex} ${Math.round(a * 100)}%` : hex;
-}
+export { colorLabel, normalizeColor };
 
 /** 颜色改成给定的透明度 */
 export function withAlpha(color: string, alpha: number): string {

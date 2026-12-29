@@ -1,4 +1,4 @@
-// 标注编辑器（ADR 0160）：上面是"显示标注"开关，下面的行用符号编辑器的样式（SymbolEditor.module.scss）
+// 标注编辑器（ADR 0160）：上面是"显示标注"开关，下面是浅灰底的编辑器，行规格同符号编辑器（56 宽的名称列）
 
 .labelEditor {
   display: flex;
@@ -13,6 +13,54 @@
   min-height: 32px;
   font-size: var(--font-size-base);
   color: var(--color-text-primary);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-block: var(--space-xs);
+  padding: var(--space-md);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-neutral-bg-light);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 28px;
+}
+
+.label {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-secondary);
+}
+
+.control {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+.select {
+  width: 100%;
+  min-width: 0;
+}
+
+// 颜色的色值：#RRGGBB，半透明时带百分比
+.hex {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.footer {
+  display: flex;
+  justify-content: flex-end;
 }
 
 // 字体的选项按这个字重显示

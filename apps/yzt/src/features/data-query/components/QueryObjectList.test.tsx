@@ -45,4 +45,30 @@ describe('QueryObjectList', () => {
     await second.trigger('click');
     expect(wrapper.emitted('select')).toStrictEqual([['csxhjctb_hydl_2025']]);
   });
+
+  it('行尾标注按钮反映可用/禁用态；点击只触发 toggleLabel，不切换当前对象', async () => {
+    const rows: ObjectRow[] = [
+      {
+        ...row('bgdc_dltb', 2022, true),
+        label: { kind: 'available', labeled: true, tip: '标注（已开启）' }
+      },
+      {
+        ...row('csxhjctb_hydl', 2025, true),
+        label: { kind: 'paused', labeled: true, tip: '空间查询结果暂不支持标注' }
+      }
+    ];
+    const wrapper = mount(QueryObjectList, {
+      props: { rows, current: 'csxhjctb_hydl_2025', labelOpenKey: 'bgdc_dltb_2022' }
+    });
+
+    const firstBtn = wrapper.get('[data-label-trigger="bgdc_dltb_2022"]');
+    const secondBtn = wrapper.get('[data-label-trigger="csxhjctb_hydl_2025"]');
+    expect(firstBtn.attributes('disabled')).toBeUndefined();
+    expect(firstBtn.attributes('aria-pressed')).toBe('true');
+    expect(secondBtn.attributes('disabled')).toBeDefined();
+
+    await firstBtn.trigger('click');
+    expect(wrapper.emitted('toggleLabel')).toStrictEqual([['bgdc_dltb_2022']]);
+    expect(wrapper.emitted('select')).toBeUndefined();
+  });
 });

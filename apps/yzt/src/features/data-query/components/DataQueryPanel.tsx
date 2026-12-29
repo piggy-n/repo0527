@@ -1,9 +1,11 @@
-import { ArrowDown, ArrowUp, Refresh, Search } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, Refresh, Search } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxTitle } from '@mx/ui';
 import { ElButton, ElInput, ElMessage, ElTooltip } from 'element-plus';
 import { computed, defineComponent, type PropType, ref, watch } from 'vue';
 import { type IconName, SvgIcon } from '@/shared/icons/SvgIcon';
+import { LabelEditor } from '@/shared/map/label/LabelEditor';
+import { LayerPopover } from '@/shared/map/layer-panel/LayerPopover';
 import { useLightDismiss } from '@/shared/map/popover/useLightDismiss';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { activeFields, EMPTY_CONDITIONS } from '../conditions';
@@ -13,7 +15,7 @@ import { MAX_QUERY_OBJECTS } from '../result-layers';
 import { ConditionForm } from './ConditionForm';
 import { ObjectTabs } from './ObjectTabs';
 import { QueryPresetsPopover } from './QueryPresetsPopover';
-import { type ObjectRow, QueryObjectList } from './QueryObjectList';
+import { type ObjectRow, QueryObjectList, renderObjectSwatch } from './QueryObjectList';
 import { ResourceYearTree } from './ResourceYearTree';
 import { SavePresetPopover } from './SavePresetPopover';
 import { ScopeStep } from './ScopeStep';
@@ -52,7 +54,9 @@ export const DataQueryPanel = defineComponent({
   name: 'DataQueryPanel',
   props: {
     query: { type: Object as PropType<DataQuery>, required: true },
-    collapsed: { type: Boolean, default: false }
+    collapsed: { type: Boolean, default: false },
+    /** 标注侧边浮层的可选下界（如底部结果面板顶边减留白），用于避让下方结果面板 */
+    labelBottomLimit: { type: Function as PropType<() => number | null | undefined>, default: undefined }
   },
   emits: {
     submit: () => true,
@@ -61,6 +65,7 @@ export const DataQueryPanel = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const panelRef = ref<HTMLElement>();
     const saveTriggerRef = ref<HTMLElement>();
     const presetsTriggerRef = ref<HTMLElement>();
     const popoverHostRef = ref<HTMLElement>();
@@ -69,8 +74,10 @@ export const DataQueryPanel = defineComponent({
     const keyword = ref('');
     // 资源目录默认不打开，点"选择资源""添加资源"才打开（用户 2026-12-09）
     const pickerOpen = ref(false);
-    // 顶栏外移的「保存当前」与「查询方案」贴边浮层（互斥展开）
-    const activePopover = ref<'none' | 'save' | 'presets'>('none');
+    // 贴边浮层（保存当前、查询方案、图层标注）互斥展开
+    const activePopover = ref<'none' | 'save' | 'presets' | 'label'>('none');
+    const labelKey = ref<string | null>(null);
+    const lastLabelKey = ref<string | null>(null);
     // 三个步骤都能收起（用户 2026-12-09），只记在面板里
     const folded = ref<ReadonlySet<StepId>>(new Set());
     const close = () => {
@@ -79,9 +86,20 @@ export const DataQueryPanel = defineComponent({
     };
     const closePopover = () => {
       activePopover.value = 'none';
+      labelKey.value = null;
     };
     const togglePopover = (target: 'save' | 'presets') => {
+      labelKey.value = null;
       activePopover.value = activePopover.value === target ? 'none' : target;
+    };
+    const toggleLabelPopover = (key: string) => {
+      if (activePopover.value === 'label' && labelKey.value === key) {
+        closePopover();
+        return;
+      }
+      labelKey.value = key;
+      lastLabelKey.value = key;
+      activePopover.value = 'label';
     };
     useLightDismiss({
       active: () => activePopover.value !== 'none',
@@ -89,7 +107,11 @@ export const DataQueryPanel = defineComponent({
         popoverHostRef.value?.contains(target) === true ||
         saveTriggerRef.value?.contains(target) === true ||
         presetsTriggerRef.value?.contains(target) === true ||
-        (target instanceof Element && target.closest('.mx-query-presets-popper') !== null),
+        (target instanceof Element &&
+          (target.closest('[data-layer-popover]') !== null ||
+            target.closest('[data-label-trigger]') !== null ||
+            target.closest('.mx-query-presets-popper') !== null ||
+            target.closest('.el-popper') !== null)),
       onOutside: closePopover,
       onEscape: () => {
         if (activePopover.value === 'presets' && presetsPopoverRef.value?.cancelRenameIfEditing?.()) {
@@ -168,9 +190,24 @@ export const DataQueryPanel = defineComponent({
           entry,
           name: resource?.name ?? entry.code,
           geometry: resource?.geometry ?? 'fill',
-          conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0
+          conditions: state.status === 'ready' ? activeFields(state.fields, entry.conditions).length : 0,
+          label: query.labels.availabilityOf(entry)
         };
       });
+    });
+
+    const openLabelRow = computed(() => {
+      if (activePopover.value !== 'label' || labelKey.value === null || folded.value.has('objects')) {
+        return null;
+      }
+      const row = rows.value.find(item => item.entry.key === labelKey.value);
+      return row && row.label?.kind === 'available' ? row : null;
+    });
+    // 对象取消勾选、移除或切到空间查询结果态时，自动关闭其标注浮层
+    watch(openLabelRow, row => {
+      if (activePopover.value === 'label' && row === null) {
+        closePopover();
+      }
     });
 
     const isOpen = (id: StepId) => !folded.value.has(id);
@@ -241,9 +278,11 @@ export const DataQueryPanel = defineComponent({
                 key="list"
                 rows={rows.value}
                 current={layers.current.value}
+                labelOpenKey={openLabelRow.value?.entry.key ?? null}
                 onSelect={layers.setCurrent}
                 onCheck={layers.setChecked}
                 onMove={layers.moveTo}
+                onToggleLabel={toggleLabelPopover}
                 onRemove={layers.remove}
               />,
               <button
@@ -475,9 +514,17 @@ export const DataQueryPanel = defineComponent({
           </div>
         );
       }
+      const activeLabelRow = openLabelRow.value;
+      const labelAnchor = (): HTMLElement | null => {
+        const key = openLabelRow.value?.entry.key ?? lastLabelKey.value;
+        void rows.value;
+        return key
+          ? (panelRef.value?.querySelector<HTMLElement>(`[data-object-row="${CSS.escape(key)}"]`) ?? null)
+          : null;
+      };
       return (
         <div ref={element} class={styles.root} data-data-query-panel>
-          <div class={styles.panel}>
+          <div ref={panelRef} class={styles.panel}>
             <div class={styles.tabs} role="tablist" aria-label="查询方式">
               {MODES.map(item => {
                 const on = mode === item.id;
@@ -564,6 +611,54 @@ export const DataQueryPanel = defineComponent({
                 onClose={closePopover}
               />
             </div>
+          )}
+          {mode === 'query' && (
+            <LayerPopover
+              key="label-popover"
+              open={activeLabelRow !== null}
+              panel={() => panelRef.value ?? null}
+              anchor={labelAnchor}
+              list={() => panelRef.value?.querySelector<HTMLElement>('[data-object-list]') ?? null}
+              layout={() => [rows.value.length, folded.value.size, props.labelBottomLimit?.()]}
+              bottomLimit={props.labelBottomLimit}
+              width={300}
+              label="图层标注"
+              onClose={closePopover}
+            >
+              {{
+                header: () =>
+                  activeLabelRow
+                    ? [
+                        <span key="swatch" class={styles.objectSwatch}>
+                          {renderObjectSwatch(activeLabelRow.geometry, activeLabelRow.entry.color)}
+                        </span>,
+                        <span key="name" class={styles.labelPopoverTitle} title={activeLabelRow.name}>
+                          {activeLabelRow.name}
+                        </span>,
+                        <span key="year" class={styles.labelPopoverYear}>
+                          {activeLabelRow.entry.year}
+                        </span>,
+                        <ElButton
+                          key="close"
+                          class={styles.labelPopoverClose}
+                          link
+                          icon={Close}
+                          aria-label="关闭标注设置"
+                          onClick={closePopover}
+                        />
+                      ]
+                    : [],
+                default: () =>
+                  activeLabelRow
+                    ? [
+                        <LabelEditor
+                          key={activeLabelRow.entry.key}
+                          target={props.query.labels.targetOf(activeLabelRow.entry.key)}
+                        />
+                      ]
+                    : []
+              }}
+            </LayerPopover>
           )}
         </div>
       );

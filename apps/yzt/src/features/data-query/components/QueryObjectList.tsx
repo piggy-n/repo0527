@@ -1,8 +1,10 @@
-import { ElCheckbox } from 'element-plus';
+import { ElCheckbox, ElTooltip } from 'element-plus';
 import { defineComponent, nextTick, type PropType, ref } from 'vue';
 import { useSortableList } from '@/shared/composables/useSortableList';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { ResourceGeometry } from '@/shared/resource-catalog/catalog';
+import type { QueryLabelAvailability } from '../query-labels';
 import type { QueryLayerEntry } from '../query-layers';
 import styles from './DataQueryPanel.module.scss';
 
@@ -13,6 +15,8 @@ export interface ObjectRow {
   readonly geometry: ResourceGeometry;
   /** 填了值的条件数 */
   readonly conditions: number;
+  /** 行尾标注入口状态；未传入时不显示标注按钮 */
+  readonly label?: QueryLabelAvailability;
 }
 
 // 图例：对象的颜色画成预览的样子，面是浅填充加边线，线是一段线，点是圆点（ADR 0188）
@@ -22,7 +26,8 @@ const SWATCH_SHAPES: Readonly<Record<ResourceGeometry, string>> = {
   circle: styles.swatchPoint ?? ''
 };
 
-const renderSwatch = (geometry: ResourceGeometry, color: string) => (
+/** 渲染查询对象几何图例小样，供对象列表行与标注浮层标题共用 */
+export const renderObjectSwatch = (geometry: ResourceGeometry, color: string) => (
   <i
     class={[styles.swatch, SWATCH_SHAPES[geometry]]}
     style={{ borderColor: color, backgroundColor: geometry === 'line' ? color : `${color}33` }}
@@ -41,12 +46,15 @@ export const QueryObjectList = defineComponent({
   name: 'QueryObjectList',
   props: {
     rows: { type: Array as PropType<readonly ObjectRow[]>, required: true },
-    current: { type: String as PropType<string | null>, default: null }
+    current: { type: String as PropType<string | null>, default: null },
+    /** 当前正打开标注浮层的查询对象 key */
+    labelOpenKey: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     select: (key: string) => typeof key === 'string',
     check: (key: string, checked: boolean) => typeof key === 'string' && typeof checked === 'boolean',
     move: (key: string, to: number) => typeof key === 'string' && Number.isInteger(to),
+    toggleLabel: (key: string) => typeof key === 'string',
     remove: (key: string) => typeof key === 'string'
   },
   setup(props, { emit }) {
@@ -77,10 +85,12 @@ export const QueryObjectList = defineComponent({
     };
 
     return () => (
-      <ul ref={list} class={styles.objects} role="listbox" aria-label="查询对象">
+      <ul ref={list} class={styles.objects} role="listbox" aria-label="查询对象" data-object-list>
         {props.rows.map(row => {
           const { key, year } = row.entry;
           const current = key === props.current;
+          const label = row.label;
+          const labelOpen = label?.kind === 'available' && props.labelOpenKey === key;
           return (
             <li
               key={key}
@@ -115,7 +125,7 @@ export const QueryObjectList = defineComponent({
                 />
               </span>
               <span class={styles.objectSwatch}>
-                {renderSwatch(row.geometry, row.entry.color)}
+                {renderObjectSwatch(row.geometry, row.entry.color)}
               </span>
               <span class={styles.objectName} title={row.name}>
                 {row.name}
@@ -128,17 +138,38 @@ export const QueryObjectList = defineComponent({
                   {row.conditions}
                 </span>
               )}
-              <button
-                type="button"
-                class={styles.iconButton}
-                aria-label={`移除：${row.name} ${year}`}
-                onClick={(event: MouseEvent) => {
-                  event.stopPropagation();
-                  emit('remove', key);
-                }}
-              >
-                <SvgIcon name="close" size={14} />
-              </button>
+              <span class={styles.rowActions} onClick={(event: MouseEvent) => event.stopPropagation()}>
+                {label && (
+                  <ElTooltip {...MAP_TOOLTIP_PROPS} content={label.tip} placement="top">
+                    <span class={styles.stepIconWrap}>
+                      <button
+                        type="button"
+                        class={[
+                          styles.labelButton,
+                          label.kind === 'available' && label.labeled && styles.labelButtonOn,
+                          labelOpen && styles.labelButtonOpen,
+                          label.kind === 'paused' && label.labeled && styles.labelButtonPaused
+                        ]}
+                        disabled={label.kind !== 'available'}
+                        aria-label={`标注：${row.name} ${year}`}
+                        aria-pressed={labelOpen}
+                        data-label-trigger={key}
+                        onClick={() => emit('toggleLabel', key)}
+                      >
+                        <SvgIcon name="map-label" size={14} />
+                      </button>
+                    </span>
+                  </ElTooltip>
+                )}
+                <button
+                  type="button"
+                  class={styles.iconButton}
+                  aria-label={`移除：${row.name} ${year}`}
+                  onClick={() => emit('remove', key)}
+                >
+                  <SvgIcon name="close" size={14} />
+                </button>
+              </span>
             </li>
           );
         })}

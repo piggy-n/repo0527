@@ -46,4 +46,25 @@ describe('layerPopoverPlacement', () => {
     expect(placement.top).toBe(16);
     expect(placement.arrowTop).toBe(100);
   });
+
+  it('给出 bottomLimit 时底边不超过下界、箭头仍指向锚行；空间不足 280 时回退视口高度', () => {
+    const bounded = place(box(290, 326), 440, {
+      list: box(120, 400),
+      viewport: { width: 1366, height: 768 },
+      bottomLimit: 550
+    });
+
+    expect(bounded.top + 440).toBeLessThanOrEqual(550);
+    expect(bounded.top + bounded.arrowTop).toBe(308);
+    expect(bounded.maxHeight).toBe(534);
+
+    // 结果面板最大化占满下方时上方空间不足 280，回退到视口下界
+    const fallback = place(box(140, 176), 440, {
+      list: box(120, 400),
+      viewport: { width: 1366, height: 768 },
+      bottomLimit: 200
+    });
+    expect(fallback.maxHeight).toBe(560);
+    expect(fallback.top).toBe(136);
+  });
 });

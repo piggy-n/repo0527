@@ -6,6 +6,7 @@
 shared/resource-catalog/
 ├─ api.ts                   资源树 /resource-map/base/tree、部署的最小显示级别 resource-min-zooms.json
 ├─ catalog.ts               buildCatalog：按 code 去重并合并年份，分类的 ID 是名称路径，异常数据记进 problems
+├─ label-fields.ts          各资源瓦片可用的标注字段清单（ADR 0160，现状底图与数据查询共用）
 ├─ min-zooms.ts             构建带上的最小显示级别、部署文件的格式、资源瓦片的最大级别 SOURCE_MAXZOOM
 ├─ resource-min-zooms.json  资源到最小显示级别（ADR 0132、0137），同时复制到发布目录
 ├─ queries.ts               useResourceCatalogQuery：缓存接口树和最小显示级别，select 得出目录

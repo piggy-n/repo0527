@@ -3,7 +3,6 @@ import { useMap } from '@mx/map-vue';
 import { ElButton, ElInput, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onScopeDispose, type PropType, ref, type VNode, watch } from 'vue';
 import { FeatureFilter } from '@/features/resource-map/components/FeatureFilter';
-import { LabelEditor } from '@/features/resource-map/components/LabelEditor';
 import { hasLegendItems, LayerLegend } from '@/features/resource-map/components/LayerLegend';
 import { LegendPreview } from '@/features/resource-map/components/LegendPreview';
 import { ResourceLayerRow } from '@/features/resource-map/components/ResourceLayerRow';
@@ -22,7 +21,6 @@ import {
 } from '@/features/resource-map/layer-panel';
 import { shownYear, type SwipeSide } from '@/features/resource-map/resource-layers';
 import { filterFieldsOf } from '@/features/resource-map/filter-fields';
-import { labelFieldsOf } from '@/features/resource-map/label-fields';
 import { resourceLabelTarget } from '@/features/resource-map/label-target';
 import { fillOpacityOf, legendEntry } from '@/features/resource-map/legend';
 import { MODEL_KIND_LABELS } from '@/features/scene-models/catalog';
@@ -39,6 +37,8 @@ import {
   roamUnavailable
 } from '@/features/scene-models/layer-panel';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
+import { LabelEditor } from '@/shared/map/label/LabelEditor';
+import { labelFieldsOf } from '@/shared/resource-catalog/label-fields';
 import {
   actionTargets,
   type CatalogSelection,

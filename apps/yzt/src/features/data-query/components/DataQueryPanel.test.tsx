@@ -211,4 +211,37 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     await flushPromises();
     expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(false);
   });
+
+  it('行尾标注按钮仅展开标注浮层（不自动开启开关），与查询方案互斥，取消勾选时自动关闭', async () => {
+    const { wrapper, query } = await mountPanel();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await flushPromises();
+
+    // 点击行尾标注图标打开浮层，但保持显示标注开关默认关闭（1.A）
+    await wrapper.get('[data-label-trigger="bgdc_dltb_2022"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-label-editor="bgdc_dltb_2022"]').exists()).toBe(true);
+    expect(query.labels.targetOf('bgdc_dltb_2022').labeled).toBe(false);
+
+    // 打开开关后拥有者状态更新，地图分组输出标注层
+    query.labels.setLabeled('bgdc_dltb_2022', true);
+    await flushPromises();
+    expect(query.labels.deriveLabelsGroup().layers.map(layer => layer.id)).toStrictEqual(['query-labels-bgdc_dltb_2022']);
+
+    // 打开查询方案浮层时与标注浮层互斥
+    await wrapper.get('[data-query-presets-trigger]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-label-editor="bgdc_dltb_2022"]').exists()).toBe(false);
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    // 重新打开标注浮层后取消勾选该对象，浮层自动关闭
+    await wrapper.get('[data-label-trigger="bgdc_dltb_2022"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-label-editor="bgdc_dltb_2022"]').exists()).toBe(true);
+
+    query.layers.setChecked('bgdc_dltb_2022', false);
+    await flushPromises();
+    expect(wrapper.find('[data-label-editor="bgdc_dltb_2022"]').exists()).toBe(false);
+    expect(wrapper.get('[data-label-trigger="bgdc_dltb_2022"]').attributes('disabled')).toBeDefined();
+  });
 });

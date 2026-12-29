@@ -40,6 +40,8 @@ export const LayerPopover = defineComponent({
      * 手机宽度时等到下一帧。不监听面板和滚动区的尺寸：它们比外壳量的内容浅，会报 ResizeObserver loop（2026-11-14 审查发现）
      */
     layout: { type: Function as PropType<() => unknown>, default: () => null },
+    /** 可选下界（视口纵坐标，如底部结果面板顶边减留白），用于避让下方结果面板 */
+    bottomLimit: { type: Function as PropType<() => number | null | undefined>, default: undefined },
     /** 手机宽度：盖在面板下段上 */
     sheet: { type: Boolean, default: false },
     width: { type: Number, default: 300 },
@@ -100,18 +102,20 @@ export const LayerPopover = defineComponent({
         return;
       }
       sheetBox.value = null;
+      const limit = props.bottomLimit?.();
       placement.value = layerPopoverPlacement({
         panel: panelRect,
         anchor: (anchor ?? list).getBoundingClientRect(),
         list: listRect,
         viewport: { width: window.innerWidth, height: window.innerHeight },
         // 内容本来的高度：外层的最大高度会把它截短，量里面的
-        height: (content.value?.scrollHeight ?? 0) + (element.value.offsetHeight - (content.value?.clientHeight ?? 0))
+        height: (content.value?.scrollHeight ?? 0) + (element.value.offsetHeight - (content.value?.clientHeight ?? 0)),
+        ...(limit !== null && limit !== undefined ? { bottomLimit: limit } : {})
       });
     };
 
     watch(
-      () => [props.open, props.sheet, props.anchor()] as const,
+      () => [props.open, props.sheet, props.anchor(), props.bottomLimit?.()] as const,
       async () => {
         await nextTick();
         place();

@@ -11,6 +11,7 @@ import {
 } from '@/features/data-query/components/query-messages';
 import { QueryResultPanel, type ResultView } from '@/features/data-query/components/QueryResultPanel';
 import { useDataQuery } from '@/features/data-query/composables/useDataQuery';
+import { QUERY_LABELS_GROUP, SELECTION_LABELS_GROUP } from '@/features/data-query/query-labels';
 import { PREVIEW_GROUP, RESULT_GROUP } from '@/features/data-query/result-layers';
 import { JIANGSU_MAP_OPTIONS } from '@/shared/map/backend-request';
 import { BasemapCard } from '@/shared/map/basemap/BasemapCard';
@@ -34,9 +35,19 @@ import styles from './DataQueryPage.module.scss';
 export const DataQueryPage = defineComponent({
   name: 'DataQueryPage',
   setup() {
-    // 预览压在注记下面，结果、选中要素高亮和画的范围在边界上面（同旧页面）
+    // 预览压在注记下面，结果、选中要素高亮和画的范围在边界上面，业务标注与加强标注在最上面
     const map = provideMap({
-      groups: ['basemap', PREVIEW_GROUP, 'basemap-labels', 'boundaries', RESULT_GROUP, SELECTION_GROUP, 'draw'],
+      groups: [
+        'basemap',
+        PREVIEW_GROUP,
+        'basemap-labels',
+        'boundaries',
+        RESULT_GROUP,
+        SELECTION_GROUP,
+        'draw',
+        QUERY_LABELS_GROUP,
+        SELECTION_LABELS_GROUP
+      ],
       camera: JIANGSU_CAMERA
     });
     const { goToDefaultView } = useDefaultView(map);
@@ -55,7 +66,9 @@ export const DataQueryPage = defineComponent({
       boundaries: boundaries.deriveGroup,
       [RESULT_GROUP]: results.deriveGroup,
       [SELECTION_GROUP]: query.detail.deriveGroup,
-      draw: query.scope.draw.deriveGroup
+      draw: query.scope.draw.deriveGroup,
+      [QUERY_LABELS_GROUP]: query.labels.deriveLabelsGroup,
+      [SELECTION_LABELS_GROUP]: query.labels.deriveSelectionLabelsGroup
     });
 
     const collapsed = ref(false);
@@ -63,7 +76,15 @@ export const DataQueryPage = defineComponent({
     const boundariesOpen = ref(false);
     const resultView = ref<ResultView>('expanded');
     const detailCollapsed = ref(false);
+    const resultsElement = ref<HTMLElement>();
     const hasResult = () => results.runs.value.length > 0;
+    const labelBottomLimit = () => {
+      if (!hasResult() || resultView.value === 'maximized') {
+        return undefined;
+      }
+      const top = resultsElement.value?.getBoundingClientRect().top;
+      return top !== undefined && top > 0 ? top - 12 : undefined;
+    };
     const hasDetail = () => query.detail.selected.value !== null;
     // 窄屏时查询面板和其余的（结果、详情、底图、行政区边界）只显示最后操作的一边
     const sides = useSideExclusion({
@@ -216,6 +237,7 @@ export const DataQueryPage = defineComponent({
               <DataQueryPanel
                 query={query}
                 collapsed={!sides.left.value}
+                labelBottomLimit={labelBottomLimit}
                 onSubmit={() => notifySubmit(query.submit())}
                 onAsk={() => void query.ask().then(notifySubmit)}
                 onUpdate:collapsed={changeCollapsed}
@@ -240,6 +262,7 @@ export const DataQueryPage = defineComponent({
             {resultsOpen && (
               <div
                 key="results"
+                ref={resultsElement}
                 class={[styles.results, maximized && styles.maximized]}
                 v-show={sides.right.value}
               >

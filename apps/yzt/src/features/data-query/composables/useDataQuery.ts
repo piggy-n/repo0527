@@ -33,6 +33,7 @@ import {
 } from '../result-layers';
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
+import { type QueryLabels, useQueryLabels } from './useQueryLabels';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
 import { type QueryPresets, useQueryPresets } from './useQueryPresets';
 import { type LayerRun, type QueryResults, useQueryResults } from './useQueryResults';
@@ -102,6 +103,7 @@ export interface DataQuery {
   readonly mode: Readonly<Ref<QueryMode>>;
   readonly setMode: (mode: QueryMode) => void;
   readonly layers: QueryLayers;
+  readonly labels: QueryLabels;
   readonly scope: QueryScopeOwner;
   readonly presets: QueryPresets;
   readonly results: QueryResults;
@@ -198,6 +200,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
   }
 
   const resourceOf = (code: string) => catalog.value?.resources.get(code);
+  const labels = useQueryLabels({ mode, layers, results, detail, resourceOf });
   const mapLayerOf = (key: string, code: string): MapLayer => {
     const resource = resourceOf(code);
     const minzoom = resource?.minzoom;
@@ -500,6 +503,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
     mode: shallowReadonly(mode),
     setMode,
     layers,
+    labels,
     scope,
     presets,
     results,

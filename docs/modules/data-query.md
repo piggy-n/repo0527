@@ -20,9 +20,11 @@ query-layers.ts      查询对象列表的纯函数：加入、移出、排序�
 query-presets.ts     常用方案与历史查询的数据结构、zod 校验、内容签名去重、置顶排序、关键词与时间筛选、时间展示纯函数
 natural-language.ts  智能问数演示的示例和规则
 result-layers.ts     预览（query-preview）和结果（query-result）的样式分组，每个对象一个数据源（纯函数）
+query-labels.ts      查询对象图层标注（query-labels）与定位加强标注（selection-labels）的可用判定、目标推导与样式分组（纯函数）
 composables/
-  useDataQuery       编排：页签、资源目录、查询对象、范围、字段、结果、要素定位详情、导出、常用方案与历史查询（提交时自动记入历史、选择方案仅回填表单）；提交、过时、清空结果、结果页签、预览分组、智能问数
+  useDataQuery       编排：页签、资源目录、查询对象、图层标注、范围、字段、结果、要素定位详情、导出、常用方案与历史查询（提交时自动记入历史、选择方案仅回填表单）；提交、过时、清空结果、结果页签、预览分组、智能问数
   useQueryLayers     查询对象的拥有者：年份标签、资源的全选、当前对象、排序、每个对象的条件、方案整批替换回填
+  useQueryLabels     查询对象图层标注的会话内拥有者（不持久化）：按对象独立开关与样式覆盖、取色预览、恢复默认标注、预览/属性结果自动切源与定位加强标注
   useQueryScope      范围：行政区（默认江苏省，可选市、区县）、框选、多边形（@mx/map-tools 的绘制工具，支持从保存的 GeoJSON 恢复）、上传的 shp，四选一；范围这一步卸载或面板收起时结束正在画的范围
   useQueryResults    一次查询的全部对象：当前对象的结果表（usePagedList）、动态全量列、命中的要素、定位、画完的提示
   useResultFeatureDetail  结果行定位与详情的拥有者：复用 shared/map/feature-detail 的 attr/byId + scope/geojson、飞行定位与高亮闪烁
@@ -59,6 +61,7 @@ components/
 - 一次查询每个勾选的对象一个 `QueryRequest`：全省、行政区查属性接口（`xzqdm`），画的范围查空间接口（整理过的几何），shp 查上传接口（带每次选文件加 1 的 `fileId`）。查询以后结果区对着当前对象，换当前对象就换结果，回到那个对象上次看的页；只请求当前对象的结果表
 - 底部的"清空结果"同结果栏的关闭：清掉结果区和地图上的结果，对象、范围、条件都保留；没有结果时置灰。移出查过的对象（① 的移除、清空，资源目录里取消年份）时它的结果从结果区和地图上去掉，剩下的结果不算过时；一次移出几个只提示一条（"已移除 甲、乙 等 N 个资源 的查询结果"），没查过的移出不提示（用户 2026-12-09）。原来的"重置"（范围回全省、清掉全部条件）和 ③ 的"清除"重复，去掉了（用户 2026-12-09）
 - 地图（ADR 0188）：每个对象加入时从 8 种色相拉开的颜色（`RESULT_COLORS`：孔雀青、活力橙、罗兰紫、鲜草绿、琥珀金、大地棕、葡萄紫、暖岩灰，避开系统主题/边界蓝与高亮红、品红，用户 2026-12-25 确认方案 A）里分一种没用过的，调顺序不变，移出后空出来；预览、结果、① 的图例、结果页签都用这一种。预览是全省、不带条件的查询 MVT，画浅的（面是 0.08 的很浅填充加细边线（8 级 0.1 到 13 级 0.35），点半透明（0.15、边 0.5），用户 2026-12-09 要更淡、突出结果），且已有查询结果的对象自动隐藏对应浅色预览层（清空或关闭结果后恢复），减少重复瓦片请求与叠放过绘；结果画深的（属性类是带条件的 MVT，空间类是命中的要素；面为半透明填充加实线边、线为实线、点为实心点加白边），当前对象的填充更深（0.2，非当前 0.1）、线粗一些、点大一些，画在最上面。最多 8 个查询对象（`MAX_QUERY_OBJECTS`）：加入后会超过时整批不加，资源目录提示"最多 8 个查询对象，请先移除"（用户 2026-12-09）；资源目录写了最小显示级别的，数据源从那一级起
+- 图层标注（一期：仅支持属性查询与预览 MVT，2026-12-28）：① 查询对象列表每行行尾（移除 `×` 左侧）提供与现状底图一致的 `map-label` 图标入口，按查询对象（`资源代码_年份`）独立开关与配置、仅会话内有效（不持久化，移出对象后清理）。点击图标仅展开 300px 侧边 `LayerPopover` + 共用 `LabelEditor`（不自动打开开关），与「保存当前」「查询方案」浮层互斥、定位时自动避让底部结果面板顶边；字段清单复用 `shared/resource-catalog/label-fields.ts`，默认全部关闭、样式默认同现状底图，自动过滤 `-9999` 占位值；无登记字段、未勾选或处于空间查询结果态时行尾图标置灰并悬停简短提示（空间查询期间自动暂停渲染但保留配置，清空结果或改用属性查询后恢复）。地图分组在 `draw` 之上依次叠加 `query-labels` 与 `selection-labels`，自动跟随对象的 `query-preview-*` / `query-result-*` MVT 数据源，结果表定位打开详情卡时为该要素渲染加强标注
 - 定位在下一次渲染之后：全省、行政区定位到区划，画的范围按外包框放大一倍，shp 等命中的要素到了按它们的范围；最大 14 级
 - 提示由页面给出：`submit()` 返回结果对象（没有查询对象、行政区没选、shp 没选文件），空间类全部对象的要素都到了报画了几个（部分图层失败时报警告并列出失败数）；结果表的加载失败由表格的 `TableLoadError` 显示
 - 结果在查询面板右边、地图控制下面贴底，不压住面板；最大化占满这一块，面板照常显示；关闭清掉结果区和地图上的结果，也不再标过时（用户 2026-12-09）
@@ -73,9 +76,9 @@ components/
 
 ## 测试
 
-- 纯函数：`conditions.test.ts`、`result-layers.test.ts`、`resource-fields.test.ts`、`column-filter.test.ts`、`shp-geometry.test.ts`、`stat-region.test.ts`、`stat-model.test.ts`、`stat-chart-options.test.ts`、`query-presets.test.ts`、`shared/map/feature-detail/fields.test.ts`
+- 纯函数：`conditions.test.ts`、`result-layers.test.ts`、`query-labels.test.ts`、`resource-fields.test.ts`、`column-filter.test.ts`、`shp-geometry.test.ts`、`stat-region.test.ts`、`stat-model.test.ts`、`stat-chart-options.test.ts`、`query-presets.test.ts`、`shared/map/feature-detail/fields.test.ts`
 - 接口：`api.test.ts`、`stat-api.test.ts`（MSW；空间类带条件；attribute-dict 双视图解析；统计图层/POST 字段/POST 动态指标/行政区与空间聚合/CSV 导出）
-- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useDataQuery.test.ts`（字段、动态全量表头、单行定位详情、不自动查询、全省查询、摘要、过时、清空结果、预览）、`composables/useQueryPresets.test.ts`（方案保存/重命名/置顶/删除、历史去重与上限、偏好开关关闭、账号隔离）、`composables/useResultStatistics.test.ts`（统计懒加载、无条件与无字段空态、框选/SHP 空间统计与条件透传、自定义统计独立维度与按对象/年份动态指标刷新/内置 COUNT 合并/失败重试、快照区划多选/折叠/9 区县上限/重置、无面积自动降级 COUNT、业务错误透传、CSV 导出与条件切换刷新）
+- 拥有者：`composables/useQueryLayers.test.ts`（年份标签、全选、当前对象、排序、条件）、`composables/useQueryLabels.test.ts`（按对象独立标注、取色预览、恢复默认、空间暂停与恢复、加强标注）、`composables/useDataQuery.test.ts`（字段、动态全量表头、单行定位详情、不自动查询、全省查询、摘要、过时、清空结果、预览）、`composables/useQueryPresets.test.ts`（方案保存/重命名/置顶/删除、历史去重与上限、偏好开关关闭、账号隔离）、`composables/useResultStatistics.test.ts`（统计懒加载、无条件与无字段空态、框选/SHP 空间统计与条件透传、自定义统计独立维度与按对象/年份动态指标刷新/内置 COUNT 合并/失败重试、快照区划多选/折叠/9 区县上限/重置、无面积自动降级 COUNT、业务错误透传、CSV 导出与条件切换刷新）
 - 组件：`ResourceYearTree.test.tsx`、`ConditionForm.test.tsx`、`QueryResultPanel.test.tsx`、`StatChartView.test.tsx`、`CustomStatView.test.tsx`、`QueryFeatureDetail.test.tsx`、`QueryPresetsPopover.test.tsx`；浏览器布局：`DataQueryPanel.browser.test.tsx`、`QueryResultPanel.browser.test.tsx`；页面：`pages/data-query/DataQueryPage.test.tsx`
 - 真实引擎：`app/data-query-layers.browser.test.ts`（结果的点、面和画的范围在 MapLibre 上画得出来）
 - 生产冒烟：`tools/smoke/data-query.spec.ts`，本地固定的资源目录、字段和接口：瓦片带 token、401 回登录页、旧地址跳转、全省查询（预览瓦片、改条件不查、带条件的结果、过时、导出）、资源的全选和切换当前对象、框选后点查询（带条件、闭合矩形）
