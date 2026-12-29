@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { ElTooltip } from 'element-plus';
 import { describe, expect, it } from 'vitest';
 import { newEntry } from '../query-layers';
 import { RESULT_COLORS } from '../result-layers';
@@ -46,11 +47,11 @@ describe('QueryObjectList', () => {
     expect(wrapper.emitted('select')).toStrictEqual([['csxhjctb_hydl_2025']]);
   });
 
-  it('行尾标注按钮反映可用/禁用态；点击只触发 toggleLabel，不切换当前对象', async () => {
+  it('行尾标注与移除按钮使用统一组件 Tooltip，标注开启态文案简洁为“标注”；点击标注不切换当前对象', async () => {
     const rows: ObjectRow[] = [
       {
         ...row('bgdc_dltb', 2022, true),
-        label: { kind: 'available', labeled: true, tip: '标注（已开启）' }
+        label: { kind: 'available', labeled: true, tip: '标注' }
       },
       {
         ...row('csxhjctb_hydl', 2025, true),
@@ -66,6 +67,16 @@ describe('QueryObjectList', () => {
     expect(firstBtn.attributes('disabled')).toBeUndefined();
     expect(firstBtn.attributes('aria-pressed')).toBe('true');
     expect(secondBtn.attributes('disabled')).toBeDefined();
+
+    // 2 个标注按钮 + 2 个行尾移除按钮均采用无关闭延迟的组件 Tooltip，不使用原生 title
+    const tooltips = wrapper.findAllComponents(ElTooltip);
+    expect(tooltips.map(tip => [tip.props('content'), tip.props('hideAfter')])).toStrictEqual([
+      ['标注', 0],
+      ['移除', 0],
+      ['空间查询结果暂不支持标注', 0],
+      ['移除', 0]
+    ]);
+    expect(wrapper.get('button[aria-label="移除：地类图斑 2022"]').attributes('title')).toBeUndefined();
 
     await firstBtn.trigger('click');
     expect(wrapper.emitted('toggleLabel')).toStrictEqual([['bgdc_dltb_2022']]);

@@ -59,7 +59,7 @@ export function queryLabelAvailability(
   if (run !== undefined && run.request.kind !== 'attribute') {
     return { kind: 'paused', labeled, tip: '空间查询结果暂不支持标注' };
   }
-  return { kind: 'available', labeled, tip: labeled ? '标注（已开启）' : '标注' };
+  return { kind: 'available', labeled, tip: '标注' };
 }
 
 /** 数据查询标注图层推导用的目标项 */

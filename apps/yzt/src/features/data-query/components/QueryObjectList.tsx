@@ -161,14 +161,16 @@ export const QueryObjectList = defineComponent({
                     </span>
                   </ElTooltip>
                 )}
-                <button
-                  type="button"
-                  class={styles.iconButton}
-                  aria-label={`移除：${row.name} ${year}`}
-                  onClick={() => emit('remove', key)}
-                >
-                  <SvgIcon name="close" size={14} />
-                </button>
+                <ElTooltip {...MAP_TOOLTIP_PROPS} content="移除" placement="top">
+                  <button
+                    type="button"
+                    class={styles.iconButton}
+                    aria-label={`移除：${row.name} ${year}`}
+                    onClick={() => emit('remove', key)}
+                  >
+                    <SvgIcon name="close" size={14} />
+                  </button>
+                </ElTooltip>
               </span>
             </li>
           );

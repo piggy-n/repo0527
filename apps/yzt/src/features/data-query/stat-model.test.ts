@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/shared/http/errors';
-import { required } from '@/shared/testing/required';
-import type { StatAggregateResult, StatField } from './stat-api';
+import type { StatAggregateResult, StatField, StatIndicator } from './stat-api';
 import {
   buildStructuredOverview,
   formatAreaSmart,
@@ -10,7 +9,6 @@ import {
   formatMeasure,
   formatStatRatio,
   isMissingAreaError,
-  mergeStatIndicators,
   normalizeStatItems,
   pickDefaultDimension,
   pickDefaultIndicator,
@@ -151,30 +149,26 @@ describe('stat-model 纯函数逻辑', () => {
     expect(isMissingAreaError(new ApiError({ kind: 'network', message: '网络异常' }))).toBe(false);
   });
 
-  it('动态指标合并去重内置 COUNT、按业务顺序排布并兼容无单位与非 TBMJ 指标格式', () => {
-    const dltb = mergeStatIndicators([
-      { code: 'GDDB', name: '耕地等别', fieldType: 'Int', unit: '', label: '耕地等别（GDDB）' },
-      { code: 'TBDLMJ', name: '图斑地类面积', fieldType: 'Float', unit: '公顷', label: '图斑地类面积（TBDLMJ）· 公顷' },
-      { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
-    ]);
-    expect(dltb.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ', 'COUNT', 'GDDB']);
-    expect(pickDefaultIndicator(dltb)).toBe('TBMJ');
-    expect(formatIndicatorOptionLabel(required(dltb[0], 'TBMJ 指标'))).toBe('图斑面积（公顷）');
-    expect(formatIndicatorOptionLabel(required(dltb[3], 'GDDB 指标'))).toBe('耕地等别');
-
-    // 后端已返回 COUNT 时去重；无面积指标的点层默认选中 COUNT 而非 SJNF
-    const withCount = mergeStatIndicators([
-      { code: 'SJNF', name: '数据年份', fieldType: 'Int', unit: '', label: '数据年份（SJNF）' },
-      { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
-    ]);
-    expect(withCount.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
-    expect(pickDefaultIndicator(withCount)).toBe('COUNT');
-
-    const pointOnly = mergeStatIndicators([
-      { code: 'SJNF', name: 'SJNF', fieldType: 'Float', unit: '', label: 'SJNF（SJNF）' }
-    ]);
-    expect(pointOnly.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
-    expect(pickDefaultIndicator(pointOnly)).toBe('COUNT');
+  it('默认指标严格按后端返回首项选取，不补 COUNT 或重排，并兼容无单位与非 TBMJ 指标格式', () => {
+    const gddb: StatIndicator = { code: 'GDDB', name: '耕地等别', fieldType: 'Int', unit: '', label: '耕地等别（GDDB）' };
+    const tbdlmj: StatIndicator = {
+      code: 'TBDLMJ',
+      name: '图斑地类面积',
+      fieldType: 'Float',
+      unit: '公顷',
+      label: '图斑地类面积（TBDLMJ）· 公顷'
+    };
+    const tbmj: StatIndicator = {
+      code: 'TBMJ',
+      name: '图斑面积',
+      fieldType: 'Float',
+      unit: '公顷',
+      label: '图斑面积（TBMJ）· 公顷'
+    };
+    expect(pickDefaultIndicator([gddb, tbdlmj, tbmj])).toBe('GDDB');
+    expect(pickDefaultIndicator([])).toBeNull();
+    expect(formatIndicatorOptionLabel(tbmj)).toBe('图斑面积（公顷）');
+    expect(formatIndicatorOptionLabel(gddb)).toBe('耕地等别');
 
     // 非 TBMJ 面积指标与无量纲指标的数值换算与概况文案
     expect(formatMeasure(25_000, 'DCMJ', '公顷')).toMatchObject({ value: '2.5', unit: '万公顷', scale: 10_000 });

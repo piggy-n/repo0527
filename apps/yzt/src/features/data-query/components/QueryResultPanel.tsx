@@ -26,7 +26,7 @@ import {
   DEFAULT_COLUMN_FILTER,
   filterResultColumns
 } from '../column-filter';
-import { sentenceHead, sentenceText } from '../conditions';
+import { sentenceHead } from '../conditions';
 import type { QueryExport } from '../composables/useQueryExport';
 import { type LayerRun, type QueryResults, RESULT_PAGE_SIZE } from '../composables/useQueryResults';
 import {
@@ -80,23 +80,13 @@ const renderNumericCell =
     return cell.text;
   };
 
-// 将某查询对象的摘要拼成纯文本，供结果页签条件微标悬停查看
-function runSummaryText(run: LayerRun): string {
-  const { scope, clauses, match } = run.summary;
-  return sentenceText(sentenceHead(scope.text, clauses, match), clauses);
-}
-
 function toResultTab(item: LayerRun): ObjectTab {
-  if (item.summary.clauses.length > 0) {
-    return {
-      key: item.key,
-      label: item.label,
-      color: item.color,
-      filtered: true,
-      filterTooltip: runSummaryText(item)
-    };
-  }
-  return { key: item.key, label: item.label, color: item.color, filtered: false };
+  return {
+    key: item.key,
+    label: item.label,
+    color: item.color,
+    filtered: item.summary.clauses.length > 0
+  };
 }
 
 // 仅在切换到统计图表或自定义统计时挂载，避免属性表格视图或未安装 VueQuery 的独立测试触发统计查询
@@ -514,24 +504,33 @@ export const QueryResultPanel = defineComponent({
                       stale={props.stale}
                     />
                   )}
-                  <ElButton
-                    key="collapse"
-                    link
-                    icon={collapsed ? ArrowUp : ArrowDown}
-                    aria-label={collapsed ? '展开查询结果' : '收起查询结果'}
-                    aria-expanded={!collapsed}
-                    onClick={() => emit('update:view', collapsed ? 'expanded' : 'collapsed')}
-                  />
-                  {!collapsed && (
+                  <ElTooltip key="collapse" {...MAP_TOOLTIP_PROPS} content={collapsed ? '展开' : '收起'} placement="top">
                     <ElButton
-                      key="maximize"
                       link
-                      icon={view === 'maximized' ? ScaleToOriginal : FullScreen}
-                      aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
-                      onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
+                      icon={collapsed ? ArrowUp : ArrowDown}
+                      aria-label={collapsed ? '展开查询结果' : '收起查询结果'}
+                      aria-expanded={!collapsed}
+                      onClick={() => emit('update:view', collapsed ? 'expanded' : 'collapsed')}
                     />
+                  </ElTooltip>
+                  {!collapsed && (
+                    <ElTooltip
+                      key="maximize"
+                      {...MAP_TOOLTIP_PROPS}
+                      content={view === 'maximized' ? '还原' : '全屏'}
+                      placement="top"
+                    >
+                      <ElButton
+                        link
+                        icon={view === 'maximized' ? ScaleToOriginal : FullScreen}
+                        aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
+                        onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
+                      />
+                    </ElTooltip>
                   )}
-                  <ElButton key="close" link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
+                  <ElTooltip key="close" {...MAP_TOOLTIP_PROPS} content="关闭" placement="top">
+                    <ElButton link icon={Close} aria-label="关闭查询结果" onClick={() => emit('close')} />
+                  </ElTooltip>
                 </div>
               ),
               default: () => {

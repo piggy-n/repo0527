@@ -17,7 +17,6 @@ import {
   isLanduseLayer,
   isMissingAreaError,
   type LanduseStatLevel,
-  mergeStatIndicators,
   pickDefaultDimension,
   pickDefaultIndicator,
   sanitizeMethodsForIndicator,
@@ -80,6 +79,7 @@ export type StatViewState =
   | { readonly kind: 'unsupported-layer' }
   | { readonly kind: 'no-conditions' }
   | { readonly kind: 'no-fields' }
+  | { readonly kind: 'no-indicators' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message?: string }
   | { readonly kind: 'empty'; readonly data: StatAggregateResult }
@@ -119,7 +119,7 @@ export interface ResultStatistics {
   readonly indicators: ComputedRef<readonly StatIndicator[]>;
   readonly landuseLevel: ComputedRef<LanduseStatLevel>;
   readonly dimension: ComputedRef<string | null>;
-  readonly indicator: ComputedRef<StatIndicatorCode>;
+  readonly indicator: ComputedRef<StatIndicatorCode | null>;
   readonly methods: ComputedRef<readonly StatMethod[]>;
   readonly chartType: ComputedRef<CustomChartType>;
   readonly topN: ComputedRef<StatTopN>;
@@ -308,19 +308,17 @@ export function useResultStatistics({
     nextUnsupported.add(key);
     store.areaUnsupported.value = nextUnsupported;
     const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
-    const nextIndicator = prev.indicator === 'TBMJ' ? 'COUNT' : prev.indicator;
+    const nextIndicator = prev.indicator === 'TBMJ' ? null : prev.indicator;
     const nextPrefs = new Map(store.byLayer.value);
     nextPrefs.set(key, {
       ...prev,
       indicator: nextIndicator,
-      methods: sanitizeMethodsForIndicator(prev.methods, nextIndicator ?? 'COUNT')
+      methods: sanitizeMethodsForIndicator(prev.methods, nextIndicator ?? 'TBMJ')
     });
     store.byLayer.value = nextPrefs;
   }
 
-  const indicators = computed((): readonly StatIndicator[] =>
-    indicatorsQuery.data.value ? mergeStatIndicators(indicatorsQuery.data.value) : []
-  );
+  const indicators = computed((): readonly StatIndicator[] => indicatorsQuery.data.value ?? []);
 
   const landuseLevel = computed(() => currentPrefs.value.landuseLevel);
 
@@ -355,17 +353,17 @@ export function useResultStatistics({
     return defaultCustomDimension.value;
   });
 
-  const defaultIndicator = computed((): StatIndicatorCode => {
+  const defaultIndicator = computed((): StatIndicatorCode | null => {
     const available = supportsArea.value
       ? indicators.value
       : indicators.value.filter(item => item.code !== 'TBMJ');
     return pickDefaultIndicator(available);
   });
   const defaultMethods = computed((): readonly StatMethod[] =>
-    sanitizeMethodsForIndicator(DEFAULT_PREFS.methods, defaultIndicator.value)
+    sanitizeMethodsForIndicator(DEFAULT_PREFS.methods, defaultIndicator.value ?? 'TBMJ')
   );
 
-  const indicator = computed((): StatIndicatorCode => {
+  const indicator = computed((): StatIndicatorCode | null => {
     const saved = currentPrefs.value.indicator;
     if (saved && !(saved === 'TBMJ' && !supportsArea.value) && indicators.value.some(item => item.code === saved)) {
       return saved;
@@ -374,7 +372,7 @@ export function useResultStatistics({
   });
 
   const methods = computed((): readonly StatMethod[] =>
-    sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value)
+    sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value ?? 'TBMJ')
   );
 
   const chartType = computed(() => currentPrefs.value.chartType);
@@ -451,7 +449,8 @@ export function useResultStatistics({
     const run = activeRun.value;
     const scope = customResolvedScope.value;
     const dim = dimension.value;
-    if (!run || scope.kind !== 'ready' || !dim) {
+    const ind = indicator.value;
+    if (!run || scope.kind !== 'ready' || !dim || !ind) {
       return null;
     }
     return {
@@ -461,7 +460,7 @@ export function useResultStatistics({
       year: run.year,
       conditions: run.request.conditions,
       dimension: dim,
-      indicator: indicator.value
+      indicator: ind
     };
   });
 
@@ -552,6 +551,9 @@ export function useResultStatistics({
     }
     if (selectableFields.value.length === 0) {
       return { kind: 'no-fields' };
+    }
+    if (requireIndicators && indicator.value === null) {
+      return { kind: 'no-indicators' };
     }
     if (scope.kind === 'loading') {
       return { kind: 'loading' };
@@ -646,14 +648,20 @@ export function useResultStatistics({
     setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
     setDimension: code => updatePrefs({ dimension: code, topN: '15' }),
     setIndicator: code => {
-      const effective: StatIndicatorCode = code === 'TBMJ' && !supportsArea.value ? 'COUNT' : code;
+      if (code === 'TBMJ' && !supportsArea.value) {
+        return;
+      }
       updatePrefs({
-        indicator: effective,
-        methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, effective)
+        indicator: code,
+        methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, code)
       });
     },
     toggleMethod: method => {
-      const next = toggleStatMethods(methods.value, method, indicator.value);
+      const current = indicator.value;
+      if (!current) {
+        return;
+      }
+      const next = toggleStatMethods(methods.value, method, current);
       if (next !== methods.value) {
         updatePrefs({ methods: next });
       }

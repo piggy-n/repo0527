@@ -105,7 +105,7 @@ describe('queryLabelAvailability', () => {
     expect(queryLabelAvailability(dltb, DLTB, runOf(dltb, attrRequest(dltb.key)), labeled)).toStrictEqual({
       kind: 'available',
       labeled: true,
-      tip: '标注（已开启）'
+      tip: '标注'
     });
   });
 });

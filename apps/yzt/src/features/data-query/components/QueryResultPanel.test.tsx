@@ -1,7 +1,7 @@
 import type { CameraState } from '@mx/map-core';
 import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
-import { ElTable } from 'element-plus';
+import { ElTable, ElTooltip } from 'element-plus';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, ref, shallowRef } from 'vue';
 import type { ResultRecord } from '../api';
@@ -53,8 +53,10 @@ function mountPanel(
   stale = false,
   rows: readonly ResultRecord[] = [{ guid: VALID_GUID, dlmc: '水田', bz: -9999 }],
   totalOverride?: number,
-  locatedGuid: string | null = null
+  locatedGuid: string | null = null,
+  initialView: 'collapsed' | 'expanded' | 'maximized' = 'expanded'
 ) {
+  const view = ref(initialView);
   const run = makeRun(source);
   const focused: [string, string][] = [];
   const located: ResultRecord[] = [];
@@ -102,10 +104,11 @@ function mountPanel(
         <QueryResultPanel
           result={result}
           exporter={exporter}
-          view="expanded"
+          view={view.value}
           stale={stale}
           focusable={focusable}
           locatedGuid={locatedGuid}
+          onUpdate:view={(next: 'collapsed' | 'expanded' | 'maximized') => (view.value = next)}
           onFocus={(key: string, field: string) => focused.push([key, field])}
           onLocate={(row: ResultRecord) => located.push(row)}
           onRefresh={() => (refreshed += 1)}
@@ -149,8 +152,37 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     await button.trigger('click');
     expect(focused).toStrictEqual([['bgdc_dltb_2022', 'DLBM']]);
 
-    // 条件查询且有属性条件的结果页签显示筛选微标
-    expect(wrapper.find('[data-object-tab="bgdc_dltb_2022"] [data-tab-filtered]').exists()).toBe(true);
+    // 条件查询且有属性条件的结果页签显示筛选微标且不带原生 title 重复提示
+    const filterBadge = wrapper.get('[data-object-tab="bgdc_dltb_2022"] [data-tab-filtered]');
+    expect(filterBadge.attributes('title')).toBeUndefined();
+    expect(wrapper.get('[data-object-tab="bgdc_dltb_2022"]').attributes('title')).toBeUndefined();
+
+    // 右上角收起/展开、全屏/还原、关闭图标按钮均使用无关闭延迟的组件 Tooltip，不混用原生 title
+    const readHeaderTips = () =>
+      wrapper
+        .findAllComponents(ElTooltip)
+        .filter(tip => ['收起', '展开', '全屏', '还原', '关闭'].includes(String(tip.props('content'))))
+        .map(tip => [tip.props('content'), tip.props('hideAfter')]);
+    expect(readHeaderTips()).toStrictEqual([
+      ['收起', 0],
+      ['全屏', 0],
+      ['关闭', 0]
+    ]);
+    for (const label of ['收起查询结果', '最大化查询结果', '关闭查询结果']) {
+      expect(wrapper.get(`button[aria-label="${label}"]`).attributes('title')).toBeUndefined();
+    }
+    await wrapper.get('button[aria-label="最大化查询结果"]').trigger('click');
+    expect(readHeaderTips()).toStrictEqual([
+      ['收起', 0],
+      ['还原', 0],
+      ['关闭', 0]
+    ]);
+    await wrapper.get('button[aria-label="收起查询结果"]').trigger('click');
+    expect(readHeaderTips()).toStrictEqual([
+      ['展开', 0],
+      ['关闭', 0]
+    ]);
+    await wrapper.get('button[aria-label="展开查询结果"]').trigger('click');
 
     await wrapper.get('button[aria-label="移除页签：地类图斑 2022"]').trigger('click');
     expect(removed).toStrictEqual(['bgdc_dltb_2022']);

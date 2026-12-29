@@ -494,7 +494,7 @@ export const CustomStatView = defineComponent({
               <ElSelect
                 class={styles.select}
                 filterable
-                modelValue={props.stats.indicator.value}
+                modelValue={props.stats.indicator.value ?? undefined}
                 aria-label="统计指标"
                 onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
               >
@@ -621,6 +621,12 @@ export const CustomStatView = defineComponent({
       }
       if (state.kind === 'no-fields') {
         return renderFallback('neutral', '当前查询条件下没有可用于统计的维度字段', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
+      }
+      if (state.kind === 'no-indicators') {
+        return renderFallback('neutral', '当前图层没有可用于统计的指标', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });

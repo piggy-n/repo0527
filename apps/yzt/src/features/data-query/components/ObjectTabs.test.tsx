@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { ElTooltip } from 'element-plus';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RESULT_COLORS } from '../result-layers';
 import { type ObjectTab, ObjectTabs } from './ObjectTabs';
@@ -65,7 +66,7 @@ describe('ObjectTabs', () => {
     expect(wrapper.emitted('select')).toStrictEqual([['layer_2']]);
   });
 
-  it('带属性条件的页签显示筛选微标并附带条件提示，无条件页签不显示微标', () => {
+  it('带属性条件的页签显示筛选微标且不附带组件或原生重复提示，移除按钮使用统一组件 Tooltip', () => {
     const wrapper = mount(ObjectTabs, {
       props: {
         tabs: [
@@ -73,21 +74,27 @@ describe('ObjectTabs', () => {
             key: 'layer_1',
             label: '地类图斑 2025',
             color: RESULT_COLORS[0],
-            filtered: true,
-            filterTooltip: '江苏省 范围内，且满足：地类编码 属于 水田'
+            filtered: true
           },
           { key: 'layer_2', label: '城镇村等用地 2025', color: RESULT_COLORS[1], filtered: false }
         ],
         current: 'layer_1',
-        label: '查询结果的对象'
+        label: '查询结果的对象',
+        removable: true
       }
     });
 
     const first = wrapper.get('[data-object-tab="layer_1"]');
     const second = wrapper.get('[data-object-tab="layer_2"]');
-    expect(first.find('[data-tab-filtered]').exists()).toBe(true);
-    expect(first.attributes('title')).toBe('江苏省 范围内，且满足：地类编码 属于 水田');
+    const badge = first.get('[data-tab-filtered]');
+    expect(badge.attributes('title')).toBeUndefined();
+    expect(first.attributes('title')).toBeUndefined();
     expect(second.find('[data-tab-filtered]').exists()).toBe(false);
-    expect(second.attributes('title')).toBe('城镇村等用地 2025');
+    expect(second.attributes('title')).toBeUndefined();
+    // 仅 2 个移除按钮带统一 ElTooltip，漏斗微标不再套用组件 Tooltip
+    const tooltips = wrapper.findAllComponents(ElTooltip);
+    expect(tooltips).toHaveLength(2);
+    expect(tooltips.every(tip => tip.props('content') === '移除' && tip.props('hideAfter') === 0)).toBe(true);
+    expect(wrapper.get('button[aria-label="移除页签：地类图斑 2025"]').attributes('title')).toBeUndefined();
   });
 });

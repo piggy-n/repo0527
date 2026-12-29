@@ -367,6 +367,12 @@ export const StatChartView = defineComponent({
           onClick: () => emit('switchTable')
         });
       }
+      if (state.kind === 'no-indicators') {
+        return renderFallback('neutral', '当前图层没有可用于统计的指标', {
+          label: '切到属性表格',
+          onClick: () => emit('switchTable')
+        });
+      }
       if (state.kind === 'error') {
         return renderFallback('danger', state.message ?? '统计数据加载失败', {
           label: '重新加载',

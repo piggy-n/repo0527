@@ -15,8 +15,6 @@ export interface ObjectTab {
   readonly off?: boolean;
   /** 是否带有属性筛选条件（结果页签展示轻量筛选微标） */
   readonly filtered?: boolean;
-  /** 条件微标悬停提示（显示该对象的条件摘要） */
-  readonly filterTooltip?: string;
 }
 
 // 点左右箭头一次滚动可见宽度的这么多
@@ -156,38 +154,34 @@ export const ObjectTabs = defineComponent({
                   type="button"
                   role="tab"
                   aria-selected={on}
-                  title={tab.filterTooltip ?? tab.label}
                   class={styles.tabTrigger}
                   data-object-tab={tab.key}
                   onClick={() => emit('select', tab.key)}
                 >
                   <span class={styles.dot} style={{ backgroundColor: tab.color }} />
-                  <span class={styles.text}>{tab.label}</span>
+                  <span class={styles.text} title={tab.label}>
+                    {tab.label}
+                  </span>
                   {tab.filtered && (
-                    <ElTooltip
-                      {...MAP_TOOLTIP_PROPS}
-                      content={tab.filterTooltip ?? '已设置属性筛选条件'}
-                      placement="top"
-                    >
-                      <span class={styles.filterBadge} data-tab-filtered aria-label="已设置属性筛选条件">
-                        <SvgIcon name="layer-filter" size={10} />
-                      </span>
-                    </ElTooltip>
+                    <span class={styles.filterBadge} data-tab-filtered aria-label="已设置属性筛选条件">
+                      <SvgIcon name="layer-filter" size={10} />
+                    </span>
                   )}
                 </button>
                 {props.removable && (
-                  <button
-                    type="button"
-                    class={styles.remove}
-                    title="移除"
-                    aria-label={`移除页签：${tab.label}`}
-                    onClick={(event: MouseEvent) => {
-                      event.stopPropagation();
-                      emit('remove', tab.key);
-                    }}
-                  >
-                    <SvgIcon name="close" size={12} />
-                  </button>
+                  <ElTooltip {...MAP_TOOLTIP_PROPS} content="移除" placement="top">
+                    <button
+                      type="button"
+                      class={styles.remove}
+                      aria-label={`移除页签：${tab.label}`}
+                      onClick={(event: MouseEvent) => {
+                        event.stopPropagation();
+                        emit('remove', tab.key);
+                      }}
+                    >
+                      <SvgIcon name="close" size={12} />
+                    </button>
+                  </ElTooltip>
                 )}
               </div>
             );

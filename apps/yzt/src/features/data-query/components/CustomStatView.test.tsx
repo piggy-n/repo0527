@@ -463,5 +463,16 @@ describe('CustomStatView', () => {
     expect(indicatorSelect.props('filterable')).toBe(true);
     const labels = indicatorSelect.findAllComponents(ElOption).map(opt => opt.props('label'));
     expect(labels).toStrictEqual(['调查面积（公顷）', '图斑数量（个）', '扣除系数']);
+
+    // 后端未返回任何统计指标时展示空态引导并支持切回属性表格
+    const { stats: emptyIndicatorStats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      state: { kind: 'no-indicators' },
+      indicators: []
+    });
+    const emptyWrapper = mount(CustomStatView, { props: { stats: emptyIndicatorStats } });
+    await nextTick();
+    expect(emptyWrapper.text()).toContain('当前图层没有可用于统计的指标');
+    await emptyWrapper.get('button').trigger('click');
+    expect(emptyWrapper.emitted('switchTable')).toHaveLength(1);
   });
 });

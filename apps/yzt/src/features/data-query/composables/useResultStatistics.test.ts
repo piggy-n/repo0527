@@ -345,6 +345,14 @@ describe('useResultStatistics 统计状态拥有者', () => {
               layerName: '福利机构点层',
               datasetCode: 'CSXHJCTB',
               tableName: 'csxhjctb_fljgp_2025'
+            },
+            {
+              property: 'EMPTY_IND',
+              year: 2025,
+              layerCode: 'EMPTY',
+              layerName: '空指标图层',
+              datasetCode: 'TEST',
+              tableName: 'empty_ind_2025'
             }
           ])
         )
@@ -418,8 +426,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       { indicator: 'COUNT', dimension: 'CCN' }
     ]);
     expect(owner.supportsArea.value).toBe(false);
-    expect(owner.indicator.value).toBe('COUNT');
-    expect(owner.methods.value).toStrictEqual(['sum']);
+    expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { indicator: 'COUNT' } });
   });
 
   it('自定义统计支持导出 CSV，并按当前条件与主计算方法传参', async () => {
@@ -827,7 +834,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(owner.customRegions.value).toStrictEqual(['320102']);
   });
 
-  it('切换查询对象与年份时按最新资源参数重新拉取 /indicators，自动合并 COUNT 并切换默认指标', async () => {
+  it('切换查询对象与年份时按最新资源参数重新拉取 /indicators，严格透传后端返回并在空指标时展示 no-indicators', async () => {
     const indicatorRequests: unknown[] = [];
     const aggregateIndicators: string[] = [];
     let failIndicatorsOnce = false;
@@ -852,6 +859,14 @@ describe('useResultStatistics 统计状态拥有者', () => {
               layerName: '福利机构点层',
               datasetCode: 'CSXHJCTB',
               tableName: 'csxhjctb_fljgp_2025'
+            },
+            {
+              property: 'EMPTY_IND',
+              year: 2025,
+              layerCode: 'EMPTY',
+              layerName: '空指标图层',
+              datasetCode: 'TEST',
+              tableName: 'empty_ind_2025'
             }
           ])
         )
@@ -892,6 +907,9 @@ describe('useResultStatistics 统计状态拥有者', () => {
             ])
           );
         }
+        if (body.layerCode === 'empty_ind_2025') {
+          return HttpResponse.json(envelope([]));
+        }
         return HttpResponse.json(
           envelope([{ code: 'SJNF', name: 'SJNF', fieldType: 'Float', unit: '', label: 'SJNF（SJNF）' }])
         );
@@ -929,7 +947,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
 
     const { owner, run } = mountOwner(makeRun(), 'custom');
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ', 'COUNT']);
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ']);
     expect(owner.indicator.value).toBe('TBMJ');
 
     // 同资源切换年份（2025 → 2024）：重新请求 /indicators 并刷新为 2024 独有的 MJ
@@ -939,10 +957,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
       label: '地类图斑 2024',
       request: { kind: 'attribute', layerCode: 'bgdc_dltb_2024', xzqdm: '320000', conditions: '' }
     });
-    await vi.waitFor(() => expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'MJ', 'COUNT']));
+    await vi.waitFor(() => expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'MJ']));
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
-    // 切换至无 TBMJ 的面层（村级调查区）：自动选中 DCMJ，不向后端误发 TBMJ
+    // 切换至无 TBMJ 的面层（村级调查区）：严格按后端返回展示并选中首项 DCMJ，不补 COUNT
     run.value = makeRun({
       key: 'bgdc_cjdcq_2022',
       code: 'bgdc_cjdcq',
@@ -952,10 +970,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
       request: { kind: 'attribute', layerCode: 'bgdc_cjdcq_2022', xzqdm: '320000', conditions: '' }
     });
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['DCMJ', 'COUNT', 'SJNF']);
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['DCMJ', 'SJNF']);
     expect(owner.indicator.value).toBe('DCMJ');
 
-    // 切换至无面积点层且模拟 /indicators 首次失败，retry 后恢复并默认选中内置 COUNT
+    // 切换至无面积点层且模拟 /indicators 首次失败，retry 后恢复并严格使用后端返回的 SJNF（不补 COUNT）
     failIndicatorsOnce = true;
     run.value = makeRun({
       key: 'csxhjctb_fljgp_2025',
@@ -968,20 +986,35 @@ describe('useResultStatistics 统计状态拥有者', () => {
     await vi.waitFor(() => expect(owner.customState.value).toStrictEqual({ kind: 'error' }));
     owner.retry();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
-    expect(owner.indicator.value).toBe('COUNT');
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['SJNF']);
+    expect(owner.indicator.value).toBe('SJNF');
+
+    // 后端返回空指标列表时进入 no-indicators 空态，不补 COUNT 也不卡在 loading
+    run.value = makeRun({
+      key: 'empty_ind_2025',
+      code: 'empty_ind',
+      year: 2025,
+      resourceName: '空指标图层',
+      label: '空指标图层 2025',
+      request: { kind: 'attribute', layerCode: 'empty_ind_2025', xzqdm: '320000', conditions: '' }
+    });
+    await vi.waitFor(() => expect(owner.customState.value).toStrictEqual({ kind: 'no-indicators' }));
+    expect(owner.indicators.value).toStrictEqual([]);
+    expect(owner.indicator.value).toBeNull();
+
     expect(aggregateIndicators).toStrictEqual([
       'bgdc_dltb_2025:TBMJ',
       'bgdc_dltb_2024:TBMJ',
       'bgdc_cjdcq_2022:DCMJ',
-      'csxhjctb_fljgp_2025:COUNT'
+      'csxhjctb_fljgp_2025:SJNF'
     ]);
     expect(indicatorRequests).toStrictEqual([
       { layerCode: 'bgdc_dltb_2025', property: 'BGDC_DLTB', year: 2025, conditions: '' },
       { layerCode: 'bgdc_dltb_2024', property: 'BGDC_DLTB', year: 2024, conditions: '' },
       { layerCode: 'bgdc_cjdcq_2022', property: 'BGDC_CJDCQ', year: 2022, conditions: '' },
       { layerCode: 'csxhjctb_fljgp_2025', property: 'CSXHJCTB_FLJGP', year: 2025, conditions: '' },
-      { layerCode: 'csxhjctb_fljgp_2025', property: 'CSXHJCTB_FLJGP', year: 2025, conditions: '' }
+      { layerCode: 'csxhjctb_fljgp_2025', property: 'CSXHJCTB_FLJGP', year: 2025, conditions: '' },
+      { layerCode: 'empty_ind_2025', property: 'EMPTY_IND', year: 2025, conditions: '' }
     ]);
   });
 });

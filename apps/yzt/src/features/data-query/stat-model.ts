@@ -334,39 +334,9 @@ export function formatStatDecimal(value: number, digits = 2): string {
   return value.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
-/** 内置「图斑数量」指标：带参 /indicators 仅返回数值列时自动补入并去重，确保点层/无面积层可按数量统计 */
-export const COUNT_INDICATOR: StatIndicator = {
-  code: 'COUNT',
-  name: '图斑数量',
-  unit: '个',
-  label: '图斑数量（COUNT）· 个'
-};
-
-/** 合并后端动态数值指标与内置 COUNT（去重，排序：TBMJ → 其他面积指标 → COUNT → 其余数值指标） */
-export function mergeStatIndicators(remote: readonly StatIndicator[]): StatIndicator[] {
-  const seen = new Set<string>();
-  const unique: StatIndicator[] = [];
-  for (const item of remote) {
-    const key = item.code.toUpperCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(item);
-    }
-  }
-  const tbmj = unique.filter(item => item.code.toUpperCase() === 'TBMJ');
-  const otherArea = unique.filter(
-    item => item.code.toUpperCase() !== 'TBMJ' && item.code.toUpperCase() !== 'COUNT' && item.unit === '公顷'
-  );
-  const countItem = unique.find(item => item.code.toUpperCase() === 'COUNT') ?? COUNT_INDICATOR;
-  const rest = unique.filter(
-    item => item.code.toUpperCase() !== 'TBMJ' && item.code.toUpperCase() !== 'COUNT' && item.unit !== '公顷'
-  );
-  return [...tbmj, ...otherArea, countItem, ...rest];
-}
-
-/** 为自定义统计挑选默认指标（优先 TBMJ → 其他面积类指标 → COUNT） */
-export function pickDefaultIndicator(indicators: readonly StatIndicator[]): StatIndicatorCode {
-  return indicators[0]?.code ?? COUNT_INDICATOR.code;
+/** 为自定义统计挑选默认指标：严格按后端返回顺序取首项，无指标时返回 null */
+export function pickDefaultIndicator(indicators: readonly StatIndicator[]): StatIndicatorCode | null {
+  return indicators[0]?.code ?? null;
 }
 
 /** 格式化统计指标下拉展示文案：无单位时不展示空括号 */
