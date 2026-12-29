@@ -244,4 +244,33 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     expect(wrapper.find('[data-label-editor="bgdc_dltb_2022"]').exists()).toBe(false);
     expect(wrapper.get('[data-label-trigger="bgdc_dltb_2022"]').attributes('disabled')).toBeDefined();
   });
+
+  it('浮层内展开下拉框或取色器时按 Esc 放行给子控件，不抢先关闭外层浮层', async () => {
+    const { wrapper, query } = await mountPanel();
+    query.layers.toggleYear('bgdc_dltb', 2022);
+    await flushPromises();
+    await wrapper.get('[data-query-presets-trigger]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    // 模拟已展开的 Element Plus 下拉框（aria-hidden="false" 且可见）
+    const openSelect = document.createElement('div');
+    openSelect.className = 'el-popper el-select__popper';
+    openSelect.setAttribute('aria-hidden', 'false');
+    document.body.appendChild(openSelect);
+    const childHeard = vi.fn<() => void>();
+    openSelect.addEventListener('keydown', childHeard);
+
+    openSelect.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(childHeard).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(true);
+
+    // 子下拉收起（aria-hidden="true"）后再按 Esc，外层浮层正常关闭
+    openSelect.setAttribute('aria-hidden', 'true');
+    openSelect.style.display = 'none';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await flushPromises();
+    expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(false);
+  });
 });

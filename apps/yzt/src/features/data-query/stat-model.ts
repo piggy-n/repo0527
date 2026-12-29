@@ -339,6 +339,23 @@ export function pickDefaultIndicator(indicators: readonly StatIndicator[]): Stat
   return indicators[0]?.code ?? null;
 }
 
+const OVERVIEW_AREA_PRIORITY = ['TBMJ', 'TBDLMJ', 'CZCMJ', 'DCMJ', 'CZKFMJ'] as const;
+
+/**
+ * 为「统计图表」自动挑选面积指标：优先 TBMJ → 常见主面积字段（避开扣除面积）→ 首个公顷单位指标；
+ * 点/线等无面积指标的图层直接回退内置 COUNT，避免向后端盲发不存在的 TBMJ 请求
+ */
+export function pickOverviewIndicator(indicators: readonly StatIndicator[]): StatIndicatorCode {
+  for (const code of OVERVIEW_AREA_PRIORITY) {
+    const match = indicators.find(item => item.code.toUpperCase() === code);
+    if (match) {
+      return match.code;
+    }
+  }
+  const hectare = indicators.find(item => item.unit === '公顷' && item.code.toUpperCase() !== 'COUNT');
+  return hectare?.code ?? 'COUNT';
+}
+
 /** 格式化统计指标下拉展示文案：无单位时不展示空括号 */
 export function formatIndicatorOptionLabel(item: StatIndicator): string {
   return item.unit ? `${item.name}（${item.unit}）` : item.name;

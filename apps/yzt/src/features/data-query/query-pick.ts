@@ -137,6 +137,13 @@ function pickTargetBody(
       .queryRendered(toleranceBox(point, PICK_TOLERANCES.circle), { sources: [sourceId], withGeometry: true })
       .filter(({ layerId }) => layerId.endsWith('-point') || layerId.endsWith('-line'));
     for (const feature of near) {
+      // -line 图层同时画纯线和面轮廓；面要素已由上面的 -fill 在点击点严格拾取，这里跳过面轮廓避免面外 10px 误命中
+      if (
+        feature.layerId.endsWith('-line') &&
+        (feature.geometry?.type === 'Polygon' || feature.geometry?.type === 'MultiPolygon')
+      ) {
+        continue;
+      }
       const distance = screenDistance(feature.geometry, point, project);
       const limit = feature.layerId.endsWith('-point') ? PICK_TOLERANCES.circle : PICK_TOLERANCES.line;
       if (distance <= limit) {

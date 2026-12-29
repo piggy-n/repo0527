@@ -97,7 +97,7 @@ export const StatChartView = defineComponent({
 
     const supportsArea = computed(() => {
       const state = props.stats.overviewState.value;
-      return state.kind === 'ready' && state.data.indicator === 'TBMJ';
+      return state.kind === 'ready' && state.data.indicator !== 'COUNT' && state.data.unit === '公顷';
     });
 
     const centerReadout = computed(() => {

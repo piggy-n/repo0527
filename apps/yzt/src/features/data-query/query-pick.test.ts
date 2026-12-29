@@ -190,4 +190,42 @@ describe('query-pick', () => {
       { guid: GUID_C, distance: 6, dlmc: undefined }
     ]);
   });
+
+  it('空间结果 mixed 图层跳过 -line 返回的面轮廓，避免面外 10px 内误命中相邻或外部面图斑', () => {
+    const spatial = makeRun('bgdc_dltb_2025', 'bgdc_dltb', '地类图斑', 'geometry', 'polygon', RESULT_COLORS[0]);
+    const targets = queryPickTargets([spatial], spatial.key, resourceOf);
+    const sourceId = `${RESULT_GROUP}-bgdc_dltb_2025`;
+
+    const view = fakeView(area => {
+      // 点击在 GUID_A 内部（不在 GUID_B、GUID_C 内部），-fill 仅返回 GUID_A
+      if ('x' in area) {
+        return [{ sourceId, layerId: `${sourceId}-fill`, properties: { guid: GUID_A } }];
+      }
+      // 10px 容差框内 -line 抓到了相邻面 GUID_B（Polygon）和 GUID_C（MultiPolygon）的轮廓线
+      return [
+        {
+          sourceId,
+          layerId: `${sourceId}-line`,
+          properties: { guid: GUID_B },
+          geometry: {
+            type: 'Polygon',
+            coordinates: [[[104, 90], [120, 90], [120, 110], [104, 110], [104, 90]]]
+          }
+        },
+        {
+          sourceId,
+          layerId: `${sourceId}-line`,
+          properties: { guid: GUID_C },
+          geometry: {
+            type: 'MultiPolygon',
+            coordinates: [[[[80, 90], [95, 90], [95, 110], [80, 110], [80, 90]]]]
+          }
+        }
+      ];
+    });
+
+    // 仅命中真实包含点击点的 GUID_A，相邻面轮廓不误入候选列表
+    const hits = pickQueryResults({ x: 100, y: 100 }, view, targets);
+    expect(hits.map(item => item.guid)).toStrictEqual([GUID_A]);
+  });
 });

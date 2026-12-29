@@ -84,7 +84,9 @@ export const QueryFeatureDetail = defineComponent({
           <div ref={candidateScroller} class={styles.candidateScroller}>
             <ul class={styles.candidates}>
               {list.items.map((item, index) => {
-                const itemTitle = detailTitleOf(item.resourceCode, item.record, item.resourceName);
+                // 空间查询或无业务标题属性时附带尾段短标识区分同名候选（真实 guid 前缀常相同，取末 6 位）
+                const named = detailTitleOf(item.resourceCode, item.record, '');
+                const itemTitle = named !== '' ? named : `${item.resourceName} #${item.guid.slice(-6)}`;
                 return (
                   <li key={item.key}>
                     <button

@@ -3,7 +3,7 @@ import { DOMWrapper, mount, type VueWrapper } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { regionGeometryResponse, regionTreeResponse } from '@/shared/map/region/test-data';
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { DataQueryPage } from './DataQueryPage';
@@ -28,10 +28,20 @@ const server = setupServer(
       pages: 1,
       list: [{ guid: 'a'.repeat(32), dlmc: '旱地' }]
     })
+  ),
+  mock.get('/backend/api/query/attr/byId', () =>
+    HttpResponse.json([{ code: 'dlmc', name: '地类名称', value: '旱地', important: 'true' }])
+  ),
+  mock.get('/backend/api/query/scope/geojson', () =>
+    HttpResponse.json([{ guid: 'a'.repeat(32), geom: '{"type":"Point","coordinates":[118.8,32.05]}' }])
   )
 );
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
+
+beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn<() => void>();
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -146,5 +156,50 @@ describe('DataQueryPage 的行政区边界', () => {
     // 还原查询结果：右上工具区重新可见
     await wrapper.get('button[aria-label="还原查询结果"]').trigger('click');
     await vi.waitFor(() => expect(wrapper.get('[aria-label="地图视角"]').isVisible()).toBe(true));
+  });
+
+  it('浏览态焦点位于画布容器时按 Esc 可关闭资源详情；点选态下画布容器内 Esc 交给工具不重复触发', async () => {
+    const wrapper = mountPage();
+    // 选资源并提交属性查询
+    const pickObjectBtn = wrapper.findAll('button').find(btn => btn.text().includes('选择资源'));
+    await pickObjectBtn?.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('地类图斑'));
+    await wrapper
+      .findAll('button')
+      .find(btn => btn.text().trim() === '2022')
+      ?.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find(btn => btn.text().trim() === '完成')
+      ?.trigger('click');
+    await wrapper
+      .findAll('button')
+      .find(btn => btn.text().trim() === '查询')
+      ?.trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('button').some(btn => btn.text().trim() === '定位')).toBe(true)
+    );
+
+    // 点结果表行「定位」打开资源详情（此时处于浏览态 browse）
+    await wrapper
+      .findAll('button')
+      .find(btn => btn.text().trim() === '定位')
+      ?.trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('[data-query-detail-window]').exists()).toBe(true));
+
+    // 模拟焦点落在 .maplibregl-canvas-container 上按 Esc：浏览态应正常关闭详情卡
+    const canvas = document.createElement('div');
+    canvas.className = 'maplibregl-canvas-container';
+    document.body.appendChild(canvas);
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await vi.waitFor(() => expect(wrapper.find('[data-query-detail-window]').exists()).toBe(false));
+
+    // 激活点选工具后在画布容器内按 Esc：window 监听让给地图工具，不额外直接退出点选态
+    const pickBtn = wrapper.get('[aria-label="地图视角"] button[aria-label="点选要素"]');
+    await pickBtn.trigger('click');
+    expect(pickBtn.attributes('aria-pressed')).toBe('true');
+    canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await Promise.resolve();
+    expect(pickBtn.attributes('aria-pressed')).toBe('true');
   });
 });

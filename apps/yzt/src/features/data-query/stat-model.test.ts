@@ -12,6 +12,7 @@ import {
   normalizeStatItems,
   pickDefaultDimension,
   pickDefaultIndicator,
+  pickOverviewIndicator,
   rollupLandusePrimary,
   sanitizeMethodsForIndicator,
   summarizeDisplayItems,
@@ -183,5 +184,21 @@ describe('stat-model 纯函数逻辑', () => {
     expect(dynamicOverview.cells[0]).toMatchObject({ label: '扣除地类系数合计', value: '2.5', unit: '万' });
     expect(dynamicOverview.cells[1]).toMatchObject({ label: '共 3 类 · 整体均值', value: '25', unit: '' });
     expect(dynamicOverview.brief[2]).toMatchObject({ prefix: '均值最高', emphasis: '国有土地所有权', trailingNum: '49.98' });
+  });
+
+  it('pickOverviewIndicator 按 TBMJ → 主面积字段 → 首个公顷指标 → COUNT 选择统计图表总览指标', () => {
+    const sjnf: StatIndicator = { code: 'SJNF', name: '数据年份', fieldType: 'Float', unit: '', label: 'SJNF' };
+    const tbmj: StatIndicator = { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: 'TBMJ' };
+    const tbdlmj: StatIndicator = { code: 'TBDLMJ', name: '图斑地类面积', fieldType: 'Float', unit: '公顷', label: 'TBDLMJ' };
+    const kcdlmj: StatIndicator = { code: 'KCDLMJ', name: '扣除地类面积', fieldType: 'Float', unit: '公顷', label: 'KCDLMJ' };
+    const czcmj: StatIndicator = { code: 'CZCMJ', name: '城镇村面积', fieldType: 'Float', unit: '公顷', label: 'CZCMJ' };
+    const customHa: StatIndicator = { code: 'YDMJ', name: '用地面积', fieldType: 'Float', unit: '公顷', label: 'YDMJ' };
+
+    expect(pickOverviewIndicator([sjnf, tbdlmj, tbmj])).toBe('TBMJ');
+    expect(pickOverviewIndicator([czcmj, sjnf])).toBe('CZCMJ');
+    expect(pickOverviewIndicator([kcdlmj, tbdlmj, sjnf])).toBe('TBDLMJ');
+    expect(pickOverviewIndicator([sjnf, customHa])).toBe('YDMJ');
+    expect(pickOverviewIndicator([sjnf])).toBe('COUNT');
+    expect(pickOverviewIndicator([])).toBe('COUNT');
   });
 });

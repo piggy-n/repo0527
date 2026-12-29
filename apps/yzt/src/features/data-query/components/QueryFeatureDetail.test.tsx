@@ -230,4 +230,31 @@ describe('QueryFeatureDetail', () => {
     await backBtn?.trigger('click');
     expect(fromList.getBackCount()).toBe(1);
   });
+
+  it('空间查询等缺少业务标题属性的候选条目附带尾段短标识以区分同名要素', () => {
+    const itemA: PickedQueryFeature = {
+      ...TARGET,
+      guid: '0000007508924045a3420bf70c036cbb',
+      record: { guid: '0000007508924045a3420bf70c036cbb' },
+      key: 'a',
+      color: '#13A8A8',
+      distance: 0
+    };
+    const itemB: PickedQueryFeature = {
+      ...TARGET,
+      guid: '0000007508924045a3420bf70c036cbc',
+      record: { guid: '0000007508924045a3420bf70c036cbc' },
+      key: 'b',
+      color: '#13A8A8',
+      distance: 0
+    };
+    const { wrapper } = mountDetail(null, {
+      selected: null,
+      candidates: { id: 2, items: [itemA, itemB] }
+    });
+    const labels = wrapper.findAll('[data-pick-candidate]').map(btn => btn.text());
+    expect(labels[0]).toContain('地类图斑 #036cbb');
+    expect(labels[1]).toContain('地类图斑 #036cbc');
+    expect(labels[0]).not.toBe(labels[1]);
+  });
 });

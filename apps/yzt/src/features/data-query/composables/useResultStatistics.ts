@@ -19,6 +19,7 @@ import {
   type LanduseStatLevel,
   pickDefaultDimension,
   pickDefaultIndicator,
+  pickOverviewIndicator,
   sanitizeMethodsForIndicator,
   selectableFieldsOf,
   toggleStatMethods
@@ -265,10 +266,8 @@ export function useResultStatistics({
   });
   const fieldsQuery = useStatFieldsQuery(fieldTarget);
 
-  // 自定义统计按当前资源与年份动态获取指标列表（入参与 /fields 完全一致）
-  const indicatorTarget = computed((): StatIndicatorTarget | null =>
-    displayMode.value === 'custom' ? fieldTarget.value : null
-  );
+  // 统计图表与自定义统计共享按当前资源与年份动态获取的指标列表（入参与 /fields 完全一致）
+  const indicatorTarget = computed((): StatIndicatorTarget | null => fieldTarget.value);
   const indicatorsQuery = useStatIndicatorsQuery(indicatorTarget);
 
   const selectableFields = computed((): readonly StatField[] =>
@@ -419,7 +418,13 @@ export function useResultStatistics({
     return chartType.value !== DEFAULT_PREFS.chartType || topN.value !== DEFAULT_PREFS.topN;
   });
 
-  const overviewIndicator = computed((): StatIndicatorCode => (supportsArea.value ? 'TBMJ' : 'COUNT'));
+  const overviewIndicator = computed((): StatIndicatorCode | null => {
+    const list = indicatorsQuery.data.value;
+    if (!list) {
+      return null;
+    }
+    return supportsArea.value ? pickOverviewIndicator(list) : 'COUNT';
+  });
 
   const overviewParams = computed((): StatAggregateQueryParams | null => {
     if (displayMode.value !== 'chart' || layerSupported.value !== 'supported') {
@@ -428,7 +433,8 @@ export function useResultStatistics({
     const run = activeRun.value;
     const scope = resolvedScope.value;
     const dim = overviewDimension.value;
-    if (!run || scope.kind !== 'ready' || !dim) {
+    const ind = overviewIndicator.value;
+    if (!run || scope.kind !== 'ready' || !dim || !ind) {
       return null;
     }
     return {
@@ -438,7 +444,7 @@ export function useResultStatistics({
       year: run.year,
       conditions: run.request.conditions,
       dimension: dim,
-      indicator: overviewIndicator.value
+      indicator: ind
     };
   });
 
@@ -483,15 +489,15 @@ export function useResultStatistics({
           void fieldsQuery.refetch();
           return;
         }
+        if (indicatorsQuery.isError.value && !indicatorsQuery.isFetching.value) {
+          void indicatorsQuery.refetch();
+          return;
+        }
         if (displayMode.value === 'chart') {
           if (overviewParams.value !== null && !overviewQuery.isFetching.value) {
             void overviewQuery.refetch();
           }
         } else if (displayMode.value === 'custom') {
-          if (indicatorsQuery.isError.value && !indicatorsQuery.isFetching.value) {
-            void indicatorsQuery.refetch();
-            return;
-          }
           if (customParams.value !== null && !customQuery.isFetching.value) {
             void customQuery.refetch();
           }
@@ -501,11 +507,11 @@ export function useResultStatistics({
     );
   }
 
-  // 无图斑面积字段的图层首次请求 TBMJ 返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
+  // 无面积字段的图层首次按面积指标请求返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
   watch(
     () => [overviewQuery.error.value, overviewParams.value?.indicator, activeRun.value?.key] as const,
     ([err, reqIndicator, key]) => {
-      if (key && reqIndicator === 'TBMJ' && isMissingAreaError(err)) {
+      if (key && reqIndicator && reqIndicator !== 'COUNT' && isMissingAreaError(err)) {
         markAreaUnsupported(key);
       }
     },
@@ -543,14 +549,20 @@ export function useResultStatistics({
     if (layerSupported.value === 'unsupported') {
       return { kind: 'unsupported-layer' };
     }
-    if (fieldsQuery.isError.value || (requireIndicators && indicatorsQuery.isError.value)) {
+    if (fieldsQuery.isError.value) {
       return { kind: 'error' };
     }
-    if (!fieldsQuery.data.value || (requireIndicators && !indicatorsQuery.data.value)) {
+    if (!fieldsQuery.data.value) {
       return { kind: 'loading' };
     }
     if (selectableFields.value.length === 0) {
       return { kind: 'no-fields' };
+    }
+    if (indicatorsQuery.isError.value) {
+      return { kind: 'error' };
+    }
+    if (!indicatorsQuery.data.value) {
+      return { kind: 'loading' };
     }
     if (requireIndicators && indicator.value === null) {
       return { kind: 'no-indicators' };
@@ -559,7 +571,11 @@ export function useResultStatistics({
       return { kind: 'loading' };
     }
     // 即将降级为 COUNT 时保持 loading，不闪烁错误页
-    if (reqParams?.indicator === 'TBMJ' && isMissingAreaError(query.error.value)) {
+    const fallingBackToCount =
+      reqParams !== null &&
+      (requireIndicators ? reqParams.indicator === 'TBMJ' : reqParams.indicator !== 'COUNT') &&
+      isMissingAreaError(query.error.value);
+    if (fallingBackToCount) {
       return { kind: 'loading' };
     }
     if (query.isError.value) {
@@ -616,13 +632,13 @@ export function useResultStatistics({
       void fieldsQuery.refetch();
       return;
     }
+    if (indicatorsQuery.isError.value) {
+      void indicatorsQuery.refetch();
+      return;
+    }
     if (displayMode.value === 'chart') {
       void overviewQuery.refetch();
     } else if (displayMode.value === 'custom') {
-      if (indicatorsQuery.isError.value) {
-        void indicatorsQuery.refetch();
-        return;
-      }
       void customQuery.refetch();
     }
   }

@@ -312,4 +312,42 @@ describe('StatChartView', () => {
     const maxSeries = (bar.options.at(-1) as { series?: readonly { label?: { show?: boolean } }[] }).series;
     expect(maxSeries?.[0]?.label?.show).toBe(true);
   });
+
+  it('面积指标非 TBMJ（如 CZCMJ、unit 为公顷）时正常展示图斑总面积与分类面积构成', async () => {
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_czcdyd_2022',
+      property: 'BGDC_CZCDYD',
+      year: 2022,
+      xzqdm: '320102',
+      dimension: 'CZCLX',
+      dimensionName: '城镇村类型',
+      indicator: 'CZCMJ',
+      indicatorName: '城镇村面积',
+      unit: '公顷',
+      categoryCount: 2,
+      totalCount: 193,
+      totalSum: 4947.46,
+      avgPerCategory: 2473.73,
+      maxName: '城市',
+      maxSum: 4803.34,
+      maxRatio: 97.09,
+      minName: '建制镇',
+      minSum: 144.12,
+      minRatio: 2.91,
+      overview: '概况',
+      items: [
+        { code: '201', name: '城市', count: 180, sum: 4803.34, avg: 26.69, ratio: 97.09 },
+        { code: '202', name: '建制镇', count: 13, sum: 144.12, avg: 11.09, ratio: 2.91 }
+      ]
+    };
+
+    const wrapper = mount(StatChartView, { props: { stats: makeStats(data, false) } });
+    await nextTick();
+
+    expect(wrapper.text()).toContain('图斑总面积');
+    expect(wrapper.text()).toContain('4,947.46');
+    expect(wrapper.text()).toContain('分类面积构成');
+    expect(wrapper.get('[data-donut-center-val]').text()).toBe('4,947.46');
+    expect(wrapper.get('[data-donut-center-sub]').text()).toBe('公顷 · 总面积');
+  });
 });

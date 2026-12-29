@@ -1,3 +1,4 @@
+import { BROWSE_TOOL } from '@mx/map-core';
 import { useEventListener } from '@vueuse/core';
 import { MapCanvas, provideMap, usePageActive } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
@@ -119,8 +120,11 @@ export const DataQueryPage = defineComponent({
         return;
       }
       const target = event.target instanceof HTMLElement ? event.target : null;
-      // 画布容器内的 Esc 由 MapLibre 派发给当前工具，避免同一按键触发两次
-      if (target?.closest('.maplibregl-canvas-container, input, textarea, .el-select')) {
+      if (target?.closest('input, textarea, .el-select')) {
+        return;
+      }
+      // 非浏览态（点选、框选、多边形等）下画布容器内的 Esc 由 MapLibre 派发给当前工具，避免同一按键触发两次
+      if (map.activeTool.value !== BROWSE_TOOL && target?.closest('.maplibregl-canvas-container')) {
         return;
       }
       if (

@@ -330,6 +330,7 @@ export const QueryResultPanel = defineComponent({
             ref={tableRef}
             data={rows}
             height="100%"
+            defaultSort={sortState.value ? { ...sortState.value } : undefined}
             rowClassName={rowClassName.value}
             v-loading={showMask.value}
             onSort-change={handleSortChange}

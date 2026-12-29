@@ -98,6 +98,34 @@ describe('useLightDismiss', () => {
     expect(heard).toHaveBeenCalledOnce();
   });
 
+  it('passEscape 返回 true 时放行 Esc，不拦截传播也不触发 onEscape', () => {
+    const scope = effectScope();
+    const onOutside = vi.fn<() => void>();
+    const onEscape = vi.fn<() => void>();
+    let allowPass = true;
+    scope.run(() =>
+      useLightDismiss({
+        active: () => true,
+        contains: target => panel.contains(target),
+        onOutside,
+        onEscape,
+        passEscape: () => allowPass
+      })
+    );
+    const heard = vi.fn<() => void>();
+    panel.addEventListener('keydown', heard);
+
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    allowPass = false;
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(onEscape).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    scope.stop();
+  });
+
   it('浮层没显示时什么都不管：不关闭，Esc 照常传下去', async () => {
     using ctx = setup(false);
     const heard = vi.fn<() => void>();

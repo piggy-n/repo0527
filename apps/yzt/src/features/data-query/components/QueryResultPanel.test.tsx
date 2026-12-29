@@ -648,10 +648,11 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     );
   });
 
-  it('表格列头自定义排序同步重排渲染行并通过 orderedRows 通知外部详情翻页顺序，翻页或重查时自动重置排序', async () => {
+  it('表格列头自定义排序同步重排渲染行并通过 orderedRows 通知外部详情翻页顺序，收起展开后保留排序箭头，翻页或重查时自动重置排序', async () => {
     const run = makeRun('query');
     const pageNum = ref(1);
     const revision = ref(1);
+    const view = ref<'collapsed' | 'expanded' | 'maximized'>('expanded');
     const rows: readonly ResultRecord[] = [
       { guid: 'g1', dlmc: '林地', tbmj: 120 },
       { guid: 'g2', dlmc: '未填写', tbmj: -9999 },
@@ -696,7 +697,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
           <QueryResultPanel
             result={result}
             exporter={exporter}
-            view="expanded"
+            view={view.value}
             onOrderedRows={(ordered: readonly ResultRecord[]) =>
               emittedOrders.push(ordered.map(item => (typeof item.guid === 'string' ? item.guid : undefined)))
             }
@@ -711,6 +712,16 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     const table = wrapper.findComponent(ElTable);
     table.vm.$emit('sort-change', { prop: 'tbmj', order: 'ascending' });
     await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g3', 'g1', 'g2']));
+
+    // 收起再展开重新挂载表格：保持数据顺序并恢复列头排序箭头（defaultSort）
+    view.value = 'collapsed';
+    await vi.waitFor(() => expect(wrapper.findComponent(ElTable).exists()).toBe(false));
+    view.value = 'expanded';
+    await vi.waitFor(() => expect(wrapper.findComponent(ElTable).exists()).toBe(true));
+    await vi.waitFor(() =>
+      expect(wrapper.findAll('.el-table__header th').some(th => th.classes().includes('ascending'))).toBe(true)
+    );
+    expect(emittedOrders.at(-1)).toStrictEqual(['g3', 'g1', 'g2']);
 
     // 翻页时清空排序并恢复原始行序
     pageNum.value = 2;

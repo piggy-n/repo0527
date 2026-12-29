@@ -34,6 +34,17 @@ const STEPS: Readonly<Record<StepId, { readonly no: number; readonly title: stri
   conditions: { no: 3, title: '属性条件' }
 };
 
+// 浮层内部的下拉框或取色器展开时放行 Esc，让子控件单步收起（含取色器取消重置），不抢先关闭外层浮层
+const SUB_POPPER_SELECTOR = '.el-select__popper, .el-color-picker__panel';
+function hasOpenSubPopper(): boolean {
+  for (const el of document.querySelectorAll<HTMLElement>(SUB_POPPER_SELECTOR)) {
+    if (el.getAttribute('aria-hidden') !== 'true' && el.style.display !== 'none') {
+      return true;
+    }
+  }
+  return false;
+}
+
 // 步骤标题栏右边的图标按钮，悬停看说明，移出立即关闭（同地图页的提示，用户 2026-12-09）；
 // 外面包一层 span 接收悬停和移出，避免禁用态无提示或点击变禁用后提示框残留
 const renderStepIcon = (key: string, icon: IconName, label: string, onClick: () => void, disabled = false) => (
@@ -113,6 +124,7 @@ export const DataQueryPanel = defineComponent({
             target.closest('.mx-query-presets-popper') !== null ||
             target.closest('.el-popper') !== null)),
       onOutside: closePopover,
+      passEscape: hasOpenSubPopper,
       onEscape: () => {
         if (activePopover.value === 'presets' && presetsPopoverRef.value?.cancelRenameIfEditing?.()) {
           return;
