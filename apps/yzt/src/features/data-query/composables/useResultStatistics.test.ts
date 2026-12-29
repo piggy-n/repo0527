@@ -143,18 +143,19 @@ describe('useResultStatistics 统计状态拥有者', () => {
     const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
     const geometry = '{"type":"Polygon","coordinates":[[[118.7,32],[118.8,32],[118.8,32.1],[118.7,32.1],[118.7,32]]]}';
     let fieldsBody: unknown = null;
+    let indicatorsBody: unknown = null;
     let aggregateBody: unknown = null;
     let exportBody: unknown = null;
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
-      mock.get('/backend/api/query-stat/indicators', () =>
-        HttpResponse.json(
+      mock.post('/backend/api/query-stat/indicators', async ({ request }) => {
+        indicatorsBody = await request.json();
+        return HttpResponse.json(
           envelope([
-            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
-            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+            { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
           ])
-        )
-      ),
+        );
+      }),
       mock.post('/backend/api/query-stat/fields', async ({ request }) => {
         fieldsBody = await request.json();
         return HttpResponse.json(
@@ -230,6 +231,12 @@ describe('useResultStatistics 统计状态拥有者', () => {
 
     mode.value = 'custom';
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(indicatorsBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: ''
+    });
     expect(await owner.exportCsv()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportBody).toStrictEqual({
@@ -420,11 +427,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
     let exportedBody: unknown = null;
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
-      mock.get('/backend/api/query-stat/indicators', () =>
+      mock.post('/backend/api/query-stat/indicators', () =>
         HttpResponse.json(
           envelope([
-            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
-            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+            { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
           ])
         )
       ),
@@ -585,11 +591,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
 
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
-      mock.get('/backend/api/query-stat/indicators', () =>
+      mock.post('/backend/api/query-stat/indicators', () =>
         HttpResponse.json(
           envelope([
-            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
-            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+            { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
           ])
         )
       ),
@@ -665,11 +670,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
     const requestedXzqdm: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
-      mock.get('/backend/api/query-stat/indicators', () =>
+      mock.post('/backend/api/query-stat/indicators', () =>
         HttpResponse.json(
           envelope([
-            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
-            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+            { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
           ])
         )
       ),
@@ -774,8 +778,8 @@ describe('useResultStatistics 统计状态拥有者', () => {
   it('聚合接口返回非缺面积业务错误（code 40000）时将后端错误信息透传到视图状态', async () => {
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
-      mock.get('/backend/api/query-stat/indicators', () =>
-        HttpResponse.json(envelope([{ code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积' }]))
+      mock.post('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(envelope([{ code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积' }]))
       ),
       mock.post('/backend/api/query-stat/fields', () =>
         HttpResponse.json(
@@ -821,5 +825,163 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(owner.customRegions.value).toStrictEqual([]);
     run.value = runA;
     expect(owner.customRegions.value).toStrictEqual(['320102']);
+  });
+
+  it('切换查询对象与年份时按最新资源参数重新拉取 /indicators，自动合并 COUNT 并切换默认指标', async () => {
+    const indicatorRequests: unknown[] = [];
+    const aggregateIndicators: string[] = [];
+    let failIndicatorsOnce = false;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () =>
+        HttpResponse.json(
+          envelope([
+            DLTB_LAYER,
+            { ...DLTB_LAYER, year: 2024, tableName: 'bgdc_dltb_2024' },
+            {
+              property: 'BGDC_CJDCQ',
+              year: 2022,
+              layerCode: 'CJDCQ',
+              layerName: '村级调查区',
+              datasetCode: 'BGDC',
+              tableName: 'bgdc_cjdcq_2022'
+            },
+            {
+              property: 'CSXHJCTB_FLJGP',
+              year: 2025,
+              layerCode: 'FLJGP',
+              layerName: '福利机构点层',
+              datasetCode: 'CSXHJCTB',
+              tableName: 'csxhjctb_fljgp_2025'
+            }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '分类', code: 'BZ', fieldType: 'Char', selectable: true, dict: null }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/indicators', async ({ request }) => {
+        const body = (await request.json()) as { layerCode: string; property: string; year: number; conditions: string };
+        indicatorRequests.push(body);
+        if (failIndicatorsOnce) {
+          failIndicatorsOnce = false;
+          return HttpResponse.json({ success: false, code: 50000, data: null, msg: '指标接口临时异常' });
+        }
+        if (body.layerCode === 'bgdc_dltb_2025') {
+          return HttpResponse.json(
+            envelope([
+              { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+              { code: 'TBDLMJ', name: '图斑地类面积', fieldType: 'Float', unit: '公顷', label: '图斑地类面积（TBDLMJ）· 公顷' }
+            ])
+          );
+        }
+        if (body.layerCode === 'bgdc_dltb_2024') {
+          return HttpResponse.json(
+            envelope([
+              { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
+              { code: 'MJ', name: 'MJ', fieldType: 'Int', unit: '公顷', label: 'MJ（MJ）· 公顷' }
+            ])
+          );
+        }
+        if (body.layerCode === 'bgdc_cjdcq_2022') {
+          return HttpResponse.json(
+            envelope([
+              { code: 'DCMJ', name: '调查面积', fieldType: 'Float', unit: '公顷', label: '调查面积（DCMJ）· 公顷' },
+              { code: 'SJNF', name: 'SJNF', fieldType: 'Float', unit: '', label: 'SJNF（SJNF）' }
+            ])
+          );
+        }
+        return HttpResponse.json(
+          envelope([{ code: 'SJNF', name: 'SJNF', fieldType: 'Float', unit: '', label: 'SJNF（SJNF）' }])
+        );
+      }),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { layerCode: string; property: string; year: number; indicator: string };
+        aggregateIndicators.push(`${body.layerCode}:${body.indicator}`);
+        return HttpResponse.json(
+          envelope({
+            layerCode: body.layerCode,
+            property: body.property,
+            year: body.year,
+            xzqdm: '320000',
+            dimension: 'BZ',
+            dimensionName: '分类',
+            indicator: body.indicator,
+            indicatorName: body.indicator,
+            unit: body.indicator === 'COUNT' ? '个' : body.indicator === 'SJNF' ? '' : '公顷',
+            categoryCount: 1,
+            totalCount: 10,
+            totalSum: 100,
+            avgPerCategory: 100,
+            maxName: '甲',
+            maxSum: 100,
+            maxRatio: 100,
+            minName: '甲',
+            minSum: 100,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '1', name: '甲', count: 10, sum: 100, avg: 10, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    const { owner, run } = mountOwner(makeRun(), 'custom');
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ', 'COUNT']);
+    expect(owner.indicator.value).toBe('TBMJ');
+
+    // 同资源切换年份（2025 → 2024）：重新请求 /indicators 并刷新为 2024 独有的 MJ
+    run.value = makeRun({
+      key: 'bgdc_dltb_2024',
+      year: 2024,
+      label: '地类图斑 2024',
+      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2024', xzqdm: '320000', conditions: '' }
+    });
+    await vi.waitFor(() => expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'MJ', 'COUNT']));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+
+    // 切换至无 TBMJ 的面层（村级调查区）：自动选中 DCMJ，不向后端误发 TBMJ
+    run.value = makeRun({
+      key: 'bgdc_cjdcq_2022',
+      code: 'bgdc_cjdcq',
+      year: 2022,
+      resourceName: '村级调查区',
+      label: '村级调查区 2022',
+      request: { kind: 'attribute', layerCode: 'bgdc_cjdcq_2022', xzqdm: '320000', conditions: '' }
+    });
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['DCMJ', 'COUNT', 'SJNF']);
+    expect(owner.indicator.value).toBe('DCMJ');
+
+    // 切换至无面积点层且模拟 /indicators 首次失败，retry 后恢复并默认选中内置 COUNT
+    failIndicatorsOnce = true;
+    run.value = makeRun({
+      key: 'csxhjctb_fljgp_2025',
+      code: 'csxhjctb_fljgp',
+      year: 2025,
+      resourceName: '福利机构点层',
+      label: '福利机构点层 2025',
+      request: { kind: 'attribute', layerCode: 'csxhjctb_fljgp_2025', xzqdm: '320000', conditions: '' }
+    });
+    await vi.waitFor(() => expect(owner.customState.value).toStrictEqual({ kind: 'error' }));
+    owner.retry();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
+    expect(owner.indicator.value).toBe('COUNT');
+    expect(aggregateIndicators).toStrictEqual([
+      'bgdc_dltb_2025:TBMJ',
+      'bgdc_dltb_2024:TBMJ',
+      'bgdc_cjdcq_2022:DCMJ',
+      'csxhjctb_fljgp_2025:COUNT'
+    ]);
+    expect(indicatorRequests).toStrictEqual([
+      { layerCode: 'bgdc_dltb_2025', property: 'BGDC_DLTB', year: 2025, conditions: '' },
+      { layerCode: 'bgdc_dltb_2024', property: 'BGDC_DLTB', year: 2024, conditions: '' },
+      { layerCode: 'bgdc_cjdcq_2022', property: 'BGDC_CJDCQ', year: 2022, conditions: '' },
+      { layerCode: 'csxhjctb_fljgp_2025', property: 'CSXHJCTB_FLJGP', year: 2025, conditions: '' },
+      { layerCode: 'csxhjctb_fljgp_2025', property: 'CSXHJCTB_FLJGP', year: 2025, conditions: '' }
+    ]);
   });
 });

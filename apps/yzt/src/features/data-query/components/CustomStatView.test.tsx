@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { ElCascader, ElMessage } from 'element-plus';
+import { ElCascader, ElMessage, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
@@ -10,7 +10,7 @@ import type {
   StatTopN,
   StatViewState
 } from '../composables/useResultStatistics';
-import type { StatAggregateResult, StatMethod } from '../stat-api';
+import type { StatAggregateResult, StatIndicator, StatMethod } from '../stat-api';
 import type { CustomRegionScope } from '../stat-region';
 import { CustomStatView } from './CustomStatView';
 
@@ -114,6 +114,7 @@ function buildManyItemsResult(): StatAggregateResult {
 
 interface MakeStatsOverrides {
   readonly state?: StatViewState;
+  readonly indicators?: readonly StatIndicator[];
   readonly customRegionScope?: CustomRegionScope;
   readonly customRegions?: readonly string[];
   readonly canResetCustom?: boolean;
@@ -168,9 +169,12 @@ function makeStats(
     selectableFields: computed(() => [
       { code: 'DLMC', name: '地类名称', fieldType: 'Char', selectable: true, dict: null }
     ]),
-    indicators: computed(() => [
-      { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
-    ]),
+    indicators: computed(
+      () =>
+        overrides.indicators ?? [
+          { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+        ]
+    ),
     landuseLevel: computed(() => 'primary'),
     dimension: computed(() => 'DLMC'),
     indicator: computed(() => 'TBMJ'),
@@ -433,5 +437,31 @@ describe('CustomStatView', () => {
     cascader.vm.$emit('update:modelValue', ['320105']);
     wrapper.unmount();
     expect(calls).toStrictEqual(['set:layer_a:320105']);
+  });
+
+  it('统计指标下拉支持搜索且无单位指标不带空括号，指标未就绪时不闪烁配置栏', async () => {
+    const { stats: loadingStats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      state: { kind: 'loading' },
+      indicators: []
+    });
+    const loadingWrapper = mount(CustomStatView, { props: { stats: loadingStats } });
+    await nextTick();
+    expect(loadingWrapper.find('[data-custom-stat-toolbar]').exists()).toBe(false);
+
+    const { stats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      indicators: [
+        { code: 'DCMJ', name: '调查面积', unit: '公顷', label: '调查面积（DCMJ）· 公顷' },
+        { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
+        { code: 'KCXS', name: '扣除系数', unit: '', label: '扣除系数（KCXS）' }
+      ]
+    });
+    const wrapper = mount(CustomStatView, { props: { stats } });
+    await nextTick();
+
+    const selects = wrapper.findAllComponents(ElSelect);
+    const indicatorSelect = required(selects[1], '统计指标下拉');
+    expect(indicatorSelect.props('filterable')).toBe(true);
+    const labels = indicatorSelect.findAllComponents(ElOption).map(opt => opt.props('label'));
+    expect(labels).toStrictEqual(['调查面积（公顷）', '图斑数量（个）', '扣除系数']);
   });
 });

@@ -10,6 +10,7 @@ import {
   type StatAggregateResult,
   type StatFieldsParams,
   type StatIndicatorCode,
+  type StatIndicatorsParams,
   type StatScopeParams
 } from './stat-api';
 
@@ -24,6 +25,8 @@ export type StatAggregateQueryParams = StatScopeParams & {
 };
 
 export type StatFieldTarget = StatFieldsParams;
+
+export type StatIndicatorTarget = StatIndicatorsParams;
 
 export interface ShpGeometryTarget {
   readonly fileId: number;
@@ -40,7 +43,8 @@ const normalizedAggregateParams = (params: StatAggregateQueryParams | null) =>
 export const dataQueryStatKeys = {
   all: ['data-query-stat'] as const,
   layers: () => [...dataQueryStatKeys.all, 'layers'] as const,
-  indicators: () => [...dataQueryStatKeys.all, 'indicators'] as const,
+  indicators: (target: StatIndicatorTarget | null) =>
+    [...dataQueryStatKeys.all, 'indicators', normalizedFieldTarget(target)] as const,
   fields: (target: StatFieldTarget | null) =>
     [...dataQueryStatKeys.all, 'fields', normalizedFieldTarget(target)] as const,
   aggregate: (params: StatAggregateQueryParams | null) =>
@@ -58,14 +62,35 @@ export function useStatLayersQuery(enabled: MaybeRefOrGetter<boolean>) {
   });
 }
 
-/** 固定统计指标列表 */
-export function useStatIndicatorsQuery(enabled: MaybeRefOrGetter<boolean>) {
-  return useQuery({
-    queryKey: dataQueryStatKeys.indicators(),
-    queryFn: ({ signal }) => fetchStatIndicators(signal),
-    enabled: computed(() => toValue(enabled)),
-    staleTime: 10 * 60 * 1000
+/** 图层的动态统计指标列表（POST /api/query-stat/indicators，按资源与年份缓存并核对归属） */
+export function useStatIndicatorsQuery(target: ComputedRef<StatIndicatorTarget | null>) {
+  const currentKey = computed(() => hashKey([normalizedFieldTarget(target.value)]));
+  const query = useQuery({
+    queryKey: computed(() => dataQueryStatKeys.indicators(target.value)),
+    queryFn: async ({ queryKey: [, , params], signal }) => {
+      if (params === null) {
+        throw new Error('缺少图层目标');
+      }
+      const indicators = await fetchStatIndicators(params, signal);
+      return { key: hashKey([params]), indicators };
+    },
+    enabled: computed(() => target.value !== null),
+    staleTime: 5 * 60 * 1000
   });
+  const syncedKey = shallowRef(currentKey.value);
+  watch(currentKey, next => {
+    syncedKey.value = next;
+  });
+  const synced = computed(() => syncedKey.value === currentKey.value);
+  const data = computed(() =>
+    query.data.value?.key === currentKey.value ? query.data.value.indicators : undefined
+  );
+  const isError = computed(() => synced.value && query.isError.value);
+  const refetch = (...args: Parameters<typeof query.refetch>) => {
+    syncedKey.value = currentKey.value;
+    return query.refetch(...args);
+  };
+  return { ...query, data, isError, refetch };
 }
 
 /** 将上传的 SHP / ZIP 文件在 Worker 中异步解析并按需简化为 GeoJSON 几何字符串，按 fileId 长期缓存 */

@@ -21,7 +21,14 @@ import {
   type XAxisLabelLayout
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
-import { buildStructuredOverview, formatStatInt, METHOD_LABELS, METHOD_ORDER, normalizeStatItems } from '../stat-model';
+import {
+  buildStructuredOverview,
+  formatIndicatorOptionLabel,
+  formatStatInt,
+  METHOD_LABELS,
+  METHOD_ORDER,
+  normalizeStatItems
+} from '../stat-model';
 import { type CustomRegionScope, validateCustomRegionSelection } from '../stat-region';
 import styles from './CustomStatView.module.scss';
 
@@ -486,13 +493,14 @@ export const CustomStatView = defineComponent({
               <span class={styles.ctrlLabel}>统计指标</span>
               <ElSelect
                 class={styles.select}
+                filterable
                 modelValue={props.stats.indicator.value}
                 aria-label="统计指标"
                 onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
               >
                 {indicators.map(item => {
                   const disabled = item.code === 'TBMJ' && !supportsArea;
-                  const label = `${item.name}（${item.unit}）`;
+                  const label = formatIndicatorOptionLabel(item);
                   return (
                     <ElOption
                       key={item.code}
@@ -618,7 +626,7 @@ export const CustomStatView = defineComponent({
         });
       }
 
-      const showToolbar = props.stats.selectableFields.value.length > 0;
+      const showToolbar = props.stats.selectableFields.value.length > 0 && props.stats.indicators.value.length > 0;
       const collapsed = props.stats.overviewCollapsed.value;
       const ov = structuredOverview.value;
 

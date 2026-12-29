@@ -17,8 +17,9 @@ afterAll(() => server.close());
 const envelope = (data: unknown) => ({ success: true, code: 200, data, msg: '请求成功' });
 
 describe('查询结果统计接口（stat-api）', () => {
-  it('可选统计图层与固定指标按标准信封解析', async () => {
+  it('可选统计图层与按资源动态拉取的统计指标按标准信封解析，/indicators 入参与 /fields 一致', async () => {
     let seenYear: string | null = null;
+    let seenIndicatorsBody: unknown = null;
     server.use(
       mock.get('/backend/api/query-stat/layers', ({ request }) => {
         seenYear = new URL(request.url).searchParams.get('year');
@@ -35,22 +36,39 @@ describe('查询结果统计接口（stat-api）', () => {
           ])
         );
       }),
-      mock.get('/backend/api/query-stat/indicators', () =>
-        HttpResponse.json(
+      mock.post('/backend/api/query-stat/indicators', async ({ request }) => {
+        seenIndicatorsBody = await request.json();
+        return HttpResponse.json(
           envelope([
-            { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' },
-            { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+            { code: 'GDDB', name: '耕地等别', fieldType: 'Int', unit: '', label: '耕地等别（GDDB）' },
+            { code: 'TBDLMJ', name: '图斑地类面积', fieldType: 'Float', unit: '公顷', label: '图斑地类面积（TBDLMJ）· 公顷' },
+            { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
           ])
-        )
-      )
+        );
+      })
     );
 
     const layers = await fetchStatLayers(2025);
-    const indicators = await fetchStatIndicators();
+    const indicators = await fetchStatIndicators({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: ''
+    });
     expect(seenYear).toBe('2025');
+    expect(seenIndicatorsBody).toStrictEqual({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      conditions: ''
+    });
     expect(layers).toHaveLength(1);
     expect(layers[0]?.property).toBe('BGDC_DLTB');
-    expect(indicators.map(item => item.code)).toStrictEqual(['COUNT', 'TBMJ']);
+    expect(indicators.map(item => [item.code, item.unit, item.fieldType])).toStrictEqual([
+      ['GDDB', '', 'Int'],
+      ['TBDLMJ', '公顷', 'Float'],
+      ['TBMJ', '公顷', 'Float']
+    ]);
   });
 
   it('维度字段以 POST 传 layerCode 与 conditions，并将未命名或 "-" 的名称回退为字段代码', async () => {

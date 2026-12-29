@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { fetchFile } from '@/shared/file-transfer';
 import { http } from '@/shared/http/client';
 
-// 统计接口均返回标准 { success, code, data, msg } 信封；结构按 2026-12-24、12-25 实测确定
+// 统计接口均返回标准 { success, code, data, msg } 信封；结构按 2026-12-24、12-25、12-28 实测确定
 
-/** 统计指标代码：图斑数量、图斑面积 */
-export const statIndicatorCodeSchema = z.enum(['COUNT', 'TBMJ']);
+/** 统计指标代码：内置 COUNT（图斑数量）或按图层动态返回的数值字段代码（如 TBMJ、TBDLMJ、DCMJ 等） */
+export const statIndicatorCodeSchema = z.string().min(1);
 
 export type StatIndicatorCode = z.infer<typeof statIndicatorCodeSchema>;
 
@@ -65,7 +65,8 @@ const statIndicatorSchema = z.object({
   code: statIndicatorCodeSchema,
   name: z.string(),
   unit: z.string(),
-  label: z.string()
+  label: z.string(),
+  fieldType: z.string().optional()
 });
 
 export type StatIndicator = z.infer<typeof statIndicatorSchema>;
@@ -116,6 +117,9 @@ export interface StatFieldsParams {
   readonly conditions: string;
 }
 
+/** 获取统计指标列表的请求参数（POST /api/query-stat/indicators，与 /fields 入参一致） */
+export type StatIndicatorsParams = StatFieldsParams;
+
 /** 统计空间范围参数：行政区划传 xzqdm，空间范围（框选/多边形/SHP）传 GeoJSON 字符串与空间关系 */
 export type StatScopeParams =
   | { readonly xzqdm: string }
@@ -151,9 +155,9 @@ export function fetchStatFields(params: StatFieldsParams, signal?: AbortSignal) 
   });
 }
 
-/** 固定统计指标列表（图斑数量、图斑面积） */
-export function fetchStatIndicators(signal?: AbortSignal) {
-  return http.get('/api/query-stat/indicators', {
+/** 图层的统计指标列表（POST /api/query-stat/indicators，透传当前资源/查询参数，与 /fields 保持一致） */
+export function fetchStatIndicators(params: StatIndicatorsParams, signal?: AbortSignal) {
+  return http.post('/api/query-stat/indicators', params, {
     schema: z.array(statIndicatorSchema),
     signal,
     silent: true

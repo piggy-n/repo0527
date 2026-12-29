@@ -8,7 +8,9 @@ import type {
 import type { ComposeOption } from 'echarts/core';
 import type { StatAggregateItem, StatAggregateResult, StatMethod } from './stat-api';
 import {
+  avgUnitOf,
   formatAxisShort,
+  formatMeasure,
   formatStatDecimal,
   formatStatInt,
   METHOD_COLORS,
@@ -339,44 +341,25 @@ export function buildOverviewBarOption(
 }
 
 function metricDescriptorOf(data: StatAggregateResult, method: StatMethod): MetricDescriptor {
-  const isArea = data.indicator === 'TBMJ';
   const maxSum = data.items.reduce((acc, item) => Math.max(acc, item.sum), 0);
   if (method === 'sum') {
-    if (isArea && maxSum >= 10_000) {
-      return {
-        key: 'sum',
-        seriesName: `${data.indicatorName} · 求和（万公顷）`,
-        axisName: '万公顷',
-        unit: '万公顷',
-        scale: 10_000,
-        color: METHOD_COLORS.sum
-      };
-    }
-    if (!isArea && maxSum >= 10_000) {
-      return {
-        key: 'sum',
-        seriesName: `${data.indicatorName} · 求和（万个）`,
-        axisName: '万个',
-        unit: '万个',
-        scale: 10_000,
-        color: METHOD_COLORS.sum
-      };
-    }
+    const scaled = formatMeasure(maxSum, data.indicator, data.unit);
     return {
       key: 'sum',
-      seriesName: `${data.indicatorName} · 求和（${data.unit}）`,
-      axisName: data.unit,
-      unit: data.unit,
-      scale: 1,
+      seriesName: scaled.unit ? `${data.indicatorName} · 求和（${scaled.unit}）` : `${data.indicatorName} · 求和`,
+      axisName: scaled.unit,
+      unit: scaled.unit,
+      scale: scaled.scale,
       color: METHOD_COLORS.sum
     };
   }
   if (method === 'avg') {
+    const unit = avgUnitOf(data.unit);
     return {
       key: 'avg',
-      seriesName: `${data.indicatorName} · 均值（公顷/个）`,
-      axisName: '公顷/个',
-      unit: '公顷/个',
+      seriesName: unit ? `${data.indicatorName} · 均值（${unit}）` : `${data.indicatorName} · 均值`,
+      axisName: unit,
+      unit,
       scale: 1,
       color: METHOD_COLORS.avg
     };
@@ -499,9 +482,13 @@ export function buildCustomChartOption(
           `<div style="font-weight:600;color:#1F2937;margin-bottom:4px">${safeName}${safeCode}</div>`,
           `<div>图斑数量：<b>${formatStatInt(item.count)}</b> 个</div>`
         ];
-        if (data.indicator === 'TBMJ') {
-          rows.push(`<div>图斑面积 · 求和：<b>${formatStatDecimal(item.sum, 2)}</b> 公顷</div>`);
-          rows.push(`<div>图斑面积 · 均值：<b>${formatStatDecimal(item.avg, 2)}</b> 公顷/个</div>`);
+        if (data.indicator !== 'COUNT') {
+          const safeIndName = escapeHtml(data.indicatorName);
+          const sumUnit = data.unit ? ` ${escapeHtml(data.unit)}` : '';
+          const avgUnit = avgUnitOf(data.unit);
+          const avgUnitSuffix = avgUnit ? ` ${escapeHtml(avgUnit)}` : '';
+          rows.push(`<div>${safeIndName} · 求和：<b>${formatStatDecimal(item.sum, 2)}</b>${sumUnit}</div>`);
+          rows.push(`<div>${safeIndName} · 均值：<b>${formatStatDecimal(item.avg, 2)}</b>${avgUnitSuffix}</div>`);
         }
         rows.push(`<div>占比：<b>${formatStatDecimal(item.ratio, 2)}%</b></div>`);
         return rows.join('');

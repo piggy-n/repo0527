@@ -206,4 +206,47 @@ describe('stat-chart-options 图表配置', () => {
     expect(resolved.width).toBe(34);
     expect(resolved.hideOverlap).toBe(true);
   });
+
+  it('动态非 TBMJ 指标按真实指标名与单位生成坐标轴、图例与提示，无单位时不显示空括号', () => {
+    const areaDynamic = buildCustomChartOption(
+      { ...AGGREGATE_RESULT, indicator: 'DCMJ', indicatorName: '调查面积', unit: '公顷' },
+      AGGREGATE_RESULT.items,
+      ['sum', 'avg'],
+      'bar',
+      8,
+      100
+    );
+    const areaSeries = areaDynamic.series as readonly { name?: string }[];
+    expect(areaSeries.map(s => s.name)).toStrictEqual(['调查面积 · 求和（万公顷）', '调查面积 · 均值（公顷/个）']);
+    const areaTooltip = (areaDynamic.tooltip as { formatter?: (params: unknown) => string }).formatter?.([
+      { dataIndex: 0 }
+    ]);
+    expect(areaTooltip).toContain('调查面积 · 求和');
+    expect(areaTooltip).toContain('公顷/个');
+
+    const unitless = buildCustomChartOption(
+      {
+        ...AGGREGATE_RESULT,
+        indicator: 'KCXS',
+        indicatorName: '扣除地类系数',
+        unit: '',
+        items: [{ code: '1', name: '≤2°', count: 100, sum: 12.5, avg: 0.13, ratio: 100 }]
+      },
+      [{ code: '1', name: '≤2°', count: 100, sum: 12.5, avg: 0.13, ratio: 100 }],
+      ['sum', 'avg'],
+      'bar',
+      8,
+      100
+    );
+    const unitlessSeries = unitless.series as readonly { name?: string }[];
+    const unitlessAxes = unitless.yAxis as readonly { name?: string }[];
+    expect(unitlessSeries.map(s => s.name)).toStrictEqual(['扣除地类系数 · 求和', '扣除地类系数 · 均值']);
+    expect(unitlessAxes.map(a => a.name)).toStrictEqual(['', '']);
+    const unitlessTooltip = (unitless.tooltip as { formatter?: (params: unknown) => string }).formatter?.([
+      { dataIndex: 0 }
+    ]);
+    expect(unitlessTooltip).toContain('扣除地类系数 · 求和');
+    expect(unitlessTooltip).not.toContain('（）');
+    expect(unitlessTooltip).not.toContain('/个');
+  });
 });

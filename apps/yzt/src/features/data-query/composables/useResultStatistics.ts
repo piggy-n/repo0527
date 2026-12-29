@@ -17,7 +17,9 @@ import {
   isLanduseLayer,
   isMissingAreaError,
   type LanduseStatLevel,
+  mergeStatIndicators,
   pickDefaultDimension,
+  pickDefaultIndicator,
   sanitizeMethodsForIndicator,
   selectableFieldsOf,
   toggleStatMethods
@@ -26,6 +28,7 @@ import {
   type ShpGeometryTarget,
   type StatAggregateQueryParams,
   type StatFieldTarget,
+  type StatIndicatorTarget,
   useShpGeometryQuery,
   useStatAggregateQuery,
   useStatFieldsQuery,
@@ -50,7 +53,7 @@ export type StatTopN = '15' | '30' | 'all';
 export interface LayerStatPreferences {
   readonly landuseLevel: LanduseStatLevel;
   readonly dimension: string | null;
-  readonly indicator: StatIndicatorCode;
+  readonly indicator: StatIndicatorCode | null;
   readonly methods: readonly StatMethod[];
   readonly chartType: CustomChartType;
   readonly topN: StatTopN;
@@ -63,19 +66,13 @@ export interface LayerStatPreferences {
 const DEFAULT_PREFS: LayerStatPreferences = {
   landuseLevel: 'primary',
   dimension: null,
-  indicator: 'TBMJ',
+  indicator: null,
   methods: ['sum', 'avg'],
   chartType: 'bar',
   topN: '15',
   customRegions: [],
   customRegionsBase: null
 };
-
-/** 后端固定指标在接口尚未返回时的静态回退列表（与 /api/query-stat/indicators 一致） */
-const FALLBACK_INDICATORS: readonly StatIndicator[] = [
-  { code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' },
-  { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
-];
 
 /** 统计视图的统一状态机 */
 export type StatViewState =
@@ -232,9 +229,6 @@ export function useResultStatistics({
   });
 
   const layersQuery = useStatLayersQuery(statActive);
-  const indicatorsQuery = useStatIndicatorsQuery(
-    computed(() => displayMode.value === 'custom' && activeRun.value !== null)
-  );
 
   // 图层支持校验：接口返回列表后核对当前对象是否在可统计清单中（兼容物理表名与 property+year）
   const layerSupported = computed((): 'pending' | 'supported' | 'unsupported' => {
@@ -270,6 +264,12 @@ export function useResultStatistics({
     };
   });
   const fieldsQuery = useStatFieldsQuery(fieldTarget);
+
+  // 自定义统计按当前资源与年份动态获取指标列表（入参与 /fields 完全一致）
+  const indicatorTarget = computed((): StatIndicatorTarget | null =>
+    displayMode.value === 'custom' ? fieldTarget.value : null
+  );
+  const indicatorsQuery = useStatIndicatorsQuery(indicatorTarget);
 
   const selectableFields = computed((): readonly StatField[] =>
     fieldsQuery.data.value ? selectableFieldsOf(fieldsQuery.data.value) : []
@@ -308,20 +308,19 @@ export function useResultStatistics({
     nextUnsupported.add(key);
     store.areaUnsupported.value = nextUnsupported;
     const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
+    const nextIndicator = prev.indicator === 'TBMJ' ? 'COUNT' : prev.indicator;
     const nextPrefs = new Map(store.byLayer.value);
     nextPrefs.set(key, {
       ...prev,
-      indicator: 'COUNT',
-      methods: sanitizeMethodsForIndicator(prev.methods, 'COUNT')
+      indicator: nextIndicator,
+      methods: sanitizeMethodsForIndicator(prev.methods, nextIndicator ?? 'COUNT')
     });
     store.byLayer.value = nextPrefs;
   }
 
-  const indicators = computed((): readonly StatIndicator[] => {
-    const list = indicatorsQuery.data.value ?? FALLBACK_INDICATORS;
-    // 展示顺序以图斑面积在前、图斑数量在后，与设计稿及常用分析习惯一致
-    return [...list].toSorted((a, b) => (a.code === 'TBMJ' ? -1 : b.code === 'TBMJ' ? 1 : 0));
-  });
+  const indicators = computed((): readonly StatIndicator[] =>
+    indicatorsQuery.data.value ? mergeStatIndicators(indicatorsQuery.data.value) : []
+  );
 
   const landuseLevel = computed(() => currentPrefs.value.landuseLevel);
 
@@ -356,14 +355,23 @@ export function useResultStatistics({
     return defaultCustomDimension.value;
   });
 
-  const defaultIndicator = computed((): StatIndicatorCode => (supportsArea.value ? 'TBMJ' : 'COUNT'));
+  const defaultIndicator = computed((): StatIndicatorCode => {
+    const available = supportsArea.value
+      ? indicators.value
+      : indicators.value.filter(item => item.code !== 'TBMJ');
+    return pickDefaultIndicator(available);
+  });
   const defaultMethods = computed((): readonly StatMethod[] =>
     sanitizeMethodsForIndicator(DEFAULT_PREFS.methods, defaultIndicator.value)
   );
 
-  const indicator = computed((): StatIndicatorCode =>
-    supportsArea.value ? currentPrefs.value.indicator : 'COUNT'
-  );
+  const indicator = computed((): StatIndicatorCode => {
+    const saved = currentPrefs.value.indicator;
+    if (saved && !(saved === 'TBMJ' && !supportsArea.value) && indicators.value.some(item => item.code === saved)) {
+      return saved;
+    }
+    return defaultIndicator.value;
+  });
 
   const methods = computed((): readonly StatMethod[] =>
     sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value)
@@ -437,7 +445,7 @@ export function useResultStatistics({
   });
 
   const customParams = computed((): StatAggregateQueryParams | null => {
-    if (displayMode.value !== 'custom' || layerSupported.value !== 'supported') {
+    if (displayMode.value !== 'custom' || layerSupported.value !== 'supported' || !indicatorsQuery.data.value) {
       return null;
     }
     const run = activeRun.value;
@@ -481,6 +489,10 @@ export function useResultStatistics({
             void overviewQuery.refetch();
           }
         } else if (displayMode.value === 'custom') {
+          if (indicatorsQuery.isError.value && !indicatorsQuery.isFetching.value) {
+            void indicatorsQuery.refetch();
+            return;
+          }
           if (customParams.value !== null && !customQuery.isFetching.value) {
             void customQuery.refetch();
           }
@@ -513,7 +525,8 @@ export function useResultStatistics({
   function deriveViewState(
     query: ReturnType<typeof useStatAggregateQuery>,
     reqParams: StatAggregateQueryParams | null,
-    scope: ResolvedScope
+    scope: ResolvedScope,
+    requireIndicators = false
   ): StatViewState {
     const run = activeRun.value;
     if (!run) {
@@ -531,10 +544,10 @@ export function useResultStatistics({
     if (layerSupported.value === 'unsupported') {
       return { kind: 'unsupported-layer' };
     }
-    if (fieldsQuery.isError.value) {
+    if (fieldsQuery.isError.value || (requireIndicators && indicatorsQuery.isError.value)) {
       return { kind: 'error' };
     }
-    if (!fieldsQuery.data.value) {
+    if (!fieldsQuery.data.value || (requireIndicators && !indicatorsQuery.data.value)) {
       return { kind: 'loading' };
     }
     if (selectableFields.value.length === 0) {
@@ -562,7 +575,7 @@ export function useResultStatistics({
   }
 
   const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value, resolvedScope.value));
-  const customState = computed(() => deriveViewState(customQuery, customParams.value, customResolvedScope.value));
+  const customState = computed(() => deriveViewState(customQuery, customParams.value, customResolvedScope.value, true));
 
   const exportingCsv = ref(false);
   const exports = new LatestController();
@@ -604,6 +617,10 @@ export function useResultStatistics({
     if (displayMode.value === 'chart') {
       void overviewQuery.refetch();
     } else if (displayMode.value === 'custom') {
+      if (indicatorsQuery.isError.value) {
+        void indicatorsQuery.refetch();
+        return;
+      }
       void customQuery.refetch();
     }
   }
@@ -629,7 +646,7 @@ export function useResultStatistics({
     setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
     setDimension: code => updatePrefs({ dimension: code, topN: '15' }),
     setIndicator: code => {
-      const effective: StatIndicatorCode = supportsArea.value ? code : 'COUNT';
+      const effective: StatIndicatorCode = code === 'TBMJ' && !supportsArea.value ? 'COUNT' : code;
       updatePrefs({
         indicator: effective,
         methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, effective)
@@ -666,7 +683,7 @@ export function useResultStatistics({
     resetCustom: () =>
       updatePrefs({
         dimension: null,
-        indicator: defaultIndicator.value,
+        indicator: null,
         methods: defaultMethods.value,
         chartType: DEFAULT_PREFS.chartType,
         topN: DEFAULT_PREFS.topN,

@@ -1,14 +1,19 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/shared/http/errors';
+import { required } from '@/shared/testing/required';
 import type { StatAggregateResult, StatField } from './stat-api';
 import {
   buildStructuredOverview,
   formatAreaSmart,
+  formatIndicatorOptionLabel,
+  formatMeasure,
   formatStatRatio,
   isMissingAreaError,
+  mergeStatIndicators,
   normalizeStatItems,
   pickDefaultDimension,
+  pickDefaultIndicator,
   rollupLandusePrimary,
   sanitizeMethodsForIndicator,
   summarizeDisplayItems,
@@ -144,5 +149,45 @@ describe('stat-model 纯函数逻辑', () => {
     expect(formatStatRatio(45.25)).toBe('45.3%');
     expect(isMissingAreaError(new ApiError({ kind: 'business', code: 40000, message: '当前图层没有图斑面积字段，无法按面积统计' }))).toBe(true);
     expect(isMissingAreaError(new ApiError({ kind: 'network', message: '网络异常' }))).toBe(false);
+  });
+
+  it('动态指标合并去重内置 COUNT、按业务顺序排布并兼容无单位与非 TBMJ 指标格式', () => {
+    const dltb = mergeStatIndicators([
+      { code: 'GDDB', name: '耕地等别', fieldType: 'Int', unit: '', label: '耕地等别（GDDB）' },
+      { code: 'TBDLMJ', name: '图斑地类面积', fieldType: 'Float', unit: '公顷', label: '图斑地类面积（TBDLMJ）· 公顷' },
+      { code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }
+    ]);
+    expect(dltb.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ', 'COUNT', 'GDDB']);
+    expect(pickDefaultIndicator(dltb)).toBe('TBMJ');
+    expect(formatIndicatorOptionLabel(required(dltb[0], 'TBMJ 指标'))).toBe('图斑面积（公顷）');
+    expect(formatIndicatorOptionLabel(required(dltb[3], 'GDDB 指标'))).toBe('耕地等别');
+
+    // 后端已返回 COUNT 时去重；无面积指标的点层默认选中 COUNT 而非 SJNF
+    const withCount = mergeStatIndicators([
+      { code: 'SJNF', name: '数据年份', fieldType: 'Int', unit: '', label: '数据年份（SJNF）' },
+      { code: 'COUNT', name: '图斑数量', unit: '个', label: '图斑数量（COUNT）· 个' }
+    ]);
+    expect(withCount.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
+    expect(pickDefaultIndicator(withCount)).toBe('COUNT');
+
+    const pointOnly = mergeStatIndicators([
+      { code: 'SJNF', name: 'SJNF', fieldType: 'Float', unit: '', label: 'SJNF（SJNF）' }
+    ]);
+    expect(pointOnly.map(item => item.code)).toStrictEqual(['COUNT', 'SJNF']);
+    expect(pickDefaultIndicator(pointOnly)).toBe('COUNT');
+
+    // 非 TBMJ 面积指标与无量纲指标的数值换算与概况文案
+    expect(formatMeasure(25_000, 'DCMJ', '公顷')).toMatchObject({ value: '2.5', unit: '万公顷', scale: 10_000 });
+    expect(formatMeasure(12.34, 'KCXS', '')).toMatchObject({ value: '12.34', unit: '', scale: 1 });
+    expect(formatMeasure(25_000, 'KCXS', '')).toMatchObject({ value: '2.5', unit: '万', scale: 10_000 });
+
+    const dynamicOverview = buildStructuredOverview(
+      { ...SAMPLE_RESULT, indicator: 'KCXS', indicatorName: '扣除地类系数', unit: '' },
+      ['avg'],
+      false
+    );
+    expect(dynamicOverview.cells[0]).toMatchObject({ label: '扣除地类系数合计', value: '2.5', unit: '万' });
+    expect(dynamicOverview.cells[1]).toMatchObject({ label: '共 3 类 · 整体均值', value: '25', unit: '' });
+    expect(dynamicOverview.brief[2]).toMatchObject({ prefix: '均值最高', emphasis: '国有土地所有权', trailingNum: '49.98' });
   });
 });

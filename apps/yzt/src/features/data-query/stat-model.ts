@@ -3,6 +3,7 @@ import type {
   StatAggregateItem,
   StatAggregateResult,
   StatField,
+  StatIndicator,
   StatIndicatorCode,
   StatMethod
 } from './stat-api';
@@ -333,6 +334,51 @@ export function formatStatDecimal(value: number, digits = 2): string {
   return value.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: digits });
 }
 
+/** 内置「图斑数量」指标：带参 /indicators 仅返回数值列时自动补入并去重，确保点层/无面积层可按数量统计 */
+export const COUNT_INDICATOR: StatIndicator = {
+  code: 'COUNT',
+  name: '图斑数量',
+  unit: '个',
+  label: '图斑数量（COUNT）· 个'
+};
+
+/** 合并后端动态数值指标与内置 COUNT（去重，排序：TBMJ → 其他面积指标 → COUNT → 其余数值指标） */
+export function mergeStatIndicators(remote: readonly StatIndicator[]): StatIndicator[] {
+  const seen = new Set<string>();
+  const unique: StatIndicator[] = [];
+  for (const item of remote) {
+    const key = item.code.toUpperCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(item);
+    }
+  }
+  const tbmj = unique.filter(item => item.code.toUpperCase() === 'TBMJ');
+  const otherArea = unique.filter(
+    item => item.code.toUpperCase() !== 'TBMJ' && item.code.toUpperCase() !== 'COUNT' && item.unit === '公顷'
+  );
+  const countItem = unique.find(item => item.code.toUpperCase() === 'COUNT') ?? COUNT_INDICATOR;
+  const rest = unique.filter(
+    item => item.code.toUpperCase() !== 'TBMJ' && item.code.toUpperCase() !== 'COUNT' && item.unit !== '公顷'
+  );
+  return [...tbmj, ...otherArea, countItem, ...rest];
+}
+
+/** 为自定义统计挑选默认指标（优先 TBMJ → 其他面积类指标 → COUNT） */
+export function pickDefaultIndicator(indicators: readonly StatIndicator[]): StatIndicatorCode {
+  return indicators[0]?.code ?? COUNT_INDICATOR.code;
+}
+
+/** 格式化统计指标下拉展示文案：无单位时不展示空括号 */
+export function formatIndicatorOptionLabel(item: StatIndicator): string {
+  return item.unit ? `${item.name}（${item.unit}）` : item.name;
+}
+
+/** 单图斑均值对应的单位（有单位时为“单位/个”，无量纲指标为空串） */
+export function avgUnitOf(unit: string): string {
+  return unit ? `${unit}/个` : '';
+}
+
 /** 面积智能换算：达到 1 万公顷时换算为万公顷 */
 export function formatAreaSmart(hectares: number): FormattedMeasure {
   if (Math.abs(hectares) >= 10_000) {
@@ -341,18 +387,25 @@ export function formatAreaSmart(hectares: number): FormattedMeasure {
   return { value: formatStatDecimal(hectares, 2), unit: '公顷', scale: 1 };
 }
 
-/** 按指标类型格式化汇总/类目数值 */
-export function formatMeasure(value: number | null, indicator: StatIndicatorCode): FormattedMeasure {
+/** 按指标类型与真实单位格式化汇总/类目数值 */
+export function formatMeasure(value: number | null, indicator: StatIndicatorCode, unit?: string): FormattedMeasure {
   if (value === null) {
     return { value: '-', unit: '', scale: 1 };
   }
-  if (indicator === 'TBMJ') {
+  const effectiveUnit = unit ?? (indicator === 'TBMJ' ? '公顷' : indicator === 'COUNT' ? '个' : '');
+  if (effectiveUnit === '公顷') {
     return formatAreaSmart(value);
   }
-  if (Math.abs(value) >= 10_000) {
-    return { value: formatStatDecimal(value / 10_000, 2), unit: '万个', scale: 10_000 };
+  if (indicator === 'COUNT' || effectiveUnit === '个') {
+    if (Math.abs(value) >= 10_000) {
+      return { value: formatStatDecimal(value / 10_000, 2), unit: '万个', scale: 10_000 };
+    }
+    return { value: formatStatInt(value), unit: '个', scale: 1 };
   }
-  return { value: formatStatInt(value), unit: '个', scale: 1 };
+  if (Math.abs(value) >= 10_000) {
+    return { value: formatStatDecimal(value / 10_000, 2), unit: `万${effectiveUnit}`, scale: 10_000 };
+  }
+  return { value: formatStatDecimal(value, 2), unit: effectiveUnit, scale: 1 };
 }
 
 /** 坐标轴大数简写 */
@@ -424,12 +477,14 @@ export function buildStructuredOverview(
   const maxName = formatStatCategoryName(data.maxName, isLanduse);
   const minName = formatStatCategoryName(data.minName, isLanduse);
 
-  const isArea = data.indicator === 'TBMJ';
-  const onlyAvg = isArea && methods.length === 1 && methods[0] === 'avg';
-  const totalFmt = formatMeasure(data.totalSum, data.indicator);
-  const avgCatFmt = formatMeasure(data.avgPerCategory, data.indicator);
-  const maxFmt = formatMeasure(data.maxSum, data.indicator);
-  const minFmt = formatMeasure(data.minSum, data.indicator);
+  const isCount = data.indicator === 'COUNT';
+  const isArea = data.unit === '公顷';
+  const onlyAvg = !isCount && methods.length === 1 && methods[0] === 'avg';
+  const totalFmt = formatMeasure(data.totalSum, data.indicator, data.unit);
+  const avgCatFmt = formatMeasure(data.avgPerCategory, data.indicator, data.unit);
+  const maxFmt = formatMeasure(data.maxSum, data.indicator, data.unit);
+  const minFmt = formatMeasure(data.minSum, data.indicator, data.unit);
+  const totalLabel = isCount ? '图斑总数' : data.indicator === 'TBMJ' ? '图斑总面积' : `${data.indicatorName}合计`;
 
   let cells: readonly OverviewCell[];
   let brief: readonly OverviewBriefItem[];
@@ -439,41 +494,47 @@ export function buildStructuredOverview(
     const minAvg = valid.length > 0 ? valid.reduce((a, b) => (b.avg < a.avg ? b : a)) : null;
     const globalAvg = data.totalCount > 0 ? data.totalSum / data.totalCount : 0;
     const globalAvgFmt = formatStatDecimal(globalAvg, 2);
+    const avgUnit = avgUnitOf(data.unit);
+    const avgWord = isArea ? '均面积' : '均值';
+    const formatAvgBrief = (val: number) => {
+      const formatted = formatStatDecimal(val, 2);
+      return avgUnit ? `${formatted} ${avgUnit}` : formatted;
+    };
     cells = [
-      { label: '图斑总面积', value: totalFmt.value, unit: totalFmt.unit, primary: true },
-      { label: `共 ${data.categoryCount} 类 · 整体均面积`, value: globalAvgFmt, unit: '公顷/个' },
+      { label: totalLabel, value: totalFmt.value, unit: totalFmt.unit, primary: true },
+      { label: `共 ${data.categoryCount} 类 · 整体${avgWord}`, value: globalAvgFmt, unit: avgUnit },
       {
-        label: '均面积最高',
+        label: `${avgWord}最高`,
         name: maxAvg?.name ?? '-',
         value: maxAvg ? formatStatDecimal(maxAvg.avg, 2) : '-',
-        unit: maxAvg ? '公顷/个' : ''
+        unit: maxAvg ? avgUnit : ''
       },
       {
-        label: '均面积最低',
+        label: `${avgWord}最低`,
         name: minAvg?.name ?? '-',
         value: minAvg ? formatStatDecimal(minAvg.avg, 2) : '-',
-        unit: minAvg ? '公顷/个' : ''
+        unit: minAvg ? avgUnit : ''
       }
     ];
     brief = [
-      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
-      { prefix: '整体均面积', emphasis: globalAvgFmt, tone: 'num', suffix: '公顷/个' },
+      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit || undefined },
+      { prefix: `整体${avgWord}`, emphasis: globalAvgFmt, tone: 'num', suffix: avgUnit || undefined },
       {
-        prefix: '均面积最高',
+        prefix: `${avgWord}最高`,
         emphasis: maxAvg?.name ?? '-',
         tone: 'cat',
-        trailingNum: maxAvg ? `${formatStatDecimal(maxAvg.avg, 2)} 公顷/个` : undefined
+        trailingNum: maxAvg ? formatAvgBrief(maxAvg.avg) : undefined
       },
       {
-        prefix: '均面积最低',
+        prefix: `${avgWord}最低`,
         emphasis: minAvg?.name ?? '-',
         tone: 'cat',
-        trailingNum: minAvg ? `${formatStatDecimal(minAvg.avg, 2)} 公顷/个` : undefined
+        trailingNum: minAvg ? formatAvgBrief(minAvg.avg) : undefined
       }
     ];
   } else {
     cells = [
-      { label: isArea ? '图斑总面积' : '图斑总数', value: totalFmt.value, unit: totalFmt.unit, primary: true },
+      { label: totalLabel, value: totalFmt.value, unit: totalFmt.unit, primary: true },
       { label: `共 ${data.categoryCount} 类 · 类均`, value: avgCatFmt.value, unit: avgCatFmt.unit },
       {
         label: '最高',
@@ -491,7 +552,7 @@ export function buildStructuredOverview(
       }
     ];
     brief = [
-      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit },
+      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit || undefined },
       { prefix: '共', emphasis: String(data.categoryCount), tone: 'num', suffix: '类' },
       { prefix: '最高', emphasis: maxName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.maxRatio) },
       { prefix: '最低', emphasis: minName ?? '-', tone: 'cat', trailingNum: formatStatRatio(data.minRatio) }
