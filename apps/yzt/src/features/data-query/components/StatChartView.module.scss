@@ -255,52 +255,171 @@
   font-variant-numeric: tabular-nums;
 }
 
+.legendVal {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.legendBarTrack {
+  flex: 0 0 48px;
+  height: 5px;
+  border-radius: 999px;
+  background-color: var(--color-neutral-bg);
+  overflow: hidden;
+}
+
+.legendBarFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
 .barCanvas {
   flex: 1;
   min-height: 0;
   width: 100%;
 }
 
-@container result-panel (max-width: 980px) {
-  .root {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: max-content minmax(210px, 1fr);
-  }
+// 全屏展开态（方案 B）：顶部 3 列横排指标卡 + 中部全宽构成占比卡 + 底部全宽全景柱状图
+.maximized {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(180px, 0.94fr) minmax(190px, 1.06fr);
+  gap: 10px;
+  padding: 10px var(--space-lg) var(--space-md);
 
   .kpiCol {
-    grid-column: 1 / -1;
-    flex-direction: row;
-    min-height: 60px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpiCard {
+    flex: none;
+    padding: 10px 14px;
+    gap: 2px;
+  }
+
+  .kpiValueRow {
+    gap: 6px;
+  }
+
+  .kpiValue {
+    font-size: var(--font-size-xxl);
+    line-height: 26px;
   }
 
   .card {
-    min-height: 196px;
+    padding: var(--space-md) var(--space-lg);
+  }
+
+  .cardHeader {
+    margin-bottom: var(--space-sm);
+  }
+
+  .donutLayout {
+    gap: var(--space-xl);
   }
 
   .donutWrap {
-    min-height: 136px;
+    flex: 0 0 196px;
+    max-height: 204px;
   }
 
-  .barCanvas {
-    min-height: 140px;
+  .donutCenterVal {
+    font-size: var(--font-size-xl);
+    line-height: var(--line-height-base);
   }
 
   .legend {
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
+    gap: 2px 18px;
+    padding-right: 4px;
+  }
+
+  .legendItem {
+    gap: 7px;
+    height: 22px;
+    padding: 0 6px;
+  }
+
+  .legendPct {
+    flex: 0 0 44px;
+    text-align: right;
+    font-weight: var(--font-weight-semibold);
+  }
+
+  @media (height <= 800px) {
+    grid-template-rows: auto minmax(168px, 0.94fr) minmax(176px, 1.06fr);
+
+    .donutWrap {
+      flex-basis: 164px;
+      max-height: 168px;
+    }
+
+    .donutCenterVal {
+      font-size: var(--font-size-base);
+      line-height: var(--line-height-compact);
+    }
+
+    .legendItem {
+      height: 20px;
+    }
+  }
+}
+
+@container result-panel (max-width: 980px) {
+  .root:not(.maximized) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: max-content minmax(210px, 1fr);
+
+    .kpiCol {
+      grid-column: 1 / -1;
+      flex-direction: row;
+      min-height: 60px;
+    }
+
+    .card {
+      min-height: 196px;
+    }
+
+    .donutWrap {
+      min-height: 136px;
+    }
+
+    .barCanvas {
+      min-height: 140px;
+    }
+
+    .legend {
+      grid-template-columns: minmax(0, 1fr);
+      align-content: start;
+    }
+  }
+
+  // 全屏态在较窄窗口（<= 980px）隐藏迷你进度条，保证地类名称、数值与占比不挤压
+  .maximized {
+    .legendBarTrack {
+      display: none;
+    }
   }
 }
 
 @container result-panel (max-width: 720px) {
-  .root {
+  .root:not(.maximized) {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: max-content minmax(210px, auto) minmax(210px, auto);
+
+    .kpiCol {
+      flex-direction: row;
+      flex-wrap: wrap;
+      min-height: 62px;
+    }
   }
 
-  .kpiCol {
-    flex-direction: row;
-    flex-wrap: wrap;
-    min-height: 62px;
+  .maximized {
+    .legend {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 }
 
@@ -362,6 +481,18 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.skeletonMaximized {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 74px minmax(180px, 0.94fr) minmax(190px, 1.06fr);
+  gap: 10px;
+
+  .skeletonKpi {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
 }
 
 .skeletonBlock {

@@ -97,6 +97,7 @@ const QueryStatHost = defineComponent({
     run: { type: Object as PropType<LayerRun | null>, default: null },
     revision: { type: Number, required: true },
     store: { type: Object as PropType<StatPreferencesStore>, required: true },
+    maximized: { type: Boolean, default: false },
     injectedStats: { type: Object as PropType<ResultStatistics>, default: undefined }
   },
   emits: {
@@ -120,7 +121,14 @@ const QueryStatHost = defineComponent({
         return null;
       }
       if (props.mode === 'chart') {
-        return <StatChartView key="chart" stats={current} onSwitchTable={() => emit('switchTable')} />;
+        return (
+          <StatChartView
+            key="chart"
+            stats={current}
+            maximized={props.maximized}
+            onSwitchTable={() => emit('switchTable')}
+          />
+        );
       }
       return (
         <CustomStatView
@@ -175,6 +183,16 @@ export const QueryResultPanel = defineComponent({
     const element = ref<HTMLElement>();
     const tableWrap = ref<HTMLElement>();
     const tableRef = ref<{ clearSort?: () => void }>();
+    const collapseTip = ref<{ readonly onClose?: () => void; readonly hide?: () => void }>();
+    const maximizeTip = ref<{ readonly onClose?: () => void; readonly hide?: () => void }>();
+    // 面板展开、收起或全屏切换会瞬间改变顶栏位置：取消待触发的延迟显示并同步收起提示，避免按钮位移留下残影
+    const dismissHeaderTips = () => {
+      collapseTip.value?.onClose?.();
+      collapseTip.value?.hide?.();
+      maximizeTip.value?.onClose?.();
+      maximizeTip.value?.hide?.();
+    };
+    watch(() => props.view, dismissHeaderTips);
     useMapOverlay(element, 'bottom');
     const displayMode = ref<ResultDisplayMode>('table');
     const statStore = createStatPreferencesStore();
@@ -486,7 +504,7 @@ export const QueryResultPanel = defineComponent({
                     ),
               // 右上角图标按钮：列设置与导出（仅属性表格）、收起、最大化、关闭
               actions: () => (
-                <div class={styles.tools}>
+                <div class={styles.tools} onMousedown={dismissHeaderTips}>
                   {!collapsed && mode === 'table' && (
                     <ColumnFilterButton
                       key="columns"
@@ -504,18 +522,31 @@ export const QueryResultPanel = defineComponent({
                       stale={props.stale}
                     />
                   )}
-                  <ElTooltip key="collapse" {...MAP_TOOLTIP_PROPS} content={collapsed ? '展开' : '收起'} placement="top">
+                  <ElTooltip
+                    key="collapse"
+                    ref={collapseTip}
+                    {...MAP_TOOLTIP_PROPS}
+                    content={collapsed ? '展开' : '收起'}
+                    placement="top"
+                  >
                     <ElButton
                       link
                       icon={collapsed ? ArrowUp : ArrowDown}
                       aria-label={collapsed ? '展开查询结果' : '收起查询结果'}
                       aria-expanded={!collapsed}
-                      onClick={() => emit('update:view', collapsed ? 'expanded' : 'collapsed')}
+                      onClick={(event: MouseEvent) => {
+                        dismissHeaderTips();
+                        if (event.currentTarget instanceof HTMLElement) {
+                          event.currentTarget.blur();
+                        }
+                        emit('update:view', collapsed ? 'expanded' : 'collapsed');
+                      }}
                     />
                   </ElTooltip>
                   {!collapsed && (
                     <ElTooltip
                       key="maximize"
+                      ref={maximizeTip}
                       {...MAP_TOOLTIP_PROPS}
                       content={view === 'maximized' ? '还原' : '全屏'}
                       placement="top"
@@ -524,7 +555,13 @@ export const QueryResultPanel = defineComponent({
                         link
                         icon={view === 'maximized' ? ScaleToOriginal : FullScreen}
                         aria-label={view === 'maximized' ? '还原查询结果' : '最大化查询结果'}
-                        onClick={() => emit('update:view', view === 'maximized' ? 'expanded' : 'maximized')}
+                        onClick={(event: MouseEvent) => {
+                          dismissHeaderTips();
+                          if (event.currentTarget instanceof HTMLElement) {
+                            event.currentTarget.blur();
+                          }
+                          emit('update:view', view === 'maximized' ? 'expanded' : 'maximized');
+                        }}
                       />
                     </ElTooltip>
                   )}
@@ -547,6 +584,7 @@ export const QueryResultPanel = defineComponent({
                     run={run}
                     revision={props.result.revision.value}
                     store={statStore}
+                    maximized={view === 'maximized'}
                     injectedStats={props.stats}
                     onSwitchTable={() => (displayMode.value = 'table')}
                   />

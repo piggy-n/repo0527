@@ -268,4 +268,48 @@ describe('StatChartView', () => {
     });
     expect(fallback.text()).toContain('统计数据加载失败');
   });
+
+  it('全屏态（maximized）启用方案 B：图例显示面积数值并开启柱顶直标，常规展开态保持紧凑不变', async () => {
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 2,
+      totalCount: 6_320_093,
+      totalSum: 4_274_270,
+      avgPerCategory: 2_137_135,
+      maxName: '水田',
+      maxSum: 2_841_200,
+      maxRatio: 66.47,
+      minName: '旱地',
+      minSum: 1_433_070,
+      minRatio: 33.53,
+      overview: '概况',
+      items: [
+        { code: '0101', name: '水田', count: 4_120_400, sum: 2_841_200, avg: 0.69, ratio: 66.47 },
+        { code: '0103', name: '旱地', count: 2_199_693, sum: 1_433_070, avg: 0.65, ratio: 33.53 }
+      ]
+    };
+
+    const wrapper = mount(StatChartView, { props: { stats: makeStats(data, true), maximized: false } });
+    await nextTick();
+    expect(wrapper.find('[data-stat-maximized]').exists()).toBe(false);
+    expect(wrapper.find('[data-legend-val]').exists()).toBe(false);
+    const bar = required(charts[1], '柱状图实例');
+    const compactSeries = (bar.options.at(-1) as { series?: readonly { label?: { show?: boolean } }[] }).series;
+    expect(compactSeries?.[0]?.label?.show).toBe(false);
+
+    await wrapper.setProps({ maximized: true });
+    await nextTick();
+    expect(wrapper.find('[data-stat-maximized="true"]').exists()).toBe(true);
+    expect(wrapper.get('[data-legend-val]').text()).toBe('427.43 万公顷');
+    const maxSeries = (bar.options.at(-1) as { series?: readonly { label?: { show?: boolean } }[] }).series;
+    expect(maxSeries?.[0]?.label?.show).toBe(true);
+  });
 });

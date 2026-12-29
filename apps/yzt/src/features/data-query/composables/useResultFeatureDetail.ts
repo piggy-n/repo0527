@@ -20,9 +20,16 @@ import type { ResultRecord } from '../api';
 
 // 定位最多放大到 17 级，四边自动避让已登记的悬浮元素（同现状底图 ADR 0047 第 5 节）
 const FIT_OPTIONS: FitBoundsOptions = { maxZoom: 17 };
-// 闪烁两次：亮、灭、亮、灭，每 200 ms 切换（同现状底图 useFeaturePick）
-const FLASH_INTERVAL = 200;
-const FLASH_TOGGLES = 3;
+
+// 等详情卡片渲染并登记右侧避让后再执行飞行定位，保证居中避开左侧面板、底部表格与右侧详情卡
+function fitAfterMount(operation: CameraOperation, geometry: Geometry): void {
+  const bounds = featureBounds(geometry);
+  void nextTick(() => {
+    if (!operation.signal.aborted) {
+      operation.run(control => control.fitBounds(bounds, FIT_OPTIONS));
+    }
+  });
+}
 
 /** 从查询结果表中定位选中的要素 */
 export interface LocatedFeature {
@@ -46,27 +53,23 @@ export type ResultDetailStatus =
   | { readonly kind: 'ready'; readonly detail: FeatureDetail }
   | { readonly kind: 'failed'; readonly error: unknown };
 
-/** 结果行定位与地图点选详情的拥有者：管理选中要素、attr/byId + 完整几何加载、飞行定位与高亮闪烁 */
+/** 结果行定位与地图点选详情的拥有者：管理选中要素、attr/byId + 完整几何加载、飞行定位与静态稳定高亮 */
 export interface ResultFeatureDetail {
   readonly selected: Readonly<ShallowRef<LocatedFeature | null>>;
   readonly status: ComputedRef<ResultDetailStatus | null>;
-  /** 选中并定位到指定行要素：拉取详情与完整几何，就绪后飞行并闪烁高亮；guid 不合法时抛错 */
+  /** 选中并定位到指定行要素：拉取详情与完整几何，就绪后飞行并稳定高亮；guid 不合法时抛错 */
   readonly locate: (target: LocatedFeature) => void;
-  /** 地图点选查看指定要素：拉取详情与完整几何，就绪后仅闪烁高亮、不自动缩放飞行；guid 不合法时抛错 */
+  /** 地图点选查看指定要素：拉取详情与完整几何，就绪后稳定高亮、不自动缩放飞行；guid 不合法时抛错 */
   readonly inspect: (target: LocatedFeature) => void;
-  /** 重新定位到当前选中的要素并闪烁；尚未拿到完整几何时什么也不做 */
+  /** 重新定位到当前选中的要素；尚未拿到完整几何时什么也不做 */
   readonly relocate: () => void;
-  /** 详情加载失败时重试，并在成功后执行定位 */
+  /** 详情加载失败时重试，并在成功后按原触发方式处理（定位飞行、点选保持视角） */
   readonly retry: () => void;
   /** 关闭详情卡片并清除地图高亮 */
   readonly close: () => void;
   /** 绑定到 selection 分组 */
   readonly deriveGroup: () => StyleGroup;
 }
-
-type PendingAction =
-  | { readonly kind: 'fly'; readonly operation: CameraOperation }
-  | { readonly kind: 'flash' };
 
 export function useResultFeatureDetail(
   map: Pick<MapContext, 'beginCameraOperation' | 'select'>
@@ -76,29 +79,8 @@ export function useResultFeatureDetail(
   }
 
   const selected = shallowRef<LocatedFeature | null>(null);
-  const flashing = shallowRef(false);
-  let pendingAction: PendingAction | null = null;
+  let pendingLocate: CameraOperation | null = null;
   let lastFly = true;
-  let flashTimer: ReturnType<typeof setInterval> | undefined;
-
-  const stopFlash = () => {
-    clearInterval(flashTimer);
-    flashTimer = undefined;
-    flashing.value = false;
-  };
-
-  const flash = () => {
-    stopFlash();
-    let toggles = 0;
-    flashing.value = true;
-    flashTimer = setInterval(() => {
-      toggles++;
-      flashing.value = toggles % 2 === 0;
-      if (toggles >= FLASH_TOGGLES) {
-        stopFlash();
-      }
-    }, FLASH_INTERVAL);
-  };
 
   const detailKey = computed((): FeatureKey | null => {
     const current = selected.value;
@@ -129,35 +111,19 @@ export function useResultFeatureDetail(
     map.select(current ? [{ sourceId: SELECTION_GROUP, featureId: current.guid }] : []);
   });
 
-  // 等详情卡片渲染并登记右侧避让后再执行飞行定位，保证居中避开左侧面板、底部表格与右侧详情卡
-  const fitAfterMount = (operation: CameraOperation, geometry: Geometry) => {
-    const bounds = featureBounds(geometry);
-    void nextTick(() => {
-      if (!operation.signal.aborted) {
-        operation.run(control => control.fitBounds(bounds, FIT_OPTIONS));
-        flash();
-      }
-    });
-  };
-
   watch(status, current => {
-    const action = pendingAction;
-    if (!action || current?.kind === 'loading') {
+    const operation = pendingLocate;
+    if (!operation || current?.kind === 'loading') {
       return;
     }
-    pendingAction = null;
+    pendingLocate = null;
     if (current?.kind === 'ready') {
-      if (action.kind === 'fly') {
-        fitAfterMount(action.operation, current.detail.geometry);
-      } else {
-        flash();
-      }
+      fitAfterMount(operation, current.detail.geometry);
     }
   });
 
   onScopeDispose(() => {
-    stopFlash();
-    pendingAction = null;
+    pendingLocate = null;
   });
 
   const selectTarget = (target: LocatedFeature, fly: boolean) => {
@@ -166,29 +132,26 @@ export function useResultFeatureDetail(
       throw new Error(`要素主键格式不对：${target.guid}`);
     }
     lastFly = fly;
-    const action: PendingAction = fly ? { kind: 'fly', operation: map.beginCameraOperation() } : { kind: 'flash' };
+    const operation = fly ? map.beginCameraOperation() : null;
     const current = selected.value;
     const same = current !== null && current.layerCode === target.layerCode && current.guid === target.guid;
     if (same) {
       selected.value = target;
       const currentStatus = status.value;
       if (currentStatus?.kind === 'ready') {
-        pendingAction = null;
-        if (action.kind === 'fly') {
-          fitAfterMount(action.operation, currentStatus.detail.geometry);
-        } else {
-          flash();
+        pendingLocate = null;
+        if (operation) {
+          fitAfterMount(operation, currentStatus.detail.geometry);
         }
         return;
       }
-      pendingAction = action;
+      pendingLocate = operation;
       if (currentStatus?.kind === 'failed') {
         void query.refetch();
       }
       return;
     }
-    stopFlash();
-    pendingAction = action;
+    pendingLocate = operation;
     selected.value = target;
   };
 
@@ -207,13 +170,12 @@ export function useResultFeatureDetail(
     if (!selected.value) {
       return;
     }
-    pendingAction = lastFly ? { kind: 'fly', operation: map.beginCameraOperation() } : { kind: 'flash' };
+    pendingLocate = lastFly ? map.beginCameraOperation() : null;
     void query.refetch();
   };
 
   const close = () => {
-    stopFlash();
-    pendingAction = null;
+    pendingLocate = null;
     selected.value = null;
   };
 
@@ -225,6 +187,6 @@ export function useResultFeatureDetail(
     relocate,
     retry,
     close,
-    deriveGroup: () => featureHighlightGroup(selectedFeature.value, flashing.value)
+    deriveGroup: () => featureHighlightGroup(selectedFeature.value, false)
   };
 }

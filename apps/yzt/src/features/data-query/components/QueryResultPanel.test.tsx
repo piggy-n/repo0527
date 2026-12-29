@@ -17,6 +17,8 @@ import { QueryResultPanel } from './QueryResultPanel';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 const VALID_GUID = '0000007508924045a3420bf70c036cbb';
+const visibleTooltips = () =>
+  [...document.querySelectorAll<HTMLElement>('.el-popper.is-dark')].filter(el => el.style.display !== 'none');
 
 function makeRun(source: RunSource): LayerRun {
   return {
@@ -119,6 +121,7 @@ function mountPanel(
   });
   return {
     wrapper: mount(Host, { attachTo: document.body }),
+    view,
     focused,
     located,
     removed,
@@ -712,5 +715,40 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     // 翻页时清空排序并恢复原始行序
     pageNum.value = 2;
     await vi.waitFor(() => expect(emittedOrders.at(-1)).toStrictEqual(['g1', 'g2', 'g3']));
+  });
+
+  it('点击全屏与还原按钮时立即关闭已显示或待显示的提示，不留下 Tooltip 残影', async () => {
+    vi.useFakeTimers();
+    try {
+      const { wrapper, view } = mountPanel('query');
+
+      // 场景 1：悬停超过 showAfter 后提示已打开，点击切换全屏应立即收起
+      const maxBtn = () => wrapper.get('button[aria-label="最大化查询结果"]');
+      await maxBtn().trigger('mouseenter');
+      vi.advanceTimersByTime(250);
+      await vi.waitFor(() => {
+        expect(visibleTooltips().map(el => el.textContent?.trim())).toContain('全屏');
+      });
+
+      await maxBtn().trigger('mousedown');
+      await maxBtn().trigger('click');
+      expect(view.value).toBe('maximized');
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      expect(visibleTooltips()).toHaveLength(0);
+
+      // 场景 2：悬停未满 200ms 时点击还原，已排队的延迟定时器也被取消，不会滞后弹出残影
+      const restoreBtn = wrapper.get('button[aria-label="还原查询结果"]');
+      await restoreBtn.trigger('mouseenter');
+      vi.advanceTimersByTime(100);
+      await restoreBtn.trigger('mousedown');
+      await restoreBtn.trigger('click');
+      expect(view.value).toBe('expanded');
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      expect(visibleTooltips()).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

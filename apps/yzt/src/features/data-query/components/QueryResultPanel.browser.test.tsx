@@ -662,13 +662,26 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     };
 
     const panelWidth = ref(1076);
+    const panelView = ref<ResultView>('expanded');
     const Host = defineComponent({
       setup() {
         provideMap({ groups: [], camera: CAMERA });
         return () => (
           <div style={{ position: 'absolute', inset: '16px', display: 'flex', alignItems: 'flex-end' }}>
-            <div style={{ width: `${panelWidth.value}px`, maxHeight: '100%' }}>
-              <QueryResultPanel result={result} exporter={exporter} stats={stats} view="expanded" />
+            <div
+              style={{
+                width: `${panelWidth.value}px`,
+                height: panelView.value === 'maximized' ? '100%' : undefined,
+                maxHeight: '100%'
+              }}
+            >
+              <QueryResultPanel
+                result={result}
+                exporter={exporter}
+                stats={stats}
+                view={panelView.value}
+                onUpdate:view={(next: ResultView) => (panelView.value = next)}
+              />
             </div>
           </div>
         );
@@ -709,6 +722,39 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       for (const card of kpiCards) {
         expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(panelBottom + 1);
       }
+
+      // 全屏展开统计图表（方案 B）：顶部 3 张 KPI 横排定高不拉伸，中卡环形图与下卡宽幅柱状图上下全宽排布且无溢出
+      required(resultPanel.querySelector<HTMLButtonElement>('button[aria-label="最大化查询结果"]'), '全屏按钮').click();
+      await nextTick();
+      await vi.waitFor(() => {
+        expect(statChartView.getAttribute('data-stat-maximized')).toBe('true');
+        const maxKpis = [...statChartView.querySelectorAll<HTMLElement>('[data-kpi-card]')];
+        expect(maxKpis).toHaveLength(3);
+        const firstTop = maxKpis[0]?.getBoundingClientRect().top ?? 0;
+        for (const card of maxKpis) {
+          const rect = card.getBoundingClientRect();
+          expect(Math.abs(rect.top - firstTop)).toBeLessThanOrEqual(1);
+          expect(rect.height).toBeLessThanOrEqual(90);
+        }
+        const donutCard = required(
+          statChartView.querySelector<HTMLElement>('[data-stat-donut-card]'),
+          '环形图卡'
+        ).getBoundingClientRect();
+        const barCard = required(
+          statChartView.querySelector<HTMLElement>('[data-stat-bar-card]'),
+          '柱状图卡'
+        ).getBoundingClientRect();
+        expect(barCard.top).toBeGreaterThanOrEqual(donutCard.bottom - 1);
+        expect(Math.abs(barCard.width - donutCard.width)).toBeLessThanOrEqual(2);
+        expect(barCard.width).toBeGreaterThan(barCard.height * 1.8);
+        expect(statChartView.querySelectorAll('[data-legend-val]').length).toBeGreaterThan(0);
+        expect(statChartView.scrollHeight).toBeLessThanOrEqual(statChartView.clientHeight + 2);
+      });
+
+      // 还原后切回常规展开态
+      required(resultPanel.querySelector<HTMLButtonElement>('button[aria-label="还原查询结果"]'), '还原按钮').click();
+      await nextTick();
+      expect(statChartView.getAttribute('data-stat-maximized')).toBeNull();
 
       // 切到自定义统计：独立按钮无多余装饰，自动增高，统计配置单行排布且 4 列概况无溢出，图表画布可见
       const customToggle = required(

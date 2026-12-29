@@ -232,13 +232,14 @@ export function buildDonutChartOption(items: readonly StatDisplayItem[], support
   };
 }
 
-/** 统计图表：右侧图斑数量柱状图（X 轴正向水平不倾斜，分类较多时自动启用横向缩放滑条） */
+/** 统计图表：图斑数量柱状图（X 轴正向水平不倾斜，分类较多时自动启用横向缩放滑条；全屏态支持柱顶直标数值） */
 export function buildOverviewBarOption(
   items: readonly StatDisplayItem[],
   supportsArea: boolean,
   visibleSlots: number,
   startValue = 0,
-  plotWidth?: number
+  plotWidth?: number,
+  showValueLabels = false
 ): StatChartOption {
   const zoomed = items.length > visibleSlots;
   const [zoomStart, zoomEnd] = clampedZoomRange(items.length, visibleSlots, startValue);
@@ -248,7 +249,7 @@ export function buildOverviewBarOption(
     animationDuration: 320,
     textStyle: { fontFamily: FONT_FAMILY },
     grid: {
-      top: 10,
+      top: showValueLabels ? 24 : 10,
       right: 10,
       bottom: zoomed ? 26 : 4,
       left: 6,
@@ -326,7 +327,20 @@ export function buildOverviewBarOption(
     series: [
       {
         type: 'bar',
-        barMaxWidth: 28,
+        barMaxWidth: showValueLabels ? 34 : 28,
+        label: showValueLabels
+          ? {
+              show: true,
+              position: 'top',
+              distance: 4,
+              color: '#4B5563',
+              fontSize: 12,
+              formatter: params => {
+                const value = typeof params.value === 'number' ? params.value : Number(params.value);
+                return Number.isFinite(value) ? formatAxisShort(value) : '';
+              }
+            }
+          : { show: false },
         data: items.map(item => ({
           value: item.count,
           itemStyle: { color: item.color, borderRadius: [3, 3, 0, 0] }

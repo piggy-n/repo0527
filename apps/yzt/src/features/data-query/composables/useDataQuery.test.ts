@@ -805,7 +805,24 @@ describe('重复提交、定位与摘要跳转', () => {
     await nextTick();
     expect(fitBounds).toHaveBeenCalledWith([118.7, 32.0, 118.8, 32.1], { maxZoom: 17 });
     expect(select).toHaveBeenCalledWith([{ sourceId: 'selection', featureId: GUID }]);
-    expect(Object.keys(query.detail.deriveGroup().sources)).toStrictEqual(['selection']);
+    const highlightGroup = query.detail.deriveGroup();
+    expect(Object.keys(highlightGroup.sources)).toStrictEqual(['selection']);
+    // 静态稳定高亮（不闪烁切换为浅红）
+    expect(highlightGroup.layers[0]).toMatchObject({ paint: { 'fill-color': '#f5222d' } });
+
+    // 点选 inspect 仅静态高亮，不自动缩放飞行
+    fitBounds.mockClear();
+    query.detail.inspect({
+      layerCode: 'bgdc_dltb_2022',
+      resourceCode: 'bgdc_dltb',
+      resourceName: '地类图斑',
+      year: 2022,
+      guid: GUID,
+      record: row
+    });
+    await nextTick();
+    expect(fitBounds).not.toHaveBeenCalled();
+    expect(query.detail.deriveGroup().layers[0]).toMatchObject({ paint: { 'fill-color': '#f5222d' } });
 
     // 清空结果自动关闭详情并撤掉高亮
     query.closeResults();

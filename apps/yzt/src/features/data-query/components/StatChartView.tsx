@@ -49,13 +49,14 @@ function renderFallback(
 }
 
 /**
- * 查询结果「统计图表」视图：复用当前查询范围与对象，展示左侧三张标准蓝杠标题指标卡、
- * 中间构成占比环形图（带交互两列图例，地类图斑支持一级类/二级类切换）及右侧水平缩放图斑数量柱状图
+ * 查询结果「统计图表」视图：常规展开态为左指标卡 + 中环形图 + 右柱状图三列；
+ * 全屏展开态（maximized）切为上 3 列横排指标卡 + 中全宽环形图与明细图例 + 下全宽宽幅柱状图（方案 B）
  */
 export const StatChartView = defineComponent({
   name: 'StatChartView',
   props: {
-    stats: { type: Object as PropType<ResultStatistics>, required: true }
+    stats: { type: Object as PropType<ResultStatistics>, required: true },
+    maximized: { type: Boolean, default: false }
   },
   emits: {
     switchTable: () => true
@@ -241,10 +242,11 @@ export const StatChartView = defineComponent({
         chart.on('datazoom', scheduleBarLabelSync);
         barInstance.value = chart;
       }
-      const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4, OVERVIEW_BAR_RESERVED_X);
+      const minSlot = props.maximized ? 64 : 68;
+      const visibleSlots = computeVisibleSlots(barHost.clientWidth, minSlot, 4, OVERVIEW_BAR_RESERVED_X);
       const plotWidth = barHost.clientWidth > 0 ? Math.max(120, barHost.clientWidth - OVERVIEW_BAR_RESERVED_X) : undefined;
       lastBarSlots = visibleSlots;
-      const barOption = buildOverviewBarOption(items, area, visibleSlots, 0, plotWidth);
+      const barOption = buildOverviewBarOption(items, area, visibleSlots, 0, plotWidth, props.maximized);
       const xAxisLabel = (barOption.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
       lastBarLabelLayout = xAxisLabel ?? null;
       barInstance.value.setOption(barOption, true);
@@ -254,11 +256,13 @@ export const StatChartView = defineComponent({
     }
 
     watch(
-      [() => props.stats.overviewState.value, displayItems, supportsArea],
+      [() => props.stats.overviewState.value, displayItems, supportsArea, () => props.maximized],
       async () => {
         hoveredIndex.value = -1;
         await nextTick();
         renderCharts();
+        donutInstance.value?.resize();
+        barInstance.value?.resize();
       },
       { immediate: true }
     );
@@ -271,7 +275,8 @@ export const StatChartView = defineComponent({
       const bar = barInstance.value;
       if (bar && barHost && displayItems.value.length > 0) {
         bar.resize();
-        const visibleSlots = computeVisibleSlots(barHost.clientWidth, 68, 4, OVERVIEW_BAR_RESERVED_X);
+        const minSlot = props.maximized ? 64 : 68;
+        const visibleSlots = computeVisibleSlots(barHost.clientWidth, minSlot, 4, OVERVIEW_BAR_RESERVED_X);
         if (visibleSlots !== lastBarSlots) {
           const startValue = readChartZoomStart(bar, displayItems.value.length);
           const plotWidth =
@@ -282,7 +287,8 @@ export const StatChartView = defineComponent({
             supportsArea.value,
             visibleSlots,
             startValue,
-            plotWidth
+            plotWidth,
+            props.maximized
           );
           const xAxisLabel = (barOption.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
           lastBarLabelLayout = xAxisLabel ?? null;
@@ -332,7 +338,7 @@ export const StatChartView = defineComponent({
           return <div class={styles.root} />;
         }
         return (
-          <div class={styles.skeleton} data-stat-skeleton>
+          <div class={[styles.skeleton, props.maximized && styles.skeletonMaximized]} data-stat-skeleton>
             <div class={styles.skeletonKpi}>
               <div class={styles.skeletonBlock} />
               <div class={styles.skeletonBlock} />
@@ -395,9 +401,21 @@ export const StatChartView = defineComponent({
       const thirdUnit = landuseCode ? '个' : '个分类';
       const donutTitle = landuseCode ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
       const barTitle = landuseCode ? '各地类图斑数量' : '各分类图斑数量';
+      const maxRatio = items.reduce((acc, item) => Math.max(acc, item.ratio), 0);
+      const legendValueOf = (item: StatDisplayItem): string => {
+        if (area) {
+          const fmt = formatAreaSmart(item.sum);
+          return `${fmt.value} ${fmt.unit}`;
+        }
+        return `${formatStatInt(item.count)} 个`;
+      };
 
       return (
-        <div class={styles.root} data-stat-chart-view>
+        <div
+          class={[styles.root, props.maximized && styles.maximized]}
+          data-stat-chart-view
+          data-stat-maximized={props.maximized ? 'true' : undefined}
+        >
           <div class={styles.kpiCol}>
             <div class={styles.kpiCard} data-kpi-card>
               <MxTitle level="section">图斑总数</MxTitle>
@@ -436,7 +454,7 @@ export const StatChartView = defineComponent({
             </div>
           </div>
 
-          <section class={styles.card}>
+          <section class={styles.card} data-stat-donut-card>
             <div class={styles.cardHeader}>
               <MxTitle level="section">{donutTitle}</MxTitle>
               {renderLevelToggle()}
@@ -470,6 +488,22 @@ export const StatChartView = defineComponent({
                   >
                     <span class={styles.legendSwatch} style={{ backgroundColor: item.color }} />
                     <span class={styles.legendName}>{item.name}</span>
+                    {props.maximized && (
+                      <>
+                        <span class={styles.legendVal} data-legend-val>
+                          {legendValueOf(item)}
+                        </span>
+                        <span class={styles.legendBarTrack} aria-hidden="true">
+                          <span
+                            class={styles.legendBarFill}
+                            style={{
+                              width: `${maxRatio > 0 ? (item.ratio / maxRatio) * 100 : 0}%`,
+                              backgroundColor: item.color
+                            }}
+                          />
+                        </span>
+                      </>
+                    )}
                     <span class={styles.legendPct}>{formatStatRatio(item.ratio)}</span>
                   </button>
                 ))}
@@ -477,7 +511,7 @@ export const StatChartView = defineComponent({
             </div>
           </section>
 
-          <section class={styles.card}>
+          <section class={styles.card} data-stat-bar-card>
             <div class={styles.cardHeader}>
               <MxTitle level="section">{barTitle}</MxTitle>
               <span class={styles.cardUnit}>单位：个</span>
