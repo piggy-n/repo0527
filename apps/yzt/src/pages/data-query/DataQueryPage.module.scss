@@ -8,6 +8,8 @@
 .overlay {
   position: absolute;
   inset: var(--space-lg);
+  container-type: size;
+  container-name: data-query-overlay;
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: auto minmax(0, 1fr);
@@ -65,7 +67,7 @@
   }
 }
 
-// 结果在上方一行之下贴底，从面板右边到浮层右边
+// 结果在上方一行之下贴底，从面板右边到浮层右边；非全屏态按浮层高度动态预留右侧底图卡与地图工具条（共 332px）加 12px 标准组件间距，互不紧贴或遮挡
 .results {
   grid-row: 2;
   grid-column: 2;
@@ -74,6 +76,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  --result-panel-max-height: max(260px, calc(100cqh - 344px));
 
   > * {
     pointer-events: auto;
@@ -84,6 +87,7 @@
 .maximized {
   grid-row: 1 / -1;
   align-self: stretch;
+  --result-panel-max-height: 100%;
 }
 
 // 底图卡在地图控制的正上方、右边对齐（用户 2026-12-09，取代 2026-10-30 的左右一行）

@@ -487,7 +487,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     }
   });
 
-  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 504px，概况支持收起展开且图表画布正常绘制', async () => {
+  it('统计图表与自定义统计真实渲染 ECharts：切到自定义统计自动扩至 504px，加载面板与结果区等高，概况支持收起展开且图表画布正常绘制', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.position = 'relative';
     host.style.width = '1440px';
@@ -579,6 +579,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const overviewCollapsed = ref(false);
     const customRegions = ref<readonly string[]>([]);
     const customState = shallowRef<StatViewState>({ kind: 'idle' });
+    const customFetching = ref(false);
     const customRunId = ref(0);
     const customRegionScope = computed(() => deriveCustomRegionScope(run, LOCAL_REGION_CATALOG));
     const stats: ResultStatistics = {
@@ -607,7 +608,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       overviewFetching: computed(() => false),
       overviewRunId: computed(() => 0),
       customState: computed(() => customState.value),
-      customFetching: computed(() => false),
+      customFetching: computed(() => customFetching.value),
       customRunId: computed(() => customRunId.value),
       exportingCsv: ref(false),
       setLanduseLevel: next => {
@@ -628,7 +629,9 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         customRegions.value = next;
       },
       startCustomStat: () => {
-        customState.value = { kind: 'ready', data: customData };
+        customRunId.value += 1;
+        customFetching.value = true;
+        customState.value = { kind: 'loading' };
       },
       resetCustom: () => {
         customRegions.value = [];
@@ -791,16 +794,29 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       customRegions.value = [];
       await nextTick();
 
-      // 点击「开始统计」后展开至 504px（矮屏 488px）并渲染概况与 ECharts 图表画布
+      // 点击「开始统计」后展开至 504px（矮屏 488px）：Loading 面板与结果态面板高度严格一致且无纵向裁切
       const startBtn = required(toolbar.querySelector<HTMLButtonElement>('[data-custom-stat-start]'), '开始统计按钮');
       expect(startBtn.textContent?.trim()).toBe('开始统计');
       expect(startBtn.querySelector('svg')).toBeNull();
       startBtn.click();
-      await vi.waitFor(() => {
-        expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedCustomHeight);
-        const canvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
-        expect(canvas?.getBoundingClientRect().height).toBeGreaterThan(140);
-      });
+      await nextTick();
+      const loadingCard = required(resultPanel.querySelector<HTMLElement>('[data-stat-loading]'), 'Loading 面板');
+      const loadingHeight = Math.round(resultPanel.getBoundingClientRect().height);
+      expect(loadingHeight).toBe(expectedCustomHeight);
+      expect(loadingCard.scrollHeight).toBeLessThanOrEqual(loadingCard.clientHeight + 2);
+
+      // 接口完成后过渡到结果区，高度与 Loading 面板保持完全一致并正常渲染 ECharts 图表画布
+      customFetching.value = false;
+      customState.value = { kind: 'ready', data: customData };
+      await vi.waitFor(
+        () => {
+          expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedCustomHeight);
+          const canvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
+          expect(canvas?.getBoundingClientRect().height).toBeGreaterThan(140);
+        },
+        { timeout: 3000 }
+      );
+      expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(loadingHeight);
 
       expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
       expect(toolbar.querySelector('[data-custom-region-cascader]')).not.toBeNull();

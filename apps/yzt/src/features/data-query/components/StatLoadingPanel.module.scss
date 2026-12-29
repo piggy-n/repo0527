@@ -4,6 +4,8 @@
   display: flex;
   padding: var(--space-sm) var(--space-lg) var(--space-md);
   background-color: var(--color-bg-page);
+  container-type: size;
+  container-name: stat-loading;
 }
 
 // 常驻卡片：仅首次挂载播放一次入场动画，跨阶段切换原地更新属性，杜绝整卡重绘闪烁
@@ -49,6 +51,84 @@
 
   .miniBar {
     height: 13px;
+  }
+}
+
+// 中等矮视口下自动微收圆环与间距，保证视觉饱满不拥挤
+@container stat-loading (height < 220px) {
+  .card {
+    gap: 14px;
+  }
+
+  .card .hero {
+    gap: var(--space-sm);
+  }
+
+  .card .badgeStage,
+  .card .badgeSvg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .card .checkSvg {
+    width: 22px;
+    height: 22px;
+  }
+
+  .card .miniBars {
+    height: 14px;
+  }
+
+  .card .miniBar {
+    height: 13px;
+  }
+}
+
+// 极矮视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排，避免圆环与进度条被裁切
+@container stat-loading (height < 172px) {
+  .card {
+    flex-direction: row;
+    gap: var(--space-xl);
+    padding: var(--space-sm) var(--space-lg);
+  }
+
+  .card .hero {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .card .badgeStage,
+  .card .badgeSvg {
+    width: 40px;
+    height: 40px;
+  }
+
+  .card .checkSvg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .card .miniBars {
+    height: 12px;
+  }
+
+  .card .miniBar {
+    width: 3px;
+    height: 11px;
+  }
+
+  .card .elapsed {
+    position: static;
+    margin-left: var(--space-sm);
+  }
+
+  .card .timeline {
+    width: 340px;
+    max-width: 50%;
+  }
+
+  .card .step {
+    gap: var(--space-xs);
   }
 }
 

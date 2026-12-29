@@ -1,5 +1,5 @@
 // 结果面板在地图中间一列的底部：属性表格/统计图表展开高 320（矮屏 296），自定义统计展开高 504（矮屏 488），
-// 最大化占满整列，收起只留 48 高的标题栏；声明容器查询供统计视图按自身宽度自适应
+// 并受父容器 --result-panel-max-height 约束确保与右侧地图工具条保持 12px 标准组件间距；最大化占满整列，收起只留 48 高的标题栏
 .root {
   display: flex;
   flex-direction: column;
@@ -12,7 +12,7 @@
 
 .expanded {
   height: 320px;
-  max-height: 100%;
+  max-height: var(--result-panel-max-height, 100%);
 
   @media (height < 820px) {
     height: 296px;
@@ -21,7 +21,7 @@
 
 .expandedCustom {
   height: 504px;
-  max-height: 100%;
+  max-height: var(--result-panel-max-height, 100%);
 
   @media (height < 820px) {
     height: 488px;
@@ -32,7 +32,7 @@
 .expandedCustomCompact {
   flex: none;
   height: auto;
-  max-height: 100%;
+  max-height: var(--result-panel-max-height, 100%);
 }
 
 .maximized {
