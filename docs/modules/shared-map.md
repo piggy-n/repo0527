@@ -46,7 +46,7 @@
 | `view-controls/useZoomButtons.ts` | 基础组的层级与放大、缩小：每次 ±1，连续点击累计，被别的相机操作作废后重新开始 |
 | `view-controls/compass.ts` | 指北针的提示（转过时写出角度）和图标要转的角度（纯函数，ADR 0058） |
 | `view-controls/useCompassButton.ts` | 指北针：旋转和俯仰回到 0，中心和级别不变 |
-| `view-controls/MapViewControls.tsx` | 基础组：层级、放大、缩小、指北针、行政区边界（页面给出拥有者才有）、默认视角、2D/3D（不支持三维的页面没有）（ADR 0053 第 3 节、ADR 0058、ADR 0111、ADR 0128） |
+| `view-controls/MapViewControls.tsx` | 基础组：层级、放大、缩小、指北针、点选要素（数据查询传入 `pickTool` 时显示）、行政区边界（页面给出拥有者才有）、默认视角、2D/3D（不支持三维的页面没有）（ADR 0053 第 3 节、ADR 0058、ADR 0111、ADR 0128） |
 | `status-bar/status-bar.ts` | 状态栏的纯函数：比例尺的整齐长度、视点高度的写法、显示的角度、放不下时的取舍（ADR 0053 第 5 节、ADR 0080 第 6 节） |
 | `status-bar/useMapReadout.ts` | 状态栏的读数：比例尺（三维是视点高度）、鼠标所在或画布中心的经纬度、角度，从地图上下文推导。鼠标所在的经纬度用悬停的拾取（跳过高斯泼溅，ADR 0149）：停在泼溅上时读的是后面的模型或地面，斜着看有视差 |
 | `status-bar/MapStatusBar.tsx` | 左下角的状态栏：经纬度在前、比例尺在后，宽度会变的排在后面、不留位；只显示（每段读数有悬停提示），按量出的宽度取舍；插槽 `before` 排在左边（请求状态的按钮），宽度先让出来（ADR 0171） |
@@ -84,7 +84,7 @@
 | `panel-group/usePanelGroup.ts` | 一组 Tab 面板：已打开的功能、当前的 Tab，页面级的界面状态 |
 | `panel-group/useSideExclusion.ts` | 窄屏时左边的资源面板和右边的面板只显示最后操作的一边，只推导显示 |
 | `panel-group/MapPanelGroup.tsx` | 一组 Tab 面板的外壳：Tab、关闭、内容的隐藏与 `active`（所在页面被缓存期间也为 false，ADR 0063），登记为贴右边的悬浮元素 |
-| `feature-detail/` | 要素详情的公共接口、字段推导、高亮分组与共用两列字段列表 `FeatureDetailRows.tsx`（现状底图与数据查询复用，长字段名自动换行） |
+| `feature-detail/` | 要素详情的公共接口、字段推导、点选几何纯函数（`pick-geometry.ts`：屏幕容差、容差框与渲染几何屏幕距离）、高亮分组与共用两列字段列表 `FeatureDetailRows.tsx`（现状底图与数据查询复用，长字段名自动换行） |
 | `label-style.ts`、`label/` | 标注公共外观契约（`LabelStyle`、`LabelEditTarget`、`COLOR_PRESETS`、`colorLabel`、`sdfOpacity`）、矢量标注图层构建（`label/label-layers.ts`）与共用标注编辑器 `label/LabelEditor.tsx`（现状底图资源、三维模型与数据查询共用）；`LayerPopover` 支持可选 `bottomLimit` 避让下方结果面板 |
 
 ## 江苏的范围与默认视角（ADR 0033）

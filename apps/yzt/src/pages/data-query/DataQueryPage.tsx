@@ -1,4 +1,5 @@
-import { MapCanvas, provideMap } from '@mx/map-vue';
+import { useEventListener } from '@vueuse/core';
+import { MapCanvas, provideMap, usePageActive } from '@mx/map-vue';
 import { BoxSelectOverlay } from '@mx/map-tools';
 import { computed, defineComponent, ref, shallowRef, watch } from 'vue';
 import type { ResultRecord } from '@/features/data-query/api';
@@ -22,6 +23,7 @@ import { SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
 import { JIANGSU_CAMERA, JIANGSU_ZOOM_RANGE } from '@/shared/map/jiangsu';
 import { MapStatusNotice } from '@/shared/map/MapStatusNotice';
 import { useSideExclusion } from '@/shared/map/panel-group/useSideExclusion';
+import { FEATURE_PICK_TOOL } from '@/shared/map/toolbar/toolbar-items';
 import { useDefaultView } from '@/shared/map/useDefaultView';
 import { MapViewControls } from '@/shared/map/view-controls/MapViewControls';
 import { SCROLL_ZOOM_RATES } from '@/shared/map/view-controls/zoom';
@@ -59,6 +61,7 @@ export const DataQueryPage = defineComponent({
     const { results } = query;
 
     map.registerTools(query.scope.draw.tools);
+    map.registerTools(query.pick.tools);
     map.bindStyle({
       basemap: basemap.deriveGroup,
       [PREVIEW_GROUP]: query.derivePreview,
@@ -78,6 +81,7 @@ export const DataQueryPage = defineComponent({
     const detailCollapsed = ref(false);
     const resultsElement = ref<HTMLElement>();
     const hasResult = () => results.runs.value.length > 0;
+    const isMaximized = computed(() => hasResult() && resultView.value === 'maximized');
     const labelBottomLimit = () => {
       if (!hasResult() || resultView.value === 'maximized') {
         return undefined;
@@ -85,15 +89,53 @@ export const DataQueryPage = defineComponent({
       const top = resultsElement.value?.getBoundingClientRect().top;
       return top !== undefined && top > 0 ? top - 12 : undefined;
     };
-    const hasDetail = () => query.detail.selected.value !== null;
+    const hasDetail = () => query.detail.selected.value !== null || query.pick.candidates.value !== null;
     // 窄屏时查询面板和其余的（结果、详情、底图、行政区边界）只显示最后操作的一边
     const sides = useSideExclusion({
       leftExpanded: () => !collapsed.value,
       rightOpen: () => basemapOpen.value || boundariesOpen.value || hasResult() || hasDetail()
     });
-    watch(query.detail.selected, selected => {
-      if (selected === null) {
+    watch(hasDetail, open => {
+      if (!open) {
         detailCollapsed.value = false;
+      }
+    });
+    watch(query.pick.revision, () => {
+      detailCollapsed.value = false;
+      sides.activate('right');
+    });
+    // 结果全屏展开直接覆盖右侧底图卡与工具栏：同步关闭右上浮层并退出点选，防止 body 浮层穿出或残留十字光标
+    watch(isMaximized, full => {
+      if (full) {
+        basemapOpen.value = false;
+        boundariesOpen.value = false;
+        map.releaseTool(FEATURE_PICK_TOOL);
+      }
+    });
+    // 焦点在详情卡、工具按钮或处于浏览态时，按 Esc 也能关闭已打开的资源详情或退出点选（确认 4.A）
+    const pageActive = usePageActive();
+    useEventListener(window, 'keydown', (event: KeyboardEvent) => {
+      if (!pageActive.value || event.defaultPrevented || event.key !== 'Escape') {
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      // 画布容器内的 Esc 由 MapLibre 派发给当前工具，避免同一按键触发两次
+      if (target?.closest('.maplibregl-canvas-container, input, textarea, .el-select')) {
+        return;
+      }
+      if (
+        basemapOpen.value ||
+        boundariesOpen.value ||
+        document.querySelector(
+          '[data-layer-popover], [data-save-preset-popover], [data-query-presets-popover], .el-overlay-dialog'
+        )
+      ) {
+        return;
+      }
+      if (hasDetail() && !isMaximized.value) {
+        query.pick.close();
+      } else if (map.activeTool.value === FEATURE_PICK_TOOL) {
+        map.releaseTool(FEATURE_PICK_TOOL);
       }
     });
 
@@ -197,30 +239,37 @@ export const DataQueryPage = defineComponent({
     };
 
     // 都在右上角：底图卡在地图控制的正上方
-    const renderTools = () => (
-      <div key="tools" class={styles.tools}>
-        <div class={styles.basemap}>
-          <BasemapCard
-            basemap={basemap}
-            open={basemapOpen.value}
-            visible={sides.right.value}
-            onUpdate:open={changeBasemapOpen}
+    const renderTools = () => {
+      const visible = sides.right.value && !isMaximized.value;
+      const pickReady = hasResult();
+      return (
+        <div key="tools" class={styles.tools}>
+          <div class={styles.basemap}>
+            <BasemapCard
+              basemap={basemap}
+              open={basemapOpen.value}
+              visible={visible}
+              onUpdate:open={changeBasemapOpen}
+            />
+          </div>
+          <MapViewControls
+            goToDefaultView={goToDefaultView}
+            zoomRange={JIANGSU_ZOOM_RANGE}
+            boundaries={boundaries}
+            boundariesOpen={boundariesOpen.value}
+            boundariesVisible={visible}
+            pickTool={FEATURE_PICK_TOOL}
+            pickEnabled={pickReady}
+            pickTip={pickReady ? '点选要素' : '查询后可点选结果要素'}
+            onUpdate:boundariesOpen={changeBoundariesOpen}
           />
         </div>
-        <MapViewControls
-          goToDefaultView={goToDefaultView}
-          zoomRange={JIANGSU_ZOOM_RANGE}
-          boundaries={boundaries}
-          boundariesOpen={boundariesOpen.value}
-          boundariesVisible={sides.right.value}
-          onUpdate:boundariesOpen={changeBoundariesOpen}
-        />
-      </div>
-    );
+      );
+    };
 
     return () => {
       const resultsOpen = hasResult();
-      const maximized = resultsOpen && resultView.value === 'maximized';
+      const maximized = isMaximized.value;
       return (
         <div class={styles.root} data-data-query-page>
           <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
@@ -243,17 +292,21 @@ export const DataQueryPage = defineComponent({
                 onUpdate:collapsed={changeCollapsed}
               />
             </div>
-            <div key="upper" class={styles.upper}>
+            <div key="upper" class={styles.upper} v-show={!maximized}>
               {hasDetail() && !maximized && (
                 <div key="detail" class={styles.detail} v-show={sides.right.value}>
                   <QueryFeatureDetail
                     detail={query.detail}
+                    candidates={query.pick.candidates.value}
+                    canGoBack={query.pick.canGoBack.value}
                     collapsed={detailCollapsed.value}
-                    pager={detailPager.value}
+                    pager={query.pick.canGoBack.value ? null : detailPager.value}
                     onPrev={() => stepDetail(-1)}
                     onNext={() => stepDetail(1)}
+                    onChoose={query.pick.choose}
+                    onBack={query.pick.back}
                     onUpdate:collapsed={(value: boolean) => (detailCollapsed.value = value)}
-                    onClose={query.detail.close}
+                    onClose={query.pick.close}
                   />
                 </div>
               )}

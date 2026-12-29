@@ -20,9 +20,9 @@
   grid-template-rows: minmax(0, 1fr) auto;
 }
 
-// 结果最大化时：第一行按工具栏自然高度，第二行占满剩余空间且不盖住地图控制与底图卡
+// 结果最大化时占满右列全高并覆盖底图卡与地图工具条，提供完整的表格与图表分析视野
 .resultsMaximized {
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 // 面板占左边一列的全高，按内容最高到这一列，表单在面板内部滚动；抬高层级让右侧贴边方案浮层浮在结果栏之上
@@ -80,8 +80,9 @@
   }
 }
 
-// 最大化时占满这一行，不盖住地图控制和底图卡
+// 最大化时跨整列占满高度（与左侧面板平齐，层级仍低于左侧面板浮层）
 .maximized {
+  grid-row: 1 / -1;
   align-self: stretch;
 }
 

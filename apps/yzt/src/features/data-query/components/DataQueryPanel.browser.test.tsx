@@ -10,6 +10,7 @@ import type { AttributeField } from '../api';
 import { EMPTY_CONDITIONS, withField, withValue } from '../conditions';
 import type { DataQuery, FieldsState, QueryMode } from '../composables/useDataQuery';
 import type { QueryExport } from '../composables/useQueryExport';
+import { useQueryFeaturePick } from '../composables/useQueryFeaturePick';
 import { useQueryLabels } from '../composables/useQueryLabels';
 import { useQueryLayers } from '../composables/useQueryLayers';
 import type { QueryResults } from '../composables/useQueryResults';
@@ -144,6 +145,7 @@ function createFakeDetail(): ResultFeatureDetail {
     selected: shallowRef(null),
     status: computed(() => null),
     locate: ignore,
+    inspect: ignore,
     relocate: ignore,
     retry: ignore,
     close: ignore,
@@ -182,6 +184,12 @@ async function setup(height: number, labelBottomLimit?: () => number | null | un
       const presets = useQueryPresets();
       const results = createFakeResults();
       const detail = createFakeDetail();
+      const pick = useQueryFeaturePick({
+        map,
+        results,
+        detail,
+        resourceOf: code => CATALOG.resources.get(code)
+      });
       const labels = useQueryLabels({
         mode,
         layers,
@@ -205,6 +213,7 @@ async function setup(height: number, labelBottomLimit?: () => number | null | un
         presets,
         results,
         detail,
+        pick,
         labels,
         exporter,
         natural,

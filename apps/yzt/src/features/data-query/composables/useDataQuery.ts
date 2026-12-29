@@ -33,6 +33,7 @@ import {
 } from '../result-layers';
 import { type NaturalLanguage, useNaturalLanguage } from './useNaturalLanguage';
 import { type QueryExport, useQueryExport } from './useQueryExport';
+import { type QueryFeaturePick, useQueryFeaturePick } from './useQueryFeaturePick';
 import { type QueryLabels, useQueryLabels } from './useQueryLabels';
 import { type QueryLayers, useQueryLayers } from './useQueryLayers';
 import { type QueryPresets, useQueryPresets } from './useQueryPresets';
@@ -108,6 +109,7 @@ export interface DataQuery {
   readonly presets: QueryPresets;
   readonly results: QueryResults;
   readonly detail: ResultFeatureDetail;
+  readonly pick: QueryFeaturePick;
   readonly exporter: QueryExport;
   readonly natural: NaturalLanguage;
   /** 采集当前左侧配置快照（供保存方案预览与写入使用，本地 SHP 降级为全省） */
@@ -200,6 +202,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
   }
 
   const resourceOf = (code: string) => catalog.value?.resources.get(code);
+  const pick = useQueryFeaturePick({ map, results, detail, resourceOf });
   const labels = useQueryLabels({ mode, layers, results, detail, resourceOf });
   const mapLayerOf = (key: string, code: string): MapLayer => {
     const resource = resourceOf(code);
@@ -508,6 +511,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
     presets,
     results,
     detail,
+    pick,
     exporter,
     natural,
     presetSnapshot,
@@ -570,6 +574,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       if (!activeRun || !isFeatureGuid(row.guid)) {
         return;
       }
+      pick.clearList();
       detail.locate({
         layerCode: activeRun.key,
         resourceCode: activeRun.code,
@@ -584,7 +589,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       scope.clearDrawn();
     },
     closeResults: () => {
-      detail.close();
+      pick.close();
       results.clear();
       submitted.value = null;
     },

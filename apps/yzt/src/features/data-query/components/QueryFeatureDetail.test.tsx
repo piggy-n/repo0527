@@ -4,7 +4,9 @@ import { provideMap } from '@mx/map-vue';
 import { mount } from '@vue/test-utils';
 import { describe, expect, it, vi } from 'vitest';
 import { computed, defineComponent, shallowRef } from 'vue';
+import type { QueryPickList } from '../composables/useQueryFeaturePick';
 import type { LocatedFeature, ResultDetailStatus, ResultFeatureDetail } from '../composables/useResultFeatureDetail';
+import type { PickedQueryFeature } from '../query-pick';
 import { type DetailPager, QueryFeatureDetail } from './QueryFeatureDetail';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
@@ -18,8 +20,17 @@ const TARGET: LocatedFeature = {
   record: { dlmc: '旱地', bsm: '3201' }
 };
 
-function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: DetailPager | null = null) {
-  const selected = shallowRef<LocatedFeature | null>(TARGET);
+function mountDetail(
+  initial: ResultDetailStatus | null,
+  options: {
+    readonly collapsed?: boolean;
+    readonly pager?: DetailPager | null;
+    readonly selected?: LocatedFeature | null;
+    readonly candidates?: QueryPickList | null;
+    readonly canGoBack?: boolean;
+  } = {}
+) {
+  const selected = shallowRef<LocatedFeature | null>(options.selected === undefined ? TARGET : options.selected);
   const status = shallowRef<ResultDetailStatus | null>(initial);
   const relocate = vi.fn<() => void>();
   const retry = vi.fn<() => void>();
@@ -28,6 +39,7 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: Deta
     selected,
     status: computed(() => status.value),
     locate: vi.fn<(target: LocatedFeature) => void>(),
+    inspect: vi.fn<(target: LocatedFeature) => void>(),
     relocate,
     retry,
     close,
@@ -35,6 +47,8 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: Deta
   };
   const collapsedEvents: boolean[] = [];
   const closedEvents: boolean[] = [];
+  const chosen: PickedQueryFeature[] = [];
+  let backCount = 0;
   let prevCount = 0;
   let nextCount = 0;
   const Host = defineComponent({
@@ -43,10 +57,14 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: Deta
       return () => (
         <QueryFeatureDetail
           detail={owner}
-          collapsed={collapsed}
-          pager={pager}
+          collapsed={options.collapsed ?? false}
+          pager={options.pager ?? null}
+          candidates={options.candidates ?? null}
+          canGoBack={options.canGoBack ?? false}
           onPrev={() => (prevCount += 1)}
           onNext={() => (nextCount += 1)}
+          onChoose={(item: PickedQueryFeature) => chosen.push(item)}
+          onBack={() => (backCount += 1)}
           onUpdate:collapsed={(value: boolean) => collapsedEvents.push(value)}
           onClose={() => closedEvents.push(true)}
         />
@@ -59,6 +77,8 @@ function mountDetail(initial: ResultDetailStatus, collapsed = false, pager: Deta
     retry,
     collapsedEvents,
     closedEvents,
+    chosen,
+    getBackCount: () => backCount,
     getPrevCount: () => prevCount,
     getNextCount: () => nextCount
   };
@@ -143,7 +163,7 @@ describe('QueryFeatureDetail', () => {
     };
 
     // 正常多条中间态
-    const middle = mountDetail(ready, false, { index: 2, total: 4, hasPrev: true, hasNext: true });
+    const middle = mountDetail(ready, { pager: { index: 2, total: 4, hasPrev: true, hasNext: true } });
     expect(middle.wrapper.get('[data-detail-pager-count]').text()).toBe('2 / 4');
     await middle.wrapper.get('button[aria-label="上一条"]').trigger('click');
     await middle.wrapper.get('button[aria-label="下一条"]').trigger('click');
@@ -151,14 +171,63 @@ describe('QueryFeatureDetail', () => {
     expect(middle.getNextCount()).toBe(1);
 
     // 首条禁用上一条
-    const first = mountDetail(ready, false, { index: 1, total: 4, hasPrev: false, hasNext: true });
+    const first = mountDetail(ready, { pager: { index: 1, total: 4, hasPrev: false, hasNext: true } });
     expect(first.wrapper.get('button[aria-label="上一条"]').attributes('disabled')).toBeDefined();
     expect(first.wrapper.get('button[aria-label="下一条"]').attributes('disabled')).toBeUndefined();
 
     // 单条或收起时不显示翻页器
-    const single = mountDetail(ready, false, { index: 1, total: 1, hasPrev: false, hasNext: false });
+    const single = mountDetail(ready, { pager: { index: 1, total: 1, hasPrev: false, hasNext: false } });
     expect(single.wrapper.find('[data-detail-pager]').exists()).toBe(false);
-    const folded = mountDetail(ready, true, { index: 2, total: 4, hasPrev: true, hasNext: true });
+    const folded = mountDetail(ready, { collapsed: true, pager: { index: 2, total: 4, hasPrev: true, hasNext: true } });
     expect(folded.wrapper.find('[data-detail-pager]').exists()).toBe(false);
+  });
+
+  it('多要素重叠命中时展示候选列表，点击候选项发出 choose；从列表进入详情时显示返回列表并隐藏表格翻页器', async () => {
+    const itemA: PickedQueryFeature = {
+      ...TARGET,
+      key: 'a',
+      color: '#13A8A8',
+      distance: 0
+    };
+    const itemB: PickedQueryFeature = {
+      layerCode: 'csxhjctb_xxp_2025',
+      resourceCode: 'csxhjctb_xxp',
+      resourceName: '学校点层',
+      year: 2025,
+      guid: '0000007508924045a3420bf70c036cbc',
+      record: { name: '琅琊路小学' },
+      key: 'b',
+      color: '#F57C16',
+      distance: 2
+    };
+    const listView = mountDetail(null, {
+      selected: null,
+      candidates: { id: 1, items: [itemA, itemB] }
+    });
+    expect(listView.wrapper.get('[data-query-pick-candidates]').text()).toContain('命中要素');
+    expect(listView.wrapper.text()).toContain('共 2 个');
+    expect(listView.wrapper.text()).toContain('学校点层 2025');
+    await listView.wrapper.get(`[data-pick-candidate="${itemB.guid}"]`).trigger('click');
+    expect(listView.chosen).toStrictEqual([itemB]);
+
+    const fromList = mountDetail(
+      {
+        kind: 'ready',
+        detail: {
+          geometry: POINT,
+          fields: [{ code: 'dlmc', name: '地类名称', important: true }],
+          properties: { dlmc: '旱地' }
+        }
+      },
+      {
+        canGoBack: true,
+        pager: { index: 1, total: 3, hasPrev: false, hasNext: true }
+      }
+    );
+    expect(fromList.wrapper.find('[data-detail-pager]').exists()).toBe(false);
+    const backBtn = fromList.wrapper.findAll('button').find(button => button.text().includes('返回列表'));
+    expect(backBtn).toBeDefined();
+    await backBtn?.trigger('click');
+    expect(fromList.getBackCount()).toBe(1);
   });
 });

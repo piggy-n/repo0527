@@ -1,5 +1,5 @@
 import { booleanPointInPolygon } from '@turf/boolean-point-in-polygon';
-import type { Geometry, MultiPolygon, Point, Polygon, Position } from 'geojson';
+import type { MultiPolygon, Point, Polygon, Position } from 'geojson';
 import type {
   LngLat,
   PickResult,
@@ -17,6 +17,7 @@ import {
   hasImportantFields,
   isEmptyValue
 } from '@/shared/map/feature-detail/fields';
+import { PICK_TOLERANCES, screenDistance, toleranceBox } from '@/shared/map/feature-detail/pick-geometry';
 import { clipToScope, intersectsScope, type RegionScope, scopeContains } from '@/shared/map/region/region-scope';
 import type { Resource, ResourceGeometry } from '@/shared/resource-catalog/catalog';
 import { type FeatureField, type FeatureRecord, isFeatureGuid } from './api';
@@ -37,7 +38,15 @@ import {
 } from './resource-layers';
 import { type PointMarkOf, resourceStyle, tilesetOf } from './style-registry';
 
-export { canShowAllFields, featureBounds, type FeatureRow, hasImportantFields, isEmptyValue };
+export {
+  canShowAllFields,
+  featureBounds,
+  type FeatureRow,
+  hasImportantFields,
+  isEmptyValue,
+  PICK_TOLERANCES,
+  screenDistance
+};
 
 // 点选与详情的纯函数（ADR 0047 第 1～3 节、ADR 0048）：识别的顺序、方式和候选，详情的标题和字段行
 
@@ -59,9 +68,6 @@ const IDENTIFIABLE: ReadonlySet<string> = new Set([
 export function queryCapabilityOf(code: string): QueryCapability {
   return { identify: IDENTIFIABLE.has(code) };
 }
-
-/** 渲染要素的查询容差（屏幕像素）：面只取包含点击位置的，线、点同旧项目 */
-export const PICK_TOLERANCES: Readonly<Record<ResourceGeometry, number>> = { fill: 0, line: 8, circle: 10 };
 
 /** 二维这一级及以上只用渲染要素，不查后端 */
 export const RENDERED_PICK_ZOOM = 14;
@@ -224,11 +230,6 @@ export type IdentifyTask =
   | { readonly kind: 'rendered'; readonly target: PickResource; readonly candidates: readonly PickCandidate[] }
   | { readonly kind: 'server'; readonly target: PickResource; readonly geometry: QueryArea }
   | { readonly kind: 'too-complex'; readonly target: PickResource };
-
-// 以点击位置为中心的容差框
-function toleranceBox({ x, y }: ScreenPoint, tolerance: number): ScreenBox {
-  return { from: { x: x - tolerance, y: y - tolerance }, to: { x: x + tolerance, y: y + tolerance } };
-}
 
 // 只留几何和范围相交的渲染要素；没有范围时原样（ADR 0051 第 3 节）。在转换成候选、按 guid 去重之前过滤，
 // 同一个 guid 被瓦片切成的几段里有一段相交就留下
@@ -737,15 +738,6 @@ export function planBox(
   return tasks;
 }
 
-// 点到线段的距离
-function segmentDistance(point: ScreenPoint, a: ScreenPoint, b: ScreenPoint): number {
-  const dx = b.x - a.x;
-  const dy = b.y - a.y;
-  const length = dx * dx + dy * dy;
-  const ratio = length === 0 ? 0 : Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.y - a.y) * dy) / length));
-  return Math.hypot(point.x - a.x - ratio * dx, point.y - a.y - ratio * dy);
-}
-
 /**
  * 点要素到点击位置的屏幕距离，按它画出的形状算（ADR 0159 第 3 节）：形状由属性定（mark），定位针取到针尖和针头里近的一个；
  * 要素查自叠加项（overlay）的小标图层时按到那个小标的距离算。不是点、投影不到时为无穷大
@@ -766,54 +758,6 @@ export function markScreenDistance(
     return toPosition(geometry.coordinates);
   }
   return geometry?.type === 'MultiPoint' ? Math.min(Infinity, ...geometry.coordinates.map(toPosition)) : Infinity;
-}
-
-/**
- * 渲染几何到点击位置的屏幕距离：面为 0（面只查包含点击位置的），线取到各线段的最短距离，点取到点的距离；
- * 没有几何、投影不到时为无穷大
- */
-export function screenDistance(
-  geometry: Geometry | undefined,
-  point: ScreenPoint,
-  project: (lngLat: LngLat) => ScreenPoint | null
-): number {
-  const projectPosition = ([lng, lat]: Position): ScreenPoint | null =>
-    lng === undefined || lat === undefined ? null : project([lng, lat]);
-  const toPoint = (position: Position) => {
-    const projected = projectPosition(position);
-    return projected ? Math.hypot(projected.x - point.x, projected.y - point.y) : Infinity;
-  };
-  const toLine = (line: readonly Position[]) => {
-    const projected = line.map(projectPosition);
-    let nearest = Infinity;
-    for (let index = 1; index < projected.length; index++) {
-      const a = projected[index - 1];
-      const b = projected[index];
-      if (a && b) {
-        nearest = Math.min(nearest, segmentDistance(point, a, b));
-      }
-    }
-    return nearest;
-  };
-  if (!geometry) {
-    return Infinity;
-  }
-  switch (geometry.type) {
-    case 'Polygon':
-    case 'MultiPolygon':
-      return 0;
-    case 'Point':
-      return toPoint(geometry.coordinates);
-    case 'MultiPoint':
-      return Math.min(Infinity, ...geometry.coordinates.map(toPoint));
-    case 'LineString':
-      return toLine(geometry.coordinates);
-    case 'MultiLineString':
-      return Math.min(Infinity, ...geometry.coordinates.map(toLine));
-    case 'GeometryCollection':
-      break;
-  }
-  return Math.min(Infinity, ...geometry.geometries.map(part => screenDistance(part, point, project)));
 }
 
 // 地类图斑（含城镇村）

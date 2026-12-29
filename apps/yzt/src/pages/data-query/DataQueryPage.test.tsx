@@ -8,12 +8,27 @@ import { regionGeometryResponse, regionTreeResponse } from '@/shared/map/region/
 import { resourceTreeResponse } from '@/shared/resource-catalog/test-data';
 import { DataQueryPage } from './DataQueryPage';
 
-// 查询面板请求资源目录和区划目录/边界
+// 查询面板请求资源目录、区划目录/边界与查询结果
 const server = setupServer(
   mock.get('/backend/resource-map/base/tree', () => HttpResponse.json(resourceTreeResponse())),
   mock.get('*/resource-min-zooms.json', () => HttpResponse.json({})),
   mock.get('/backend/api/query/region/tree', () => HttpResponse.json(regionTreeResponse())),
-  mock.get('/backend/api/query/region/tree/geometry', () => HttpResponse.json(regionGeometryResponse()))
+  mock.get('/backend/api/query/region/tree/geometry', () => HttpResponse.json(regionGeometryResponse())),
+  mock.get('/backend/resource-management/layer/attribute-dict', () =>
+    HttpResponse.json({ code: 200, data: [] })
+  ),
+  mock.get('/backend/api/query/attr/page', () =>
+    HttpResponse.json({
+      total: 1,
+      pageNum: 1,
+      pageSize: 100,
+      size: 1,
+      startRow: 1,
+      endRow: 1,
+      pages: 1,
+      list: [{ guid: 'a'.repeat(32), dlmc: '旱地' }]
+    })
+  )
 );
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterAll(() => server.close());
@@ -90,5 +105,46 @@ describe('DataQueryPage 的行政区边界', () => {
     await wrapper.get(ENTRY).trigger('click');
     expect(pressed(wrapper)).toBe('true');
     await vi.waitFor(() => expect(popoverShown()).toBe(true));
+  });
+
+  it('点选入口无结果时置灰；查询后可激活点选，结果全屏最大化时隐藏右上工具区并关闭浮层与点选态', async () => {
+    const wrapper = mountPage();
+    const pickBtn = () => wrapper.get('[aria-label="地图视角"] button[aria-label="点选要素"]');
+    expect(pickBtn().attributes('disabled')).toBeDefined();
+    expect(pickBtn().attributes('aria-pressed')).toBe('false');
+
+    // 选择地类图斑并提交属性查询
+    const pickObjectBtn = wrapper.findAll('button').find(btn => btn.text().includes('选择资源'));
+    expect(pickObjectBtn).toBeDefined();
+    await pickObjectBtn?.trigger('click');
+    await vi.waitFor(() => expect(wrapper.text()).toContain('地类图斑'));
+    const yearBtn = wrapper.findAll('button').find(btn => btn.text().trim() === '2022');
+    expect(yearBtn).toBeDefined();
+    await yearBtn?.trigger('click');
+    const doneBtn = wrapper.findAll('button').find(btn => btn.text().trim() === '完成');
+    await doneBtn?.trigger('click');
+    const queryBtn = wrapper.findAll('button').find(btn => btn.text().trim() === '查询');
+    await queryBtn?.trigger('click');
+
+    await vi.waitFor(() => expect(wrapper.find('[data-query-result]').exists()).toBe(true));
+    expect(pickBtn().attributes('disabled')).toBeUndefined();
+
+    // 激活点选并打开行政区边界浮层
+    await pickBtn().trigger('click');
+    expect(pickBtn().attributes('aria-pressed')).toBe('true');
+    await wrapper.get(ENTRY).trigger('click');
+    await vi.waitFor(() => expect(popoverShown()).toBe(true));
+
+    // 最大化查询结果：覆盖右上区域（隐藏工具区与底图卡）、关闭边界浮层并退出点选
+    await wrapper.get('button[aria-label="最大化查询结果"]').trigger('click');
+    await vi.waitFor(() => {
+      expect(wrapper.get('[aria-label="地图视角"]').isVisible()).toBe(false);
+      expect(popoverShown()).toBe(false);
+      expect(pickBtn().attributes('aria-pressed')).toBe('false');
+    });
+
+    // 还原查询结果：右上工具区重新可见
+    await wrapper.get('button[aria-label="还原查询结果"]').trigger('click');
+    await vi.waitFor(() => expect(wrapper.get('[aria-label="地图视角"]').isVisible()).toBe(true));
   });
 });

@@ -46,12 +46,14 @@ export type ResultDetailStatus =
   | { readonly kind: 'ready'; readonly detail: FeatureDetail }
   | { readonly kind: 'failed'; readonly error: unknown };
 
-/** 结果行定位与详情的拥有者：管理选中要素、attr/byId + 完整几何加载、飞行定位与高亮闪烁 */
+/** 结果行定位与地图点选详情的拥有者：管理选中要素、attr/byId + 完整几何加载、飞行定位与高亮闪烁 */
 export interface ResultFeatureDetail {
   readonly selected: Readonly<ShallowRef<LocatedFeature | null>>;
   readonly status: ComputedRef<ResultDetailStatus | null>;
   /** 选中并定位到指定行要素：拉取详情与完整几何，就绪后飞行并闪烁高亮；guid 不合法时抛错 */
   readonly locate: (target: LocatedFeature) => void;
+  /** 地图点选查看指定要素：拉取详情与完整几何，就绪后仅闪烁高亮、不自动缩放飞行；guid 不合法时抛错 */
+  readonly inspect: (target: LocatedFeature) => void;
   /** 重新定位到当前选中的要素并闪烁；尚未拿到完整几何时什么也不做 */
   readonly relocate: () => void;
   /** 详情加载失败时重试，并在成功后执行定位 */
@@ -62,6 +64,10 @@ export interface ResultFeatureDetail {
   readonly deriveGroup: () => StyleGroup;
 }
 
+type PendingAction =
+  | { readonly kind: 'fly'; readonly operation: CameraOperation }
+  | { readonly kind: 'flash' };
+
 export function useResultFeatureDetail(
   map: Pick<MapContext, 'beginCameraOperation' | 'select'>
 ): ResultFeatureDetail {
@@ -71,7 +77,8 @@ export function useResultFeatureDetail(
 
   const selected = shallowRef<LocatedFeature | null>(null);
   const flashing = shallowRef(false);
-  let pendingLocate: CameraOperation | null = null;
+  let pendingAction: PendingAction | null = null;
+  let lastFly = true;
   let flashTimer: ReturnType<typeof setInterval> | undefined;
 
   const stopFlash = () => {
@@ -134,47 +141,59 @@ export function useResultFeatureDetail(
   };
 
   watch(status, current => {
-    const operation = pendingLocate;
-    if (!operation || current?.kind === 'loading') {
+    const action = pendingAction;
+    if (!action || current?.kind === 'loading') {
       return;
     }
-    pendingLocate = null;
+    pendingAction = null;
     if (current?.kind === 'ready') {
-      fitAfterMount(operation, current.detail.geometry);
+      if (action.kind === 'fly') {
+        fitAfterMount(action.operation, current.detail.geometry);
+      } else {
+        flash();
+      }
     }
   });
 
   onScopeDispose(() => {
     stopFlash();
-    pendingLocate = null;
+    pendingAction = null;
   });
 
-  const locate = (target: LocatedFeature) => {
+  const selectTarget = (target: LocatedFeature, fly: boolean) => {
     const rawGuid: unknown = target.guid;
     if (!isFeatureGuid(rawGuid)) {
       throw new Error(`要素主键格式不对：${target.guid}`);
     }
-    const operation = map.beginCameraOperation();
+    lastFly = fly;
+    const action: PendingAction = fly ? { kind: 'fly', operation: map.beginCameraOperation() } : { kind: 'flash' };
     const current = selected.value;
     const same = current !== null && current.layerCode === target.layerCode && current.guid === target.guid;
     if (same) {
       selected.value = target;
       const currentStatus = status.value;
       if (currentStatus?.kind === 'ready') {
-        pendingLocate = null;
-        fitAfterMount(operation, currentStatus.detail.geometry);
+        pendingAction = null;
+        if (action.kind === 'fly') {
+          fitAfterMount(action.operation, currentStatus.detail.geometry);
+        } else {
+          flash();
+        }
         return;
       }
-      pendingLocate = operation;
+      pendingAction = action;
       if (currentStatus?.kind === 'failed') {
         void query.refetch();
       }
       return;
     }
     stopFlash();
-    pendingLocate = operation;
+    pendingAction = action;
     selected.value = target;
   };
+
+  const locate = (target: LocatedFeature) => selectTarget(target, true);
+  const inspect = (target: LocatedFeature) => selectTarget(target, false);
 
   const relocate = () => {
     const current = status.value;
@@ -188,13 +207,13 @@ export function useResultFeatureDetail(
     if (!selected.value) {
       return;
     }
-    pendingLocate = map.beginCameraOperation();
+    pendingAction = lastFly ? { kind: 'fly', operation: map.beginCameraOperation() } : { kind: 'flash' };
     void query.refetch();
   };
 
   const close = () => {
     stopFlash();
-    pendingLocate = null;
+    pendingAction = null;
     selected.value = null;
   };
 
@@ -202,6 +221,7 @@ export function useResultFeatureDetail(
     selected: shallowReadonly(selected),
     status,
     locate,
+    inspect,
     relocate,
     retry,
     close,

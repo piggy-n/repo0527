@@ -52,7 +52,13 @@ export const MapViewControls = defineComponent({
     /** 行政区边界浮层的开关由页面持有（窄屏时和左侧面板互斥），同底图卡 */
     boundariesOpen: { type: Boolean, default: false },
     /** 窄屏让给另一边、地图不在看时为 false：浮层不显示，按钮不显示为按下 */
-    boundariesVisible: { type: Boolean, default: true }
+    boundariesVisible: { type: Boolean, default: true },
+    /** 点选要素工具的 ID（按 ADR 0128 合并在控制栏，不另起单按钮工具条）；不传时不显示 */
+    pickTool: { type: String, default: undefined },
+    /** 点选入口是否可用（如尚无查询结果时置灰） */
+    pickEnabled: { type: Boolean, default: true },
+    /** 点选入口的悬停提示（可用与禁用态由页面分别给出） */
+    pickTip: { type: String, default: '点选要素' }
   },
   emits: {
     'update:dimension': (value: ViewKind) => value === '2d' || value === '3d',
@@ -83,6 +89,36 @@ export const MapViewControls = defineComponent({
     };
 
     const dimensionShown = () => props.dimension !== undefined;
+
+    const renderPick = (toolId: string) => {
+      const active = props.pickEnabled && map.activeTool.value === toolId;
+      const toggle = () => {
+        if (!props.pickEnabled) {
+          return;
+        }
+        if (active) {
+          map.releaseTool(toolId);
+        } else {
+          map.activateTool(toolId);
+        }
+      };
+      // 禁用按钮本身不触发鼠标事件，外包一层承接悬停提示
+      return withTip(
+        props.pickTip,
+        <span class={styles.tipWrap}>
+          <button
+            type="button"
+            class={[styles.button, active && styles.current]}
+            aria-label="点选要素"
+            aria-pressed={active}
+            disabled={!props.pickEnabled}
+            onClick={toggle}
+          >
+            <SvgIcon name="map-pick" size={20} />
+          </button>
+        </span>
+      );
+    };
 
     // 点开是和底图卡同样的左侧浮层，默认只有三级勾选，透明度入口在同一行；勾选和透明度都在拥有者里（ADR 0146）
     const renderBoundaries = (boundaries: Boundaries) => {
@@ -137,6 +173,9 @@ export const MapViewControls = defineComponent({
             <SvgIcon name="map-compass-color" size={20} rotate={compass.rotation.value} />
           </button>
         )}
+        {/* 点选排在指北针之下、行政区边界之上，同时给行政区边界向上展开的浮层多让出一段与底图卡的间距 */}
+        {props.pickTool && <div key="pick-separator" class={styles.separator} role="separator" />}
+        {props.pickTool && renderPick(props.pickTool)}
         {/* 行政区边界不紧贴底图卡：两边的浮层都向左打开，隔开默认视角一段、向上展开才不互相压住 */}
         {props.boundaries && <div key="boundaries-separator" class={styles.separator} role="separator" />}
         {props.boundaries && renderBoundaries(props.boundaries)}

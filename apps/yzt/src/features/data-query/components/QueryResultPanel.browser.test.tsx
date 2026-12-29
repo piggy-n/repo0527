@@ -266,6 +266,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
           detail: { properties: DETAIL_PROPERTIES, fields: DETAIL_FIELDS, geometry: POINT }
         };
       },
+      inspect: ignore,
       relocate: relocated,
       retry: ignore,
       close: () => {

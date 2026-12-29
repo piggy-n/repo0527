@@ -14,6 +14,7 @@ import {
   SELECTION_LABELS_GROUP
 } from '@/features/data-query/query-labels';
 import { newEntry } from '@/features/data-query/query-layers';
+import { pickQueryResults, queryPickTargets } from '@/features/data-query/query-pick';
 import {
   featureCollection,
   type MapLayer,
@@ -294,5 +295,99 @@ describe('数据查询的结果与画的范围', () => {
     expect(normalGuids).not.toContain(guidA);
     expect(emphasisGuids).toContain(guidA);
     expect(emphasisGuids).not.toContain(guidB);
+  });
+
+  it('真实 MapLibre 上点选查询结果层：多图层重叠按优先级返回候选列表，点击空白无命中', async () => {
+    using ctx = setup(CAMERA, [RESULT_GROUP]);
+    const { session, map, view } = ctx;
+    await nextRender(map, '首次渲染完成');
+    const guidPolygon = '4'.repeat(32);
+    const guidPoint = '5'.repeat(32);
+    const parcelResource: Resource = {
+      code: 'bgdc_dltb',
+      name: '地类图斑',
+      geometry: 'fill',
+      years: [2022],
+      categoryId: '测试',
+      index: 0
+    };
+    const schoolResource: Resource = {
+      code: 'csxhjctb_xxp',
+      name: '学校点层',
+      geometry: 'circle',
+      years: [2022],
+      categoryId: '测试',
+      index: 1
+    };
+    const parcelRun = {
+      key: PARCELS.key,
+      code: parcelResource.code,
+      year: 2022,
+      resourceName: parcelResource.name,
+      source: 'query' as const,
+      label: '地类图斑 2022',
+      fileName: '地类图斑-2022',
+      shape: 'polygon' as const,
+      request: geometryRequest(PARCELS.key),
+      color: RESULT_COLORS[0],
+      summary: { scope: { option: 'rectangle' as const, text: '框选区域' }, match: 'AND' as const, clauses: [] }
+    };
+    const schoolRun = {
+      key: SCHOOL_POINTS.key,
+      code: schoolResource.code,
+      year: 2022,
+      resourceName: schoolResource.name,
+      source: 'query' as const,
+      label: '学校点层 2022',
+      fileName: '学校点层-2022',
+      shape: 'point' as const,
+      request: geometryRequest(SCHOOL_POINTS.key),
+      color: RESULT_COLORS[1],
+      summary: { scope: { option: 'rectangle' as const, text: '框选区域' }, match: 'AND' as const, clauses: [] }
+    };
+    const parcelFeatures: ResultFeatures = [
+      {
+        guid: guidPolygon,
+        geom: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [118.78, 32.03],
+              [118.82, 32.03],
+              [118.82, 32.07],
+              [118.78, 32.07],
+              [118.78, 32.03]
+            ]
+          ]
+        }
+      }
+    ];
+    const schoolFeatures: ResultFeatures = [
+      { guid: guidPoint, geom: { type: 'Point', coordinates: [118.8, 32.05] } }
+    ];
+
+    const rendered = nextRender(map, '重叠结果层渲染完成');
+    session.style.setGroups({
+      [RESULT_GROUP]: resultGroup(
+        [parcelRun, schoolRun],
+        [featureCollection(parcelFeatures), featureCollection(schoolFeatures)],
+        'http://localhost/backend/api/query/mvt',
+        schoolRun.key
+      )
+    });
+    await rendered;
+
+    const targets = queryPickTargets([parcelRun, schoolRun], schoolRun.key, code =>
+      code === parcelResource.code ? parcelResource : code === schoolResource.code ? schoolResource : undefined
+    );
+    const center = map.project([118.8, 32.05]);
+    const hits = pickQueryResults({ x: center.x, y: center.y }, view, targets);
+    expect(hits.map(item => ({ layerCode: item.layerCode, guid: item.guid }))).toStrictEqual([
+      { layerCode: schoolRun.key, guid: guidPoint },
+      { layerCode: parcelRun.key, guid: guidPolygon }
+    ]);
+
+    const blank = map.project([118.6, 31.8]);
+    expect(pickQueryResults({ x: blank.x, y: blank.y }, view, targets)).toStrictEqual([]);
   });
 });

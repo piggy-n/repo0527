@@ -208,4 +208,49 @@ describe('MapViewControls', () => {
       expect(open.value).toBe(true);
     });
   });
+
+  describe('点选要素入口', () => {
+    it('不传 pickTool 时没有入口', () => {
+      expect(mountControls(10).wrapper.find('button[aria-label="点选要素"]').exists()).toBe(false);
+    });
+
+    it('传入 pickTool 时可切换激活与退出，禁用态不可点击', async () => {
+      const enabled = ref(false);
+      const camera: CameraState = { center: [119.4, 32.9], zoom: 10, bearing: 0, pitch: 0 };
+      let activeTool: { readonly value: string } | undefined;
+      const Page = defineComponent(() => {
+        const map = provideMap({ groups: ['basemap'], camera });
+        map.registerTools({ 'feature-pick': { persistent: true, cursor: 'crosshair' } });
+        activeTool = map.activeTool;
+        return () => (
+          <MapViewControls
+            goToDefaultView={() => undefined}
+            zoomRange={RANGE}
+            pickTool="feature-pick"
+            pickEnabled={enabled.value}
+            pickTip={enabled.value ? '点选要素' : '查询后可点选结果要素'}
+          />
+        );
+      });
+      const wrapper = mount(Page);
+      const pickBtn = () => button(wrapper, '点选要素');
+
+      expect(pickBtn().attributes('disabled')).toBeDefined();
+      expect(pickBtn().attributes('aria-pressed')).toBe('false');
+      await pickBtn().trigger('click');
+      expect(activeTool?.value).toBe('browse');
+
+      enabled.value = true;
+      await nextTick();
+      expect(pickBtn().attributes('disabled')).toBeUndefined();
+
+      await pickBtn().trigger('click');
+      expect(activeTool?.value).toBe('feature-pick');
+      expect(pickBtn().attributes('aria-pressed')).toBe('true');
+
+      await pickBtn().trigger('click');
+      expect(activeTool?.value).toBe('browse');
+      expect(pickBtn().attributes('aria-pressed')).toBe('false');
+    });
+  });
 });
