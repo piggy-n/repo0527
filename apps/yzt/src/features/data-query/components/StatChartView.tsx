@@ -4,8 +4,8 @@ import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
 import { ElButton, ElIcon } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
-import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import type { ResultStatistics } from '../composables/useResultStatistics';
+import { useStatLoadingTransition } from '../composables/useStatLoadingTransition';
 import {
   buildDonutChartOption,
   buildOverviewBarOption,
@@ -27,6 +27,7 @@ import {
   summarizeDisplayItems
 } from '../stat-model';
 import styles from './StatChartView.module.scss';
+import { OVERVIEW_STAT_LOADING_COPY, StatLoadingPanel } from './StatLoadingPanel';
 
 function renderFallback(
   tone: 'info' | 'neutral' | 'danger',
@@ -56,13 +57,21 @@ export const StatChartView = defineComponent({
   name: 'StatChartView',
   props: {
     stats: { type: Object as PropType<ResultStatistics>, required: true },
-    maximized: { type: Boolean, default: false }
+    maximized: { type: Boolean, default: false },
+    /** 当前查询对象标识（用于切页签时清理上一对象的过渡计时器） */
+    targetKey: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     switchTable: () => true
   },
   setup(props, { emit }) {
-    const showSkeleton = useDelayedFlag(() => props.stats.overviewState.value.kind === 'loading');
+    const loading = useStatLoadingTransition({
+      state: computed(() => props.stats.overviewState.value),
+      fetching: computed(() => props.stats.overviewFetching.value),
+      enabled: computed(() => true),
+      triggerId: computed(() => props.stats.overviewRunId.value),
+      targetKey: computed(() => props.targetKey)
+    });
     const donutEl = ref<HTMLElement>();
     const barEl = ref<HTMLElement>();
     const donutInstance = shallowRef<ECharts | null>(null);
@@ -206,7 +215,7 @@ export const StatChartView = defineComponent({
       const items = displayItems.value;
       const donutHost = donutEl.value;
       const barHost = barEl.value;
-      if (items.length === 0 || !donutHost || !barHost) {
+      if (loading.phase.value !== null || items.length === 0 || !donutHost || !barHost) {
         disposeCharts();
         return;
       }
@@ -256,7 +265,7 @@ export const StatChartView = defineComponent({
     }
 
     watch(
-      [() => props.stats.overviewState.value, displayItems, supportsArea, () => props.maximized],
+      [loading.phase, () => props.stats.overviewState.value, displayItems, supportsArea, () => props.maximized],
       async () => {
         hoveredIndex.value = -1;
         await nextTick();
@@ -333,21 +342,20 @@ export const StatChartView = defineComponent({
 
     return () => {
       const state = props.stats.overviewState.value;
-      if (state.kind === 'loading') {
-        if (!showSkeleton.value) {
-          return <div class={styles.root} />;
-        }
+      const phase = loading.phase.value;
+      if (phase !== null) {
         return (
-          <div class={[styles.skeleton, props.maximized && styles.skeletonMaximized]} data-stat-skeleton>
-            <div class={styles.skeletonKpi}>
-              <div class={styles.skeletonBlock} />
-              <div class={styles.skeletonBlock} />
-              <div class={styles.skeletonBlock} />
-            </div>
-            <div class={styles.skeletonBlock} />
-            <div class={styles.skeletonBlock} />
-          </div>
+          <StatLoadingPanel
+            phase={phase}
+            exiting={loading.exiting.value}
+            elapsedMs={loading.elapsedMs.value}
+            copy={OVERVIEW_STAT_LOADING_COPY}
+            compact={!props.maximized}
+          />
         );
+      }
+      if (state.kind === 'idle' || state.kind === 'loading') {
+        return <div class={styles.root} />;
       }
       if (state.kind === 'scope-error') {
         return renderFallback('info', state.message, {
@@ -412,7 +420,7 @@ export const StatChartView = defineComponent({
 
       return (
         <div
-          class={[styles.root, props.maximized && styles.maximized]}
+          class={[styles.root, props.maximized && styles.maximized, loading.revealAnimated.value && styles.reveal]}
           data-stat-chart-view
           data-stat-maximized={props.maximized ? 'true' : undefined}
         >

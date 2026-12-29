@@ -578,6 +578,8 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const chartType = ref<CustomChartType>('bar');
     const overviewCollapsed = ref(false);
     const customRegions = ref<readonly string[]>([]);
+    const customState = shallowRef<StatViewState>({ kind: 'idle' });
+    const customRunId = ref(0);
     const customRegionScope = computed(() => deriveCustomRegionScope(run, LOCAL_REGION_CATALOG));
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
@@ -594,6 +596,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       dimension: computed(() => 'QSXZ'),
       indicator: computed(() => indicator.value),
       methods: computed(() => methods.value),
+      appliedMethods: computed(() => methods.value),
       chartType: computed(() => chartType.value),
       topN: computed(() => '15'),
       customRegionScope,
@@ -601,7 +604,11 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       canResetCustom: computed(() => customRegions.value.length > 0),
       overviewCollapsed,
       overviewState: computed((): StatViewState => ({ kind: 'ready', data: overviewData })),
-      customState: computed((): StatViewState => ({ kind: 'ready', data: customData })),
+      overviewFetching: computed(() => false),
+      overviewRunId: computed(() => 0),
+      customState: computed(() => customState.value),
+      customFetching: computed(() => false),
+      customRunId: computed(() => customRunId.value),
       exportingCsv: ref(false),
       setLanduseLevel: next => {
         landuseLevel.value = next;
@@ -619,7 +626,9 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       setTopN: ignore,
       setCustomRegions: next => {
         customRegions.value = next;
-        return { accepted: true };
+      },
+      startCustomStat: () => {
+        customState.value = { kind: 'ready', data: customData };
       },
       resetCustom: () => {
         customRegions.value = [];
@@ -756,20 +765,43 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       await nextTick();
       expect(statChartView.getAttribute('data-stat-maximized')).toBeNull();
 
-      // 切到自定义统计：独立按钮无多余装饰，自动增高，统计配置单行排布且 4 列概况无溢出，图表画布可见
+      // 切到自定义统计：尚未点击「开始统计」时面板高度自动收紧贴合统计配置卡片底部，不保留大块空白
       const customToggle = required(
         resultPanel.querySelector<HTMLButtonElement>('button[data-view-mode="custom"]'),
         '自定义统计按钮'
       );
       expect(customToggle.textContent?.trim()).toBe('自定义统计');
       customToggle.click();
+      await nextTick();
+      const toolbar = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-toolbar]'), '统计配置区');
+      const idlePanelRect = resultPanel.getBoundingClientRect();
+      const idleToolbarRect = toolbar.getBoundingClientRect();
+      expect(idlePanelRect.height).toBeLessThan(240);
+      expect(Math.round(idlePanelRect.bottom - idleToolbarRect.bottom)).toBeLessThanOrEqual(16);
+
+      // 行政区划选中 1 项与 3 项时均保持单行 32px 紧凑展示，与右侧下拉框严格等高不撑高
+      const cascaderHost = required(toolbar.querySelector<HTMLElement>('[data-custom-region-cascader]'), '行政区划级联');
+      const dimSelect = required(toolbar.querySelector<HTMLElement>('.el-select__wrapper'), '统计维度下拉');
+      customRegions.value = ['320100'];
+      await nextTick();
+      expect(Math.abs(cascaderHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+      customRegions.value = ['320100', '320102', '320500'];
+      await nextTick();
+      expect(Math.abs(cascaderHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+      customRegions.value = [];
+      await nextTick();
+
+      // 点击「开始统计」后展开至 504px（矮屏 488px）并渲染概况与 ECharts 图表画布
+      const startBtn = required(toolbar.querySelector<HTMLButtonElement>('[data-custom-stat-start]'), '开始统计按钮');
+      expect(startBtn.textContent?.trim()).toBe('开始统计');
+      expect(startBtn.querySelector('svg')).toBeNull();
+      startBtn.click();
       await vi.waitFor(() => {
         expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedCustomHeight);
         const canvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
         expect(canvas?.getBoundingClientRect().height).toBeGreaterThan(140);
       });
 
-      const toolbar = required(resultPanel.querySelector<HTMLElement>('[data-custom-stat-toolbar]'), '统计配置区');
       expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
       expect(toolbar.querySelector('[data-custom-region-cascader]')).not.toBeNull();
       expect(toolbar.textContent).toContain('统计配置');
@@ -778,7 +810,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(resultPanel.textContent).not.toContain('二次统计');
       expect(resultPanel.textContent).not.toContain('二次分析');
 
-      // 桌面宽度下 4 项配置控件排在一行不换行，且「图斑面积（公顷）」完整展示不截断
+      // 桌面宽度下 4 项配置控件与最右侧纯文字「开始统计」按钮排在同一行不换行，且「图斑面积（公顷）」完整展示不截断
       const ctrlLabels = [...toolbar.querySelectorAll<HTMLElement>('span')].filter(el =>
         ['行政区划', '统计维度', '统计指标', '计算方法'].includes(el.textContent?.trim() ?? '')
       );
@@ -787,6 +819,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       for (const label of ctrlLabels) {
         expect(Math.abs(label.getBoundingClientRect().top - firstTop)).toBeLessThanOrEqual(2);
       }
+      expect(Math.abs(startBtn.getBoundingClientRect().top + 4 - firstTop)).toBeLessThanOrEqual(6);
       const indicatorPlaceholder = required(
         [...toolbar.querySelectorAll<HTMLElement>('.el-select__selected-item span')].find(
           el => el.textContent?.trim() === '图斑面积（公顷）'
@@ -795,13 +828,14 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       );
       expect(indicatorPlaceholder.scrollWidth).toBeLessThanOrEqual(indicatorPlaceholder.clientWidth + 1);
 
-      // 1366px 办公屏宽度（结果面板 996px）：容器查询紧凑档生效，4 项配置仍在同一行且「图斑面积（公顷）」不截断
+      // 1366px 办公屏宽度（结果面板 996px）：容器查询紧凑档生效，4 项配置与「开始统计」按钮仍在同一行且「图斑面积（公顷）」不截断
       panelWidth.value = 996;
       await nextTick();
       const compactTop = ctrlLabels[0]?.getBoundingClientRect().top ?? 0;
       for (const label of ctrlLabels) {
         expect(Math.abs(label.getBoundingClientRect().top - compactTop)).toBeLessThanOrEqual(2);
       }
+      expect(Math.abs(startBtn.getBoundingClientRect().top + 4 - compactTop)).toBeLessThanOrEqual(6);
       expect(indicatorPlaceholder.scrollWidth).toBeLessThanOrEqual(indicatorPlaceholder.clientWidth + 1);
       panelWidth.value = 1076;
       await nextTick();

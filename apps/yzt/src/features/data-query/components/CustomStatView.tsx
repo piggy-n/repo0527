@@ -4,10 +4,10 @@ import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
 import { ElButton, ElCascader, ElIcon, ElInput, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
-import { useDelayedFlag } from '@/shared/composables/useDelayedFlag';
 import { saveFile } from '@/shared/file-transfer';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
-import type { CustomRegionTarget, ResultStatistics, StatTopN } from '../composables/useResultStatistics';
+import type { ResultStatistics, StatTopN } from '../composables/useResultStatistics';
+import { useStatLoadingTransition } from '../composables/useStatLoadingTransition';
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import {
   buildCustomChartOption,
@@ -29,8 +29,8 @@ import {
   METHOD_ORDER,
   normalizeStatItems
 } from '../stat-model';
-import { type CustomRegionScope, validateCustomRegionSelection } from '../stat-region';
 import styles from './CustomStatView.module.scss';
+import { CUSTOM_STAT_LOADING_COPY, StatLoadingPanel } from './StatLoadingPanel';
 
 function renderFallback(
   tone: 'info' | 'neutral' | 'danger',
@@ -64,19 +64,17 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-const CUSTOM_REGION_PROPS = { multiple: true, emitPath: false, expandTrigger: 'hover' } as const;
-
-function sameCodeSet(a: readonly string[], b: readonly string[]): boolean {
-  if (a.length !== b.length) {
-    return false;
-  }
-  const setB = new Set(b);
-  return a.every(code => setB.has(code));
-}
+// 支持独立勾选市或区县，取消树形父子强制联动
+const CUSTOM_REGION_PROPS = {
+  multiple: true,
+  checkStrictly: true,
+  emitPath: false,
+  expandTrigger: 'hover'
+} as const;
 
 /**
- * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划多选 | 统计维度 | 统计指标 | 计算方法 | 重置）、
- * 4 列两层高对比「统计概况」（支持收起/展开）以及单/双纵轴水平缩放柱状图/折线图（支持导出 CSV 与下载 PNG）
+ * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划独立多选 | 统计维度 | 统计指标 | 计算方法 | 开始统计 | 重置）、
+ * 4 阶段常驻 DOM 统一 Loading 过渡面板、4 列两层高对比「统计概况」以及单/双纵轴水平缩放柱状图/折线图
  */
 export const CustomStatView = defineComponent({
   name: 'CustomStatView',
@@ -84,30 +82,35 @@ export const CustomStatView = defineComponent({
     stats: { type: Object as PropType<ResultStatistics>, required: true },
     /** 当前查询对象的显示名称（导出图片命名用） */
     targetLabel: { type: String, default: '查询结果' },
-    /** 当前查询对象标识（用于绑定行政区划多选草稿，防止切换页签串写到其他对象） */
+    /** 当前查询对象标识（用于切页签时清理上一对象的过渡计时器） */
     targetKey: { type: String as PropType<string | null>, default: null }
   },
   emits: {
     switchTable: () => true
   },
   setup(props, { emit }) {
-    const showSkeleton = useDelayedFlag(() => props.stats.customState.value.kind === 'loading');
     const chartEl = ref<HTMLElement>();
     const chartInstance = shallowRef<ECharts | null>(null);
-    const regionResetKey = ref(0);
-    // 级联展开期间暂存带归属对象与作用域的勾选草稿，收起、切页签、导出或卸载时提交至原对象
-    interface RegionDraft {
-      readonly key: string | null;
-      readonly scope: CustomRegionScope;
-      readonly initialCodes: readonly string[];
-      readonly codes: readonly string[];
-    }
-    const regionDropdownOpen = ref(false);
-    const draftRegions = ref<RegionDraft | null>(null);
-    const displayedRegions = computed(() => [...(draftRegions.value?.codes ?? props.stats.customRegions.value)]);
     let lastVisibleSlots = -1;
     let lastLabelLayout: XAxisLabelLayout | null = null;
     let labelSyncFrame = 0;
+
+    const showToolbar = computed(
+      () => props.stats.selectableFields.value.length > 0 && props.stats.indicators.value.length > 0
+    );
+
+    const loading = useStatLoadingTransition({
+      state: computed(() => props.stats.customState.value),
+      fetching: computed(() => props.stats.customFetching.value),
+      enabled: showToolbar,
+      triggerId: computed(() => props.stats.customRunId.value),
+      targetKey: computed(() => props.targetKey)
+    });
+
+    const isComputing = computed(() => loading.phase.value !== null || props.stats.customFetching.value);
+    const canStart = computed(
+      () => props.stats.dimension.value !== null && props.stats.indicator.value !== null
+    );
 
     const isLanduseCode = computed(() => {
       const state = props.stats.customState.value;
@@ -124,7 +127,7 @@ export const CustomStatView = defineComponent({
 
     const displayedItems = computed(() => {
       const all = enrichedItems.value;
-      const primary = props.stats.methods.value[0] ?? 'sum';
+      const primary = props.stats.appliedMethods.value[0] ?? 'sum';
       // 后端聚合默认按 sum 降序返回；主计算方法为均值时先按 avg 降序排列再按 TopN 截断
       const ordered = primary === 'avg' ? [...all].toSorted((a, b) => b.avg - a.avg || b.sum - a.sum) : all;
       const topN = props.stats.topN.value;
@@ -139,7 +142,7 @@ export const CustomStatView = defineComponent({
       if (state.kind !== 'ready') {
         return null;
       }
-      return buildStructuredOverview(state.data, props.stats.methods.value, isLanduseCode.value);
+      return buildStructuredOverview(state.data, props.stats.appliedMethods.value, isLanduseCode.value);
     });
 
     function cancelLabelSync(): void {
@@ -150,7 +153,9 @@ export const CustomStatView = defineComponent({
     }
 
     function reservedHorizontalOf(): number {
-      return props.stats.methods.value.length > 1 ? CUSTOM_DUAL_AXIS_RESERVED_X : CUSTOM_SINGLE_AXIS_RESERVED_X;
+      return props.stats.appliedMethods.value.length > 1
+        ? CUSTOM_DUAL_AXIS_RESERVED_X
+        : CUSTOM_SINGLE_AXIS_RESERVED_X;
     }
 
     function syncXAxisLabels(): void {
@@ -194,7 +199,7 @@ export const CustomStatView = defineComponent({
     function renderChart(preserveZoom = false): void {
       const state = props.stats.customState.value;
       const host = chartEl.value;
-      if (state.kind !== 'ready' || !host || displayedItems.value.length === 0) {
+      if (loading.phase.value !== null || state.kind !== 'ready' || !host || displayedItems.value.length === 0) {
         disposeChart();
         return;
       }
@@ -216,7 +221,7 @@ export const CustomStatView = defineComponent({
       const option = buildCustomChartOption(
         state.data,
         items,
-        props.stats.methods.value,
+        props.stats.appliedMethods.value,
         props.stats.chartType.value,
         visibleSlots,
         slotWidth,
@@ -234,9 +239,10 @@ export const CustomStatView = defineComponent({
 
     watch(
       [
+        loading.phase,
         () => props.stats.customState.value,
         displayedItems,
-        () => props.stats.methods.value,
+        () => props.stats.appliedMethods.value,
         () => props.stats.chartType.value
       ],
       async () => {
@@ -263,35 +269,7 @@ export const CustomStatView = defineComponent({
       }
     });
 
-    const commitRegions = (codes: readonly string[], target?: CustomRegionTarget) => {
-      const sameTarget = !target || target.key === props.targetKey;
-      if (sameTarget && sameCodeSet(codes, props.stats.customRegions.value)) {
-        return;
-      }
-      const result = target ? props.stats.setCustomRegions(codes, target) : props.stats.setCustomRegions(codes);
-      if (!result.accepted) {
-        ElMessage.warning({ message: result.reason, grouping: true });
-        if (sameTarget) {
-          regionResetKey.value += 1;
-        }
-      }
-    };
-
-    const flushRegionDraft = () => {
-      const pending = draftRegions.value;
-      draftRegions.value = null;
-      regionDropdownOpen.value = false;
-      if (!pending || sameCodeSet(pending.codes, pending.initialCodes)) {
-        return;
-      }
-      const target = pending.key !== null ? { key: pending.key, scope: pending.scope } : undefined;
-      commitRegions(pending.codes, target);
-    };
-
-    onBeforeUnmount(() => {
-      flushRegionDraft();
-      disposeChart();
-    });
+    onBeforeUnmount(disposeChart);
 
     const downloadPng = () => {
       const chart = chartInstance.value;
@@ -305,6 +283,9 @@ export const CustomStatView = defineComponent({
     };
 
     const handleMethodClick = (method: StatMethod) => {
+      if (isComputing.value) {
+        return;
+      }
       const current = props.stats.methods.value;
       if (current.includes(method) && current.length === 1) {
         ElMessage.warning({ message: '至少保留一种计算方法', grouping: true });
@@ -325,88 +306,16 @@ export const CustomStatView = defineComponent({
       return null;
     };
 
-    watch(
-      () => [props.targetKey, props.stats.customRegionScope.value] as const,
-      ([nextKey]) => {
-        const pending = draftRegions.value;
-        regionDropdownOpen.value = false;
-        draftRegions.value = null;
-        // 切换结果页签时把草稿提交回原对象；同一对象因重新查询导致范围变更时丢弃旧草稿
-        if (
-          pending &&
-          pending.key !== null &&
-          pending.key !== nextKey &&
-          !sameCodeSet(pending.codes, pending.initialCodes)
-        ) {
-          commitRegions(pending.codes, { key: pending.key, scope: pending.scope });
-        }
-      }
-    );
-    watch(
-      () => props.stats.customRegions.value,
-      () => {
-        if (!regionDropdownOpen.value) {
-          draftRegions.value = null;
-        }
-      }
-    );
-
-    const handleRegionsVisibleChange = (visible: boolean) => {
-      if (visible) {
-        regionDropdownOpen.value = true;
-        const current = [...props.stats.customRegions.value];
-        draftRegions.value = {
-          key: props.targetKey,
-          scope: props.stats.customRegionScope.value,
-          initialCodes: current,
-          codes: current
-        };
-        return;
-      }
-      flushRegionDraft();
-    };
-
     const handleRegionsChange = (value: unknown) => {
       const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-      if (regionDropdownOpen.value) {
-        const activeScope = draftRegions.value?.scope ?? props.stats.customRegionScope.value;
-        const initialCodes = draftRegions.value?.initialCodes ?? props.stats.customRegions.value;
-        const checked = validateCustomRegionSelection(activeScope, codes);
-        if (!checked.ok) {
-          ElMessage.warning({ message: checked.reason, grouping: true });
-          // 生成新数组引用驱使级联回退刚勾上的超限项，同时保持下拉面板不关闭
-          draftRegions.value = {
-            key: draftRegions.value?.key ?? props.targetKey,
-            scope: activeScope,
-            initialCodes,
-            codes: [...(draftRegions.value?.codes ?? props.stats.customRegions.value)]
-          };
-          return;
-        }
-        draftRegions.value = {
-          key: draftRegions.value?.key ?? props.targetKey,
-          scope: activeScope,
-          initialCodes,
-          codes: checked.selectedCodes
-        };
+      props.stats.setCustomRegions(codes);
+    };
+
+    const handleStartStat = () => {
+      if (isComputing.value || !canStart.value) {
         return;
       }
-      draftRegions.value = null;
-      commitRegions(codes);
-    };
-
-    const handleExportCsv = async () => {
-      if (draftRegions.value !== null) {
-        flushRegionDraft();
-        await nextTick();
-      }
-      await props.stats.exportCsv();
-    };
-
-    const handleReset = () => {
-      regionDropdownOpen.value = false;
-      draftRegions.value = null;
-      props.stats.resetCustom();
+      props.stats.startCustomStat();
     };
 
     const renderRegionControl = () => {
@@ -429,11 +338,12 @@ export const CustomStatView = defineComponent({
       return (
         <span class={styles.regionWrap} data-custom-region-cascader>
           <ElCascader
-            key={`${scope.baseCode}:${regionResetKey.value}`}
+            key={scope.baseCode}
             class={styles.regionSelect}
-            modelValue={displayedRegions.value}
+            modelValue={[...props.stats.customRegions.value]}
             options={[...scope.options]}
             props={CUSTOM_REGION_PROPS}
+            disabled={isComputing.value}
             collapseTags
             collapseTagsTooltip
             maxCollapseTags={1}
@@ -442,7 +352,6 @@ export const CustomStatView = defineComponent({
             clearable
             placeholder={scope.placeholder}
             aria-label="行政区划"
-            onVisibleChange={handleRegionsVisibleChange}
             onUpdate:modelValue={handleRegionsChange}
           />
         </span>
@@ -454,6 +363,8 @@ export const CustomStatView = defineComponent({
       const indicators = props.stats.indicators.value;
       const supportsArea = props.stats.supportsArea.value;
       const activeMethods = props.stats.methods.value;
+      const busy = isComputing.value;
+      const startLabel = loading.phase.value === 'completing' ? '已完成' : busy ? '统计中…' : '开始统计';
       return (
         <section class={styles.configCard} data-custom-stat-toolbar>
           <div class={styles.configHead}>
@@ -462,9 +373,9 @@ export const CustomStatView = defineComponent({
               class={styles.resetBtn}
               link
               type="primary"
-              disabled={!props.stats.canResetCustom.value}
+              disabled={busy || !props.stats.canResetCustom.value}
               data-custom-stat-reset
-              onClick={handleReset}
+              onClick={props.stats.resetCustom}
             >
               重置
             </ElButton>
@@ -479,6 +390,7 @@ export const CustomStatView = defineComponent({
               <ElSelect
                 class={[styles.select, styles.dimensionSelect]}
                 filterable
+                disabled={busy}
                 modelValue={props.stats.dimension.value ?? undefined}
                 placeholder="选择统计维度"
                 aria-label="统计维度"
@@ -494,6 +406,7 @@ export const CustomStatView = defineComponent({
               <ElSelect
                 class={styles.select}
                 filterable
+                disabled={busy}
                 modelValue={props.stats.indicator.value ?? undefined}
                 aria-label="统计指标"
                 onUpdate:modelValue={(value: StatIndicatorCode) => props.stats.setIndicator(value)}
@@ -517,14 +430,14 @@ export const CustomStatView = defineComponent({
               <div class={styles.methodGroup} role="group" aria-label="计算方法">
                 {METHOD_ORDER.map(method => {
                   const active = activeMethods.includes(method);
-                  const reason = methodDisabledReason(method);
+                  const reason = busy ? null : methodDisabledReason(method);
                   const button = (
                     <button
                       key={method}
                       type="button"
                       class={[styles.methodBtn, active && styles.methodActive]}
                       aria-pressed={active}
-                      disabled={reason !== null}
+                      disabled={busy || reason !== null}
                       data-stat-method={method}
                       onClick={() => handleMethodClick(method)}
                     >
@@ -542,6 +455,15 @@ export const CustomStatView = defineComponent({
                 })}
               </div>
             </div>
+            <ElButton
+              type="primary"
+              class={styles.startBtn}
+              disabled={busy || !canStart.value}
+              data-custom-stat-start
+              onClick={handleStartStat}
+            >
+              {startLabel}
+            </ElButton>
           </div>
         </section>
       );
@@ -632,23 +554,26 @@ export const CustomStatView = defineComponent({
         });
       }
 
-      const showToolbar = props.stats.selectableFields.value.length > 0 && props.stats.indicators.value.length > 0;
       const collapsed = props.stats.overviewCollapsed.value;
       const ov = structuredOverview.value;
+      const phase = loading.phase.value;
+      const idleCompact = phase === null && (state.kind === 'idle' || state.kind === 'loading');
 
       return (
-        <div class={styles.root} data-custom-stat-view>
-          {showToolbar && renderToolbar()}
-          {state.kind === 'loading' ? (
-            showSkeleton.value ? (
-              <div class={styles.skeleton} data-stat-skeleton>
-                <div class={styles.skeletonOverview} />
-                <div class={styles.skeletonChart} />
-              </div>
-            ) : (
-              <div class={styles.scroll} />
-            )
-          ) : state.kind === 'error' ? (
+        <div
+          class={[styles.root, idleCompact && styles.rootIdle]}
+          data-custom-stat-view
+          data-custom-stat-idle={idleCompact ? 'true' : undefined}
+        >
+          {showToolbar.value && renderToolbar()}
+          {phase !== null ? (
+            <StatLoadingPanel
+              phase={phase}
+              exiting={loading.exiting.value}
+              elapsedMs={loading.elapsedMs.value}
+              copy={CUSTOM_STAT_LOADING_COPY}
+            />
+          ) : state.kind === 'idle' || state.kind === 'loading' ? null : state.kind === 'error' ? (
             renderFallback('danger', state.message ?? '统计数据加载失败', {
               label: '重新加载',
               onClick: props.stats.retry
@@ -658,7 +583,14 @@ export const CustomStatView = defineComponent({
           ) : (
             <div class={styles.scroll} data-custom-stat-scroll>
               {ov && (
-                <section class={[styles.overviewCard, collapsed && styles.overviewCollapsed]} data-stat-overview>
+                <section
+                  class={[
+                    styles.overviewCard,
+                    collapsed && styles.overviewCollapsed,
+                    loading.revealAnimated.value && styles.resultRevealOverview
+                  ]}
+                  data-stat-overview
+                >
                   <div class={styles.overviewHead}>
                     <MxTitle level="section">统计概况</MxTitle>
                     {collapsed && (
@@ -710,7 +642,7 @@ export const CustomStatView = defineComponent({
                 </section>
               )}
 
-              <section class={styles.chartCard}>
+              <section class={[styles.chartCard, loading.revealAnimated.value && styles.resultRevealChart]}>
                 <div class={styles.chartHeader}>
                   <MxTitle level="section">
                     按{state.data.dimensionName}统计{state.data.indicatorName}
@@ -722,7 +654,7 @@ export const CustomStatView = defineComponent({
                       size="small"
                       icon={Download}
                       loading={props.stats.exportingCsv.value}
-                      onClick={() => void handleExportCsv()}
+                      onClick={() => void props.stats.exportCsv()}
                     >
                       导出 CSV
                     </ElButton>

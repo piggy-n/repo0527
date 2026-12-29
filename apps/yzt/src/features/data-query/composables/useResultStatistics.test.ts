@@ -236,13 +236,15 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
 
     mode.value = 'custom';
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(indicatorsBody).toStrictEqual({
       layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
       conditions: ''
     });
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
     expect(await owner.exportCsv()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportBody).toStrictEqual({
@@ -503,7 +505,17 @@ describe('useResultStatistics 统计状态拥有者', () => {
       }),
       'custom'
     );
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+    // 未点开始统计时不可导出
+    expect(await owner.exportCsv()).toBe(false);
+
+    owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+
+    // 修改草稿计算方法但不点开始统计：导出仍按已生效的 sum 主方法传参
+    owner.toggleMethod('sum');
+    expect(owner.methods.value).toStrictEqual(['avg']);
+    expect(owner.appliedMethods.value).toStrictEqual(['sum', 'avg']);
 
     const ok = await owner.exportCsv();
     expect(ok).toBe(true);
@@ -675,12 +687,16 @@ describe('useResultStatistics 统计状态拥有者', () => {
     const { owner, mode } = mountOwner(makeRun(), 'chart');
     await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
 
-    // 切到自定义统计：直接复用同一份 /fields 缓存，聚合与导出仍透传快照 conditions
+    // 切到自定义统计：复用同一份 /fields 缓存并停留在 idle 空态，点击开始统计后再透传快照 conditions 聚合与导出
     mode.value = 'custom';
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(fieldConditions).toStrictEqual(['']);
     expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ']);
     expect(owner.dimension.value).toBe('QSXZ');
+    expect(aggregateBodies).toHaveLength(1);
+
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
     expect(aggregateBodies.at(-1)).toMatchObject({
       dimension: 'QSXZ',
       conditions: "DLBM IN ('0101')"
@@ -694,7 +710,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
   });
 
-  it('自定义统计行政区划多选支持逗号拼接、单市折叠、超 9 区县拦截、重置与快照切换自动复位', async () => {
+  it('自定义统计支持独立选市/选区与无上限多选，修改配置与重置仅改草稿，点击开始统计后统一发请求', async () => {
     const requestedXzqdm: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
@@ -707,7 +723,10 @@ describe('useResultStatistics 统计状态拥有者', () => {
       ),
       mock.post('/backend/api/query-stat/fields', () =>
         HttpResponse.json(
-          envelope([{ name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }])
+          envelope([
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+            { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }
+          ])
         )
       ),
       mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
@@ -747,49 +766,66 @@ describe('useResultStatistics 统计状态拥有者', () => {
       }),
       'custom'
     );
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    // 首次切入自定义统计处于 idle 空态，不自动发起聚合请求
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(owner.customRegionScope.value).toMatchObject({ kind: 'selectable', baseCode: '320000' });
     expect(owner.canResetCustom.value).toBe(false);
-    expect(requestedXzqdm).toStrictEqual(['320000']);
+    expect(owner.customRunId.value).toBe(0);
+    expect(requestedXzqdm).toStrictEqual([]);
 
-    // 多选 2 个区县：逗号拼接发往后端
-    expect(owner.setCustomRegions(['320102', '320104'])).toStrictEqual({ accepted: true });
+    // 独立勾选南京市 + 玄武区 + 改维度：只改草稿，不发请求
+    owner.setCustomRegions(['320100', '320102']);
+    owner.setDimension('DLBM');
+    expect(owner.customRegions.value).toStrictEqual(['320100', '320102']);
     expect(owner.canResetCustom.value).toBe(true);
-    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe('320102,320104'));
+    expect(requestedXzqdm).toStrictEqual([]);
 
-    // 省级基准下勾选南京全部 11 个区县：折叠为市码 320100
-    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
-    expect(owner.setCustomRegions(nanjingAll)).toStrictEqual({ accepted: true });
-    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe('320100'));
+    // 点击「开始统计」：直接透传混选市区 320100,320102
+    owner.startCustomStat();
+    expect(owner.customRunId.value).toBe(1);
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    expect(requestedXzqdm).toStrictEqual(['320100,320102']);
 
-    // 跨市选择 10 个区县：拒绝并不发非法请求
-    const countBefore = requestedXzqdm.length;
-    const crossTen = [
+    // 跨市选择 12 个区县（超出旧 9 个上限）并点击开始统计：全部逗号拼接放行透传
+    const crossTwelve = [
       ...LOCAL_REGION_CATALOG.districtsOf('320100')
-        .slice(0, 5)
+        .slice(0, 6)
         .map(item => item.code),
       ...LOCAL_REGION_CATALOG.districtsOf('320200')
-        .slice(0, 5)
+        .slice(0, 6)
         .map(item => item.code)
     ];
-    expect(owner.setCustomRegions(crossTen)).toStrictEqual({
-      accepted: false,
-      reason: '当前最多同时选择 9 个区县'
-    });
-    expect(requestedXzqdm).toHaveLength(countBefore);
+    owner.setCustomRegions(crossTwelve);
+    expect(owner.customRegions.value).toStrictEqual(crossTwelve);
+    expect(requestedXzqdm).toStrictEqual(['320100,320102']);
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe(crossTwelve.join(',')));
 
-    // 点击重置：清掉多选区划并恢复基准全省统计
+    // 点击重置：仅还原 4 项配置草稿，不自动发请求，也不重置已展示的图表类型
+    const countBeforeReset = requestedXzqdm.length;
+    owner.setChartType('line');
     owner.resetCustom();
     expect(owner.customRegions.value).toStrictEqual([]);
+    expect(owner.dimension.value).toBe('QSXZ');
+    expect(owner.chartType.value).toBe('line');
     expect(owner.canResetCustom.value).toBe(false);
-    await vi.waitFor(() => expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { xzqdm: '320000' } }));
+    expect(requestedXzqdm).toHaveLength(countBeforeReset);
 
-    // 新的查询快照缩到南京市并选定玄武区，再执行末级区县查询后自动锁定并清空旧选值
+    // 点击开始统计：按重置后的全省默认配置重新聚合；同参数再次点击仍递增 runId 并重算
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe('320000'));
+    const runIdBeforeRepeat = owner.customRunId.value;
+    owner.startCustomStat();
+    expect(owner.customRunId.value).toBe(runIdBeforeRepeat + 1);
+    await vi.waitFor(() => expect(requestedXzqdm).toHaveLength(countBeforeReset + 2));
+
+    // 主查询快照切换至南京市：旧提交失效回到 idle，选区县后再切末级区县自动锁定并清空草稿
     run.value = makeRun({
       request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320100', conditions: '' }
     });
-    await vi.waitFor(() => expect(owner.customRegionScope.value).toMatchObject({ kind: 'selectable', baseCode: '320100' }));
-    expect(owner.setCustomRegions(['320102'])).toStrictEqual({ accepted: true });
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+    expect(owner.customRegionScope.value).toMatchObject({ kind: 'selectable', baseCode: '320100' });
+    owner.setCustomRegions(['320102']);
     expect(owner.customRegions.value).toStrictEqual(['320102']);
 
     run.value = makeRun({
@@ -825,34 +861,14 @@ describe('useResultStatistics 统计状态拥有者', () => {
     );
 
     const { owner } = mountOwner(makeRun(), 'custom');
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+    owner.startCustomStat();
     await vi.waitFor(() =>
       expect(owner.customState.value).toStrictEqual({
         kind: 'error',
         message: '统计维度仅支持属性条件中已选中的非数值型字段：QSXZ'
       })
     );
-  });
-
-  it('setCustomRegions 显式指定目标对象时写入原对象而非当前激活对象', async () => {
-    const runA = makeRun({
-      key: 'bgdc_dltb_2025',
-      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' }
-    });
-    const runB = makeRun({
-      key: 'bgdc_dltb_2024',
-      year: 2024,
-      label: '地类图斑 2024',
-      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2024', xzqdm: '320000', conditions: '' }
-    });
-    const { owner, run } = mountOwner(runA, 'table');
-    const scopeA = owner.customRegionScope.value;
-    // 先切到对象 B，再按显式目标将草稿提交回对象 A
-    run.value = runB;
-    expect(owner.setCustomRegions(['320102'], { key: runA.key, scope: scopeA })).toStrictEqual({ accepted: true });
-    // 对象 B 不受污染，切回对象 A 时保留提交的玄武区
-    expect(owner.customRegions.value).toStrictEqual([]);
-    run.value = runA;
-    expect(owner.customRegions.value).toStrictEqual(['320102']);
   });
 
   it('切换查询对象与年份时按最新资源参数重新拉取 /indicators，严格透传后端返回并在空指标时展示 no-indicators', async () => {
@@ -967,11 +983,13 @@ describe('useResultStatistics 统计状态拥有者', () => {
     );
 
     const { owner, run } = mountOwner(makeRun(), 'custom');
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'TBDLMJ']);
     expect(owner.indicator.value).toBe('TBMJ');
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
-    // 同资源切换年份（2025 → 2024）：重新请求 /indicators 并刷新为 2024 独有的 MJ
+    // 同资源切换年份（2025 → 2024）：重新请求 /indicators 并刷新为 2024 独有的 MJ，点击开始统计后聚合
     run.value = makeRun({
       key: 'bgdc_dltb_2024',
       year: 2024,
@@ -979,6 +997,8 @@ describe('useResultStatistics 统计状态拥有者', () => {
       request: { kind: 'attribute', layerCode: 'bgdc_dltb_2024', xzqdm: '320000', conditions: '' }
     });
     await vi.waitFor(() => expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['TBMJ', 'MJ']));
+    expect(owner.customState.value.kind).toBe('idle');
+    owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
     // 切换至无 TBMJ 的面层（村级调查区）：严格按后端返回展示并选中首项 DCMJ，不补 COUNT
@@ -990,9 +1010,11 @@ describe('useResultStatistics 统计状态拥有者', () => {
       label: '村级调查区 2022',
       request: { kind: 'attribute', layerCode: 'bgdc_cjdcq_2022', xzqdm: '320000', conditions: '' }
     });
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['DCMJ', 'SJNF']);
     expect(owner.indicator.value).toBe('DCMJ');
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
     // 切换至无面积点层且模拟 /indicators 首次失败，retry 后恢复并严格使用后端返回的 SJNF（不补 COUNT）
     failIndicatorsOnce = true;
@@ -1006,9 +1028,11 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
     await vi.waitFor(() => expect(owner.customState.value).toStrictEqual({ kind: 'error' }));
     owner.retry();
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(owner.indicators.value.map(item => item.code)).toStrictEqual(['SJNF']);
     expect(owner.indicator.value).toBe('SJNF');
+    owner.startCustomStat();
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
 
     // 后端返回空指标列表时进入 no-indicators 空态，不补 COUNT 也不卡在 loading
     run.value = makeRun({
@@ -1148,9 +1172,9 @@ describe('useResultStatistics 统计状态拥有者', () => {
     await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
     expect(aggregateCalls).toStrictEqual([{ layerCode: 'bgdc_czcdyd_2022', indicator: 'CZCMJ' }]);
 
-    // 切到自定义统计直接复用同一份 /indicators 缓存，不再重复拉取
+    // 切到自定义统计直接复用同一份 /indicators 缓存，不再重复拉取，且停留在 idle 等待手动开始统计
     mode.value = 'custom';
-    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+    await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(indicatorCalls).toBe(1);
 
     // 切回统计图表并切换到无面积点层：根据 /indicators 无公顷指标直接请求 COUNT，零无效 TBMJ 请求

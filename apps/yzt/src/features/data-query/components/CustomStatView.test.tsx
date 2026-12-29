@@ -1,15 +1,9 @@
 import { mount } from '@vue/test-utils';
-import { ElCascader, ElMessage, ElOption, ElSelect } from 'element-plus';
+import { ElCascader, ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
-import type {
-  CustomRegionChangeResult,
-  CustomRegionTarget,
-  ResultStatistics,
-  StatTopN,
-  StatViewState
-} from '../composables/useResultStatistics';
+import type { ResultStatistics, StatTopN, StatViewState } from '../composables/useResultStatistics';
 import type { StatAggregateResult, StatIndicator, StatMethod } from '../stat-api';
 import type { CustomRegionScope } from '../stat-region';
 import { CustomStatView } from './CustomStatView';
@@ -118,7 +112,10 @@ interface MakeStatsOverrides {
   readonly customRegionScope?: CustomRegionScope;
   readonly customRegions?: readonly string[];
   readonly canResetCustom?: boolean;
-  readonly setCustomRegions?: (codes: readonly string[], target?: CustomRegionTarget) => CustomRegionChangeResult;
+  readonly customFetching?: boolean;
+  readonly customRunId?: number;
+  readonly setCustomRegions?: (codes: readonly string[]) => void;
+  readonly startCustomStat?: () => void;
   readonly resetCustom?: () => void;
   readonly exportCsv?: () => Promise<boolean>;
 }
@@ -138,7 +135,7 @@ const DEFAULT_SCOPE: CustomRegionScope = {
       ]
     }
   ],
-  allowedCodes: new Set(['320102', '320104', '320105']),
+  allowedCodes: new Set(['320100', '320102', '320104', '320105']),
   placeholder: '全部（江苏省）'
 };
 
@@ -149,18 +146,27 @@ function makeStats(
   overrides: MakeStatsOverrides = {}
 ) {
   const customState = shallowRef<StatViewState>(overrides.state ?? { kind: 'ready', data });
+  const customFetching = ref(overrides.customFetching ?? false);
+  const customRunId = ref(overrides.customRunId ?? 0);
   const methods = ref<readonly StatMethod[]>(initialMethods);
+  const appliedMethods = ref<readonly StatMethod[]>(initialMethods);
   const topN = ref<StatTopN>(initialTopN);
   const overviewCollapsed = ref(false);
   const customRegions = ref<readonly string[]>(overrides.customRegions ?? []);
   const canResetCustom = ref(overrides.canResetCustom ?? false);
   const resetCustom = vi.fn<() => void>(overrides.resetCustom ?? (() => undefined));
   const exportCsv = vi.fn<() => Promise<boolean>>(overrides.exportCsv ?? (async () => true));
-  const setCustomRegions = vi.fn<(codes: readonly string[], target?: CustomRegionTarget) => CustomRegionChangeResult>(
+  const setCustomRegions = vi.fn<(codes: readonly string[]) => void>(
     overrides.setCustomRegions ??
       (codes => {
         customRegions.value = codes;
-        return { accepted: true };
+      })
+  );
+  const startCustomStat = vi.fn<() => void>(
+    overrides.startCustomStat ??
+      (() => {
+        appliedMethods.value = [...methods.value];
+        customRunId.value += 1;
       })
   );
   const stats: ResultStatistics = {
@@ -177,8 +183,9 @@ function makeStats(
     ),
     landuseLevel: computed(() => 'primary'),
     dimension: computed(() => 'DLMC'),
-    indicator: computed(() => 'TBMJ'),
+    indicator: computed(() => (overrides.indicators && overrides.indicators.length === 0 ? null : 'TBMJ')),
     methods: computed(() => methods.value),
+    appliedMethods: computed(() => appliedMethods.value),
     chartType: computed(() => 'bar'),
     topN: computed(() => topN.value),
     customRegionScope: computed(() => overrides.customRegionScope ?? DEFAULT_SCOPE),
@@ -186,7 +193,11 @@ function makeStats(
     canResetCustom: computed(() => canResetCustom.value),
     overviewCollapsed,
     overviewState: computed(() => ({ kind: 'loading' })),
+    overviewFetching: computed(() => false),
+    overviewRunId: computed(() => 0),
     customState: computed(() => customState.value),
+    customFetching: computed(() => customFetching.value),
+    customRunId: computed(() => customRunId.value),
     exportingCsv: ref(false),
     setLanduseLevel: () => undefined,
     setDimension: () => undefined,
@@ -197,6 +208,7 @@ function makeStats(
       topN.value = next;
     },
     setCustomRegions,
+    startCustomStat,
     resetCustom,
     setOverviewCollapsed: next => {
       overviewCollapsed.value = next;
@@ -204,12 +216,24 @@ function makeStats(
     retry: () => undefined,
     exportCsv
   };
-  return { stats, overviewCollapsed, resetCustom, setCustomRegions, exportCsv, canResetCustom };
+  return {
+    stats,
+    customState,
+    customFetching,
+    customRunId,
+    overviewCollapsed,
+    resetCustom,
+    setCustomRegions,
+    startCustomStat,
+    exportCsv,
+    canResetCustom
+  };
 }
 
 afterEach(() => {
   charts.length = 0;
   observed.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -278,7 +302,6 @@ describe('CustomStatView', () => {
     chart.zoomStart = 0;
     chart.zoomEnd = 57;
 
-    // 触发 datazoom 事件并推进一帧动画帧，验证实时更新 X 轴防重叠配置
     const rafCallbacks: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
       rafCallbacks.push(cb);
@@ -300,12 +323,13 @@ describe('CustomStatView', () => {
     expect(lastPatch.xAxis?.axisLabel?.width).toBeGreaterThanOrEqual(28);
   });
 
-  it('统计配置区标题简洁为“统计配置”与“重置”，不含二次筛选表述，支持行政区划多选与上限回退', async () => {
-    const warn = vi.spyOn(ElMessage, 'warning').mockImplementation(() => ({ close: () => undefined }));
-    const { stats, resetCustom, canResetCustom } = makeStats(buildManyItemsResult(), ['sum'], '15', {
-      setCustomRegions: codes =>
-        codes.length > 2 ? { accepted: false, reason: '当前最多同时选择 9 个区县' } : { accepted: true }
-    });
+  it('未开始时下方干净留白（无空态提示卡片与骨架屏）；级联开启 checkStrictly 支持独立选市/区；开始统计按钮纯文字无图标', async () => {
+    const { stats, resetCustom, setCustomRegions, startCustomStat, canResetCustom } = makeStats(
+      buildManyItemsResult(),
+      ['sum'],
+      '15',
+      { state: { kind: 'idle' } }
+    );
     const wrapper = mount(CustomStatView, { props: { stats } });
     await nextTick();
 
@@ -315,7 +339,23 @@ describe('CustomStatView', () => {
     expect(text).toContain('重置');
     expect(text).not.toContain('二次筛选');
     expect(text).not.toContain('二次统计');
-    expect(text).not.toContain('二次分析');
+    expect(text).not.toContain('配置完成后点击');
+    expect(wrapper.find('[data-stat-skeleton]').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+    expect(wrapper.find('[data-custom-stat-idle]').exists()).toBe(true);
+    expect(wrapper.find('[data-stat-overview]').exists()).toBe(false);
+
+    // 「开始统计」纯文字主按钮，不附带图标
+    const startBtn = wrapper.get('[data-custom-stat-start]');
+    expect(startBtn.text().trim()).toBe('开始统计');
+    expect(startBtn.find('svg').exists()).toBe(false);
+
+    // 行政区划级联启用 checkStrictly 独立选市/选区，直接透传所选代码列表
+    const cascader = wrapper.findComponent(ElCascader);
+    expect(cascader.props('props')).toMatchObject({ multiple: true, checkStrictly: true, emitPath: false });
+    cascader.vm.$emit('update:modelValue', ['320100', '320102']);
+    await nextTick();
+    expect(setCustomRegions).toHaveBeenLastCalledWith(['320100', '320102']);
 
     const resetBtn = wrapper.get('[data-custom-stat-reset]');
     expect(resetBtn.attributes('disabled')).toBeDefined();
@@ -325,14 +365,76 @@ describe('CustomStatView', () => {
     await resetBtn.trigger('click');
     expect(resetCustom).toHaveBeenCalledTimes(1);
 
-    expect(wrapper.find('[data-custom-region-cascader]').exists()).toBe(true);
-    expect(wrapper.find('[data-custom-region-locked]').exists()).toBe(false);
+    await startBtn.trigger('click');
+    expect(startCustomStat).toHaveBeenCalledTimes(1);
+  });
 
-    // 触发超出数量上限时提示警告并重挂载级联选择器以清除未生效勾选
-    const cascader = wrapper.findComponent(ElCascader);
-    cascader.vm.$emit('update:modelValue', ['320102', '320104', '320105']);
+  it('点击开始统计走常驻 DOM 4 阶段统一 Loading 过渡，且加载期间统一禁用全部配置控件，跨阶段不重建卡片', async () => {
+    vi.useFakeTimers();
+    const data = buildManyItemsResult();
+    const { stats, customState, customFetching, customRunId } = makeStats(data, ['sum', 'avg'], '15', {
+      state: { kind: 'idle' },
+      canResetCustom: true,
+      startCustomStat: () => {
+        customFetching.value = true;
+        customState.value = { kind: 'loading' };
+        customRunId.value += 1;
+      }
+    });
+    const wrapper = mount(CustomStatView, { props: { stats, targetKey: 'bgdc_dltb_2022' } });
     await nextTick();
-    expect(warn).toHaveBeenCalledWith({ message: '当前最多同时选择 9 个区县', grouping: true });
+
+    // 点击开始统计：立即进入阶段 1（准备条件），全部配置控件统一进入禁用态
+    await wrapper.get('[data-custom-stat-start]').trigger('click');
+    await nextTick();
+    const cardEl1 = wrapper.get('[data-stat-loading]').element;
+    expect(cardEl1.getAttribute('data-phase')).toBe('starting');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('开始计算');
+    expect(wrapper.get('[data-timeline-step="1"]').attributes('data-status')).toBe('active');
+    expect(wrapper.get('[data-timeline-step="2"]').attributes('data-status')).toBe('pending');
+    expect(wrapper.get('[data-custom-stat-start]').text().trim()).toBe('统计中…');
+    expect(wrapper.get('[data-custom-stat-start]').attributes('disabled')).toBeDefined();
+    expect(wrapper.get('[data-custom-stat-reset]').attributes('disabled')).toBeDefined();
+    expect(wrapper.findComponent(ElCascader).props('disabled')).toBe(true);
+    const selectsDuringLoad = wrapper.findAllComponents(ElSelect);
+    expect(selectsDuringLoad.every(sel => sel.props('disabled') === true)).toBe(true);
+    expect(wrapper.findAll('[data-stat-method]').every(btn => btn.attributes('disabled') !== undefined)).toBe(true);
+
+    // 推进 220ms：同一常驻 DOM 节点切入阶段 2（聚合计算），不重建卡片
+    vi.advanceTimersByTime(220);
+    await nextTick();
+    const cardEl2 = wrapper.get('[data-stat-loading]').element;
+    expect(cardEl2).toBe(cardEl1);
+    expect(cardEl2.getAttribute('data-phase')).toBe('loading');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('正在聚合统计数据');
+    expect(wrapper.get('[data-timeline-step="1"]').attributes('data-status')).toBe('done');
+    expect(wrapper.get('[data-timeline-step="2"]').attributes('data-status')).toBe('active');
+    expect(wrapper.get('[data-timeline-connector="1"]').attributes('data-state')).toBe('flowing');
+
+    // 接口在 500ms 后返回：同一常驻 DOM 节点切入阶段 3（完成打勾）
+    vi.advanceTimersByTime(500);
+    customFetching.value = false;
+    customState.value = { kind: 'ready', data };
+    await nextTick();
+    vi.advanceTimersByTime(20);
+    await nextTick();
+    const cardEl3 = wrapper.get('[data-stat-loading]').element;
+    expect(cardEl3).toBe(cardEl1);
+    expect(cardEl3.getAttribute('data-phase')).toBe('completing');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('统计完成');
+    expect(wrapper.get('[data-timeline-step="3"]').attributes('data-status')).toBe('done');
+    expect(wrapper.get('[data-custom-stat-start]').text().trim()).toBe('已完成');
+
+    // 完成停留 + 淡出（460 + 180ms）后进入阶段 4 展示统计结果与图表，全部配置控件恢复可用
+    vi.advanceTimersByTime(650);
+    await nextTick();
+    expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-overview]').exists()).toBe(true);
+    expect(wrapper.get('[data-custom-stat-start]').text().trim()).toBe('开始统计');
+    expect(wrapper.get('[data-custom-stat-start]').attributes('disabled')).toBeUndefined();
+    expect(wrapper.get('[data-custom-stat-reset]').attributes('disabled')).toBeUndefined();
+    expect(wrapper.findComponent(ElCascader).props('disabled')).toBe(false);
+    expect(wrapper.findAllComponents(ElSelect).every(sel => sel.props('disabled') === false)).toBe(true);
   });
 
   it('末级区县或空间范围快照下行政区划呈锁定禁用态，业务错误透传服务端文案且保留配置区', async () => {
@@ -356,90 +458,7 @@ describe('CustomStatView', () => {
     expect(wrapper.text()).toContain('统计维度仅支持属性条件中已选中的非数值型字段：QSXZ');
   });
 
-  it('行政区划下拉展开期间连续勾选仅暂存草稿，收起面板后统一提交一次；下拉关闭时清空立即生效', async () => {
-    const { stats, setCustomRegions } = makeStats(buildManyItemsResult(), ['sum'], '15');
-    const wrapper = mount(CustomStatView, { props: { stats } });
-    await nextTick();
-
-    const cascader = wrapper.findComponent(ElCascader);
-    // 展开下拉连续勾选 2 个区县：期间不发请求
-    cascader.vm.$emit('visibleChange', true);
-    cascader.vm.$emit('update:modelValue', ['320102']);
-    cascader.vm.$emit('update:modelValue', ['320102', '320104']);
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(0);
-
-    // 收起下拉面板：一次性提交合并后的区划列表
-    cascader.vm.$emit('visibleChange', false);
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(1);
-    expect(setCustomRegions).toHaveBeenLastCalledWith(['320102', '320104']);
-
-    // 再次展开未作变动直接收起：不重复触发提交
-    cascader.vm.$emit('visibleChange', true);
-    cascader.vm.$emit('visibleChange', false);
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(1);
-
-    // 下拉关闭状态下点清空或移标签：立即提交
-    cascader.vm.$emit('update:modelValue', []);
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(2);
-    expect(setCustomRegions).toHaveBeenLastCalledWith([]);
-  });
-
-  it('行政区划下拉未收起时切换页签、点导出 CSV 或卸载，均把草稿提交到原对象而非串写新对象', async () => {
-    const calls: string[] = [];
-    const { stats, setCustomRegions, exportCsv } = makeStats(buildManyItemsResult(), ['sum'], '15', {
-      setCustomRegions: (codes, target) => {
-        calls.push(`set:${target?.key ?? 'active'}:${codes.join(',')}`);
-        return { accepted: true };
-      },
-      exportCsv: async () => {
-        calls.push('export');
-        return true;
-      }
-    });
-    const wrapper = mount(CustomStatView, { props: { stats, targetKey: 'layer_a' } });
-    await nextTick();
-
-    // 展开但未修改就切换页签：不产生多余提交
-    const cascader = wrapper.findComponent(ElCascader);
-    cascader.vm.$emit('visibleChange', true);
-    await wrapper.setProps({ targetKey: 'layer_b' });
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(0);
-
-    // 在 layer_b 展开并勾选玄武区后直接切回 layer_a：草稿精准提交回 layer_b
-    cascader.vm.$emit('visibleChange', true);
-    cascader.vm.$emit('update:modelValue', ['320102']);
-    await wrapper.setProps({ targetKey: 'layer_a' });
-    await nextTick();
-    expect(setCustomRegions).toHaveBeenCalledTimes(1);
-    expect(setCustomRegions).toHaveBeenLastCalledWith(['320102'], { key: 'layer_b', scope: DEFAULT_SCOPE });
-
-    // 展开并勾选秦淮区后直接点“导出 CSV”：先落盘草稿再调用 exportCsv
-    calls.length = 0;
-    cascader.vm.$emit('visibleChange', true);
-    cascader.vm.$emit('update:modelValue', ['320104']);
-    const exportBtn = required(
-      wrapper.findAll('button').find(btn => btn.text().includes('导出 CSV')),
-      '导出 CSV 按钮'
-    );
-    await exportBtn.trigger('click');
-    await nextTick();
-    expect(exportCsv).toHaveBeenCalledTimes(1);
-    expect(calls).toStrictEqual(['set:layer_a:320104', 'export']);
-
-    // 展开并勾选建邺区后直接卸载（切回表格/统计图表）：卸载前自动提交到 layer_a
-    calls.length = 0;
-    cascader.vm.$emit('visibleChange', true);
-    cascader.vm.$emit('update:modelValue', ['320105']);
-    wrapper.unmount();
-    expect(calls).toStrictEqual(['set:layer_a:320105']);
-  });
-
-  it('统计指标下拉支持搜索且无单位指标不带空括号，指标未就绪时不闪烁配置栏', async () => {
+  it('统计指标下拉支持搜索且无单位指标不带空括号，指标未就绪时不闪烁配置栏，空指标展示切回引导', async () => {
     const { stats: loadingStats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
       state: { kind: 'loading' },
       indicators: []
@@ -447,6 +466,7 @@ describe('CustomStatView', () => {
     const loadingWrapper = mount(CustomStatView, { props: { stats: loadingStats } });
     await nextTick();
     expect(loadingWrapper.find('[data-custom-stat-toolbar]').exists()).toBe(false);
+    expect(loadingWrapper.find('[data-stat-loading]').exists()).toBe(false);
 
     const { stats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
       indicators: [
@@ -464,7 +484,6 @@ describe('CustomStatView', () => {
     const labels = indicatorSelect.findAllComponents(ElOption).map(opt => opt.props('label'));
     expect(labels).toStrictEqual(['调查面积（公顷）', '图斑数量（个）', '扣除系数']);
 
-    // 后端未返回任何统计指标时展示空态引导并支持切回属性表格
     const { stats: emptyIndicatorStats } = makeStats(buildManyItemsResult(), ['sum'], '15', {
       state: { kind: 'no-indicators' },
       indicators: []

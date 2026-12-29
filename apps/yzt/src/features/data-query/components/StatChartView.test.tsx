@@ -68,6 +68,7 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
     dimension: computed(() => 'DLBM'),
     indicator: computed(() => 'TBMJ'),
     methods: computed(() => ['sum']),
+    appliedMethods: computed(() => ['sum']),
     chartType: computed(() => 'bar'),
     topN: computed(() => '15'),
     customRegionScope: computed((): CustomRegionScope => ({
@@ -82,7 +83,11 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
     canResetCustom: computed(() => false),
     overviewCollapsed: ref(false),
     overviewState: computed(() => overviewState.value),
-    customState: computed(() => ({ kind: 'loading' })),
+    overviewFetching: computed(() => false),
+    overviewRunId: computed(() => 0),
+    customState: computed(() => ({ kind: 'idle' })),
+    customFetching: computed(() => false),
+    customRunId: computed(() => 0),
     exportingCsv: ref(false),
     setLanduseLevel: () => undefined,
     setDimension: () => undefined,
@@ -90,7 +95,8 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
     toggleMethod: () => undefined,
     setChartType: () => undefined,
     setTopN: () => undefined,
-    setCustomRegions: () => ({ accepted: true }),
+    setCustomRegions: () => undefined,
+    startCustomStat: () => undefined,
     resetCustom: () => undefined,
     setOverviewCollapsed: () => undefined,
     retry: () => undefined,
@@ -101,6 +107,7 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
 afterEach(() => {
   charts.length = 0;
   observed.clear();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -349,5 +356,72 @@ describe('StatChartView', () => {
     expect(wrapper.text()).toContain('分类面积构成');
     expect(wrapper.get('[data-donut-center-val]').text()).toBe('4,947.46');
     expect(wrapper.get('[data-donut-center-sub]').text()).toBe('公顷 · 总面积');
+  });
+
+  it('统计图表加载态复用常驻 DOM 统一进度 Loading 面板（专属总览文案，无骨架屏）并平滑过渡至图表', async () => {
+    vi.useFakeTimers();
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 1,
+      totalCount: 100,
+      totalSum: 500,
+      avgPerCategory: 500,
+      maxName: '水田',
+      maxSum: 500,
+      maxRatio: 100,
+      minName: '水田',
+      minSum: 500,
+      minRatio: 100,
+      overview: '概况',
+      items: [{ code: '0101', name: '水田', count: 100, sum: 500, avg: 5, ratio: 100 }]
+    };
+
+    const overviewState = shallowRef<StatViewState>({ kind: 'loading' });
+    const overviewFetching = ref(true);
+    const stats: ResultStatistics = {
+      ...makeStats(data, true),
+      overviewState: computed(() => overviewState.value),
+      overviewFetching: computed(() => overviewFetching.value)
+    };
+    const wrapper = mount(StatChartView, { props: { stats, targetKey: 'bgdc_dltb_2025' } });
+    await nextTick();
+
+    // 无骨架屏，直接展示统计图表专属总览文案的常驻进度 Loading 面板
+    expect(wrapper.find('[data-stat-skeleton]').exists()).toBe(false);
+    const cardEl1 = wrapper.get('[data-stat-loading]').element;
+    expect(cardEl1.getAttribute('data-phase')).toBe('starting');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('正在读取结果');
+    expect(wrapper.get('[data-timeline-step="1"]').text()).toContain('读取结果');
+    expect(wrapper.get('[data-timeline-step="2"]').text()).toContain('汇总指标');
+    expect(wrapper.get('[data-timeline-step="3"]').text()).toContain('绘制图表');
+
+    vi.advanceTimersByTime(220);
+    await nextTick();
+    expect(wrapper.get('[data-stat-loading]').element).toBe(cardEl1);
+    expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('loading');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('正在生成统计图表');
+
+    vi.advanceTimersByTime(400);
+    overviewFetching.value = false;
+    overviewState.value = { kind: 'ready', data };
+    await nextTick();
+    vi.advanceTimersByTime(20);
+    await nextTick();
+    expect(wrapper.get('[data-stat-loading]').element).toBe(cardEl1);
+    expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('completing');
+    expect(wrapper.get('[data-loading-title]').text()).toBe('图表已就绪');
+
+    vi.advanceTimersByTime(650);
+    await nextTick();
+    expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-chart-view]').exists()).toBe(true);
   });
 });

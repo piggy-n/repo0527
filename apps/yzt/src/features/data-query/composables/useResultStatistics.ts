@@ -1,5 +1,16 @@
 import { LatestController } from '@mx/utils';
-import { computed, type ComputedRef, getCurrentScope, onScopeDispose, readonly, type Ref, ref, shallowRef, watch } from 'vue';
+import {
+  computed,
+  type ComputedRef,
+  getCurrentScope,
+  nextTick,
+  onScopeDispose,
+  readonly,
+  type Ref,
+  ref,
+  shallowRef,
+  watch
+} from 'vue';
 import { saveFile } from '@/shared/file-transfer';
 import { ApiError } from '@/shared/http/errors';
 import { LOCAL_REGION_CATALOG, type RegionCatalog } from '@/shared/map/region/region-catalog';
@@ -49,6 +60,17 @@ export type ResultDisplayMode = 'chart' | 'custom' | 'table';
 /** 高基数分类的展示截断档位 */
 export type StatTopN = '15' | '30' | 'all';
 
+/** 已点击「开始统计」提交生效的自定义统计配置快照 */
+export interface CustomStatSubmission {
+  readonly scopeKey: string;
+  readonly regions: readonly string[];
+  readonly dimension: string;
+  readonly indicator: StatIndicatorCode;
+  readonly methods: readonly StatMethod[];
+  /** 每次手动触发或重试递增，用于驱动统一 Loading 过渡并支持同参数重算 */
+  readonly runId: number;
+}
+
 /** 按查询对象（表名）独立记忆的统计视图交互状态 */
 export interface LayerStatPreferences {
   readonly landuseLevel: LanduseStatLevel;
@@ -57,10 +79,12 @@ export interface LayerStatPreferences {
   readonly methods: readonly StatMethod[];
   readonly chartType: CustomChartType;
   readonly topN: StatTopN;
-  /** 自定义统计行政区划多选值（末级区划码列表，空表示沿用主查询快照范围） */
+  /** 自定义统计行政区划多选草稿（独立选市/区代码列表，空表示沿用主查询快照范围） */
   readonly customRegions: readonly string[];
   /** customRegions 对应的主查询快照范围键；主查询范围变动后自动复位 */
   readonly customRegionsBase: string | null;
+  /** 已点击「开始统计」提交生效的自定义统计快照；null 表示尚未开始统计 */
+  readonly submitted: CustomStatSubmission | null;
 }
 
 const DEFAULT_PREFS: LayerStatPreferences = {
@@ -71,7 +95,8 @@ const DEFAULT_PREFS: LayerStatPreferences = {
   chartType: 'bar',
   topN: '15',
   customRegions: [],
-  customRegionsBase: null
+  customRegionsBase: null,
+  submitted: null
 };
 
 /** 统计视图的统一状态机 */
@@ -81,21 +106,11 @@ export type StatViewState =
   | { readonly kind: 'no-conditions' }
   | { readonly kind: 'no-fields' }
   | { readonly kind: 'no-indicators' }
+  | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
   | { readonly kind: 'error'; readonly message?: string }
   | { readonly kind: 'empty'; readonly data: StatAggregateResult }
   | { readonly kind: 'ready'; readonly data: StatAggregateResult };
-
-/** 自定义统计区划选择结果 */
-export type CustomRegionChangeResult =
-  | { readonly accepted: true }
-  | { readonly accepted: false; readonly reason: string };
-
-/** 提交自定义区划草稿时显式绑定的目标对象与快照作用域（防止切页签串写） */
-export interface CustomRegionTarget {
-  readonly key: string;
-  readonly scope: CustomRegionScope;
-}
 
 /** 可跨面板切换持久化的统计偏好容器（由 QueryResultPanel 持有） */
 export interface StatPreferencesStore {
@@ -121,17 +136,28 @@ export interface ResultStatistics {
   readonly landuseLevel: ComputedRef<LanduseStatLevel>;
   readonly dimension: ComputedRef<string | null>;
   readonly indicator: ComputedRef<StatIndicatorCode | null>;
+  /** 当前统计配置草稿中的计算方法（点击「开始统计」后生效） */
   readonly methods: ComputedRef<readonly StatMethod[]>;
+  /** 已点击「开始统计」生效的计算方法，用于驱动当前已展示的概况与图表 */
+  readonly appliedMethods: ComputedRef<readonly StatMethod[]>;
   readonly chartType: ComputedRef<CustomChartType>;
   readonly topN: ComputedRef<StatTopN>;
   /** 自定义统计行政区划可选范围（锁定于上次已执行查询快照） */
   readonly customRegionScope: ComputedRef<CustomRegionScope>;
-  /** 自定义统计已选末级行政区划代码列表 */
+  /** 自定义统计已选市/区划代码草稿列表（支持父子独立勾选，无数量上限） */
   readonly customRegions: ComputedRef<readonly string[]>;
   readonly canResetCustom: ComputedRef<boolean>;
   readonly overviewCollapsed: Readonly<Ref<boolean>>;
   readonly overviewState: ComputedRef<StatViewState>;
+  /** 统计图表聚合请求是否正在进行（含重试/刷新） */
+  readonly overviewFetching: ComputedRef<boolean>;
+  /** 统计图表主动刷新/重试递增序号，驱动统一 Loading 面板过渡 */
+  readonly overviewRunId: ComputedRef<number>;
   readonly customState: ComputedRef<StatViewState>;
+  /** 自定义统计聚合请求是否正在进行（含同参数重算 refetch） */
+  readonly customFetching: ComputedRef<boolean>;
+  /** 当前对象已手动触发的自定义统计序号（未触发时为 0） */
+  readonly customRunId: ComputedRef<number>;
   readonly exportingCsv: Readonly<Ref<boolean>>;
   readonly setLanduseLevel: (level: LanduseStatLevel) => void;
   readonly setDimension: (code: string) => void;
@@ -139,10 +165,8 @@ export interface ResultStatistics {
   readonly toggleMethod: (method: StatMethod) => void;
   readonly setChartType: (type: CustomChartType) => void;
   readonly setTopN: (topN: StatTopN) => void;
-  readonly setCustomRegions: (
-    codes: readonly string[],
-    target?: CustomRegionTarget
-  ) => CustomRegionChangeResult;
+  readonly setCustomRegions: (codes: readonly string[]) => void;
+  readonly startCustomStat: () => void;
   readonly resetCustom: () => void;
   readonly setOverviewCollapsed: (collapsed: boolean) => void;
   readonly retry: () => void;
@@ -308,11 +332,13 @@ export function useResultStatistics({
     store.areaUnsupported.value = nextUnsupported;
     const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
     const nextIndicator = prev.indicator === 'TBMJ' ? null : prev.indicator;
+    const nextSubmitted = prev.submitted?.indicator === 'TBMJ' ? null : prev.submitted;
     const nextPrefs = new Map(store.byLayer.value);
     nextPrefs.set(key, {
       ...prev,
       indicator: nextIndicator,
-      methods: sanitizeMethodsForIndicator(prev.methods, nextIndicator ?? 'TBMJ')
+      methods: sanitizeMethodsForIndicator(prev.methods, nextIndicator ?? 'TBMJ'),
+      submitted: nextSubmitted
     });
     store.byLayer.value = nextPrefs;
   }
@@ -386,22 +412,50 @@ export function useResultStatistics({
       : []
   );
   const customRegionResolution = computed(() =>
-    resolveCustomRegionXzqdm(customRegionScope.value, rawCustomRegions.value, catalog.value)
+    resolveCustomRegionXzqdm(customRegionScope.value, rawCustomRegions.value)
   );
-  const customRegions = computed((): readonly string[] =>
-    customRegionResolution.value.ok ? customRegionResolution.value.selectedCodes : []
-  );
+  const customRegions = computed((): readonly string[] => customRegionResolution.value.selectedCodes);
 
-  const customResolvedScope = computed((): ResolvedScope => {
+  // 已提交生效的自定义统计快照：未点「开始统计」或主查询范围变化时为 null
+  const activeSubmission = computed((): CustomStatSubmission | null => {
+    const sub = currentPrefs.value.submitted;
+    if (!sub || baseScopeKey.value === null || sub.scopeKey !== baseScopeKey.value) {
+      return null;
+    }
+    if (!selectableFields.value.some(field => field.code === sub.dimension)) {
+      return null;
+    }
+    if (
+      (sub.indicator === 'TBMJ' && !supportsArea.value) ||
+      !indicators.value.some(item => item.code === sub.indicator)
+    ) {
+      return null;
+    }
+    return sub;
+  });
+
+  const appliedMethods = computed((): readonly StatMethod[] => {
+    const sub = activeSubmission.value;
+    if (!sub) {
+      return methods.value;
+    }
+    return sanitizeMethodsForIndicator(sub.methods, sub.indicator);
+  });
+
+  const customSubmittedScope = computed((): ResolvedScope => {
+    const sub = activeSubmission.value;
+    if (!sub) {
+      return resolvedScope.value;
+    }
     const scope = customRegionScope.value;
     if (scope.kind === 'selectable') {
-      const resolved = customRegionResolution.value;
-      const xzqdm = resolved.ok ? resolved.xzqdm : scope.baseCode;
-      return { kind: 'ready', params: { xzqdm } };
+      const resolved = resolveCustomRegionXzqdm(scope, sub.regions);
+      return { kind: 'ready', params: { xzqdm: resolved.xzqdm } };
     }
     return resolvedScope.value;
   });
 
+  // 重置仅针对 4 项配置草稿（行政区划、统计维度、统计指标、计算方法）
   const canResetCustom = computed(() => {
     if (customRegions.value.length > 0) {
       return true;
@@ -412,10 +466,7 @@ export function useResultStatistics({
     if (indicator.value !== defaultIndicator.value) {
       return true;
     }
-    if (!sameMethodList(methods.value, defaultMethods.value)) {
-      return true;
-    }
-    return chartType.value !== DEFAULT_PREFS.chartType || topN.value !== DEFAULT_PREFS.topN;
+    return !sameMethodList(methods.value, defaultMethods.value);
   });
 
   const overviewIndicator = computed((): StatIndicatorCode | null => {
@@ -453,10 +504,9 @@ export function useResultStatistics({
       return null;
     }
     const run = activeRun.value;
-    const scope = customResolvedScope.value;
-    const dim = dimension.value;
-    const ind = indicator.value;
-    if (!run || scope.kind !== 'ready' || !dim || !ind) {
+    const sub = activeSubmission.value;
+    const scope = customSubmittedScope.value;
+    if (!run || !sub || scope.kind !== 'ready') {
       return null;
     }
     return {
@@ -465,13 +515,14 @@ export function useResultStatistics({
       property: run.code.toUpperCase(),
       year: run.year,
       conditions: run.request.conditions,
-      dimension: dim,
-      indicator: ind
+      dimension: sub.dimension,
+      indicator: sub.indicator
     };
   });
 
   const overviewQuery = useStatAggregateQuery(overviewParams);
   const customQuery = useStatAggregateQuery(customParams);
+  const overviewRunSeq = ref(0);
 
   // 同条件再次提交查询时，在 queryKey 同步后再按需刷新当前激活的统计缓存；新参数已在途拉取的不重复触发
   if (revision) {
@@ -495,10 +546,15 @@ export function useResultStatistics({
         }
         if (displayMode.value === 'chart') {
           if (overviewParams.value !== null && !overviewQuery.isFetching.value) {
+            overviewRunSeq.value += 1;
             void overviewQuery.refetch();
           }
         } else if (displayMode.value === 'custom') {
           if (customParams.value !== null && !customQuery.isFetching.value) {
+            const sub = activeSubmission.value;
+            if (sub) {
+              updatePrefs({ submitted: { ...sub, runId: sub.runId + 1 } });
+            }
             void customQuery.refetch();
           }
         }
@@ -570,6 +626,9 @@ export function useResultStatistics({
     if (scope.kind === 'loading') {
       return { kind: 'loading' };
     }
+    if (requireIndicators && activeSubmission.value === null) {
+      return { kind: 'idle' };
+    }
     // 即将降级为 COUNT 时保持 loading，不闪烁错误页
     const fallingBackToCount =
       reqParams !== null &&
@@ -593,7 +652,17 @@ export function useResultStatistics({
   }
 
   const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value, resolvedScope.value));
-  const customState = computed(() => deriveViewState(customQuery, customParams.value, customResolvedScope.value, true));
+  const overviewFetching = computed(
+    () =>
+      overviewQuery.isFetching.value ||
+      layersQuery.isFetching.value ||
+      fieldsQuery.isFetching.value ||
+      indicatorsQuery.isFetching.value
+  );
+  const overviewRunId = computed(() => overviewRunSeq.value);
+  const customState = computed(() => deriveViewState(customQuery, customParams.value, customSubmittedScope.value, true));
+  const customFetching = computed(() => customQuery.isFetching.value);
+  const customRunId = computed(() => activeSubmission.value?.runId ?? 0);
 
   const exportingCsv = ref(false);
   const exports = new LatestController();
@@ -607,7 +676,7 @@ export function useResultStatistics({
     const signal = exports.next();
     exportingCsv.value = true;
     try {
-      const primaryMethod = methods.value[0] ?? 'sum';
+      const primaryMethod = appliedMethods.value[0] ?? 'sum';
       const file = await exportStatCsv({ ...params, method: primaryMethod }, signal);
       if (signal.aborted) {
         return false;
@@ -621,6 +690,36 @@ export function useResultStatistics({
         exportingCsv.value = false;
       }
     }
+  }
+
+  function startCustomStat(): void {
+    const run = activeRun.value;
+    const scopeKey = baseScopeKey.value;
+    const dim = dimension.value;
+    const ind = indicator.value;
+    if (!run || !scopeKey || !dim || !ind) {
+      return;
+    }
+    const prev = currentPrefs.value;
+    const nextRunId = (prev.submitted?.runId ?? 0) + 1;
+    const dimensionChanged = prev.submitted !== null && prev.submitted.dimension !== dim;
+    updatePrefs({
+      submitted: {
+        scopeKey,
+        regions: [...customRegions.value],
+        dimension: dim,
+        indicator: ind,
+        methods: [...methods.value],
+        runId: nextRunId
+      },
+      ...(dimensionChanged ? { topN: '15' } : {})
+    });
+    // 等待 Vue Query observer 同步新 queryKey：未在拉取（同参数重算或命中缓存）时显式刷新一次
+    void nextTick(() => {
+      if (customParams.value !== null && !customQuery.isFetching.value) {
+        void customQuery.refetch();
+      }
+    });
   }
 
   function retry(): void {
@@ -637,8 +736,13 @@ export function useResultStatistics({
       return;
     }
     if (displayMode.value === 'chart') {
+      overviewRunSeq.value += 1;
       void overviewQuery.refetch();
     } else if (displayMode.value === 'custom') {
+      const sub = activeSubmission.value;
+      if (sub) {
+        updatePrefs({ submitted: { ...sub, runId: sub.runId + 1 } });
+      }
       void customQuery.refetch();
     }
   }
@@ -652,6 +756,7 @@ export function useResultStatistics({
     dimension,
     indicator,
     methods,
+    appliedMethods,
     chartType,
     topN,
     customRegionScope,
@@ -659,10 +764,14 @@ export function useResultStatistics({
     canResetCustom,
     overviewCollapsed: readonly(store.overviewCollapsed),
     overviewState,
+    overviewFetching,
+    overviewRunId,
     customState,
+    customFetching,
+    customRunId,
     exportingCsv: readonly(exportingCsv),
     setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
-    setDimension: code => updatePrefs({ dimension: code, topN: '15' }),
+    setDimension: code => updatePrefs({ dimension: code }),
     setIndicator: code => {
       if (code === 'TBMJ' && !supportsArea.value) {
         return;
@@ -684,33 +793,24 @@ export function useResultStatistics({
     },
     setChartType: type => updatePrefs({ chartType: type }),
     setTopN: next => updatePrefs({ topN: next }),
-    setCustomRegions: (codes, target) => {
-      const key = target?.key ?? activeRun.value?.key;
-      const scope = target?.scope ?? customRegionScope.value;
+    setCustomRegions: codes => {
+      const key = activeRun.value?.key;
+      const scope = customRegionScope.value;
       if (!key || scope.kind !== 'selectable') {
-        return { accepted: true };
+        return;
       }
-      const resolved = resolveCustomRegionXzqdm(scope, codes, catalog.value);
-      if (!resolved.ok) {
-        return { accepted: false, reason: resolved.reason };
-      }
-      const prev = store.byLayer.value.get(key) ?? DEFAULT_PREFS;
-      const next = new Map(store.byLayer.value);
-      next.set(key, {
-        ...prev,
+      const resolved = resolveCustomRegionXzqdm(scope, codes);
+      updatePrefs({
         customRegions: resolved.selectedCodes,
-        customRegionsBase: target ? `attr:${scope.baseCode}` : baseScopeKey.value
+        customRegionsBase: baseScopeKey.value
       });
-      store.byLayer.value = next;
-      return { accepted: true };
     },
+    startCustomStat,
     resetCustom: () =>
       updatePrefs({
         dimension: null,
         indicator: null,
         methods: defaultMethods.value,
-        chartType: DEFAULT_PREFS.chartType,
-        topN: DEFAULT_PREFS.topN,
         customRegions: [],
         customRegionsBase: baseScopeKey.value
       }),

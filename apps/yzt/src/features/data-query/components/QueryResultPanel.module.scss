@@ -28,6 +28,13 @@
   }
 }
 
+// 自定义统计尚未点击「开始统计」时，面板高度紧贴「统计配置」卡片底部，不占大块空白
+.expandedCustomCompact {
+  flex: none;
+  height: auto;
+  max-height: 100%;
+}
+
 .maximized {
   height: 100%;
 }

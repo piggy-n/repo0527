@@ -101,7 +101,8 @@ const QueryStatHost = defineComponent({
     injectedStats: { type: Object as PropType<ResultStatistics>, default: undefined }
   },
   emits: {
-    switchTable: () => true
+    switchTable: () => true,
+    customCompact: (compact: boolean) => typeof compact === 'boolean'
   },
   setup(props, { emit }) {
     const regionCatalogQuery = props.injectedStats ? null : useRegionCatalogQuery();
@@ -115,6 +116,29 @@ const QueryStatHost = defineComponent({
           regionCatalog: computed(() => regionCatalogQuery?.catalog.value ?? LOCAL_REGION_CATALOG)
         });
     const stats = computed(() => props.injectedStats ?? owned);
+    const customCompact = computed(() => {
+      if (props.mode !== 'custom') {
+        return false;
+      }
+      const current = stats.value;
+      if (!current) {
+        return false;
+      }
+      const state = current.customState.value;
+      if (state.kind === 'idle') {
+        return !current.customFetching.value;
+      }
+      const hasToolbar =
+        current.selectableFields.value.length > 0 && current.indicators.value.length > 0;
+      return state.kind === 'loading' && !hasToolbar && current.customRunId.value === 0;
+    });
+    watch(
+      customCompact,
+      compact => {
+        emit('customCompact', compact);
+      },
+      { immediate: true, flush: 'sync' }
+    );
     return () => {
       const current = stats.value;
       if (!current) {
@@ -126,6 +150,7 @@ const QueryStatHost = defineComponent({
             key="chart"
             stats={current}
             maximized={props.maximized}
+            targetKey={props.run?.key ?? null}
             onSwitchTable={() => emit('switchTable')}
           />
         );
@@ -195,6 +220,7 @@ export const QueryResultPanel = defineComponent({
     watch(() => props.view, dismissHeaderTips);
     useMapOverlay(element, 'bottom');
     const displayMode = ref<ResultDisplayMode>('table');
+    const customCompact = ref(false);
     const statStore = createStatPreferencesStore();
     const sortState = shallowRef<ResultSortState | null>(null);
     const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
@@ -281,6 +307,9 @@ export const QueryResultPanel = defineComponent({
     );
 
     const switchDisplayMode = (next: ResultDisplayMode) => {
+      if (next !== 'custom') {
+        customCompact.value = false;
+      }
       displayMode.value = next;
       if (props.view === 'collapsed') {
         emit('update:view', 'expanded');
@@ -424,7 +453,11 @@ export const QueryResultPanel = defineComponent({
       const run = props.result.active.value;
       const runs = props.result.runs.value;
       const sizeClass =
-        view === 'expanded' && mode === 'custom' ? styles.expandedCustom : styles[view];
+        view === 'expanded' && mode === 'custom'
+          ? customCompact.value
+            ? styles.expandedCustomCompact
+            : styles.expandedCustom
+          : styles[view];
 
       return (
         <div ref={element} class={[styles.root, sizeClass]} data-query-result data-display-mode={mode}>
@@ -595,6 +628,7 @@ export const QueryResultPanel = defineComponent({
                     store={statStore}
                     maximized={view === 'maximized'}
                     injectedStats={props.stats}
+                    onCustomCompact={(compact: boolean) => (customCompact.value = compact)}
                     onSwitchTable={() => (displayMode.value = 'table')}
                   />
                 );

@@ -7,6 +7,12 @@
   overflow: hidden;
 }
 
+// 尚未开始统计时收紧至配置卡片底部，不保留大块空白区域
+.rootIdle {
+  flex: none;
+  padding-bottom: var(--space-sm);
+}
+
 .configCard {
   flex: none;
   display: flex;
@@ -46,7 +52,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-sm) 12px;
+  gap: var(--space-sm) 10px;
 }
 
 .ctrlField {
@@ -68,21 +74,70 @@
 }
 
 .regionSelect {
-  width: 196px;
+  width: 164px;
+
+  // 多选区划保持单行紧凑且与右侧下拉框严格等高（32px），禁止标签或搜索输入框折行撑高
+  :global(.el-input__wrapper) {
+    height: 32px;
+  }
+
+  :global(.el-input__inner) {
+    height: 30px !important;
+  }
+
+  :global(.el-cascader__tags) {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 4px;
+    overflow: hidden;
+  }
+
+  :global(.el-cascader__tags > .el-tag:first-child) {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  :global(.el-cascader__tags > .el-tag + .el-tag),
+  :global(.el-cascader__tags > .el-tooltip__trigger) {
+    flex: none;
+  }
+
+  :global(.el-cascader__search-input) {
+    min-width: 12px;
+    width: 12px;
+    flex: 0 1 20px;
+    margin-left: 2px;
+
+    &:first-child {
+      min-width: 40px;
+      flex: 1 1 auto;
+      margin-left: 6px;
+    }
+  }
 }
 
 .select {
-  width: 164px;
+  width: 162px;
 }
 
 .dimensionSelect {
-  width: 164px;
+  width: 134px;
 }
 
-// 1366px 办公屏（结果面板宽约 950～1036px）：微收配置项宽度与间距，保持 4 项单行排布且完整展示「图斑面积（公顷）」
+.startBtn {
+  margin-left: auto;
+  flex: none;
+  min-width: 82px;
+  height: 32px;
+  padding: 0 14px;
+}
+
+// 1366px 办公屏（结果面板宽约 950～1036px）：微收配置项宽度与间距，保持 4 项配置与「开始统计」按钮单行排布且完整展示「图斑面积（公顷）」
 @container result-panel (max-width: 1036px) {
   .configControls {
-    gap: 6px 8px;
+    gap: 6px 6px;
   }
 
   .ctrlField {
@@ -90,7 +145,7 @@
   }
 
   .regionSelect {
-    width: 166px;
+    width: 142px;
   }
 
   .select {
@@ -98,10 +153,15 @@
   }
 
   .dimensionSelect {
-    width: 136px;
+    width: 114px;
   }
 
   .methodBtn {
+    padding: 0 8px;
+  }
+
+  .startBtn {
+    min-width: 74px;
     padding: 0 10px;
   }
 }
@@ -461,39 +521,34 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.skeleton {
+.idleBlank {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-  padding: var(--space-sm) var(--space-lg) var(--space-md);
 }
 
-.skeletonOverview {
-  flex: none;
-  height: 92px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(90deg, var(--color-neutral-bg) 25%, var(--color-bg-page) 50%, var(--color-neutral-bg) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s infinite;
+.resultRevealOverview {
+  animation: result-rise 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.skeletonChart {
-  flex: 1;
-  min-height: 200px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(90deg, var(--color-neutral-bg) 25%, var(--color-bg-page) 50%, var(--color-neutral-bg) 75%);
-  background-size: 200% 100%;
-  animation: shimmer 1.4s infinite;
+.resultRevealChart {
+  animation: result-rise 260ms 60ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes shimmer {
-  0% {
-    background-position: 200% 0;
+@keyframes result-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 
-  100% {
-    background-position: -200% 0;
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .resultRevealOverview,
+  .resultRevealChart {
+    animation: none;
   }
 }

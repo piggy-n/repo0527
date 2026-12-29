@@ -5,10 +5,8 @@ import type { LayerRun } from './composables/useQueryResults';
 import {
   type CustomRegionScope,
   deriveCustomRegionScope,
-  MAX_CUSTOM_REGION_COUNT,
   resolveCustomRegionXzqdm,
-  snapshotScopeKeyOf,
-  validateCustomRegionSelection
+  snapshotScopeKeyOf
 } from './stat-region';
 
 function asSelectable(scope: CustomRegionScope) {
@@ -35,17 +33,21 @@ function makeRun(request: LayerRun['request'], scopeText = '江苏省'): LayerRu
 }
 
 describe('stat-region 自定义统计行政区划快照推导', () => {
-  it('全省快照可多选全部市/区县；市级快照仅露本市区县；末级区县与空间范围锁定', () => {
+  it('全省快照允许独立选全部市与区县；市级快照仅允许本市区县；末级区县与空间范围锁定', () => {
     const provinceRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: '' });
     const provinceScope = asSelectable(deriveCustomRegionScope(provinceRun, LOCAL_REGION_CATALOG));
     expect(provinceScope.baseCode).toBe('320000');
     expect(provinceScope.options).toHaveLength(LOCAL_REGION_CATALOG.cities.length);
+    // 市级代码与区县代码均允许独立勾选
+    expect(provinceScope.allowedCodes.has('320100')).toBe(true);
+    expect(provinceScope.allowedCodes.has('320500')).toBe(true);
     expect(provinceScope.allowedCodes.has('320102')).toBe(true);
     expect(provinceScope.allowedCodes.has('320205')).toBe(true);
 
     const nanjingRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320100', conditions: '' }, '南京市');
     const nanjingScope = asSelectable(deriveCustomRegionScope(nanjingRun, LOCAL_REGION_CATALOG));
     expect(nanjingScope.baseCode).toBe('320100');
+    expect(nanjingScope.allowedCodes.has('320100')).toBe(false);
     expect(nanjingScope.allowedCodes.has('320102')).toBe(true);
     expect(nanjingScope.allowedCodes.has('320205')).toBe(false);
 
@@ -67,51 +69,59 @@ describe('stat-region 自定义统计行政区划快照推导', () => {
     });
   });
 
-  it('单市全选自动折叠为市级单码；跨市零选支持逗号拼接，超出 9 个区县返回拒绝原因', () => {
+  it('支持独立单选市、多选市、混选市区与超 9 项多选直接逗号拼接透传，不强制折叠或截断', () => {
     const provinceRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: '' });
     const provinceScope = deriveCustomRegionScope(provinceRun, LOCAL_REGION_CATALOG);
-    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
 
-    // 南京市 11 个区全选：折叠为市级单码 320100，不受 9 区县长度限制
-    expect(resolveCustomRegionXzqdm(provinceScope, nanjingAll, LOCAL_REGION_CATALOG)).toStrictEqual({
-      ok: true,
+    // 单独勾选南京市：直接透传市级单码 320100
+    expect(resolveCustomRegionXzqdm(provinceScope, ['320100'])).toStrictEqual({
       xzqdm: '320100',
       narrowed: true,
-      selectedCodes: nanjingAll
+      selectedCodes: ['320100']
     });
 
-    // 跨市选择 2 个区县：逗号拼接
-    expect(resolveCustomRegionXzqdm(provinceScope, ['320102', '320205'], LOCAL_REGION_CATALOG)).toStrictEqual({
-      ok: true,
-      xzqdm: '320102,320205',
+    // 混选南京市 + 玄武区 + 苏州市：去重并按原顺序逗号透传
+    expect(resolveCustomRegionXzqdm(provinceScope, ['320100', '320102', '320500', '320100'])).toStrictEqual({
+      xzqdm: '320100,320102,320500',
       narrowed: true,
-      selectedCodes: ['320102', '320205']
+      selectedCodes: ['320100', '320102', '320500']
     });
 
-    // 跨市选择超过 9 个区县且无法折叠为单市：返回拒绝提示
-    const overLimit = [...nanjingAll.slice(0, MAX_CUSTOM_REGION_COUNT), '320205'];
-    expect(resolveCustomRegionXzqdm(provinceScope, overLimit, LOCAL_REGION_CATALOG)).toStrictEqual({
-      ok: false,
-      reason: `当前最多同时选择 ${MAX_CUSTOM_REGION_COUNT} 个区县`
+    // 跨市选择 12 个区县：放开数量上限，全部逗号拼接透传
+    const twelve = [
+      ...LOCAL_REGION_CATALOG.districtsOf('320100')
+        .slice(0, 6)
+        .map(item => item.code),
+      ...LOCAL_REGION_CATALOG.districtsOf('320200')
+        .slice(0, 6)
+        .map(item => item.code)
+    ];
+    expect(resolveCustomRegionXzqdm(provinceScope, twelve)).toStrictEqual({
+      xzqdm: twelve.join(','),
+      narrowed: true,
+      selectedCodes: twelve
+    });
+
+    // 空选回落全省基准码
+    expect(resolveCustomRegionXzqdm(provinceScope, [])).toStrictEqual({
+      xzqdm: '320000',
+      narrowed: false,
+      selectedCodes: []
     });
   });
 
-  it('市级快照下过滤越界区县码；全选本市全部区县回落为市级基准码', () => {
+  it('市级快照下过滤越界区县码；空选回落市级基准码', () => {
     const nanjingRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320100', conditions: '' }, '南京市');
     const nanjingScope = deriveCustomRegionScope(nanjingRun, LOCAL_REGION_CATALOG);
-    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
 
     // 无锡锡山区 320205 越界被自动剔除
-    expect(resolveCustomRegionXzqdm(nanjingScope, ['320102', '320205'], LOCAL_REGION_CATALOG)).toStrictEqual({
-      ok: true,
+    expect(resolveCustomRegionXzqdm(nanjingScope, ['320102', '320205'])).toStrictEqual({
       xzqdm: '320102',
       narrowed: true,
       selectedCodes: ['320102']
     });
 
-    // 全选本市全部区县：回落为基准码，narrowed 为 false
-    expect(resolveCustomRegionXzqdm(nanjingScope, nanjingAll, LOCAL_REGION_CATALOG)).toStrictEqual({
-      ok: true,
+    expect(resolveCustomRegionXzqdm(nanjingScope, [])).toStrictEqual({
       xzqdm: '320100',
       narrowed: false,
       selectedCodes: []
@@ -126,26 +136,5 @@ describe('stat-region 自定义统计行政区划快照推导', () => {
     expect(
       snapshotScopeKeyOf({ kind: 'shp', layerCode: 'a', file: new File([], 'a.shp'), fileId: 3, conditions: '' })
     ).toBe('shp:3');
-  });
-
-  it('validateCustomRegionSelection 在级联展开期间放行单市全选与 9 区县以内，拦截跨市超限', () => {
-    const provinceRun = makeRun({ kind: 'attribute', layerCode: 'bgdc_dltb_2022', xzqdm: '320000', conditions: '' });
-    const provinceScope = deriveCustomRegionScope(provinceRun, LOCAL_REGION_CATALOG);
-    const nanjingAll = LOCAL_REGION_CATALOG.districtsOf('320100').map(item => item.code);
-
-    expect(validateCustomRegionSelection(provinceScope, ['320102', '320104'])).toStrictEqual({
-      ok: true,
-      selectedCodes: ['320102', '320104']
-    });
-    expect(validateCustomRegionSelection(provinceScope, nanjingAll)).toStrictEqual({
-      ok: true,
-      selectedCodes: nanjingAll
-    });
-    expect(
-      validateCustomRegionSelection(provinceScope, [...nanjingAll.slice(0, MAX_CUSTOM_REGION_COUNT), '320205'])
-    ).toStrictEqual({
-      ok: false,
-      reason: `当前最多同时选择 ${MAX_CUSTOM_REGION_COUNT} 个区县`
-    });
   });
 });
