@@ -298,7 +298,7 @@ describe('stat-chart-options 图表配置', () => {
     };
 
     const colored = [
-      { item: required(multiData.series?.[0], '系列 1'), color: '#3B66F5' },
+      { item: required(multiData.series?.[0], '系列 1'), color: '#1D39C4' },
       { item: required(multiData.series?.[1], '系列 2'), color: '#1F9D57' }
     ];
     const slotW = multiRegionSlotWidthOf(multiData.xaxis ?? []);
@@ -309,15 +309,42 @@ describe('stat-chart-options 图表配置', () => {
     expect(sumAxes[0]).toMatchObject({ name: '万公顷', position: 'left' });
     expect(sumAxes[1]).toMatchObject({ name: '汇总(万公顷)', position: 'right' });
 
-    const sumSeries = sumOpt.series as readonly { type?: string; name?: string; yAxisIndex?: number; smooth?: boolean; z?: number }[];
+    const sumSeries = sumOpt.series as readonly {
+      type?: string;
+      name?: string;
+      yAxisIndex?: number;
+      smooth?: boolean;
+      z?: number;
+      itemStyle?: { color?: { colorStops?: readonly { offset: number; color: string }[] }; borderColor?: string };
+      emphasis?: { itemStyle?: { color?: { colorStops?: readonly { offset: number; color: string }[] }; borderColor?: string } };
+      lineStyle?: { color?: string; shadowBlur?: number; shadowColor?: string };
+    }[];
     expect(sumSeries).toHaveLength(3);
     expect(sumSeries[0]).toMatchObject({ type: 'bar', name: '区划总面积', yAxisIndex: 1, z: 1 });
-    expect(sumSeries[1]).toMatchObject({ type: 'line', name: '国有土地所有权', yAxisIndex: 0, smooth: false, z: 3 });
+    // 柱体加深渐变贴合系统主蓝 #597EF7，悬停同步加深，折线带轻白晕保证对比清晰
+    expect(sumSeries[0]?.itemStyle?.color?.colorStops).toStrictEqual([
+      { offset: 0, color: 'rgba(89, 126, 247, 0.48)' },
+      { offset: 1, color: 'rgba(89, 126, 247, 0.16)' }
+    ]);
+    expect(sumSeries[0]?.itemStyle?.borderColor).toBe('rgba(89, 126, 247, 0.68)');
+    expect(sumSeries[0]?.emphasis?.itemStyle?.color?.colorStops).toStrictEqual([
+      { offset: 0, color: 'rgba(89, 126, 247, 0.62)' },
+      { offset: 1, color: 'rgba(89, 126, 247, 0.24)' }
+    ]);
+    expect(sumSeries[0]?.emphasis?.itemStyle?.borderColor).toBe('#597EF7');
+    expect(sumSeries[1]).toMatchObject({
+      type: 'line',
+      name: '国有土地所有权',
+      yAxisIndex: 0,
+      smooth: false,
+      z: 3,
+      lineStyle: { color: '#1D39C4', shadowBlur: 3, shadowColor: 'rgba(255, 255, 255, 0.9)' }
+    });
     expect(sumSeries[2]).toMatchObject({ type: 'line', name: '集体土地所有权', yAxisIndex: 0, smooth: false, z: 3 });
     expect((sumOpt.legend as { type?: string }).type).toBe('scroll');
     expect((sumOpt.xAxis as { data?: readonly string[] }).data).toStrictEqual(['南京市', '无锡市', '苏州市']);
 
-    // Tooltip 顶部高亮展示区划汇总并按当前区划下分类值降序展示（南京市集体 > 国有）
+    // Tooltip 顶部高亮展示区划汇总并同步加深渐变色块，且按当前区划下分类值降序展示（南京市集体 > 国有）
     const tooltipFormatter = (sumOpt.tooltip as { formatter?: (params: unknown) => string }).formatter;
     const html = tooltipFormatter?.([
       { dataIndex: 0, seriesType: 'bar', seriesName: '区划总面积' },
@@ -326,6 +353,7 @@ describe('stat-chart-options 图表配置', () => {
     ]);
     expect(html).toContain('南京市 · 求和');
     expect(html).toContain('区划总面积');
+    expect(html).toContain('rgba(89,126,247,0.52)');
     expect(html?.indexOf('集体土地所有权')).toBeLessThan(html?.indexOf('国有土地所有权') ?? 0);
 
     // 占比口径：左轴 % 给折线、右轴 汇总(万公顷) 给底柱

@@ -273,4 +273,53 @@ describe('DataQueryPanel 折叠、聚焦与资源目录交互', () => {
     await flushPromises();
     expect(wrapper.find('[data-presets-tab="saved"]').exists()).toBe(false);
   });
+
+  it('条件查询执行期间底栏切换为“查询中…”与“取消查询”，智能问数解析期间展示“取消”并均可点击中止', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    const pendingReleases: (() => void)[] = [];
+    server.use(
+      mock.get('/backend/api/query/attr/page', async () => {
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json({ total: 1, pageNum: 1, pages: 1, list: [{ mc: '测试' }] });
+      })
+    );
+
+    try {
+      const { wrapper, query } = await mountPanel();
+      query.layers.toggleYear('bgdc_dltb', 2022);
+      await flushPromises();
+
+      // 提交查询：底栏右侧次按钮从「清空结果」切为「取消查询」
+      query.submit();
+      await vi.waitFor(() => expect(wrapper.find('[data-query-cancel]').exists()).toBe(true));
+      expect(wrapper.text()).toContain('查询中…');
+      expect(wrapper.get('[data-query-cancel]').text()).toBe('取消查询');
+
+      const abortsBefore = abortSpy.mock.calls.length;
+      await wrapper.get('[data-query-cancel]').trigger('click');
+      await flushPromises();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBefore);
+      expect(wrapper.find('[data-query-cancel]').exists()).toBe(false);
+      expect(wrapper.text()).toContain('清空结果');
+
+      // 切到智能问数点击提问：解析中展示「取消」按钮，点击立即中止解析
+      query.setMode('ai');
+      await flushPromises();
+      const askPromise = query.ask();
+      await flushPromises();
+      expect(wrapper.find('[data-ai-cancel]').exists()).toBe(true);
+      expect(wrapper.text()).toContain('解析中…');
+      await wrapper.get('[data-ai-cancel]').trigger('click');
+      expect(await askPromise).toStrictEqual({ kind: 'canceled' });
+      await flushPromises();
+      expect(wrapper.find('[data-ai-cancel]').exists()).toBe(false);
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
+  });
 });

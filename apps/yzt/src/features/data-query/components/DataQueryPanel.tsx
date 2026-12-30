@@ -385,6 +385,7 @@ export const DataQueryPanel = defineComponent({
 
     const renderQuery = () => {
       const hasObjects = props.query.layers.entries.value.length > 0;
+      const submitting = props.query.submitting.value;
       return [
         <div key="body" class={styles.body}>
           {renderObjects()}
@@ -411,12 +412,22 @@ export const DataQueryPanel = defineComponent({
         hasObjects && (
           <footer key="footer" class={styles.footer}>
             <ElButton type="primary" loading={props.query.busy.value} onClick={() => emit('submit')}>
-              {props.query.stale.value ? '重新查询' : '查询'}
+              {submitting ? '查询中…' : props.query.stale.value ? '重新查询' : '查询'}
             </ElButton>
-            {/* 同结果栏的关闭：清掉结果区和地图上的结果（用户 2026-12-09） */}
-            <ElButton disabled={props.query.results.runs.value.length === 0} onClick={props.query.closeResults}>
-              清空结果
-            </ElButton>
+            {/* 查询执行期间右侧次按钮切换为取消查询，落定后恢复清空结果（与结果栏关闭行为一致） */}
+            {submitting ? (
+              <ElButton key="cancel-query" data-query-cancel onClick={props.query.cancelSubmit}>
+                取消查询
+              </ElButton>
+            ) : (
+              <ElButton
+                key="clear-results"
+                disabled={props.query.results.runs.value.length === 0}
+                onClick={props.query.closeResults}
+              >
+                清空结果
+              </ElButton>
+            )}
           </footer>
         )
       ];
@@ -425,6 +436,8 @@ export const DataQueryPanel = defineComponent({
     const renderAi = () => {
       const { natural } = props.query;
       const parsing = natural.parsing.value;
+      const aiSubmitting = props.query.submitting.value && props.query.results.active.value?.source === 'ai';
+      const working = parsing || aiSubmitting;
       return (
         <div class={styles.ai} data-query-ai>
           <ElInput
@@ -432,22 +445,30 @@ export const DataQueryPanel = defineComponent({
             rows={5}
             resize="none"
             modelValue={natural.text.value}
-            disabled={parsing}
+            disabled={working}
             aria-label="问题"
             onUpdate:modelValue={(value: string) => natural.setText(value)}
           />
           <div class={styles.aiActions}>
-            <ElButton link type="primary" icon={Refresh} disabled={parsing} onClick={natural.nextExample}>
+            <ElButton link type="primary" icon={Refresh} disabled={working} onClick={natural.nextExample}>
               换一组
             </ElButton>
-            <ElButton
-              type="primary"
-              loading={parsing}
-              disabled={natural.text.value.trim() === ''}
-              onClick={() => emit('ask')}
-            >
-              提问
-            </ElButton>
+            <div class={styles.aiSubmitGroup}>
+              {working && (
+                <ElButton key="ai-cancel" data-ai-cancel onClick={props.query.cancelSubmit}>
+                  取消
+                </ElButton>
+              )}
+              <ElButton
+                key="ai-ask"
+                type="primary"
+                loading={working}
+                disabled={natural.text.value.trim() === ''}
+                onClick={() => emit('ask')}
+              >
+                {parsing ? '解析中…' : aiSubmitting ? '查询中…' : '提问'}
+              </ElButton>
+            </div>
           </div>
         </div>
       );

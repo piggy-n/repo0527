@@ -66,8 +66,9 @@ export function usePagedList<Filters extends object, Page extends PagedResult>(
   // 换条件时先显示上一组条件的数据占位，总数也暂用它的；都没有时为 0
   const total = computed(() => knownTotals.get(conditionKey.value) ?? query.data.value?.total ?? 0);
 
-  // 主动刷新中；连续点击时 Vue Query 取消前一次请求，前一次的 refetch 会等最新的请求完成才结束
+  // 主动刷新中；连续点击时 Vue Query 取消前一次请求，用序号避免旧请求的结束清理覆盖最新一次刷新
   const manualRefreshing = ref(false);
+  let refreshSeq = 0;
   // 两种加载状态的界面表现见 docs/modules/table.md
   const initialLoading = computed(() => query.isLoading.value);
   const refreshing = computed(() => !initialLoading.value && (query.isPlaceholderData.value || manualRefreshing.value));
@@ -98,9 +99,15 @@ export function usePagedList<Filters extends object, Page extends PagedResult>(
 
   /** 重新请求当前条件，请求期间 refreshing 为 true */
   async function refresh() {
+    const seq = ++refreshSeq;
     manualRefreshing.value = true;
-    await query.refetch();
-    manualRefreshing.value = false;
+    try {
+      await query.refetch();
+    } finally {
+      if (seq === refreshSeq) {
+        manualRefreshing.value = false;
+      }
+    }
   }
 
   function search() {
@@ -110,7 +117,19 @@ export function usePagedList<Filters extends object, Page extends PagedResult>(
     // 条件没变时查询键也不变，Vue Query 不会重新请求；用户点"查询"是想看最新的数据
     if (hashKey([params.value]) === previous) {
       void refresh();
+    } else {
+      refreshSeq += 1;
+      manualRefreshing.value = false;
     }
+  }
+
+  /** 直接恢复条件与页码（用于取消查询回退至旧结果），不触发同条件自动刷新 */
+  function restore(filters: Filters, targetPage = 1) {
+    refreshSeq += 1;
+    manualRefreshing.value = false;
+    Object.assign(filterForm, filters);
+    appliedFilters.value = options.normalize({ ...filters });
+    pageNum.value = targetPage;
   }
 
   function resetFilters() {
@@ -134,6 +153,7 @@ export function usePagedList<Filters extends object, Page extends PagedResult>(
     isError: query.isError,
     refresh,
     search,
+    restore,
     resetFilters,
     changePageSize
   };

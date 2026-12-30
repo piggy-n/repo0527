@@ -31,6 +31,8 @@ export interface StatLoadingTransition {
   readonly elapsedMs: Readonly<Ref<number>>;
   /** 是否在本次过渡刚结束时为结果区施加轻盈上浮入场 */
   readonly revealAnimated: Readonly<Ref<boolean>>;
+  /** 立即中止当前过渡动画与计时器，并在当次请求彻底落定前抑制重复弹出 */
+  readonly cancel: () => void;
 }
 
 /**
@@ -53,6 +55,7 @@ export function useStatLoadingTransition({
   let runStartedAt = 0;
   let loadingEnteredAt = 0;
   let completionScheduled = false;
+  let suppressedUntilIdle = false;
 
   function clearPhaseTimers(): void {
     for (const timer of phaseTimers) {
@@ -130,6 +133,7 @@ export function useStatLoadingTransition({
 
   function beginLoadingTransition(): void {
     clearPhaseTimers();
+    suppressedUntilIdle = false;
     phase.value = 'starting';
     exiting.value = false;
     elapsedMs.value = 0;
@@ -147,8 +151,15 @@ export function useStatLoadingTransition({
     }, STARTING_DURATION_MS);
   }
 
+  function cancel(): void {
+    resetTransition();
+    revealAnimated.value = false;
+    suppressedUntilIdle = fetching.value || state.value.kind === 'loading';
+  }
+
   // 切换查询对象时清理上一对象的过渡计时器；若新对象正在拉取则立即衔接 Loading 面板
   watch(targetKey, () => {
+    suppressedUntilIdle = false;
     resetTransition();
     revealAnimated.value = false;
     if (enabled.value && (state.value.kind === 'loading' || fetching.value)) {
@@ -166,6 +177,12 @@ export function useStatLoadingTransition({
   watch(
     [state, fetching, enabled],
     ([current, isFetching, isEnabled]) => {
+      if (suppressedUntilIdle) {
+        if (!isFetching && current.kind !== 'loading') {
+          suppressedUntilIdle = false;
+        }
+        return;
+      }
       if (phase.value !== null) {
         maybeCompleteTransition();
         return;
@@ -183,6 +200,7 @@ export function useStatLoadingTransition({
     phase: readonly(phase),
     exiting: readonly(exiting),
     elapsedMs: readonly(elapsedMs),
-    revealAnimated: readonly(revealAnimated)
+    revealAnimated: readonly(revealAnimated),
+    cancel
   };
 }

@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/vue-query';
 import { LatestController } from '@mx/utils';
 import {
   computed,
@@ -36,6 +37,7 @@ import {
   toggleStatMethods
 } from '../stat-model';
 import {
+  dataQueryStatKeys,
   type ShpGeometryTarget,
   type StatAggregateQueryParams,
   type StatFieldTarget,
@@ -175,6 +177,10 @@ export interface ResultStatistics {
   readonly setCustomRegions: (codes: readonly string[]) => void;
   readonly setSelectedSeries: (codes: readonly string[] | null) => void;
   readonly startCustomStat: () => void;
+  /** 取消在途的自定义统计请求，并回退至上一次已完成的统计快照或紧凑空态 */
+  readonly cancelCustomStat: () => void;
+  /** 取消在途的统计图表请求；无已缓存结果时返回 true 提示视图切回属性表格 */
+  readonly cancelOverviewStat: () => boolean;
   readonly resetCustom: () => void;
   readonly setOverviewCollapsed: (collapsed: boolean) => void;
   readonly retry: () => void;
@@ -225,6 +231,7 @@ export function useResultStatistics({
     throw new Error('useResultStatistics 只能在组件的 setup 或 effectScope 中调用');
   }
 
+  const queryClient = useQueryClient();
   const statActive = computed(() => displayMode.value !== 'table' && activeRun.value !== null);
   const catalog = computed(() => regionCatalog?.value ?? LOCAL_REGION_CATALOG);
 
@@ -702,6 +709,50 @@ export function useResultStatistics({
     }
   }
 
+  const previousByLayer = new Map<
+    string,
+    {
+      readonly submitted: CustomStatSubmission | null;
+      readonly topN: StatTopN;
+      readonly selectedSeries: readonly string[] | null;
+    }
+  >();
+
+  // 自定义统计落定后清理对应对象的回滚快照，避免过期快照留存
+  watch(
+    () => [activeRun.value?.key, customQuery.isFetching.value, customState.value.kind] as const,
+    ([key, isFetching, kind]) => {
+      if (key && !isFetching && (kind === 'ready' || kind === 'empty')) {
+        previousByLayer.delete(key);
+      }
+    }
+  );
+
+  function cancelPendingMetadataAndShp(): void {
+    const shp = shpTarget.value;
+    if (shp && shpQuery.isFetching.value) {
+      void queryClient.cancelQueries(
+        { queryKey: dataQueryStatKeys.shpGeometry(shp.fileId), exact: true },
+        { revert: true }
+      );
+    }
+    if (layersQuery.isFetching.value) {
+      void queryClient.cancelQueries({ queryKey: dataQueryStatKeys.layers(), exact: true }, { revert: true });
+    }
+    if (fieldTarget.value && fieldsQuery.isFetching.value) {
+      void queryClient.cancelQueries(
+        { queryKey: dataQueryStatKeys.fields(fieldTarget.value), exact: true },
+        { revert: true }
+      );
+    }
+    if (indicatorTarget.value && indicatorsQuery.isFetching.value) {
+      void queryClient.cancelQueries(
+        { queryKey: dataQueryStatKeys.indicators(indicatorTarget.value), exact: true },
+        { revert: true }
+      );
+    }
+  }
+
   function startCustomStat(): void {
     const run = activeRun.value;
     const scopeKey = baseScopeKey.value;
@@ -711,6 +762,12 @@ export function useResultStatistics({
       return;
     }
     const prev = currentPrefs.value;
+    const validPrevSubmitted = prev.submitted?.scopeKey === scopeKey ? prev.submitted : null;
+    previousByLayer.set(run.key, {
+      submitted: validPrevSubmitted,
+      topN: prev.topN,
+      selectedSeries: prev.selectedSeries
+    });
     const nextRunId = (prev.submitted?.runId ?? 0) + 1;
     const dimensionChanged = prev.submitted !== null && prev.submitted.dimension !== dim;
     updatePrefs({
@@ -730,6 +787,44 @@ export function useResultStatistics({
         void customQuery.refetch();
       }
     });
+  }
+
+  function cancelCustomStat(): void {
+    const params = customParams.value;
+    if (params !== null) {
+      void queryClient.cancelQueries({ queryKey: dataQueryStatKeys.aggregate(params), exact: true }, { revert: true });
+    }
+    cancelPendingMetadataAndShp();
+    const key = activeRun.value?.key;
+    if (!key) {
+      return;
+    }
+    const rollback = previousByLayer.get(key);
+    previousByLayer.delete(key);
+    if (rollback) {
+      const restoredSubmitted =
+        rollback.submitted && rollback.submitted.scopeKey === baseScopeKey.value ? rollback.submitted : null;
+      updatePrefs({
+        submitted: restoredSubmitted,
+        topN: rollback.topN,
+        selectedSeries: rollback.selectedSeries
+      });
+      return;
+    }
+    // 非本次手动触发（如结果重查刷新）时：已有缓存则保留已展示图表，无缓存则回到紧凑空态
+    if (customQuery.data.value === undefined) {
+      updatePrefs({ submitted: null });
+    }
+  }
+
+  function cancelOverviewStat(): boolean {
+    const params = overviewParams.value;
+    if (params !== null) {
+      void queryClient.cancelQueries({ queryKey: dataQueryStatKeys.aggregate(params), exact: true }, { revert: true });
+    }
+    cancelPendingMetadataAndShp();
+    const hasCachedOverview = overviewQuery.data.value !== undefined && layerSupported.value === 'supported';
+    return !hasCachedOverview;
   }
 
   function retry(): void {
@@ -819,6 +914,8 @@ export function useResultStatistics({
       });
     },
     startCustomStat,
+    cancelCustomStat,
+    cancelOverviewStat,
     resetCustom: () =>
       updatePrefs({
         dimension: null,

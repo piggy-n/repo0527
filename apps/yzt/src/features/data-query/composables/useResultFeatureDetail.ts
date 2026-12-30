@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/vue-query';
 import type { Feature, Geometry } from 'geojson';
 import type { FitBoundsOptions, StyleGroup } from '@mx/map-core';
 import type { CameraOperation, MapContext } from '@mx/map-vue';
@@ -15,7 +16,7 @@ import {
 import { type FeatureDetail, isFeatureGuid } from '@/shared/map/feature-detail/api';
 import { featureBounds } from '@/shared/map/feature-detail/fields';
 import { featureHighlightGroup, SELECTION_GROUP } from '@/shared/map/feature-detail/highlight';
-import { type FeatureKey, useFeatureDetailQuery } from '@/shared/map/feature-detail/queries';
+import { featureDetailKey, type FeatureKey, useFeatureDetailQuery } from '@/shared/map/feature-detail/queries';
 import type { ResultRecord } from '../api';
 
 // 定位最多放大到 17 级，四边自动避让已登记的悬浮元素（同现状底图 ADR 0047 第 5 节）
@@ -78,6 +79,7 @@ export function useResultFeatureDetail(
     throw new Error('useResultFeatureDetail 只能在组件的 setup 或 effectScope 中调用');
   }
 
+  const queryClient = useQueryClient();
   const selected = shallowRef<LocatedFeature | null>(null);
   let pendingLocate: CameraOperation | null = null;
   let lastFly = true;
@@ -175,6 +177,13 @@ export function useResultFeatureDetail(
   };
 
   const close = () => {
+    const current = selected.value;
+    if (current) {
+      void queryClient.cancelQueries(
+        { queryKey: featureDetailKey(current.layerCode, current.guid), exact: true },
+        { revert: true }
+      );
+    }
     pendingLocate = null;
     selected.value = null;
   };

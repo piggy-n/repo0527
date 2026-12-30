@@ -1,3 +1,4 @@
+import { ElButton } from 'element-plus';
 import { defineComponent, type PropType, useId } from 'vue';
 import styles from './StatLoadingPanel.module.scss';
 
@@ -65,16 +66,24 @@ export const StatLoadingPanel = defineComponent({
     /** 按视图场景定制标题与三步标签，默认使用自定义统计文案 */
     copy: { type: Object as PropType<StatLoadingCopy>, default: () => CUSTOM_STAT_LOADING_COPY },
     /** 较矮容器（如统计图表常规展开态）启用紧凑竖向留白 */
-    compact: { type: Boolean, default: false }
+    compact: { type: Boolean, default: false },
+    /** 是否在加载阶段显示取消按钮（完成打勾阶段自动隐去，不引起纵向跳动） */
+    cancelable: { type: Boolean, default: false },
+    /** 取消按钮文案 */
+    cancelLabel: { type: String, default: '取消' }
   },
-  setup(props) {
+  emits: {
+    cancel: () => true
+  },
+  setup(props, { emit }) {
     const gradId = `stat-ring-${useId()}`;
 
     return () => {
-      const { phase, exiting, elapsedMs, copy, compact } = props;
+      const { phase, exiting, elapsedMs, copy, compact, cancelable, cancelLabel } = props;
       const steps = stepStatusesOf(phase);
       const connectors = connectorStatesOf(phase);
       const showElapsed = phase === 'loading' && elapsedMs >= 400;
+      const hideCancel = phase === 'completing';
 
       return (
         <div class={styles.wrap} data-stat-loading-wrap>
@@ -153,6 +162,22 @@ export const StatLoadingPanel = defineComponent({
                 ) : null
               ])}
             </div>
+            {cancelable && (
+              <div
+                class={[styles.actions, hideCancel && styles.actionsHidden]}
+                aria-hidden={hideCancel ? 'true' : undefined}
+              >
+                <ElButton
+                  size="small"
+                  class={styles.cancelBtn}
+                  disabled={hideCancel}
+                  data-stat-loading-cancel
+                  onClick={() => emit('cancel')}
+                >
+                  {cancelLabel}
+                </ElButton>
+              </div>
+            )}
           </div>
         </div>
       );

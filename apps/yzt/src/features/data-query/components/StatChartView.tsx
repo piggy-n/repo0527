@@ -340,6 +340,13 @@ export const StatChartView = defineComponent({
       );
     };
 
+    const handleCancelOverview = () => {
+      loading.cancel();
+      if (props.stats.cancelOverviewStat()) {
+        emit('switchTable');
+      }
+    };
+
     return () => {
       const state = props.stats.overviewState.value;
       const phase = loading.phase.value;
@@ -351,6 +358,8 @@ export const StatChartView = defineComponent({
             elapsedMs={loading.elapsedMs.value}
             copy={OVERVIEW_STAT_LOADING_COPY}
             compact={!props.maximized}
+            cancelable
+            onCancel={handleCancelOverview}
           />
         );
       }

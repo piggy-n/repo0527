@@ -545,17 +545,31 @@ export function buildMultiRegionComboChartOption(
         x2: 0,
         y2: 1,
         colorStops: [
-          { offset: 0, color: 'rgba(89, 126, 247, 0.2)' },
-          { offset: 1, color: 'rgba(89, 126, 247, 0.05)' }
+          { offset: 0, color: 'rgba(89, 126, 247, 0.48)' },
+          { offset: 1, color: 'rgba(89, 126, 247, 0.16)' }
         ]
       },
-      borderColor: 'rgba(89, 126, 247, 0.36)',
+      borderColor: 'rgba(89, 126, 247, 0.68)',
       borderWidth: 1,
       borderRadius: [4, 4, 0, 0]
     },
     emphasis: {
       focus: 'series',
-      itemStyle: { borderColor: 'rgba(89, 126, 247, 0.72)', borderWidth: 1.5 }
+      itemStyle: {
+        color: {
+          type: 'linear',
+          x: 0,
+          y: 0,
+          x2: 0,
+          y2: 1,
+          colorStops: [
+            { offset: 0, color: 'rgba(89, 126, 247, 0.62)' },
+            { offset: 1, color: 'rgba(89, 126, 247, 0.24)' }
+          ]
+        },
+        borderColor: REGION_BAR_PRIMARY,
+        borderWidth: 1.5
+      }
     },
     data: regBarRawVals.map(value => Number((value / barMeasure.scale).toFixed(6)))
   };
@@ -565,11 +579,11 @@ export function buildMultiRegionComboChartOption(
     type: 'line',
     yAxisIndex: 0,
     z: 3,
-    // 直线连接避免某区划值为 0 时三次样条过冲出现假负值
+    // 直线连接避免某区划值为 0 时三次样条过冲出现假负值；轻柔白晕保证穿越加深柱体时边缘锐利
     smooth: false,
     symbol: 'circle',
     symbolSize: 6,
-    lineStyle: { width: 2.2, color },
+    lineStyle: { width: 2.2, color, shadowColor: 'rgba(255, 255, 255, 0.9)', shadowBlur: 3 },
     itemStyle: { color, borderColor: '#FFFFFF', borderWidth: 1.5 },
     emphasis: {
       focus: 'series',
@@ -636,7 +650,7 @@ export function buildMultiRegionComboChartOption(
               : '';
           rows.push(
             `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 6px;margin-bottom:5px;border-radius:4px;background:#F3F6FF;color:#2F3A4F">` +
-              `<span><span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:rgba(89,126,247,0.22);border:1px solid rgba(89,126,247,0.55);margin-right:6px"></span>${escapeHtml(barSeriesName)}</span>` +
+              `<span><span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:linear-gradient(180deg,rgba(89,126,247,0.52),rgba(89,126,247,0.18));border:1px solid rgba(89,126,247,0.72);margin-right:6px"></span>${escapeHtml(barSeriesName)}</span>` +
               `<span><b>${barValText}${barUnitSuffix}</b>${regShare}</span>` +
               `</div>`
           );

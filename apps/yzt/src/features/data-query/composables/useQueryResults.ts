@@ -31,7 +31,7 @@ import { findRegion } from '@/shared/map/region/region-catalog';
 import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage, TableFieldMeta } from '../api';
-import { useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
+import { dataQueryKeys, useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
 import { buildResultColumns, type ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, PROVINCE_CODE, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
@@ -101,12 +101,16 @@ export interface QueryResults {
   readonly refreshing: ComputedRef<boolean>;
   /** 空间类的查询正在请求或等待命中要素结算 */
   readonly spatialLoading: ComputedRef<boolean>;
+  /** 本次主动提交的查询仍在拉取（不含结果表内的翻页与切页签） */
+  readonly submitting: ComputedRef<boolean>;
   readonly isError: Readonly<Ref<boolean>>;
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
   /** 每次提交查询递增，页面据此区分新提交与结果列表的重排/移除（ADR 0039） */
   readonly revision: Readonly<Ref<number>>;
   /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围；initialKey 指定初始显示的对象 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget, initialKey?: string | null) => void;
+  /** 取消在途的主动查询并回退至提交前状态（无在途提交时返回 false） */
+  readonly cancel: () => boolean;
   readonly clear: () => void;
   /** 去掉这些对象的结果：当前对象去掉时优先切到 preferredActive，否则换到剩下的第一个，都去掉时同 clear */
   readonly drop: (keys: ReadonlySet<string>, preferredActive?: string | null) => void;
@@ -160,6 +164,13 @@ async function fitAfterRender(
   }
 }
 
+interface ResultsRollback {
+  readonly runs: readonly LayerRun[];
+  readonly activeKey: string | null;
+  readonly pageNum: number;
+  readonly pagesSeen: ReadonlyMap<string, number>;
+}
+
 export function useQueryResults({
   map,
   loader: injectedLoader,
@@ -174,6 +185,8 @@ export function useQueryResults({
   const runs = shallowRef<readonly LayerRun[]>([]);
   const activeKey = shallowRef<string | null>(null);
   const revision = ref(0);
+  const activeSubmit = ref(false);
+  let pendingRollback: ResultsRollback | null = null;
   // 各对象上次看的页
   let pagesSeen = new Map<string, number>();
   const list = usePagedList({
@@ -229,6 +242,20 @@ export function useQueryResults({
       features.value.some(
         (result, index) => runs.value[index]?.request.kind !== 'attribute' && (result.isFetching || result.isPending)
       )
+  );
+  const fetchingAny = computed(() => list.initialLoading.value || list.refreshing.value || spatialLoading.value);
+  const submitting = computed(() => activeSubmit.value && runs.value.length > 0 && fetchingAny.value);
+
+  // 主动提交查询的所有请求落定后释放提交态与回滚快照，避免普通翻页误触取消入口
+  watch(
+    [revision, fetchingAny],
+    ([, busy]) => {
+      if (activeSubmit.value && !busy) {
+        activeSubmit.value = false;
+        pendingRollback = null;
+      }
+    },
+    { flush: 'post' }
   );
   // 定位：全省、行政区定位到区划，画的范围定位到放大一倍的外包框，shp 等命中的要素到了再定位
   const focuses = new LatestController();
@@ -293,14 +320,72 @@ export function useQueryResults({
     pendingShp = bounds => void fitAfterRender(operation, signal, () => bounds);
   };
 
+  const cancelInFlightQueries = () => {
+    if (!queryClient) {
+      return;
+    }
+    const current = active.value;
+    if (current) {
+      void queryClient.cancelQueries(
+        {
+          queryKey: dataQueryKeys.page({
+            request: current.request,
+            pageNum: list.pageNum.value,
+            pageSize: RESULT_PAGE_SIZE
+          }),
+          exact: true
+        },
+        { revert: true }
+      );
+    }
+    for (const run of runs.value) {
+      if (run.request.kind !== 'attribute') {
+        void queryClient.cancelQueries(
+          { queryKey: dataQueryKeys.features(run.request), exact: true },
+          { revert: true }
+        );
+      }
+    }
+  };
+
+  const cancel = (): boolean => {
+    if (!activeSubmit.value) {
+      return false;
+    }
+    cancelInFlightQueries();
+    awaitingDraw.value = false;
+    pendingShp = null;
+    focuses.abort();
+    const rollback = pendingRollback;
+    pendingRollback = null;
+    activeSubmit.value = false;
+    if (rollback && rollback.runs.length > 0) {
+      runs.value = rollback.runs;
+      pagesSeen = new Map(rollback.pagesSeen);
+      const prevActive = rollback.runs.find(run => run.key === rollback.activeKey) ?? rollback.runs[0] ?? null;
+      activeKey.value = prevActive?.key ?? null;
+      list.restore({ request: prevActive?.request ?? null }, rollback.pageNum);
+    } else {
+      runs.value = [];
+      pagesSeen = new Map();
+      activeKey.value = null;
+      list.restore({ request: null }, 1);
+    }
+    return true;
+  };
+
   const clear = () => {
+    cancelInFlightQueries();
+    activeSubmit.value = false;
+    pendingRollback = null;
     awaitingDraw.value = false;
     pendingShp = null;
     focuses.abort();
     if (runs.value.length > 0) {
       runs.value = [];
       pagesSeen = new Map();
-      show(null);
+      activeKey.value = null;
+      list.restore({ request: null }, 1);
     }
   };
 
@@ -314,10 +399,20 @@ export function useQueryResults({
     initialLoading: list.initialLoading,
     refreshing: list.refreshing,
     spatialLoading,
+    submitting,
     isError: list.isError,
     drawn: shallowReadonly(drawn),
     revision: readonly(revision),
     submit: (next, target, initialKey) => {
+      if (!activeSubmit.value) {
+        pendingRollback = {
+          runs: runs.value,
+          activeKey: activeKey.value,
+          pageNum: list.pageNum.value,
+          pagesSeen: new Map(pagesSeen)
+        };
+      }
+      activeSubmit.value = next.length > 0;
       const previousSpatialKeys = new Set(
         runs.value.filter(run => run.request.kind !== 'attribute').map(run => hashKey([run.request]))
       );
@@ -336,6 +431,7 @@ export function useQueryResults({
         }
       }
     },
+    cancel,
     clear,
     drop: (keys, preferredActive) => {
       const next = runs.value.filter(run => !keys.has(run.key));

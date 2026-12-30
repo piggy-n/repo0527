@@ -26,23 +26,23 @@
   transition: opacity 180ms ease, transform 180ms ease;
 }
 
-// 统计图表常规展开态（296～320px）下微收竖向间距，保证无溢出且上下留白均衡
+// 统计图表常规展开态（296～320px）下微收竖向间距，保证含取消按钮时无溢出且上下留白均衡
 .compact {
-  gap: 14px;
+  gap: 12px;
 
   .hero {
-    gap: var(--space-sm);
+    gap: 6px;
   }
 
   .badgeStage,
   .badgeSvg {
-    width: 48px;
-    height: 48px;
+    width: 46px;
+    height: 46px;
   }
 
   .checkSvg {
-    width: 22px;
-    height: 22px;
+    width: 21px;
+    height: 21px;
   }
 
   .miniBars {
@@ -54,42 +54,11 @@
   }
 }
 
-// 中等矮视口下自动微收圆环与间距，保证视觉饱满不拥挤
-@container stat-loading (height < 220px) {
+// 中等矮视口（含宽屏或窄屏）下改为横向精简 hero + 紧凑间距，高度仅约 132px，绝不裁切
+@container stat-loading (height < 244px) {
   .card {
-    gap: 14px;
-  }
-
-  .card .hero {
-    gap: var(--space-sm);
-  }
-
-  .card .badgeStage,
-  .card .badgeSvg {
-    width: 48px;
-    height: 48px;
-  }
-
-  .card .checkSvg {
-    width: 22px;
-    height: 22px;
-  }
-
-  .card .miniBars {
-    height: 14px;
-  }
-
-  .card .miniBar {
-    height: 13px;
-  }
-}
-
-// 极矮视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排，避免圆环与进度条被裁切
-@container stat-loading (height < 172px) {
-  .card {
-    flex-direction: row;
-    gap: var(--space-xl);
-    padding: var(--space-sm) var(--space-lg);
+    gap: 10px;
+    padding: var(--space-xs) var(--space-md);
   }
 
   .card .hero {
@@ -99,8 +68,8 @@
 
   .card .badgeStage,
   .card .badgeSvg {
-    width: 40px;
-    height: 40px;
+    width: 38px;
+    height: 38px;
   }
 
   .card .checkSvg {
@@ -121,14 +90,27 @@
     position: static;
     margin-left: var(--space-sm);
   }
+}
+
+// 极矮宽视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排，避免圆环、进度条与取消按钮被裁切
+@container stat-loading (height < 196px) and (width >= 680px) {
+  .card {
+    flex-direction: row;
+    gap: var(--space-lg);
+    padding: var(--space-sm) var(--space-lg);
+  }
 
   .card .timeline {
     width: 340px;
-    max-width: 50%;
+    max-width: 46%;
   }
 
   .card .step {
     gap: var(--space-xs);
+  }
+
+  .card .actions {
+    margin-top: 0;
   }
 }
 
@@ -347,6 +329,7 @@
   font-size: var(--font-size-base);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-base);
+  white-space: nowrap;
   transition: color 220ms ease;
 }
 
@@ -576,6 +559,24 @@
   100% {
     left: 100%;
   }
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 160ms ease, visibility 160ms ease;
+}
+
+.actionsHidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.cancelBtn {
+  min-width: 72px;
 }
 
 @media (prefers-reduced-motion: reduce) {

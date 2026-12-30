@@ -104,6 +104,8 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
     setCustomRegions: () => undefined,
     setSelectedSeries: () => undefined,
     startCustomStat: () => undefined,
+    cancelCustomStat: () => undefined,
+    cancelOverviewStat: () => true,
     resetCustom: () => undefined,
     setOverviewCollapsed: () => undefined,
     retry: () => undefined,
@@ -428,6 +430,65 @@ describe('StatChartView', () => {
 
     vi.advanceTimersByTime(650);
     await nextTick();
+    expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-chart-view]').exists()).toBe(true);
+  });
+
+  it('统计图表加载期间点击取消：首次无缓存时切回属性表格，有缓存刷新时仅退回旧图表不切走', async () => {
+    vi.useFakeTimers();
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 1,
+      totalCount: 100,
+      totalSum: 500,
+      avgPerCategory: 500,
+      maxName: '水田',
+      maxSum: 500,
+      maxRatio: 100,
+      minName: '水田',
+      minSum: 500,
+      minRatio: 100,
+      overview: '概况',
+      items: [{ code: '0101', name: '水田', count: 100, sum: 500, avg: 5, ratio: 100 }]
+    };
+
+    const overviewState = shallowRef<StatViewState>({ kind: 'loading' });
+    const overviewFetching = ref(true);
+    const cancelOverviewStat = vi.fn<() => boolean>(() => true);
+    const stats: ResultStatistics = {
+      ...makeStats(data, true),
+      overviewState: computed(() => overviewState.value),
+      overviewFetching: computed(() => overviewFetching.value),
+      cancelOverviewStat
+    };
+    const wrapper = mount(StatChartView, { props: { stats, targetKey: 'bgdc_dltb_2025' } });
+    await nextTick();
+
+    // 首次无缓存点击取消：调用 cancelOverviewStat 并触发 switchTable
+    await wrapper.get('[data-stat-loading-cancel]').trigger('click');
+    await nextTick();
+    expect(cancelOverviewStat).toHaveBeenCalledTimes(1);
+    expect(wrapper.emitted('switchTable')).toHaveLength(1);
+
+    // 已有缓存图表后触发刷新取消（返回 false）：停留在统计图表不触发 switchTable
+    cancelOverviewStat.mockReturnValue(false);
+    overviewState.value = { kind: 'ready', data };
+    overviewFetching.value = false;
+    await nextTick();
+    overviewFetching.value = true;
+    await nextTick();
+    await wrapper.get('[data-stat-loading-cancel]').trigger('click');
+    overviewFetching.value = false;
+    await nextTick();
+    expect(wrapper.emitted('switchTable')).toHaveLength(1);
     expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
     expect(wrapper.find('[data-stat-chart-view]').exists()).toBe(true);
   });

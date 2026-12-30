@@ -118,6 +118,8 @@ interface MakeStatsOverrides {
   readonly customRunId?: number;
   readonly setCustomRegions?: (codes: readonly string[]) => void;
   readonly startCustomStat?: () => void;
+  readonly cancelCustomStat?: () => void;
+  readonly cancelOverviewStat?: () => boolean;
   readonly resetCustom?: () => void;
   readonly exportReport?: () => Promise<boolean>;
 }
@@ -188,6 +190,8 @@ function makeStats(
         customRunId.value += 1;
       })
   );
+  const cancelCustomStat = vi.fn<() => void>(overrides.cancelCustomStat ?? (() => undefined));
+  const cancelOverviewStat = vi.fn<() => boolean>(overrides.cancelOverviewStat ?? (() => true));
   const stats: ResultStatistics = {
     isLanduse: computed(() => true),
     supportsArea: computed(() => true),
@@ -233,6 +237,8 @@ function makeStats(
       selectedSeries.value = codes;
     },
     startCustomStat,
+    cancelCustomStat,
+    cancelOverviewStat,
     resetCustom,
     setOverviewCollapsed: next => {
       overviewCollapsed.value = next;
@@ -250,6 +256,8 @@ function makeStats(
     setCustomRegions,
     selectedSeries,
     startCustomStat,
+    cancelCustomStat,
+    cancelOverviewStat,
     exportReport,
     canResetCustom
   };
@@ -623,5 +631,106 @@ describe('CustomStatView', () => {
     expect(emptyWrapper.text()).toContain('当前图层没有可用于统计的指标');
     await emptyWrapper.get('button').trigger('click');
     expect(emptyWrapper.emitted('switchTable')).toHaveLength(1);
+  });
+
+  it('Loading 过渡面板在 starting/loading 阶段展示取消按钮并触发 cancelCustomStat，completing 阶段隐去禁用', async () => {
+    vi.useFakeTimers();
+    const { stats, customState, customFetching, cancelCustomStat } = makeStats(buildManyItemsResult(), ['sum'], '15', {
+      state: { kind: 'idle' }
+    });
+    const wrapper = mount(CustomStatView, { props: { stats, targetKey: 'bgdc_dltb_2022' } });
+    await nextTick();
+
+    // 点击开始统计进入 starting，立即展示可点击的取消按钮
+    customFetching.value = true;
+    customState.value = { kind: 'loading' };
+    await wrapper.get('[data-custom-stat-start]').trigger('click');
+    await nextTick();
+    const cancelBtn = wrapper.get('[data-stat-loading-cancel]');
+    expect(cancelBtn.text()).toBe('取消');
+    expect((cancelBtn.element as HTMLButtonElement).disabled).toBe(false);
+
+    // 点击取消：调用 cancelCustomStat 并立刻退出 Loading、解锁统计配置控件
+    cancelCustomStat.mockImplementation(() => {
+      customFetching.value = false;
+      customState.value = { kind: 'idle' };
+    });
+    await cancelBtn.trigger('click');
+    await nextTick();
+    expect(cancelCustomStat).toHaveBeenCalledTimes(1);
+    expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+    expect((wrapper.get('[data-custom-stat-start]').element as HTMLButtonElement).disabled).toBe(false);
+
+    // 再次开始并推进到 completing 阶段：取消按钮禁用隐藏，不打断打勾动效
+    customFetching.value = true;
+    customState.value = { kind: 'loading' };
+    await wrapper.get('[data-custom-stat-start]').trigger('click');
+    await nextTick();
+    vi.advanceTimersByTime(220);
+    await nextTick();
+    vi.advanceTimersByTime(200);
+    customFetching.value = false;
+    customState.value = { kind: 'ready', data: buildManyItemsResult() };
+    await nextTick();
+    vi.advanceTimersByTime(20);
+    await nextTick();
+    expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('completing');
+    expect((wrapper.get('[data-stat-loading-cancel]').element as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('下载 PNG 经离屏 Canvas 补齐图表标题与对象副标题后保存文件', async () => {
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-png');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clickedDownloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clickedDownloads.push(this.download);
+    });
+
+    const drawnTexts: string[] = [];
+    class FakeImage extends EventTarget {
+      width = 1200;
+      height = 500;
+      set src(_value: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillStyle: '',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'middle',
+      scale: () => undefined,
+      fillRect: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      closePath: () => undefined,
+      fill: () => undefined,
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      fillText: (text: string) => drawnTexts.push(text),
+      drawImage: () => undefined
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb =>
+      cb(new Blob(['titled-png'], { type: 'image/png' }))
+    );
+
+    const { stats } = makeStats(buildManyItemsResult(), ['sum'], '15');
+    const wrapper = mount(CustomStatView, { props: { stats, targetLabel: '地类图斑 2022' } });
+    await nextTick();
+    await nextTick();
+
+    const downloadBtn = required(
+      wrapper.findAll('button').find(btn => btn.text().includes('下载 PNG')),
+      '下载 PNG 按钮'
+    );
+    await downloadBtn.trigger('click');
+    await vi.waitFor(() => expect(clickedDownloads).toHaveLength(1));
+
+    expect(clickedDownloads[0]).toBe('地类图斑 2022-地类名称-图斑面积.png');
+    expect(drawnTexts).toContain('按地类名称统计图斑面积');
+    expect(drawnTexts).toContain('地类图斑 2022');
+    expect(createObjectUrl).toHaveBeenCalledTimes(1);
   });
 });

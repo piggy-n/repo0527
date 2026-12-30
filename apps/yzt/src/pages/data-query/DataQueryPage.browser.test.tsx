@@ -173,6 +173,8 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
         customFetching.value = true;
         customState.value = { kind: 'loading' };
       },
+      cancelCustomStat: ignore,
+      cancelOverviewStat: () => true,
       resetCustom: ignore,
       setOverviewCollapsed: ignore,
       retry: ignore,
@@ -189,10 +191,12 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       initialLoading: computed(() => false),
       refreshing: computed(() => false),
       spatialLoading: computed(() => false),
+      submitting: computed(() => false),
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
       submit: ignore,
+      cancel: () => false,
       clear: ignore,
       drop: ignore,
       reorder: ignore,
@@ -270,10 +274,17 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       const shortScreen = window.innerHeight < 820;
       const expectedDefaultHeight = shortScreen ? 488 : 504;
       const loadingCard = required(resultPanel.querySelector<HTMLElement>('[data-stat-loading]'), 'Loading 面板');
+      const cancelBtn = required(
+        loadingCard.querySelector<HTMLButtonElement>('[data-stat-loading-cancel]'),
+        'Loading 取消按钮'
+      );
       const loadingRect864 = resultPanel.getBoundingClientRect();
       expect(Math.round(loadingRect864.height)).toBe(expectedDefaultHeight);
       expect(Math.round(loadingRect864.top - tools.getBoundingClientRect().bottom)).toBeGreaterThanOrEqual(12);
       expect(loadingCard.scrollHeight).toBeLessThanOrEqual(loadingCard.clientHeight + 2);
+      expect(cancelBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        loadingCard.getBoundingClientRect().bottom + 1
+      );
 
       // 场景 1：页面高 860px（浮层 828px，常见 1080p 视口）→ 面板占满至距右侧工具条标准 12px 间距（484px），空间尽量还给图表
       pageHeight.value = 860;
@@ -282,6 +293,9 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       expect(Math.round(loadingRect828.height)).toBe(484);
       expect(Math.round(loadingRect828.top - tools.getBoundingClientRect().bottom)).toBe(12);
       expect(loadingCard.scrollHeight).toBeLessThanOrEqual(loadingCard.clientHeight + 2);
+      expect(cancelBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        loadingCard.getBoundingClientRect().bottom + 1
+      );
 
       // 场景 2：页面高 680px（浮层 648px，如 125% 缩放办公屏）→ 面板动态收紧至 304px，保持 12px 间距，Loading 卡片切横排无裁切
       pageHeight.value = 680;
@@ -291,6 +305,12 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       expect(Math.round(loadingRect648.top - tools.getBoundingClientRect().bottom)).toBe(12);
       expect(getComputedStyle(loadingCard).flexDirection).toBe('row');
       expect(loadingCard.scrollHeight).toBeLessThanOrEqual(loadingCard.clientHeight + 2);
+      expect(cancelBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
+        loadingCard.getBoundingClientRect().right + 1
+      );
+      expect(cancelBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        loadingCard.getBoundingClientRect().bottom + 1
+      );
 
       // 恢复到 860px（1080p 视口）并等待过渡完成进入结果态：结果态与 Loading 态高度严格一致（484px）、保持 12px 间距且图表画布充足
       pageHeight.value = 860;

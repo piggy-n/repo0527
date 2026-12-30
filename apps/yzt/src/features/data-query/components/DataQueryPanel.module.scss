@@ -883,3 +883,13 @@
   align-items: center;
   justify-content: space-between;
 }
+
+.aiSubmitGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-sm);
+
+  > :global(.el-button) {
+    margin: 0;
+  }
+}

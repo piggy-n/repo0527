@@ -146,9 +146,9 @@ export const GENERIC_CHART_PALETTE: readonly string[] = [
   '#8A94A6'
 ];
 
-/** 多区划柱折组合图专用折线色板（高饱和区分度，与底层浅蓝背景汇总柱拉开视觉层级） */
+/** 多区划柱折组合图专用折线色板（高饱和区分度，首色用深靛蓝与底层主题蓝汇总柱拉开明度差） */
 export const MULTI_REGION_LINE_PALETTE: readonly string[] = [
-  '#3B66F5',
+  '#1D39C4',
   '#1F9D57',
   '#E68A1E',
   '#DF5353',

@@ -125,10 +125,14 @@ export interface DataQuery {
   readonly stale: ComputedRef<boolean>;
   /** 查询按钮转圈：刚提交的查询还没有结果 */
   readonly busy: ComputedRef<boolean>;
+  /** 本次主动提交的查询仍在拉取（不含普通翻页，驱动左侧取消查询入口） */
+  readonly submitting: ComputedRef<boolean>;
   readonly focus: Readonly<ShallowRef<FieldFocus | null>>;
   readonly focusField: (key: string, field: string) => void;
   /** 每个查询对象一次请求，带各自的条件 */
   readonly submit: () => SubmitResult;
+  /** 取消在途的条件查询或智能问数，并回退至提交前结果与过时状态 */
+  readonly cancelSubmit: () => void;
   /** 智能问数：模拟解析后查询 */
   readonly ask: () => Promise<SubmitResult>;
   /** 移出了查过的对象、它们的结果随之去掉：页面据此提示；一次移出几个是一个对象 */
@@ -248,6 +252,27 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
   );
   const submitted = shallowRef<QuerySignature | null>(null);
   const stale = computed(() => submitted.value !== null && !sameSignature(submitted.value, signature.value));
+  let pendingSubmitRollback: { readonly submitted: QuerySignature | null } | null = null;
+  let pendingHistory: QueryPresetPayload | null = null;
+
+  // 提交查询无取消落定后，清理回滚快照并将成功的可持久化条件记入历史查询
+  watch(
+    [results.revision, results.submitting],
+    ([, isSubmitting]) => {
+      if (isSubmitting) {
+        return;
+      }
+      pendingSubmitRollback = null;
+      if (pendingHistory !== null) {
+        const payload = pendingHistory;
+        pendingHistory = null;
+        if (results.runs.value.length > 0 && !results.isError.value) {
+          presets.recordHistory(payload);
+        }
+      }
+    },
+    { flush: 'post' }
+  );
 
   // 移出了查过的对象：它的结果从结果区和地图上去掉，过时也不再算它；一次移出几个合并成一次（用户 2026-12-09）。
   // 拖动调顺序时同步重排条件查询的结果页签和地图结果层，并在移除当前对象时直接切到新的 current，避免多发一次分页请求
@@ -425,6 +450,18 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       }
     }
     natural.cancel();
+    if (!results.submitting.value) {
+      pendingSubmitRollback = { submitted: submitted.value };
+    }
+    // 历史查询延后至本次提交无取消落定后写入（本地 SHP 二进制文件无法持久化，不伪装成全省记录）
+    pendingHistory =
+      check.target.kind === 'shp'
+        ? null
+        : {
+            objects: entries.map(presetObjectOf),
+            currentKey: layers.current.value,
+            scope: presetScopeOf()
+          };
     // 顺序同列表（地图上的上下），结果区直接看当前对象；若当前对象未勾选，左侧焦点同步切到本次查询的第一个对象
     results.submit(
       entries.map(entry => runOf(entry, check.target)),
@@ -436,15 +473,18 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       layers.setCurrent(activeRun.key);
     }
     submitted.value = signature.value;
-    // 提交成功后将可持久化的查询快照自动记入历史查询（本地 SHP 二进制文件无法持久化，不伪装成全省记录）
-    if (check.target.kind !== 'shp') {
-      presets.recordHistory({
-        objects: entries.map(presetObjectOf),
-        currentKey: layers.current.value,
-        scope: presetScopeOf()
-      });
-    }
     return { kind: 'submitted' };
+  }
+
+  function cancelSubmit(): void {
+    natural.cancel();
+    const rollback = pendingSubmitRollback;
+    pendingSubmitRollback = null;
+    pendingHistory = null;
+    const canceled = results.cancel();
+    if (canceled && rollback) {
+      submitted.value = rollback.submitted;
+    }
   }
 
   const aiRunOf = (rule: NaturalRule): LayerRun => {
@@ -529,6 +569,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
         results.active.value !== null &&
         (results.initialLoading.value || results.refreshing.value || results.spatialLoading.value)
     ),
+    submitting: results.submitting,
     focus: shallowReadonly(focus),
     focusField: (key, field) => {
       if (!layers.entries.value.some(entry => entry.key === key)) {
@@ -539,6 +580,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       focus.value = { key, field };
     },
     submit,
+    cancelSubmit,
     ask: async () => {
       const parsed = await natural.parse();
       if (parsed.kind === 'canceled') {
@@ -547,6 +589,10 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       if (parsed.rule === null) {
         return { kind: 'invalid', reason: '没有识别出查询条件，请换个说法' };
       }
+      if (!results.submitting.value) {
+        pendingSubmitRollback = { submitted: submitted.value };
+      }
+      pendingHistory = null;
       results.submit([aiRunOf(parsed.rule)], { kind: 'attribute', xzqdm: parsed.rule.region });
       submitted.value = null;
       return { kind: 'submitted' };
@@ -589,6 +635,8 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       scope.clearDrawn();
     },
     closeResults: () => {
+      pendingSubmitRollback = null;
+      pendingHistory = null;
       pick.close();
       results.clear();
       submitted.value = null;

@@ -15,6 +15,7 @@ import type { LocatedFeature, ResultDetailStatus, ResultFeatureDetail } from '..
 import type { ResultStatistics, StatViewState } from '../composables/useResultStatistics';
 import { buildResultColumns } from '../resource-fields';
 import type { StatAggregateResult, StatIndicatorCode, StatMethod } from '../stat-api';
+import { composeChartPngBlob } from '../stat-chart-export';
 import type { CustomChartType } from '../stat-chart-options';
 import { type LanduseStatLevel, toggleStatMethods } from '../stat-model';
 import { deriveCustomRegionScope } from '../stat-region';
@@ -236,10 +237,12 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       initialLoading: computed(() => false),
       refreshing: computed(() => false),
       spatialLoading: computed(() => false),
+      submitting: computed(() => false),
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
       submit: ignore,
+      cancel: () => false,
       clear: ignore,
       drop: ignore,
       reorder: ignore,
@@ -639,6 +642,8 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         customFetching.value = true;
         customState.value = { kind: 'loading' };
       },
+      cancelCustomStat: ignore,
+      cancelOverviewStat: () => true,
       resetCustom: () => {
         customRegions.value = [];
       },
@@ -659,10 +664,12 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       initialLoading: computed(() => false),
       refreshing: computed(() => false),
       spatialLoading: computed(() => false),
+      submitting: computed(() => false),
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
       submit: ignore,
+      cancel: () => false,
       clear: ignore,
       drop: ignore,
       reorder: ignore,
@@ -807,9 +814,16 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       startBtn.click();
       await nextTick();
       const loadingCard = required(resultPanel.querySelector<HTMLElement>('[data-stat-loading]'), 'Loading 面板');
+      const loadingCancelBtn = required(
+        loadingCard.querySelector<HTMLButtonElement>('[data-stat-loading-cancel]'),
+        'Loading 取消按钮'
+      );
       const loadingHeight = Math.round(resultPanel.getBoundingClientRect().height);
       expect(loadingHeight).toBe(expectedCustomHeight);
       expect(loadingCard.scrollHeight).toBeLessThanOrEqual(loadingCard.clientHeight + 2);
+      expect(loadingCancelBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+        loadingCard.getBoundingClientRect().bottom + 1
+      );
 
       // 接口完成后过渡到结果区，高度与 Loading 面板保持完全一致并正常渲染 ECharts 图表画布
       customFetching.value = false;
@@ -921,6 +935,24 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       required(catPop.querySelector<HTMLButtonElement>('[data-stat-cat-preset="all"]'), '全选分类').click();
       await nextTick();
       expect(resultPanel.querySelector('[data-stat-category-count]')?.textContent?.trim()).toBe('8/8');
+
+      // 真实浏览器 2D Canvas 合成带标题 PNG：验证导出位图包含标题区与留白，尺寸严格大于原 ECharts 画布
+      const comboCanvas = required(
+        resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas'),
+        '多区划组合图画布'
+      );
+      const composedBlob = await composeChartPngBlob(comboCanvas.toDataURL('image/png'), {
+        title: '按权属性质多区划对比图斑面积',
+        subtitle: '地类图斑 2025',
+        pixelRatio: 2
+      });
+      const bitmap = await createImageBitmap(composedBlob);
+      try {
+        expect(bitmap.width).toBeGreaterThanOrEqual(comboCanvas.width + 80);
+        expect(bitmap.height).toBeGreaterThanOrEqual(comboCanvas.height + 160);
+      } finally {
+        bitmap.close();
+      }
     } finally {
       wrapper.unmount();
       host.remove();

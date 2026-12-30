@@ -9,6 +9,7 @@ import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import type { ResultStatistics, StatTopN } from '../composables/useResultStatistics';
 import { useStatLoadingTransition } from '../composables/useStatLoadingTransition';
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
+import { composeChartPngBlob } from '../stat-chart-export';
 import {
   buildCustomChartOption,
   buildMultiRegionComboChartOption,
@@ -62,16 +63,8 @@ function renderFallback(
   );
 }
 
-// DataURL 转为 Blob 交由公共 saveFile 保存 PNG
-function dataUrlToBlob(dataUrl: string): Blob {
-  const [header = '', payload = ''] = dataUrl.split(',');
-  const mime = /data:([^;]+)/.exec(header)?.[1] ?? 'image/png';
-  const binary = atob(payload);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
+function chartTitleOf(dimensionName: string, indicatorName: string, multiRegion: boolean): string {
+  return multiRegion ? `按${dimensionName}多区划对比${indicatorName}` : `按${dimensionName}统计${indicatorName}`;
 }
 
 /**
@@ -135,12 +128,12 @@ export const CustomStatView = defineComponent({
     const seriesColorMap = computed(() => {
       const map = new Map<string, string>();
       normalizedSeries.value.forEach((item, index) => {
-        map.set(item.code, MULTI_REGION_LINE_PALETTE[index % MULTI_REGION_LINE_PALETTE.length] ?? '#3B66F5');
+        map.set(item.code, MULTI_REGION_LINE_PALETTE[index % MULTI_REGION_LINE_PALETTE.length] ?? '#1D39C4');
       });
       return map;
     });
 
-    const colorOfSeries = (code: string): string => seriesColorMap.value.get(code) ?? '#3B66F5';
+    const colorOfSeries = (code: string): string => seriesColorMap.value.get(code) ?? '#1D39C4';
 
     const selectedSeriesCodes = computed((): readonly string[] => {
       const all = normalizedSeries.value;
@@ -363,16 +356,23 @@ export const CustomStatView = defineComponent({
 
     onBeforeUnmount(disposeChart);
 
-    const downloadPng = () => {
+    const downloadPng = async () => {
       const chart = chartInstance.value;
       const state = props.stats.customState.value;
       if (!chart || state.kind !== 'ready') {
         return;
       }
+      const multiRegion = isMultiRegion.value;
+      const title = chartTitleOf(state.data.dimensionName, state.data.indicatorName, multiRegion);
       const dataUrl = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
-      const modeTag = isMultiRegion.value ? '-多区划对比' : '';
+      const modeTag = multiRegion ? '-多区划对比' : '';
       const fileName = `${props.targetLabel}${modeTag}-${state.data.dimensionName}-${state.data.indicatorName}.png`;
-      saveFile({ blob: dataUrlToBlob(dataUrl), fileName });
+      const blob = await composeChartPngBlob(dataUrl, {
+        title,
+        subtitle: props.targetLabel,
+        pixelRatio: 2
+      });
+      saveFile({ blob, fileName });
     };
 
     const handleMethodClick = (method: StatMethod) => {
@@ -411,6 +411,11 @@ export const CustomStatView = defineComponent({
         return;
       }
       props.stats.startCustomStat();
+    };
+
+    const handleCancelStat = () => {
+      loading.cancel();
+      props.stats.cancelCustomStat();
     };
 
     const renderRegionControl = () => {
@@ -657,6 +662,8 @@ export const CustomStatView = defineComponent({
               exiting={loading.exiting.value}
               elapsedMs={loading.elapsedMs.value}
               copy={CUSTOM_STAT_LOADING_COPY}
+              cancelable
+              onCancel={handleCancelStat}
             />
           ) : state.kind === 'idle' || state.kind === 'loading' ? null : state.kind === 'error' ? (
             renderFallback('danger', state.message ?? '统计数据加载失败', {
@@ -730,9 +737,7 @@ export const CustomStatView = defineComponent({
               <section class={[styles.chartCard, loading.revealAnimated.value && styles.resultRevealChart]}>
                 <div class={styles.chartHeader}>
                   <MxTitle level="section">
-                    {isMultiRegion.value
-                      ? `按${state.data.dimensionName}多区划对比${state.data.indicatorName}`
-                      : `按${state.data.dimensionName}统计${state.data.indicatorName}`}
+                    {chartTitleOf(state.data.dimensionName, state.data.indicatorName, isMultiRegion.value)}
                   </MxTitle>
                   <div class={styles.chartActions}>
                     {isMultiRegion.value ? (
@@ -761,7 +766,7 @@ export const CustomStatView = defineComponent({
                     >
                       导出 Excel
                     </ElButton>
-                    <ElButton size="small" type="primary" icon={Picture} onClick={downloadPng}>
+                    <ElButton size="small" type="primary" icon={Picture} onClick={() => void downloadPng()}>
                       下载 PNG
                     </ElButton>
                   </div>

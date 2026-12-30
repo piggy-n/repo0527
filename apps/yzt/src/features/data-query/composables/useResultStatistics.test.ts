@@ -4,7 +4,7 @@ import type { Position } from 'geojson';
 import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { computed, defineComponent, ref, shallowRef } from 'vue';
+import { computed, defineComponent, nextTick, ref, shallowRef } from 'vue';
 import * as fileTransfer from '@/shared/file-transfer';
 import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import type { LayerRun } from './useQueryResults';
@@ -1205,5 +1205,201 @@ describe('useResultStatistics 统计状态拥有者', () => {
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { indicator: 'COUNT', totalCount: 8 } })
     );
     expect(aggregateCalls.at(-1)).toStrictEqual({ layerCode: 'csxhjctb_xxp_2025', indicator: 'COUNT' });
+  });
+
+  it('自定义统计支持取消：首次取消中止请求并回到 idle 保留草稿；重算取消无缝恢复上一份图表结果与筛选态', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    let aggregateCalls = 0;
+    const pendingReleases: (() => void)[] = [];
+    let holdAggregate = true;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([{ code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+            { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        aggregateCalls += 1;
+        const body = (await request.json()) as { dimension: string; xzqdm?: string };
+        if (holdAggregate) {
+          await new Promise<void>(resolve => {
+            pendingReleases.push(resolve);
+          });
+        }
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: body.xzqdm ?? '320000',
+            dimension: body.dimension,
+            dimensionName: body.dimension === 'DLBM' ? '地类编码' : '权属性质',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 100,
+            totalSum: 500,
+            avgPerCategory: 500,
+            maxName: '水田',
+            maxSum: 500,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 500,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '0101', name: '水田', count: 100, sum: 500, avg: 5, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    try {
+      const { owner } = mountOwner(
+        makeRun({
+          request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' }
+        }),
+        'custom'
+      );
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+
+      // 首次统计中途取消：真正触发 XHR abort 中止请求，回到 idle 紧凑态，保留已选草稿，不进入 error
+      owner.setCustomRegions(['320100', '320500']);
+      owner.setDimension('DLBM');
+      owner.startCustomStat();
+      await vi.waitFor(() => expect(aggregateCalls).toBe(1));
+      expect(owner.customState.value.kind).toBe('loading');
+
+      const abortsBeforeFirst = abortSpy.mock.calls.length;
+      owner.cancelCustomStat();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeFirst);
+      expect(owner.customState.value.kind).toBe('idle');
+      expect(owner.customRegions.value).toStrictEqual(['320100', '320500']);
+      expect(owner.dimension.value).toBe('DLBM');
+
+      // 再次开始统计并正常完成
+      holdAggregate = false;
+      owner.startCustomStat();
+      await vi.waitFor(() =>
+        expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+      owner.setSelectedSeries(['0101']);
+
+      // 改维度再次统计时中途取消：中止第二次请求，无缝恢复第一次 DLBM 结果与 selectedSeries，同时保留新草稿 QSXZ
+      holdAggregate = true;
+      owner.setDimension('QSXZ');
+      owner.startCustomStat();
+      await vi.waitFor(() => expect(aggregateCalls).toBe(3));
+      expect(owner.customState.value.kind).toBe('loading');
+
+      const abortsBeforeSecond = abortSpy.mock.calls.length;
+      owner.cancelCustomStat();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeSecond);
+      await vi.waitFor(() =>
+        expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+      expect(owner.selectedSeries.value).toStrictEqual(['0101']);
+      expect(owner.dimension.value).toBe('QSXZ');
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
+  });
+
+  it('统计图表支持取消：首次无缓存取消中止请求并返回切回表格标志，重进可重新拉取；有缓存刷新取消保留旧图不切走', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    let aggregateCalls = 0;
+    const pendingReleases: (() => void)[] = [];
+    let holdAggregate = true;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([{ code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async () => {
+        aggregateCalls += 1;
+        if (holdAggregate) {
+          await new Promise<void>(resolve => {
+            pendingReleases.push(resolve);
+          });
+        }
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: '320000',
+            dimension: 'DLBM',
+            dimensionName: '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 50,
+            totalSum: 200,
+            avgPerCategory: 200,
+            maxName: '水田',
+            maxSum: 200,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 200,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '0101', name: '水田', count: 50, sum: 200, avg: 4, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    try {
+      const { owner, mode } = mountOwner(makeRun(), 'chart');
+      await vi.waitFor(() => expect(aggregateCalls).toBe(1));
+
+      // 首次加载无缓存：取消中止请求并返回 true（由视图切回属性表格）
+      const abortsBeforeFirst = abortSpy.mock.calls.length;
+      expect(owner.cancelOverviewStat()).toBe(true);
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeFirst);
+      mode.value = 'table';
+      await nextTick();
+
+      // 放行后再次切回统计图表：正常发起新请求并渲染就绪
+      holdAggregate = false;
+      mode.value = 'chart';
+      await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+      expect(aggregateCalls).toBe(2);
+
+      // 已有缓存图表时触发刷新并取消：中止刷新请求且返回 false，保持展示已有图表不切走
+      holdAggregate = true;
+      owner.retry();
+      await vi.waitFor(() => expect(aggregateCalls).toBe(3));
+      const abortsBeforeRefresh = abortSpy.mock.calls.length;
+      expect(owner.cancelOverviewStat()).toBe(false);
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeRefresh);
+      await vi.waitFor(() => expect(owner.overviewFetching.value).toBe(false));
+      expect(owner.overviewState.value.kind).toBe('ready');
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
   });
 });

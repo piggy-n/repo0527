@@ -998,4 +998,159 @@ describe('重复提交、定位与摘要跳转', () => {
     await flushPromises();
     expect(query.presets.history.value).toHaveLength(1);
   });
+
+  it('取消条件查询：首次取消中止请求、关闭结果、恢复预览且不写历史；重查取消回退至上次结果并保持过时状态', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    let pageCalls = 0;
+    const pendingReleases: (() => void)[] = [];
+    let holdPage = true;
+    const { query } = await setup();
+    server.use(
+      mock.get('/backend/api/query/attr/page', async () => {
+        pageCalls += 1;
+        if (holdPage) {
+          await new Promise<void>(resolve => {
+            pendingReleases.push(resolve);
+          });
+        }
+        return HttpResponse.json(PAGE);
+      })
+    );
+
+    try {
+      query.layers.toggleYear('bgdc_dltb', 2022);
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(pageCalls).toBe(1));
+      expect(query.submitting.value).toBe(true);
+
+      // 首次查询中途取消：真正触发 XHR abort，关闭结果区，恢复左侧预览且不写入历史查询
+      const abortsBeforeFirst = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeFirst);
+      await vi.waitFor(() => expect(query.submitting.value).toBe(false));
+      expect(query.results.runs.value).toStrictEqual([]);
+      expect(query.stale.value).toBe(false);
+      expect(query.presets.history.value).toHaveLength(0);
+      expect(Object.keys(query.derivePreview().sources)).toHaveLength(1);
+
+      // 放行完成首次查询：正常展示结果并写入 1 条历史
+      holdPage = false;
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(query.results.page.value?.total).toBe(2));
+      await vi.waitFor(() => expect(query.presets.history.value).toHaveLength(1));
+
+      // 修改范围（切到南京市）后重新查询并中途取消：恢复上次全省结果且保留 stale=true 便于用户再次重新查询
+      holdPage = true;
+      query.scope.setRegion('320100');
+      expect(query.stale.value).toBe(true);
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(pageCalls).toBe(3));
+      expect(query.submitting.value).toBe(true);
+
+      const abortsBeforeRequery = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeRequery);
+      await vi.waitFor(() => expect(query.submitting.value).toBe(false));
+      expect(query.results.runs.value).toHaveLength(1);
+      expect(query.results.active.value?.request).toMatchObject({ kind: 'attribute', xzqdm: '320000' });
+      expect(query.stale.value).toBe(true);
+      expect(query.presets.history.value).toHaveLength(1);
+
+      // 还原范围回全省、同条件重查中途取消：中止刷新且不陷入循环重拉，结果仍保持正常
+      query.scope.setRegion(null);
+      expect(query.stale.value).toBe(false);
+      const countBeforeSame = pageCalls;
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(pageCalls).toBeGreaterThan(countBeforeSame));
+      expect(query.submitting.value).toBe(true);
+      const abortsBeforeSame = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeSame);
+      await vi.waitFor(() => expect(query.submitting.value).toBe(false));
+      expect(query.busy.value).toBe(false);
+      expect(query.results.isError.value).toBe(false);
+      expect(query.results.page.value?.total).toBe(2);
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
+  });
+
+  it('取消空间范围查询（框选与 SHP）：同时中止分页与要素请求、清理待定位回调且不发出空间绘制结果提示', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    let featureCalls = 0;
+    let shpFeatureCalls = 0;
+    const pendingReleases: (() => void)[] = [];
+    const { query, dragBox, fitBounds } = await setup();
+    server.use(
+      mock.get('/backend/api/query/scope/geojson/page', async () => {
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json(PAGE);
+      }),
+      mock.get('/backend/api/query/scope/geojson', async () => {
+        featureCalls += 1;
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json(FEATURES);
+      }),
+      mock.post('/backend/api/query/scope/shp/page', async () => {
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json(PAGE);
+      }),
+      mock.post('/backend/api/query/scope/shp', async () => {
+        shpFeatureCalls += 1;
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json(FEATURES);
+      })
+    );
+
+    try {
+      query.layers.toggleYear('bgdc_dltb', 2022);
+      query.scope.choose('rectangle');
+      dragBox([100, 100], [300, 200]);
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(featureCalls).toBe(1));
+      expect(query.submitting.value).toBe(true);
+
+      const abortsBefore = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      // 同时中止分页与空间要素两个在途 XHR 请求
+      expect(abortSpy.mock.calls.length - abortsBefore).toBeGreaterThanOrEqual(2);
+      await flushPromises();
+      expect(query.submitting.value).toBe(false);
+      expect(query.results.runs.value).toStrictEqual([]);
+      expect(query.results.drawn.value).toBeNull();
+
+      // SHP 范围查询取消：同时中止分页与要素请求，并清空待定位回调不触发 fitBounds
+      fitBounds.mockClear();
+      query.scope.chooseFile(new File(['zip'], 'cancel.zip'));
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(shpFeatureCalls).toBe(1));
+      const abortsBeforeShp = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      expect(abortSpy.mock.calls.length - abortsBeforeShp).toBeGreaterThanOrEqual(2);
+      for (const release of pendingReleases.splice(0)) {
+        release();
+      }
+      await flushPromises();
+      expect(query.submitting.value).toBe(false);
+      expect(query.results.runs.value).toStrictEqual([]);
+      expect(query.results.drawn.value).toBeNull();
+      expect(fitBounds).not.toHaveBeenCalled();
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
+  });
 });
