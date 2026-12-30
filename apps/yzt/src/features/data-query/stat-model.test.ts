@@ -3,18 +3,23 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/shared/http/errors';
 import type { StatAggregateResult, StatField, StatIndicator } from './stat-api';
 import {
+  buildMultiRegionOverview,
   buildStructuredOverview,
+  defaultSelectedSeriesCodes,
   formatAreaSmart,
   formatIndicatorOptionLabel,
   formatMeasure,
   formatStatRatio,
   isMissingAreaError,
+  isMultiRegionResult,
   normalizeStatItems,
+  normalizeStatSeries,
   pickDefaultDimension,
   pickDefaultIndicator,
   pickOverviewIndicator,
   rollupLandusePrimary,
   sanitizeMethodsForIndicator,
+  statSeriesPresetsOf,
   summarizeDisplayItems,
   toggleStatMethods
 } from './stat-model';
@@ -111,12 +116,81 @@ describe('stat-model 纯函数逻辑', () => {
     ).toBeNull();
   });
 
-  it('计算方法切换：至少保留 1 项、最多 2 项、COUNT 禁用 avg，且始终保持 sum -> avg -> ratio 顺序', () => {
+  it('计算方法切换：单区划支持 1～2 项双纵轴，多区划自动单选直接切换，COUNT 始终禁用 avg', () => {
     expect(toggleStatMethods(['sum'], 'sum', 'TBMJ')).toStrictEqual(['sum']);
     expect(toggleStatMethods(['avg'], 'sum', 'TBMJ')).toStrictEqual(['sum', 'avg']);
     expect(toggleStatMethods(['sum', 'avg'], 'ratio', 'TBMJ')).toStrictEqual(['sum', 'avg']);
     expect(toggleStatMethods(['sum'], 'avg', 'COUNT')).toStrictEqual(['sum']);
     expect(sanitizeMethodsForIndicator(['avg'], 'COUNT')).toStrictEqual(['sum']);
+
+    // 多区划对比模式：单选直切且双选自动收敛为主方法
+    expect(toggleStatMethods(['sum'], 'ratio', 'TBMJ', true)).toStrictEqual(['ratio']);
+    expect(toggleStatMethods(['ratio'], 'avg', 'TBMJ', true)).toStrictEqual(['avg']);
+    expect(toggleStatMethods(['sum'], 'avg', 'COUNT', true)).toStrictEqual(['sum']);
+    expect(sanitizeMethodsForIndicator(['sum', 'avg'], 'TBMJ', true)).toStrictEqual(['sum']);
+  });
+
+  it('多区划对比判定、系列规范化、快捷预设与 4 列多区划概况推导', () => {
+    // 单区划 groupedByRegion: true（xaxis 仅 1 项）或旧响应不进入多区划对比模式
+    expect(isMultiRegionResult(SAMPLE_RESULT)).toBe(false);
+    expect(
+      isMultiRegionResult({
+        ...SAMPLE_RESULT,
+        groupedByRegion: true,
+        xaxisType: 'REGION',
+        xaxis: [{ code: '320100', name: '南京市' }],
+        regions: [{ xzqdm: '320100', xzqmc: '南京市', totalCount: 1000, totalSum: 25_000, avgPerCategory: 8333, items: [] }],
+        series: [{ code: '30', name: '集体土地所有权', totalCount: 800, totalSum: 20_000, values: [] }]
+      })
+    ).toBe(false);
+
+    const multiResult: StatAggregateResult = {
+      ...SAMPLE_RESULT,
+      xzqdm: '320100,320200,320500',
+      totalCount: 3000,
+      totalSum: 100_000,
+      groupedByRegion: true,
+      xaxisType: 'REGION',
+      xaxis: [
+        { code: '320100', name: '南京市' },
+        { code: '320200', name: '无锡市' },
+        { code: '320500', name: '苏州市' }
+      ],
+      regions: [
+        { xzqdm: '320100', xzqmc: '南京市', totalCount: 1000, totalSum: 20_000, avgPerCategory: 6666, items: [] },
+        { xzqdm: '320200', xzqmc: '无锡市', totalCount: 500, totalSum: 30_000, avgPerCategory: 10_000, items: [] },
+        { xzqdm: '320500', xzqmc: '苏州市', totalCount: 1500, totalSum: 50_000, avgPerCategory: 16_666, items: [] }
+      ],
+      series: [
+        { code: '1104A', name: '1104A', totalCount: 1200, totalSum: 60_000, values: [] },
+        { code: '', name: '（空）', totalCount: 100, totalSum: 5000, values: [] }
+      ]
+    };
+    expect(isMultiRegionResult(multiResult)).toBe(true);
+    expect(normalizeStatSeries(multiResult.series ?? [], true).map(item => item.name)).toStrictEqual([
+      '养殖坑塘',
+      '未分类'
+    ]);
+    expect(defaultSelectedSeriesCodes(multiResult.series ?? [], 1)).toStrictEqual(['1104A']);
+
+    // 快捷预设按总分类数自适应
+    expect(statSeriesPresetsOf(4).map(p => p.id)).toStrictEqual(['all']);
+    expect(statSeriesPresetsOf(7).map(p => p.id)).toStrictEqual(['top5', 'all']);
+    expect(statSeriesPresetsOf(10).map(p => p.id)).toStrictEqual(['top5', 'top8', 'all']);
+    expect(statSeriesPresetsOf(42).map(p => p.id)).toStrictEqual(['top5', 'top8', 'top12']);
+
+    // 多区划 4 列概况（求和 / 占比）
+    const sumOv = buildMultiRegionOverview(multiResult, 'sum', false);
+    expect(sumOv.cells).toHaveLength(4);
+    expect(sumOv.cells[0]).toMatchObject({ label: '已选 3 个区划 · 图斑总面积', value: '10', unit: '万公顷' });
+    expect(sumOv.cells[1]).toMatchObject({ label: '最高区划', name: '苏州市', value: '5', unit: '万公顷', badge: '50%' });
+    expect(sumOv.cells[2]).toMatchObject({ label: '最低区划', name: '南京市', value: '2', unit: '万公顷', badge: '20%' });
+    expect(sumOv.cells[3]).toMatchObject({ label: '主导分类', name: '集体土地所有权' });
+
+    // 多区划均值概况：无锡均面积 60 最高、南京 20 最低
+    const avgOv = buildMultiRegionOverview(multiResult, 'avg', false);
+    expect(avgOv.cells[1]).toMatchObject({ label: '均面积最高区划', name: '无锡市', value: '60', unit: '公顷/个' });
+    expect(avgOv.cells[2]).toMatchObject({ label: '均面积最低区划', name: '南京市', value: '20', unit: '公顷/个' });
   });
 
   it('结构化统计概况：默认 4 列汇总并保留极小占比两位小数；仅选均值时展开与收起态均切换为单图斑均面积视角', () => {

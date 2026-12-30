@@ -75,47 +75,6 @@
 
 .regionSelect {
   width: 164px;
-
-  // 多选区划保持单行紧凑且与右侧下拉框严格等高（32px），禁止标签或搜索输入框折行撑高
-  :global(.el-input__wrapper) {
-    height: 32px;
-  }
-
-  :global(.el-input__inner) {
-    height: 30px !important;
-  }
-
-  :global(.el-cascader__tags) {
-    flex-wrap: nowrap;
-    align-items: center;
-    gap: 4px;
-    height: 24px;
-    padding: 0 4px;
-    overflow: hidden;
-  }
-
-  :global(.el-cascader__tags > .el-tag:first-child) {
-    flex: 0 1 auto;
-    min-width: 0;
-  }
-
-  :global(.el-cascader__tags > .el-tag + .el-tag),
-  :global(.el-cascader__tags > .el-tooltip__trigger) {
-    flex: none;
-  }
-
-  :global(.el-cascader__search-input) {
-    min-width: 12px;
-    width: 12px;
-    flex: 0 1 20px;
-    margin-left: 2px;
-
-    &:first-child {
-      min-width: 40px;
-      flex: 1 1 auto;
-      margin-left: 6px;
-    }
-  }
 }
 
 .select {

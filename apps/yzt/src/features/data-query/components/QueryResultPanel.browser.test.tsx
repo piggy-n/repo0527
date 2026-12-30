@@ -578,6 +578,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const chartType = ref<CustomChartType>('bar');
     const overviewCollapsed = ref(false);
     const customRegions = ref<readonly string[]>([]);
+    const selectedSeries = shallowRef<readonly string[] | null>(null);
     const customState = shallowRef<StatViewState>({ kind: 'idle' });
     const customFetching = ref(false);
     const customRunId = ref(0);
@@ -602,6 +603,8 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       topN: computed(() => '15'),
       customRegionScope,
       customRegions: computed(() => customRegions.value),
+      isMultiRegionDraft: computed(() => customRegions.value.length >= 2),
+      selectedSeries: computed(() => selectedSeries.value),
       canResetCustom: computed(() => customRegions.value.length > 0),
       overviewCollapsed,
       overviewState: computed((): StatViewState => ({ kind: 'ready', data: overviewData })),
@@ -610,7 +613,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       customState: computed(() => customState.value),
       customFetching: computed(() => customFetching.value),
       customRunId: computed(() => customRunId.value),
-      exportingCsv: ref(false),
+      exportingReport: ref(false),
       setLanduseLevel: next => {
         landuseLevel.value = next;
       },
@@ -619,7 +622,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         indicator.value = next;
       },
       toggleMethod: method => {
-        methods.value = toggleStatMethods(methods.value, method, indicator.value);
+        methods.value = toggleStatMethods(methods.value, method, indicator.value, customRegions.value.length >= 2);
       },
       setChartType: next => {
         chartType.value = next;
@@ -627,6 +630,9 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       setTopN: ignore,
       setCustomRegions: next => {
         customRegions.value = next;
+      },
+      setSelectedSeries: next => {
+        selectedSeries.value = next;
       },
       startCustomStat: () => {
         customRunId.value += 1;
@@ -640,7 +646,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         overviewCollapsed.value = next;
       },
       retry: ignore,
-      exportCsv: () => Promise.resolve(true)
+      exportReport: () => Promise.resolve(true)
     };
 
     const result: QueryResults = {
@@ -783,14 +789,14 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(Math.round(idlePanelRect.bottom - idleToolbarRect.bottom)).toBeLessThanOrEqual(16);
 
       // 行政区划选中 1 项与 3 项时均保持单行 32px 紧凑展示，与右侧下拉框严格等高不撑高
-      const cascaderHost = required(toolbar.querySelector<HTMLElement>('[data-custom-region-cascader]'), '行政区划级联');
+      const regionSelectHost = required(toolbar.querySelector<HTMLElement>('[data-custom-region-select]'), '行政区划同级多选');
       const dimSelect = required(toolbar.querySelector<HTMLElement>('.el-select__wrapper'), '统计维度下拉');
       customRegions.value = ['320100'];
       await nextTick();
-      expect(Math.abs(cascaderHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
-      customRegions.value = ['320100', '320102', '320500'];
+      expect(Math.abs(regionSelectHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+      customRegions.value = ['320100', '320200', '320500'];
       await nextTick();
-      expect(Math.abs(cascaderHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+      expect(Math.abs(regionSelectHost.getBoundingClientRect().height - dimSelect.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
       customRegions.value = [];
       await nextTick();
 
@@ -819,7 +825,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(loadingHeight);
 
       expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
-      expect(toolbar.querySelector('[data-custom-region-cascader]')).not.toBeNull();
+      expect(toolbar.querySelector('[data-custom-region-select]')).not.toBeNull();
       expect(toolbar.textContent).toContain('统计配置');
       expect(toolbar.textContent).toContain('重置');
       expect(resultPanel.textContent).not.toContain('二次筛选');
@@ -865,6 +871,56 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       await nextTick();
       const overviewAfter = required(resultPanel.querySelector<HTMLElement>('[data-stat-overview]'), '概况卡').getBoundingClientRect().height;
       expect(overviewAfter).toBeLessThan(overviewBefore);
+
+      // 多区划对比态：切换为多区划响应后真实渲染 ECharts 柱折组合图、展示「筛选分类」浮层与「导出 Excel」按钮
+      overviewCollapsed.value = false;
+      customRegions.value = ['320100', '320200', '320500'];
+      methods.value = ['sum'];
+      customState.value = {
+        kind: 'ready',
+        data: {
+          ...customData,
+          xzqdm: '320100,320200,320500',
+          groupedByRegion: true,
+          xaxisType: 'REGION',
+          xaxis: [
+            { code: '320100', name: '南京市' },
+            { code: '320200', name: '无锡市' },
+            { code: '320500', name: '苏州市' }
+          ],
+          regions: [
+            { xzqdm: '320100', xzqmc: '南京市', totalCount: 1_182_399, totalSum: 666_796.72, avgPerCategory: 95_256.67, items: [] },
+            { xzqdm: '320200', xzqmc: '无锡市', totalCount: 830_727, totalSum: 654_456.03, avgPerCategory: 81_807, items: [] },
+            { xzqdm: '320500', xzqmc: '苏州市', totalCount: 1_247_121, totalSum: 955_815.85, avgPerCategory: 119_476.98, items: [] }
+          ],
+          series: customData.items.map(item => ({
+            code: item.code,
+            name: item.name,
+            totalCount: item.count,
+            totalSum: item.sum,
+            values: [
+              { code: '320100', name: '南京市', count: Math.round(item.count * 0.3), sum: Number((item.sum * 0.3).toFixed(2)), avg: item.avg, ratio: item.ratio },
+              { code: '320200', name: '无锡市', count: Math.round(item.count * 0.25), sum: Number((item.sum * 0.25).toFixed(2)), avg: item.avg, ratio: item.ratio },
+              { code: '320500', name: '苏州市', count: Math.round(item.count * 0.45), sum: Number((item.sum * 0.45).toFixed(2)), avg: item.avg, ratio: item.ratio }
+            ]
+          }))
+        }
+      };
+      await nextTick();
+      await vi.waitFor(() => {
+        expect(resultPanel.querySelector('[data-stat-category-count]')?.textContent?.trim()).toBe('5/8');
+        expect(resultPanel.querySelector('[data-custom-stat-export]')?.textContent?.trim()).toBe('导出 Excel');
+        const comboCanvas = resultPanel.querySelector<HTMLCanvasElement>('[data-custom-stat-view] canvas');
+        expect(comboCanvas?.getBoundingClientRect().height).toBeGreaterThan(140);
+      });
+      // 点开「筛选分类」浮层并点「全选」：计数立即切到 8/8
+      required(resultPanel.querySelector<HTMLButtonElement>('[data-stat-category-filter-trigger]'), '筛选分类按钮').click();
+      const catPop = await vi.waitFor(() =>
+        required(document.querySelector<HTMLElement>('[data-stat-category-filter-popover]'), '分类筛选浮层')
+      );
+      required(catPop.querySelector<HTMLButtonElement>('[data-stat-cat-preset="all"]'), '全选分类').click();
+      await nextTick();
+      expect(resultPanel.querySelector('[data-stat-category-count]')?.textContent?.trim()).toBe('8/8');
     } finally {
       wrapper.unmount();
       host.remove();

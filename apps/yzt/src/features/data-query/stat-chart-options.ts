@@ -6,14 +6,16 @@ import type {
   TooltipComponentOption
 } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
-import type { StatAggregateItem, StatAggregateResult, StatMethod } from './stat-api';
+import type { StatAggregateItem, StatAggregateResult, StatAxisItem, StatMethod, StatSeriesItem } from './stat-api';
 import {
   avgUnitOf,
   formatAxisShort,
   formatMeasure,
   formatStatDecimal,
   formatStatInt,
+  formatStatRatio,
   METHOD_COLORS,
+  METHOD_LABELS,
   type StatDisplayItem
 } from './stat-model';
 
@@ -392,6 +394,336 @@ function metricDescriptorOf(data: StatAggregateResult, method: StatMethod): Metr
 export function customSlotWidthOf(items: readonly StatAggregateItem[]): number {
   const maxLen = items.reduce((acc, item) => Math.max(acc, item.name.length), 4);
   return Math.min(132, Math.max(92, maxLen * 13 + 20));
+}
+
+/** 估算多区划对比单个行政区划横轴槽宽 */
+export function multiRegionSlotWidthOf(axes: readonly StatAxisItem[]): number {
+  const maxLen = axes.reduce((acc, item) => Math.max(acc, item.name.length), 3);
+  return Math.min(120, Math.max(78, maxLen * 14 + 28));
+}
+
+/** 带折线配色的多区划维度系列 */
+export interface ColoredStatSeries {
+  readonly item: StatSeriesItem;
+  readonly color: string;
+}
+
+const REGION_BAR_PRIMARY = '#597EF7';
+
+function regionBarLabelOf(data: StatAggregateResult, method: StatMethod): string {
+  if (method === 'avg' && data.indicator !== 'COUNT') {
+    return data.unit === '公顷' ? '区划均面积' : '区划整体均值';
+  }
+  if (data.indicator === 'COUNT') {
+    return '区划总数';
+  }
+  if (data.indicator === 'TBMJ') {
+    return '区划总面积';
+  }
+  return `区划${data.indicatorName}合计`;
+}
+
+/**
+ * 多区划对比「柱折组合图」配置：
+ * - X 轴：所选各行政区划（正向水平防重叠 + 多区划横向 DataZoom）；
+ * - 底层柔和柱状图：各行政区划汇总统计值（求和/占比走蓝色右轴，均值与分类折线量级一致共用左轴）；
+ * - 上层多折线图：已筛选的维度分类明细（直线防 0 值过冲 + 圆点 + 悬停聚焦单线 + 单行可翻页图例）
+ */
+export function buildMultiRegionComboChartOption(
+  data: StatAggregateResult,
+  selectedSeries: readonly ColoredStatSeries[],
+  method: StatMethod,
+  visibleSlots: number,
+  slotWidth: number,
+  startValue = 0,
+  plotWidth?: number
+): StatChartOption {
+  const axes = data.xaxis ?? [];
+  const regions = data.regions ?? [];
+  const zoomed = axes.length > visibleSlots;
+  const [zoomStart, zoomEnd] = clampedZoomRange(axes.length, visibleSlots, startValue);
+  const visibleCount = zoomed ? zoomEnd - zoomStart + 1 : Math.max(1, axes.length);
+  const labelLayout = computeXAxisLabelLayout(plotWidth ?? visibleCount * slotWidth, visibleCount);
+
+  const isDualAxis = method !== 'avg';
+  const barSeriesName = regionBarLabelOf(data, method);
+  const regBarRawVals = regions.map(region =>
+    method === 'avg' && data.indicator !== 'COUNT'
+      ? region.totalCount > 0
+        ? region.totalSum / region.totalCount
+        : 0
+      : region.totalSum
+  );
+  const maxBarRaw = regBarRawVals.reduce((acc, value) => Math.max(acc, value), 0);
+  const barMeasure =
+    method === 'avg' && data.indicator !== 'COUNT'
+      ? { scale: 1, unit: avgUnitOf(data.unit) }
+      : formatMeasure(maxBarRaw, data.indicator, data.unit);
+
+  let maxLineRaw = 0;
+  for (const { item } of selectedSeries) {
+    for (const point of item.values) {
+      if (point[method] > maxLineRaw) {
+        maxLineRaw = point[method];
+      }
+    }
+  }
+  const lineMeasure =
+    method === 'ratio'
+      ? { scale: 1, unit: '%' }
+      : method === 'avg' && data.indicator !== 'COUNT'
+        ? { scale: 1, unit: avgUnitOf(data.unit) }
+        : formatMeasure(maxLineRaw, data.indicator, data.unit);
+
+  const leftAxisColor = '#8A94A6';
+  const rightAxisName = barMeasure.unit ? `汇总(${barMeasure.unit})` : '汇总';
+  const yAxis = isDualAxis
+    ? [
+        {
+          type: 'value' as const,
+          name: lineMeasure.unit,
+          nameGap: 10,
+          nameTextStyle: { color: leftAxisColor, fontSize: 12, align: 'left' as const, padding: [0, 0, 0, 0] },
+          position: 'left' as const,
+          splitNumber: 3,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: '#EDF1F7', type: 'dashed' as const } },
+          axisLabel: {
+            color: leftAxisColor,
+            fontSize: 12,
+            formatter: (value: number) => formatStatDecimal(value, method === 'ratio' ? 1 : 2)
+          }
+        },
+        {
+          type: 'value' as const,
+          name: rightAxisName,
+          nameGap: 10,
+          nameTextStyle: { color: REGION_BAR_PRIMARY, fontSize: 12, align: 'right' as const, padding: [0, 0, 0, 0] },
+          position: 'right' as const,
+          splitNumber: 3,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: {
+            color: REGION_BAR_PRIMARY,
+            fontSize: 12,
+            formatter: (value: number) => formatStatDecimal(value, 2)
+          }
+        }
+      ]
+    : [
+        {
+          type: 'value' as const,
+          name: lineMeasure.unit,
+          nameGap: 10,
+          nameTextStyle: { color: leftAxisColor, fontSize: 12, align: 'left' as const, padding: [0, 0, 0, 0] },
+          position: 'left' as const,
+          splitNumber: 3,
+          axisLine: { show: false },
+          axisTick: { show: false },
+          splitLine: { lineStyle: { color: '#EDF1F7', type: 'dashed' as const } },
+          axisLabel: {
+            color: leftAxisColor,
+            fontSize: 12,
+            formatter: (value: number) => formatStatDecimal(value, 2)
+          }
+        }
+      ];
+
+  const barSeries: BarSeriesOption = {
+    name: barSeriesName,
+    type: 'bar',
+    yAxisIndex: isDualAxis ? 1 : 0,
+    z: 1,
+    barMaxWidth: 42,
+    itemStyle: {
+      color: {
+        type: 'linear',
+        x: 0,
+        y: 0,
+        x2: 0,
+        y2: 1,
+        colorStops: [
+          { offset: 0, color: 'rgba(89, 126, 247, 0.2)' },
+          { offset: 1, color: 'rgba(89, 126, 247, 0.05)' }
+        ]
+      },
+      borderColor: 'rgba(89, 126, 247, 0.36)',
+      borderWidth: 1,
+      borderRadius: [4, 4, 0, 0]
+    },
+    emphasis: {
+      focus: 'series',
+      itemStyle: { borderColor: 'rgba(89, 126, 247, 0.72)', borderWidth: 1.5 }
+    },
+    data: regBarRawVals.map(value => Number((value / barMeasure.scale).toFixed(6)))
+  };
+
+  const lineSeries: LineSeriesOption[] = selectedSeries.map(({ item, color }) => ({
+    name: item.name,
+    type: 'line',
+    yAxisIndex: 0,
+    z: 3,
+    // 直线连接避免某区划值为 0 时三次样条过冲出现假负值
+    smooth: false,
+    symbol: 'circle',
+    symbolSize: 6,
+    lineStyle: { width: 2.2, color },
+    itemStyle: { color, borderColor: '#FFFFFF', borderWidth: 1.5 },
+    emphasis: {
+      focus: 'series',
+      lineStyle: { width: 3 }
+    },
+    data: axes.map((_, index) => {
+      const point = item.values[index];
+      const raw = point ? point[method] : 0;
+      return Number((raw / lineMeasure.scale).toFixed(6));
+    })
+  }));
+
+  const seriesByName = new Map(selectedSeries.map(entry => [entry.item.name, entry]));
+
+  return {
+    animationDuration: 320,
+    textStyle: { fontFamily: FONT_FAMILY },
+    legend: {
+      type: 'scroll',
+      top: 0,
+      left: 0,
+      right: 8,
+      itemWidth: 12,
+      itemHeight: 8,
+      itemGap: 14,
+      pageIconSize: 11,
+      pageIconColor: '#597EF7',
+      pageIconInactiveColor: '#C7CED9',
+      pageTextStyle: { color: '#8A94A6', fontSize: 12 },
+      textStyle: { color: '#4B5563', fontSize: 12 }
+    },
+    tooltip: {
+      ...TOOLTIP_STYLE,
+      appendToBody: true,
+      trigger: 'axis',
+      axisPointer: {
+        type: 'line',
+        lineStyle: { color: '#C9D4FB', width: 1, type: 'dashed' }
+      },
+      formatter: params => {
+        const list = Array.isArray(params) ? params : [params];
+        const regionIndex = dataIndexOf(list);
+        const axis = axes[regionIndex];
+        const region = regions[regionIndex];
+        if (!axis || !region) {
+          return '';
+        }
+        const safeRegionName = escapeHtml(axis.name);
+        const rows: string[] = [
+          `<div style="font-weight:600;color:#1F2937;margin-bottom:5px">${safeRegionName} · ${METHOD_LABELS[method]}</div>`
+        ];
+
+        const barVisible = list.some(item => item.seriesType === 'bar');
+        if (barVisible) {
+          const barRaw = regBarRawVals[regionIndex] ?? 0;
+          const barValText =
+            method === 'avg' && data.indicator !== 'COUNT'
+              ? formatStatDecimal(barRaw, 2)
+              : formatStatDecimal(barRaw / barMeasure.scale, 2);
+          const barUnitSuffix = barMeasure.unit ? ` ${escapeHtml(barMeasure.unit)}` : '';
+          const regShare =
+            method !== 'avg' && data.totalSum > 0
+              ? ` <span style="color:#8A94A6">(占所选 ${formatStatRatio((region.totalSum / data.totalSum) * 100)})</span>`
+              : '';
+          rows.push(
+            `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 6px;margin-bottom:5px;border-radius:4px;background:#F3F6FF;color:#2F3A4F">` +
+              `<span><span style="display:inline-block;width:10px;height:8px;border-radius:2px;background:rgba(89,126,247,0.22);border:1px solid rgba(89,126,247,0.55);margin-right:6px"></span>${escapeHtml(barSeriesName)}</span>` +
+              `<span><b>${barValText}${barUnitSuffix}</b>${regShare}</span>` +
+              `</div>`
+          );
+        }
+
+        const lineEntries = list
+          .filter(item => item.seriesType === 'line' && typeof item.seriesName === 'string')
+          .map(item => {
+            const entry = item.seriesName ? seriesByName.get(item.seriesName) : undefined;
+            const point = entry?.item.values[regionIndex];
+            return entry && point ? { entry, point } : null;
+          })
+          .filter((item): item is { readonly entry: ColoredStatSeries; readonly point: StatAggregateItem } => item !== null)
+          .toSorted((a, b) => b.point[method] - a.point[method]);
+
+        for (const { entry, point } of lineEntries) {
+          const valText =
+            method === 'ratio'
+              ? `${formatStatDecimal(point.ratio, 2)}%`
+              : method === 'avg' && data.indicator !== 'COUNT'
+                ? `${formatStatDecimal(point.avg, 2)}${lineMeasure.unit ? ` ${escapeHtml(lineMeasure.unit)}` : ''}`
+                : `${formatStatDecimal(point.sum / lineMeasure.scale, 2)}${lineMeasure.unit ? ` ${escapeHtml(lineMeasure.unit)}` : ''}`;
+          const shareSub =
+            method === 'ratio'
+              ? ''
+              : ` <span style="color:#8A94A6">(${formatStatRatio(point.ratio)})</span>`;
+          rows.push(
+            `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:2px">` +
+              `<span style="color:#4B5563"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${entry.color};margin-right:6px"></span>${escapeHtml(entry.item.name)}</span>` +
+              `<span style="color:#1F2937"><b>${valText}</b>${shareSub}</span>` +
+              `</div>`
+          );
+        }
+
+        return rows.join('');
+      }
+    },
+    grid: {
+      top: 46,
+      left: 14,
+      right: isDualAxis ? 16 : 14,
+      bottom: zoomed ? 26 : 6,
+      outerBoundsMode: 'same'
+    },
+    dataZoom: zoomed
+      ? [
+          {
+            type: 'slider',
+            height: 14,
+            bottom: 4,
+            borderColor: '#E6EBF3',
+            backgroundColor: '#F5F7FB',
+            fillerColor: 'rgba(89,126,247,0.2)',
+            handleStyle: { color: '#597EF7', borderColor: '#597EF7' },
+            moveHandleSize: 0,
+            showDetail: false,
+            brushSelect: false,
+            startValue: zoomStart,
+            endValue: zoomEnd
+          },
+          {
+            type: 'inside',
+            zoomOnMouseWheel: true,
+            moveOnMouseMove: true,
+            moveOnMouseWheel: true,
+            startValue: zoomStart,
+            endValue: zoomEnd
+          }
+        ]
+      : [],
+    xAxis: {
+      type: 'category',
+      boundaryGap: true,
+      data: axes.map(axis => axis.name),
+      axisLine: { lineStyle: { color: '#E6EBF3' } },
+      axisTick: { show: false },
+      axisLabel: {
+        ...labelLayout,
+        rotate: 0,
+        color: '#4B5563',
+        fontSize: 12,
+        overflow: 'truncate'
+      }
+    },
+    yAxis,
+    series: [barSeries, ...lineSeries]
+  };
 }
 
 /** 自定义统计：单/双纵轴柱状图或折线图配置（纵坐标展示派生指标单位，X 轴水平 + DataZoom） */

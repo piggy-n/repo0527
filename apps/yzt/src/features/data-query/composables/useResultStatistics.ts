@@ -15,7 +15,7 @@ import { saveFile } from '@/shared/file-transfer';
 import { ApiError } from '@/shared/http/errors';
 import { LOCAL_REGION_CATALOG, type RegionCatalog } from '@/shared/map/region/region-catalog';
 import {
-  exportStatCsv,
+  exportStatReport,
   type StatAggregateResult,
   type StatField,
   type StatIndicator,
@@ -79,10 +79,12 @@ export interface LayerStatPreferences {
   readonly methods: readonly StatMethod[];
   readonly chartType: CustomChartType;
   readonly topN: StatTopN;
-  /** 自定义统计行政区划多选草稿（独立选市/区代码列表，空表示沿用主查询快照范围） */
+  /** 自定义统计行政区划同级多选草稿（同级市或区县代码列表，空表示沿用主查询快照范围） */
   readonly customRegions: readonly string[];
   /** customRegions 对应的主查询快照范围键；主查询范围变动后自动复位 */
   readonly customRegionsBase: string | null;
+  /** 多区划柱折组合图已勾选的折线分类代码；null 表示默认前 5 项 */
+  readonly selectedSeries: readonly string[] | null;
   /** 已点击「开始统计」提交生效的自定义统计快照；null 表示尚未开始统计 */
   readonly submitted: CustomStatSubmission | null;
 }
@@ -96,6 +98,7 @@ const DEFAULT_PREFS: LayerStatPreferences = {
   topN: '15',
   customRegions: [],
   customRegionsBase: null,
+  selectedSeries: null,
   submitted: null
 };
 
@@ -144,8 +147,12 @@ export interface ResultStatistics {
   readonly topN: ComputedRef<StatTopN>;
   /** 自定义统计行政区划可选范围（锁定于上次已执行查询快照） */
   readonly customRegionScope: ComputedRef<CustomRegionScope>;
-  /** 自定义统计已选市/区划代码草稿列表（支持父子独立勾选，无数量上限） */
+  /** 自定义统计已选同级市/区划代码草稿列表（禁止跨级混选，无数量上限） */
   readonly customRegions: ComputedRef<readonly string[]>;
+  /** 草稿中是否已选 ≥ 2 个同级区划（决定计算方法是否自动切换为单选） */
+  readonly isMultiRegionDraft: ComputedRef<boolean>;
+  /** 多区划柱折组合图已筛选的折线分类代码（null 表示默认前 5 项） */
+  readonly selectedSeries: ComputedRef<readonly string[] | null>;
   readonly canResetCustom: ComputedRef<boolean>;
   readonly overviewCollapsed: Readonly<Ref<boolean>>;
   readonly overviewState: ComputedRef<StatViewState>;
@@ -158,7 +165,7 @@ export interface ResultStatistics {
   readonly customFetching: ComputedRef<boolean>;
   /** 当前对象已手动触发的自定义统计序号（未触发时为 0） */
   readonly customRunId: ComputedRef<number>;
-  readonly exportingCsv: Readonly<Ref<boolean>>;
+  readonly exportingReport: Readonly<Ref<boolean>>;
   readonly setLanduseLevel: (level: LanduseStatLevel) => void;
   readonly setDimension: (code: string) => void;
   readonly setIndicator: (code: StatIndicatorCode) => void;
@@ -166,11 +173,12 @@ export interface ResultStatistics {
   readonly setChartType: (type: CustomChartType) => void;
   readonly setTopN: (topN: StatTopN) => void;
   readonly setCustomRegions: (codes: readonly string[]) => void;
+  readonly setSelectedSeries: (codes: readonly string[] | null) => void;
   readonly startCustomStat: () => void;
   readonly resetCustom: () => void;
   readonly setOverviewCollapsed: (collapsed: boolean) => void;
   readonly retry: () => void;
-  readonly exportCsv: () => Promise<boolean>;
+  readonly exportReport: () => Promise<boolean>;
 }
 
 export interface ResultStatisticsOptions {
@@ -396,13 +404,6 @@ export function useResultStatistics({
     return defaultIndicator.value;
   });
 
-  const methods = computed((): readonly StatMethod[] =>
-    sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value ?? 'TBMJ')
-  );
-
-  const chartType = computed(() => currentPrefs.value.chartType);
-  const topN = computed(() => currentPrefs.value.topN);
-
   // 自定义统计的行政区划可选范围严格绑定上次已执行查询的快照（activeRun.request），不随左侧草稿变动
   const baseScopeKey = computed(() => (activeRun.value ? snapshotScopeKeyOf(activeRun.value.request) : null));
   const customRegionScope = computed((): CustomRegionScope => deriveCustomRegionScope(activeRun.value, catalog.value));
@@ -415,6 +416,15 @@ export function useResultStatistics({
     resolveCustomRegionXzqdm(customRegionScope.value, rawCustomRegions.value)
   );
   const customRegions = computed((): readonly string[] => customRegionResolution.value.selectedCodes);
+  const isMultiRegionDraft = computed(() => customRegions.value.length >= 2);
+  const selectedSeries = computed(() => currentPrefs.value.selectedSeries);
+
+  const methods = computed((): readonly StatMethod[] =>
+    sanitizeMethodsForIndicator(currentPrefs.value.methods, indicator.value ?? 'TBMJ', isMultiRegionDraft.value)
+  );
+
+  const chartType = computed(() => currentPrefs.value.chartType);
+  const topN = computed(() => currentPrefs.value.topN);
 
   // 已提交生效的自定义统计快照：未点「开始统计」或主查询范围变化时为 null
   const activeSubmission = computed((): CustomStatSubmission | null => {
@@ -439,7 +449,7 @@ export function useResultStatistics({
     if (!sub) {
       return methods.value;
     }
-    return sanitizeMethodsForIndicator(sub.methods, sub.indicator);
+    return sanitizeMethodsForIndicator(sub.methods, sub.indicator, sub.regions.length >= 2);
   });
 
   const customSubmittedScope = computed((): ResolvedScope => {
@@ -664,20 +674,20 @@ export function useResultStatistics({
   const customFetching = computed(() => customQuery.isFetching.value);
   const customRunId = computed(() => activeSubmission.value?.runId ?? 0);
 
-  const exportingCsv = ref(false);
+  const exportingReport = ref(false);
   const exports = new LatestController();
   onScopeDispose(() => exports[Symbol.dispose]());
 
-  async function exportCsv(): Promise<boolean> {
+  async function exportReport(): Promise<boolean> {
     const params = customParams.value;
-    if (exportingCsv.value || !params) {
+    if (exportingReport.value || !params) {
       return false;
     }
     const signal = exports.next();
-    exportingCsv.value = true;
+    exportingReport.value = true;
     try {
       const primaryMethod = appliedMethods.value[0] ?? 'sum';
-      const file = await exportStatCsv({ ...params, method: primaryMethod }, signal);
+      const file = await exportStatReport({ ...params, method: primaryMethod }, signal);
       if (signal.aborted) {
         return false;
       }
@@ -687,7 +697,7 @@ export function useResultStatistics({
       return false;
     } finally {
       if (!signal.aborted) {
-        exportingCsv.value = false;
+        exportingReport.value = false;
       }
     }
   }
@@ -712,7 +722,7 @@ export function useResultStatistics({
         methods: [...methods.value],
         runId: nextRunId
       },
-      ...(dimensionChanged ? { topN: '15' } : {})
+      ...(dimensionChanged ? { topN: '15', selectedSeries: null } : {})
     });
     // 等待 Vue Query observer 同步新 queryKey：未在拉取（同参数重算或命中缓存）时显式刷新一次
     void nextTick(() => {
@@ -761,6 +771,8 @@ export function useResultStatistics({
     topN,
     customRegionScope,
     customRegions,
+    isMultiRegionDraft,
+    selectedSeries,
     canResetCustom,
     overviewCollapsed: readonly(store.overviewCollapsed),
     overviewState,
@@ -769,7 +781,7 @@ export function useResultStatistics({
     customState,
     customFetching,
     customRunId,
-    exportingCsv: readonly(exportingCsv),
+    exportingReport: readonly(exportingReport),
     setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
     setDimension: code => updatePrefs({ dimension: code }),
     setIndicator: code => {
@@ -778,7 +790,7 @@ export function useResultStatistics({
       }
       updatePrefs({
         indicator: code,
-        methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, code)
+        methods: sanitizeMethodsForIndicator(currentPrefs.value.methods, code, isMultiRegionDraft.value)
       });
     },
     toggleMethod: method => {
@@ -786,13 +798,14 @@ export function useResultStatistics({
       if (!current) {
         return;
       }
-      const next = toggleStatMethods(methods.value, method, current);
+      const next = toggleStatMethods(methods.value, method, current, isMultiRegionDraft.value);
       if (next !== methods.value) {
         updatePrefs({ methods: next });
       }
     },
     setChartType: type => updatePrefs({ chartType: type }),
     setTopN: next => updatePrefs({ topN: next }),
+    setSelectedSeries: codes => updatePrefs({ selectedSeries: codes === null ? null : [...codes] }),
     setCustomRegions: codes => {
       const key = activeRun.value?.key;
       const scope = customRegionScope.value;
@@ -818,6 +831,6 @@ export function useResultStatistics({
       store.overviewCollapsed.value = collapsed;
     },
     retry,
-    exportCsv
+    exportReport
   };
 }

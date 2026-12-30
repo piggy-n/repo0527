@@ -2,7 +2,7 @@ import { Download, InfoFilled, Picture, WarningFilled } from '@element-plus/icon
 import { MxTitle } from '@mx/ui';
 import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
-import { ElButton, ElCascader, ElIcon, ElInput, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
+import { ElButton, ElIcon, ElInput, ElMessage, ElOption, ElSelect, ElTooltip } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
 import { saveFile } from '@/shared/file-transfer';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
@@ -11,25 +11,35 @@ import { useStatLoadingTransition } from '../composables/useStatLoadingTransitio
 import type { StatIndicatorCode, StatMethod } from '../stat-api';
 import {
   buildCustomChartOption,
+  buildMultiRegionComboChartOption,
+  type ColoredStatSeries,
   computeVisibleSlots,
   CUSTOM_DUAL_AXIS_RESERVED_X,
   CUSTOM_SINGLE_AXIS_RESERVED_X,
   type CustomChartType,
   customSlotWidthOf,
+  multiRegionSlotWidthOf,
   readChartZoomStart,
   resolveChartXAxisLabelLayout,
   type XAxisLabelLayout
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import {
+  buildMultiRegionOverview,
   buildStructuredOverview,
+  defaultSelectedSeriesCodes,
   formatIndicatorOptionLabel,
   formatStatInt,
+  isMultiRegionResult,
   METHOD_LABELS,
   METHOD_ORDER,
-  normalizeStatItems
+  MULTI_REGION_LINE_PALETTE,
+  normalizeStatItems,
+  normalizeStatSeries
 } from '../stat-model';
 import styles from './CustomStatView.module.scss';
+import { RegionLevelSelect } from './RegionLevelSelect';
+import { StatCategoryFilterButton } from './StatCategoryFilterButton';
 import { CUSTOM_STAT_LOADING_COPY, StatLoadingPanel } from './StatLoadingPanel';
 
 function renderFallback(
@@ -64,17 +74,9 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-// 支持独立勾选市或区县，取消树形父子强制联动
-const CUSTOM_REGION_PROPS = {
-  multiple: true,
-  checkStrictly: true,
-  emitPath: false,
-  expandTrigger: 'hover'
-} as const;
-
 /**
- * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划独立多选 | 统计维度 | 统计指标 | 计算方法 | 开始统计 | 重置）、
- * 4 阶段常驻 DOM 统一 Loading 过渡面板、4 列两层高对比「统计概况」以及单/双纵轴水平缩放柱状图/折线图
+ * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划同级多选 | 统计维度 | 统计指标 | 计算方法 | 开始统计 | 重置）、
+ * 4 阶段常驻 DOM 统一 Loading 过渡面板、4 列两层高对比「统计概况」以及单区划柱/折图或多区划柱折组合对比图
  */
 export const CustomStatView = defineComponent({
   name: 'CustomStatView',
@@ -112,9 +114,52 @@ export const CustomStatView = defineComponent({
       () => props.stats.dimension.value !== null && props.stats.indicator.value !== null
     );
 
+    const isMultiRegion = computed(() => {
+      const state = props.stats.customState.value;
+      return state.kind === 'ready' && isMultiRegionResult(state.data);
+    });
+
     const isLanduseCode = computed(() => {
       const state = props.stats.customState.value;
       return state.kind === 'ready' && props.stats.isLanduse.value && state.data.dimension.toUpperCase() === 'DLBM';
+    });
+
+    const normalizedSeries = computed(() => {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready' || !isMultiRegion.value) {
+        return [];
+      }
+      return normalizeStatSeries(state.data.series ?? [], isLanduseCode.value);
+    });
+
+    const seriesColorMap = computed(() => {
+      const map = new Map<string, string>();
+      normalizedSeries.value.forEach((item, index) => {
+        map.set(item.code, MULTI_REGION_LINE_PALETTE[index % MULTI_REGION_LINE_PALETTE.length] ?? '#3B66F5');
+      });
+      return map;
+    });
+
+    const colorOfSeries = (code: string): string => seriesColorMap.value.get(code) ?? '#3B66F5';
+
+    const selectedSeriesCodes = computed((): readonly string[] => {
+      const all = normalizedSeries.value;
+      if (all.length === 0) {
+        return [];
+      }
+      const saved = props.stats.selectedSeries.value;
+      if (saved === null) {
+        return defaultSelectedSeriesCodes(all);
+      }
+      const valid = new Set(all.map(item => item.code));
+      return saved.filter(code => valid.has(code));
+    });
+
+    const selectedColoredSeries = computed((): readonly ColoredStatSeries[] => {
+      const chosen = new Set(selectedSeriesCodes.value);
+      return normalizedSeries.value
+        .filter(item => chosen.has(item.code))
+        .map(item => ({ item, color: colorOfSeries(item.code) }));
     });
 
     const enrichedItems = computed(() => {
@@ -142,6 +187,9 @@ export const CustomStatView = defineComponent({
       if (state.kind !== 'ready') {
         return null;
       }
+      if (isMultiRegion.value) {
+        return buildMultiRegionOverview(state.data, props.stats.appliedMethods.value[0] ?? 'sum', isLanduseCode.value);
+      }
       return buildStructuredOverview(state.data, props.stats.appliedMethods.value, isLanduseCode.value);
     });
 
@@ -153,15 +201,30 @@ export const CustomStatView = defineComponent({
     }
 
     function reservedHorizontalOf(): number {
+      if (isMultiRegion.value) {
+        const primary = props.stats.appliedMethods.value[0] ?? 'sum';
+        return primary !== 'avg' ? CUSTOM_DUAL_AXIS_RESERVED_X : CUSTOM_SINGLE_AXIS_RESERVED_X;
+      }
       return props.stats.appliedMethods.value.length > 1
         ? CUSTOM_DUAL_AXIS_RESERVED_X
         : CUSTOM_SINGLE_AXIS_RESERVED_X;
     }
 
+    function xAxisCountOf(): number {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready') {
+        return 0;
+      }
+      if (isMultiRegion.value) {
+        return state.data.xaxis?.length ?? 0;
+      }
+      return displayedItems.value.length;
+    }
+
     function syncXAxisLabels(): void {
       const chart = chartInstance.value;
       const host = chartEl.value;
-      const total = displayedItems.value.length;
+      const total = xAxisCountOf();
       if (!chart || !host || host.clientWidth <= 0 || total === 0) {
         return;
       }
@@ -199,13 +262,13 @@ export const CustomStatView = defineComponent({
     function renderChart(preserveZoom = false): void {
       const state = props.stats.customState.value;
       const host = chartEl.value;
-      if (loading.phase.value !== null || state.kind !== 'ready' || !host || displayedItems.value.length === 0) {
+      const axisCount = xAxisCountOf();
+      if (loading.phase.value !== null || state.kind !== 'ready' || !host || axisCount === 0) {
         disposeChart();
         return;
       }
-      const items = displayedItems.value;
       const existing = chartInstance.value && chartInstance.value.getDom() === host ? chartInstance.value : null;
-      const startValue = preserveZoom ? readChartZoomStart(existing, items.length) : 0;
+      const startValue = preserveZoom ? readChartZoomStart(existing, axisCount) : 0;
       if (!existing) {
         cancelLabelSync();
         chartInstance.value?.dispose();
@@ -214,20 +277,38 @@ export const CustomStatView = defineComponent({
         chartInstance.value = chart;
       }
       const reserved = reservedHorizontalOf();
-      const slotWidth = customSlotWidthOf(items);
-      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6, reserved);
       const plotWidth = host.clientWidth > 0 ? Math.max(120, host.clientWidth - reserved) : undefined;
-      lastVisibleSlots = visibleSlots;
-      const option = buildCustomChartOption(
-        state.data,
-        items,
-        props.stats.appliedMethods.value,
-        props.stats.chartType.value,
-        visibleSlots,
-        slotWidth,
-        startValue,
-        plotWidth
-      );
+      let option;
+      if (isMultiRegion.value) {
+        const axes = state.data.xaxis ?? [];
+        const slotWidth = multiRegionSlotWidthOf(axes);
+        const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 8, reserved);
+        lastVisibleSlots = visibleSlots;
+        option = buildMultiRegionComboChartOption(
+          state.data,
+          selectedColoredSeries.value,
+          props.stats.appliedMethods.value[0] ?? 'sum',
+          visibleSlots,
+          slotWidth,
+          startValue,
+          plotWidth
+        );
+      } else {
+        const items = displayedItems.value;
+        const slotWidth = customSlotWidthOf(items);
+        const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6, reserved);
+        lastVisibleSlots = visibleSlots;
+        option = buildCustomChartOption(
+          state.data,
+          items,
+          props.stats.appliedMethods.value,
+          props.stats.chartType.value,
+          visibleSlots,
+          slotWidth,
+          startValue,
+          plotWidth
+        );
+      }
       const xAxisLabel = (option.xAxis as { axisLabel?: XAxisLabelLayout } | undefined)?.axisLabel;
       lastLabelLayout = xAxisLabel ?? null;
       const activeChart = chartInstance.value;
@@ -242,12 +323,20 @@ export const CustomStatView = defineComponent({
         loading.phase,
         () => props.stats.customState.value,
         displayedItems,
+        selectedColoredSeries,
         () => props.stats.appliedMethods.value,
         () => props.stats.chartType.value
       ],
-      async () => {
+      async (nextValues, prevValues) => {
         await nextTick();
-        renderChart();
+        // 多区划模式下仅筛选折线分类时保留当前横向滚动位置
+        const onlySeriesFilterChanged =
+          prevValues !== undefined &&
+          isMultiRegion.value &&
+          nextValues[0] === prevValues[0] &&
+          nextValues[1] === prevValues[1] &&
+          nextValues[3] !== prevValues[3];
+        renderChart(onlySeriesFilterChanged);
         chartInstance.value?.resize();
       },
       { immediate: true }
@@ -256,12 +345,15 @@ export const CustomStatView = defineComponent({
     useResizeObserver(chartEl, () => {
       const host = chartEl.value;
       const chart = chartInstance.value;
-      if (!chart || !host || displayedItems.value.length === 0) {
+      const state = props.stats.customState.value;
+      if (!chart || !host || state.kind !== 'ready' || xAxisCountOf() === 0) {
         return;
       }
       chart.resize();
-      const slotWidth = customSlotWidthOf(displayedItems.value);
-      const visibleSlots = computeVisibleSlots(host.clientWidth, slotWidth, 6, reservedHorizontalOf());
+      const reserved = reservedHorizontalOf();
+      const visibleSlots = isMultiRegion.value
+        ? computeVisibleSlots(host.clientWidth, multiRegionSlotWidthOf(state.data.xaxis ?? []), 8, reserved)
+        : computeVisibleSlots(host.clientWidth, customSlotWidthOf(displayedItems.value), 6, reserved);
       if (visibleSlots !== lastVisibleSlots) {
         renderChart(true);
       } else {
@@ -278,7 +370,8 @@ export const CustomStatView = defineComponent({
         return;
       }
       const dataUrl = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
-      const fileName = `${props.targetLabel}-${state.data.dimensionName}-${state.data.indicatorName}.png`;
+      const modeTag = isMultiRegion.value ? '-多区划对比' : '';
+      const fileName = `${props.targetLabel}${modeTag}-${state.data.dimensionName}-${state.data.indicatorName}.png`;
       saveFile({ blob: dataUrlToBlob(dataUrl), fileName });
     };
 
@@ -287,6 +380,13 @@ export const CustomStatView = defineComponent({
         return;
       }
       const current = props.stats.methods.value;
+      if (props.stats.isMultiRegionDraft.value) {
+        if (current.length === 1 && current[0] === method) {
+          return;
+        }
+        props.stats.toggleMethod(method);
+        return;
+      }
       if (current.includes(method) && current.length === 1) {
         ElMessage.warning({ message: '至少保留一种计算方法', grouping: true });
         return;
@@ -300,15 +400,10 @@ export const CustomStatView = defineComponent({
       if (method === 'avg' && isCount) {
         return '图斑数量无单图斑均值概念';
       }
-      if (!active && props.stats.methods.value.length >= 2) {
+      if (!props.stats.isMultiRegionDraft.value && !active && props.stats.methods.value.length >= 2) {
         return '双纵轴最多同时对比 2 种计算方法，请先取消一项';
       }
       return null;
-    };
-
-    const handleRegionsChange = (value: unknown) => {
-      const codes = Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : [];
-      props.stats.setCustomRegions(codes);
     };
 
     const handleStartStat = () => {
@@ -336,23 +431,13 @@ export const CustomStatView = defineComponent({
         );
       }
       return (
-        <span class={styles.regionWrap} data-custom-region-cascader>
-          <ElCascader
+        <span class={[styles.regionWrap, styles.regionSelect]}>
+          <RegionLevelSelect
             key={scope.baseCode}
-            class={styles.regionSelect}
-            modelValue={[...props.stats.customRegions.value]}
-            options={[...scope.options]}
-            props={CUSTOM_REGION_PROPS}
+            scope={scope}
+            modelValue={props.stats.customRegions.value}
             disabled={isComputing.value}
-            collapseTags
-            collapseTagsTooltip
-            maxCollapseTags={1}
-            showAllLevels={false}
-            filterable
-            clearable
-            placeholder={scope.placeholder}
-            aria-label="行政区划"
-            onUpdate:modelValue={handleRegionsChange}
+            onUpdate:modelValue={props.stats.setCustomRegions}
           />
         </span>
       );
@@ -645,18 +730,36 @@ export const CustomStatView = defineComponent({
               <section class={[styles.chartCard, loading.revealAnimated.value && styles.resultRevealChart]}>
                 <div class={styles.chartHeader}>
                   <MxTitle level="section">
-                    按{state.data.dimensionName}统计{state.data.indicatorName}
+                    {isMultiRegion.value
+                      ? `按${state.data.dimensionName}多区划对比${state.data.indicatorName}`
+                      : `按${state.data.dimensionName}统计${state.data.indicatorName}`}
                   </MxTitle>
                   <div class={styles.chartActions}>
-                    {renderTopNSwitch(enrichedItems.value.length)}
-                    {renderChartTypeSwitch()}
+                    {isMultiRegion.value ? (
+                      <StatCategoryFilterButton
+                        key="cat-filter"
+                        series={normalizedSeries.value}
+                        selectedCodes={selectedSeriesCodes.value}
+                        indicator={state.data.indicator}
+                        unit={state.data.unit}
+                        totalSum={state.data.totalSum}
+                        colorOf={colorOfSeries}
+                        onUpdate:selectedCodes={props.stats.setSelectedSeries}
+                      />
+                    ) : (
+                      <>
+                        {renderTopNSwitch(enrichedItems.value.length)}
+                        {renderChartTypeSwitch()}
+                      </>
+                    )}
                     <ElButton
                       size="small"
                       icon={Download}
-                      loading={props.stats.exportingCsv.value}
-                      onClick={() => void props.stats.exportCsv()}
+                      loading={props.stats.exportingReport.value}
+                      data-custom-stat-export
+                      onClick={() => void props.stats.exportReport()}
                     >
-                      导出 CSV
+                      导出 Excel
                     </ElButton>
                     <ElButton size="small" type="primary" icon={Picture} onClick={downloadPng}>
                       下载 PNG

@@ -1,12 +1,15 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { required } from '@/shared/testing/required';
 import type { StatAggregateResult } from './stat-api';
 import {
   buildCustomChartOption,
+  buildMultiRegionComboChartOption,
   buildOverviewBarOption,
   computeVisibleSlots,
   computeXAxisLabelLayout,
   customSlotWidthOf,
+  multiRegionSlotWidthOf,
   readChartVisibleSpan,
   readChartZoomStart,
   resolveChartXAxisLabelLayout
@@ -248,5 +251,95 @@ describe('stat-chart-options 图表配置', () => {
     expect(unitlessTooltip).toContain('扣除地类系数 · 求和');
     expect(unitlessTooltip).not.toContain('（）');
     expect(unitlessTooltip).not.toContain('/个');
+  });
+
+  it('多区划柱折组合图：底柱展示区划汇总、上层多折线采用直线连接防过冲，求和/占比用分离双轴、均值共用左轴', () => {
+    const multiData: StatAggregateResult = {
+      ...AGGREGATE_RESULT,
+      xzqdm: '320100,320200,320500',
+      totalCount: 3_260_247,
+      totalSum: 2_277_068.6,
+      groupedByRegion: true,
+      xaxisType: 'REGION',
+      xaxis: [
+        { code: '320100', name: '南京市' },
+        { code: '320200', name: '无锡市' },
+        { code: '320500', name: '苏州市' }
+      ],
+      regions: [
+        { xzqdm: '320100', xzqmc: '南京市', totalCount: 1_182_399, totalSum: 666_796.72, avgPerCategory: 95_256.67, items: [] },
+        { xzqdm: '320200', xzqmc: '无锡市', totalCount: 830_727, totalSum: 654_456.03, avgPerCategory: 81_807, items: [] },
+        { xzqdm: '320500', xzqmc: '苏州市', totalCount: 1_247_121, totalSum: 955_815.85, avgPerCategory: 119_476.98, items: [] }
+      ],
+      series: [
+        {
+          code: '10',
+          name: '国有土地所有权',
+          totalCount: 213_461,
+          totalSum: 769_959.98,
+          values: [
+            { code: '320100', name: '南京市', count: 30_990, sum: 62_556.84, avg: 2.02, ratio: 9.38 },
+            { code: '320200', name: '无锡市', count: 71_621, sum: 310_148.5, avg: 4.33, ratio: 47.39 },
+            { code: '320500', name: '苏州市', count: 110_850, sum: 397_254.64, avg: 3.58, ratio: 41.56 }
+          ]
+        },
+        {
+          code: '30',
+          name: '集体土地所有权',
+          totalCount: 1_594_299,
+          totalSum: 596_598.56,
+          values: [
+            { code: '320100', name: '南京市', count: 420_659, sum: 195_053.71, avg: 0.46, ratio: 29.25 },
+            { code: '320200', name: '无锡市', count: 315_699, sum: 97_175.32, avg: 0.31, ratio: 14.85 },
+            { code: '320500', name: '苏州市', count: 857_941, sum: 304_369.53, avg: 0.35, ratio: 31.84 }
+          ]
+        }
+      ]
+    };
+
+    const colored = [
+      { item: required(multiData.series?.[0], '系列 1'), color: '#3B66F5' },
+      { item: required(multiData.series?.[1], '系列 2'), color: '#1F9D57' }
+    ];
+    const slotW = multiRegionSlotWidthOf(multiData.xaxis ?? []);
+    const sumOpt = buildMultiRegionComboChartOption(multiData, colored, 'sum', 6, slotW);
+
+    const sumAxes = sumOpt.yAxis as readonly { name?: string; position?: string }[];
+    expect(sumAxes).toHaveLength(2);
+    expect(sumAxes[0]).toMatchObject({ name: '万公顷', position: 'left' });
+    expect(sumAxes[1]).toMatchObject({ name: '汇总(万公顷)', position: 'right' });
+
+    const sumSeries = sumOpt.series as readonly { type?: string; name?: string; yAxisIndex?: number; smooth?: boolean; z?: number }[];
+    expect(sumSeries).toHaveLength(3);
+    expect(sumSeries[0]).toMatchObject({ type: 'bar', name: '区划总面积', yAxisIndex: 1, z: 1 });
+    expect(sumSeries[1]).toMatchObject({ type: 'line', name: '国有土地所有权', yAxisIndex: 0, smooth: false, z: 3 });
+    expect(sumSeries[2]).toMatchObject({ type: 'line', name: '集体土地所有权', yAxisIndex: 0, smooth: false, z: 3 });
+    expect((sumOpt.legend as { type?: string }).type).toBe('scroll');
+    expect((sumOpt.xAxis as { data?: readonly string[] }).data).toStrictEqual(['南京市', '无锡市', '苏州市']);
+
+    // Tooltip 顶部高亮展示区划汇总并按当前区划下分类值降序展示（南京市集体 > 国有）
+    const tooltipFormatter = (sumOpt.tooltip as { formatter?: (params: unknown) => string }).formatter;
+    const html = tooltipFormatter?.([
+      { dataIndex: 0, seriesType: 'bar', seriesName: '区划总面积' },
+      { dataIndex: 0, seriesType: 'line', seriesName: '国有土地所有权' },
+      { dataIndex: 0, seriesType: 'line', seriesName: '集体土地所有权' }
+    ]);
+    expect(html).toContain('南京市 · 求和');
+    expect(html).toContain('区划总面积');
+    expect(html?.indexOf('集体土地所有权')).toBeLessThan(html?.indexOf('国有土地所有权') ?? 0);
+
+    // 占比口径：左轴 % 给折线、右轴 汇总(万公顷) 给底柱
+    const ratioOpt = buildMultiRegionComboChartOption(multiData, colored, 'ratio', 6, slotW);
+    const ratioAxes = ratioOpt.yAxis as readonly { name?: string; position?: string }[];
+    expect(ratioAxes[0]).toMatchObject({ name: '%', position: 'left' });
+    expect(ratioAxes[1]).toMatchObject({ name: '汇总(万公顷)', position: 'right' });
+
+    // 均值口径：量级一致共用左侧单轴
+    const avgOpt = buildMultiRegionComboChartOption(multiData, colored, 'avg', 6, slotW);
+    const avgAxes = avgOpt.yAxis as readonly { name?: string; position?: string }[];
+    expect(avgAxes).toHaveLength(1);
+    expect(avgAxes[0]).toMatchObject({ name: '公顷/个', position: 'left' });
+    const avgSeries = avgOpt.series as readonly { yAxisIndex?: number; name?: string }[];
+    expect(avgSeries[0]).toMatchObject({ name: '区划均面积', yAxisIndex: 0 });
   });
 });

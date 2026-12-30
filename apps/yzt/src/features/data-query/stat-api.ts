@@ -82,7 +82,36 @@ const statAggregateItemSchema = z.object({
 
 export type StatAggregateItem = z.infer<typeof statAggregateItemSchema>;
 
-// 空间几何统计时 xzqdm 为 null；无命中图斑时 max* / min* 为 null，items 为空数组
+const statAxisItemSchema = z.object({
+  code: z.string(),
+  name: z.string()
+});
+
+export type StatAxisItem = z.infer<typeof statAxisItemSchema>;
+
+const statSeriesItemSchema = z.object({
+  code: z.string(),
+  name: z.string(),
+  totalCount: z.number(),
+  totalSum: z.number(),
+  values: z.array(statAggregateItemSchema)
+});
+
+export type StatSeriesItem = z.infer<typeof statSeriesItemSchema>;
+
+const statRegionItemSchema = z.object({
+  xzqdm: z.string(),
+  xzqmc: z.string(),
+  totalCount: z.number(),
+  totalSum: z.number(),
+  avgPerCategory: z.number(),
+  items: z.array(statAggregateItemSchema)
+});
+
+export type StatRegionItem = z.infer<typeof statRegionItemSchema>;
+
+// 空间几何统计时 xzqdm 为 null；无命中图斑时 max* / min* 为 null，items 为空数组；
+// groupedByRegion / xaxisType / xaxis / series / regions 为新版多区划对比扩展字段，标记 optional 以兼容未升级节点
 const statAggregateSchema = z.object({
   layerCode: z.string(),
   property: z.string(),
@@ -104,6 +133,11 @@ const statAggregateSchema = z.object({
   minSum: z.number().nullable(),
   minRatio: z.number().nullable(),
   overview: z.string(),
+  groupedByRegion: z.boolean().optional(),
+  xaxisType: z.enum(['REGION', 'DIMENSION']).optional(),
+  xaxis: z.array(statAxisItemSchema).optional(),
+  series: z.array(statSeriesItemSchema).optional(),
+  regions: z.array(statRegionItemSchema).optional(),
   items: z.array(statAggregateItemSchema)
 });
 
@@ -125,7 +159,10 @@ export type StatScopeParams =
   | { readonly xzqdm: string }
   | { readonly geometry: string; readonly relation: StatRelation };
 
-/** 按维度聚合统计 / 导出 CSV 的请求参数（对应后端 QueryStatParam） */
+/** 统计报表导出格式：默认走后端带样式 Excel（.xlsx），亦兼容 csv */
+export type StatExportFormat = 'xlsx' | 'csv';
+
+/** 按维度聚合统计的请求参数（对应后端 QueryStatParam） */
 export type StatAggregateParams = StatScopeParams & {
   readonly layerCode: string;
   readonly property: string;
@@ -134,6 +171,11 @@ export type StatAggregateParams = StatScopeParams & {
   readonly dimension: string;
   readonly indicator: StatIndicatorCode;
   readonly method: StatMethod;
+};
+
+/** 统计报表导出的请求参数（format 省略时后端默认输出带样式 .xlsx） */
+export type StatExportParams = StatAggregateParams & {
+  readonly format?: StatExportFormat;
 };
 
 /** 可选统计图层列表；静默失败由视图统一处理 */
@@ -173,15 +215,19 @@ export function fetchStatAggregate(params: StatAggregateParams, signal?: AbortSi
   });
 }
 
-/** 导出统计结果 CSV 文件流 */
-export function exportStatCsv(params: StatAggregateParams, signal?: AbortSignal) {
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** 导出统计报表文件流（默认后端带样式 Excel .xlsx，传 format: 'csv' 时输出 CSV） */
+export function exportStatReport(params: StatExportParams, signal?: AbortSignal) {
+  const isCsv = params.format === 'csv';
+  const ext = isCsv ? 'csv' : 'xlsx';
   const scopePart = 'xzqdm' in params ? `${params.layerCode}_${params.xzqdm}` : params.layerCode;
-  const fallbackName = `query_stat_${scopePart}_${params.dimension}_${params.indicator}.csv`;
+  const fallbackName = `query_stat_${scopePart}_${params.dimension}_${params.indicator}.${ext}`;
   return fetchFile('/api/query-stat/export', {
     method: 'post',
     body: params,
     fallbackName,
-    fallbackType: 'text/csv;charset=utf-8',
+    fallbackType: isCsv ? 'text/csv;charset=utf-8' : XLSX_MIME,
     signal
   });
 }

@@ -1,0 +1,218 @@
+// 多区划柱折组合图的折线分类筛选按钮与浮层
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-container);
+  color: var(--color-text-regular);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+
+  &:hover {
+    border-color: var(--color-primary-border-hover);
+    background-color: var(--color-primary-bg-light);
+    color: var(--color-primary);
+  }
+}
+
+.triggerActive {
+  border-color: var(--color-primary-border-hover);
+  background-color: var(--color-primary-bg-light);
+  color: var(--color-primary);
+}
+
+.triggerIcon {
+  font-size: var(--font-size-xs);
+}
+
+.badge {
+  padding: 0 5px;
+  border-radius: 999px;
+  background-color: var(--color-primary-bg);
+  color: var(--color-primary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-tag);
+  font-variant-numeric: tabular-nums;
+}
+
+:global(.el-popover.el-popper).popper {
+  padding: 0;
+  overflow: hidden;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--color-border-light);
+  background-color: var(--color-neutral-bg-light);
+
+  > :first-child {
+    flex: none;
+    line-height: var(--line-height-compact);
+  }
+}
+
+.headCount {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.presets {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: var(--space-sm) 10px 6px;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.presetGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.presetBtn {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-bg-container);
+  color: var(--color-text-regular);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+
+  &:hover {
+    border-color: var(--color-primary-border-hover);
+    color: var(--color-primary);
+  }
+}
+
+.presetActive {
+  &,
+  &:hover {
+    border-color: var(--color-primary);
+    background-color: var(--color-primary-bg);
+    color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
+  }
+}
+
+.clearBtn {
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    color: var(--color-primary-hover);
+  }
+
+  &:disabled {
+    color: var(--color-text-disabled);
+    cursor: not-allowed;
+  }
+}
+
+.searchBar {
+  padding: var(--space-sm) 10px;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  max-height: 210px;
+  margin: 0;
+  padding: var(--space-xs) 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.row {
+  &:hover {
+    background-color: var(--color-bg-page);
+  }
+}
+
+.checkbox {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 30px;
+  margin-right: 0;
+  padding: 0 10px;
+  box-sizing: border-box;
+
+  :global(.el-checkbox__label) {
+    flex: 1;
+    min-width: 0;
+    padding-left: 8px;
+  }
+}
+
+.rowContent {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.dotUnchecked {
+  background-color: var(--color-border);
+}
+
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metric {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.empty {
+  padding: var(--space-lg) 10px;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  text-align: center;
+}

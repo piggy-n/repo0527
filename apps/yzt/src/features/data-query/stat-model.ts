@@ -5,7 +5,8 @@ import type {
   StatField,
   StatIndicator,
   StatIndicatorCode,
-  StatMethod
+  StatMethod,
+  StatSeriesItem
 } from './stat-api';
 
 /** 地类图斑统计层级：按《三调》归并的一级类，或后端返回的二级类 */
@@ -145,6 +146,22 @@ export const GENERIC_CHART_PALETTE: readonly string[] = [
   '#8A94A6'
 ];
 
+/** 多区划柱折组合图专用折线色板（高饱和区分度，与底层浅蓝背景汇总柱拉开视觉层级） */
+export const MULTI_REGION_LINE_PALETTE: readonly string[] = [
+  '#3B66F5',
+  '#1F9D57',
+  '#E68A1E',
+  '#DF5353',
+  '#159BB8',
+  '#845EC2',
+  '#D96B38',
+  '#4E5EC7',
+  '#6BA839',
+  '#C85698',
+  '#9C8259',
+  '#64748B'
+];
+
 const OTHER_BUCKET_COLOR = '#B8C1D1';
 
 const CODE_TO_PRIMARY_GROUP = new Map<string, LandusePrimaryGroup>();
@@ -217,6 +234,68 @@ export function normalizeStatItems(
     const nextName = formatStatCategoryName(item.name, isLanduse, item.code);
     return nextName && nextName !== item.name ? { ...item, name: nextName } : item;
   });
+}
+
+/** 规范化多区划系列名称（空值转“未分类”，地类图斑补齐 A/K 二级地类名称） */
+export function normalizeStatSeries(
+  series: readonly StatSeriesItem[],
+  isLanduse: boolean
+): readonly StatSeriesItem[] {
+  return series.map(item => {
+    const nextName = formatStatCategoryName(item.name, isLanduse, item.code);
+    return nextName && nextName !== item.name ? { ...item, name: nextName } : item;
+  });
+}
+
+/** 判定当前聚合响应是否满足多区划柱折对比图展示条件（至少 2 个行政区划且携带 series 与 regions 明细） */
+export function isMultiRegionResult(data: StatAggregateResult): boolean {
+  return (
+    data.groupedByRegion === true &&
+    (data.xaxis?.length ?? 0) >= 2 &&
+    (data.regions?.length ?? 0) >= 2 &&
+    (data.series?.length ?? 0) > 0
+  );
+}
+
+/** 多区划折线默认展示的前 N 个核心分类代码（防高基数维度初始叠成杂乱蛛网） */
+export const DEFAULT_MULTI_REGION_SERIES_LIMIT = 5;
+
+export function defaultSelectedSeriesCodes(
+  series: readonly StatSeriesItem[],
+  limit = DEFAULT_MULTI_REGION_SERIES_LIMIT
+): readonly string[] {
+  return series.slice(0, Math.min(limit, series.length)).map(item => item.code);
+}
+
+export interface SeriesFilterPreset {
+  readonly id: 'top5' | 'top8' | 'top12' | 'all';
+  readonly label: string;
+  readonly count: number;
+}
+
+/** 根据总分类数生成「筛选分类」浮层的自适应快捷预设（避免出现大于总分类数的无效档位） */
+export function statSeriesPresetsOf(total: number): readonly SeriesFilterPreset[] {
+  if (total <= 5) {
+    return [{ id: 'all', label: '全选', count: total }];
+  }
+  if (total <= 8) {
+    return [
+      { id: 'top5', label: '前 5 项', count: 5 },
+      { id: 'all', label: '全选', count: total }
+    ];
+  }
+  if (total <= 12) {
+    return [
+      { id: 'top5', label: '前 5 项', count: 5 },
+      { id: 'top8', label: '前 8 项', count: 8 },
+      { id: 'all', label: '全选', count: total }
+    ];
+  }
+  return [
+    { id: 'top5', label: '前 5 项', count: 5 },
+    { id: 'top8', label: '前 8 项', count: 8 },
+    { id: 'top12', label: '前 12 项', count: 12 }
+  ];
 }
 
 /** 将地类二级类明细按表 A.2 归并为实际有数据的一级类，按面积降序排列 */
@@ -419,16 +498,22 @@ export function formatStatRatio(ratio: number | null): string {
 }
 
 /**
- * 切换计算方法组合：至少保留 1 项，最多同时选 2 项（双纵轴），
- * 指标为图斑数量（COUNT）时过滤掉无单图斑均值意义的 avg，且始终保持 sum -> avg -> ratio 主次顺序
+ * 切换计算方法组合：
+ * - 单区划模式：至少保留 1 项，最多同时选 2 项（双纵轴），保持 sum -> avg -> ratio 主次顺序；
+ * - 多区划对比模式（multiRegion = true）：切换为单选，点击即切换，避免多分类折线叠加双纵轴造成歧义；
+ * - 指标为图斑数量（COUNT）时始终禁用无单图斑均值意义的 avg
  */
 export function toggleStatMethods(
   current: readonly StatMethod[],
   clicked: StatMethod,
-  indicator: StatIndicatorCode
+  indicator: StatIndicatorCode,
+  multiRegion = false
 ): readonly StatMethod[] {
   if (indicator === 'COUNT' && clicked === 'avg') {
     return current;
+  }
+  if (multiRegion) {
+    return current.length === 1 && current[0] === clicked ? current : [clicked];
   }
   const has = current.includes(clicked);
   if (has) {
@@ -444,13 +529,15 @@ export function toggleStatMethods(
   return METHOD_ORDER.filter(method => next.has(method));
 }
 
-/** 切换指标后规范化当前已选计算方法 */
+/** 切换指标或单/多区划模式后规范化当前已选计算方法 */
 export function sanitizeMethodsForIndicator(
   current: readonly StatMethod[],
-  indicator: StatIndicatorCode
+  indicator: StatIndicatorCode,
+  multiRegion = false
 ): readonly StatMethod[] {
   const filtered = indicator === 'COUNT' ? current.filter(method => method !== 'avg') : [...current];
-  const unique = METHOD_ORDER.filter(method => filtered.includes(method)).slice(0, 2);
+  const limit = multiRegion ? 1 : 2;
+  const unique = METHOD_ORDER.filter(method => filtered.includes(method)).slice(0, limit);
   return unique.length > 0 ? unique : ['sum'];
 }
 
@@ -546,6 +633,123 @@ export function buildStructuredOverview(
     ];
   }
 
+  return { cells, brief };
+}
+
+/** 构建多区划对比模式下的 4 列两层高对比「统计概况」（已选区划合计 / 最高区划 / 最低区划 / 主导分类） */
+export function buildMultiRegionOverview(
+  data: StatAggregateResult,
+  method: StatMethod,
+  isLanduse: boolean
+): StructuredOverview {
+  const regions = data.regions ?? [];
+  if (regions.length < 2) {
+    return buildStructuredOverview(data, [method], isLanduse);
+  }
+  const enrichedItems = normalizeStatItems(data.items, isLanduse);
+  const topCat = enrichedItems[0] ?? null;
+  const topCatName = topCat?.name ?? formatStatCategoryName(data.maxName, isLanduse) ?? '-';
+  const topCatSum = topCat?.sum ?? data.maxSum;
+  const topCatRatio = topCat?.ratio ?? data.maxRatio;
+
+  const isCount = data.indicator === 'COUNT';
+  const isArea = data.unit === '公顷';
+  const totalFmt = formatMeasure(data.totalSum, data.indicator, data.unit);
+  const totalLabel = isCount ? '图斑总数' : data.indicator === 'TBMJ' ? '图斑总面积' : `${data.indicatorName}合计`;
+  const topCatFmt = formatMeasure(topCatSum, data.indicator, data.unit);
+
+  if (!isCount && method === 'avg') {
+    const withAvg = regions
+      .filter(region => region.totalCount > 0)
+      .map(region => ({
+        name: region.xzqmc,
+        avg: region.totalSum / region.totalCount
+      }));
+    const sortedByAvg = withAvg.toSorted((a, b) => b.avg - a.avg);
+    const maxAvgReg = sortedByAvg[0] ?? null;
+    const minAvgReg = sortedByAvg.at(-1) ?? null;
+    const avgUnit = avgUnitOf(data.unit);
+    const avgWord = isArea ? '均面积' : '均值';
+    const formatAvgBrief = (val: number) => {
+      const formatted = formatStatDecimal(val, 2);
+      return avgUnit ? `${formatted} ${avgUnit}` : formatted;
+    };
+    const cells: readonly OverviewCell[] = [
+      { label: `已选 ${regions.length} 个区划 · ${totalLabel}`, value: totalFmt.value, unit: totalFmt.unit, primary: true },
+      {
+        label: `${avgWord}最高区划`,
+        name: maxAvgReg?.name ?? '-',
+        value: maxAvgReg ? formatStatDecimal(maxAvgReg.avg, 2) : '-',
+        unit: maxAvgReg ? avgUnit : ''
+      },
+      {
+        label: `${avgWord}最低区划`,
+        name: minAvgReg?.name ?? '-',
+        value: minAvgReg ? formatStatDecimal(minAvgReg.avg, 2) : '-',
+        unit: minAvgReg ? avgUnit : ''
+      },
+      {
+        label: '主导分类',
+        name: topCatName,
+        value: topCatFmt.value,
+        unit: topCatFmt.unit,
+        badge: formatStatRatio(topCatRatio)
+      }
+    ];
+    const brief: readonly OverviewBriefItem[] = [
+      { prefix: '已选', emphasis: String(regions.length), tone: 'num', suffix: '个区划' },
+      { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit || undefined },
+      {
+        prefix: `${avgWord}最高`,
+        emphasis: maxAvgReg?.name ?? '-',
+        tone: 'cat',
+        trailingNum: maxAvgReg ? formatAvgBrief(maxAvgReg.avg) : undefined
+      },
+      { prefix: '主导', emphasis: topCatName, tone: 'cat', trailingNum: formatStatRatio(topCatRatio) }
+    ];
+    return { cells, brief };
+  }
+
+  const sortedBySum = [...regions].toSorted((a, b) => b.totalSum - a.totalSum);
+  const maxReg = sortedBySum[0];
+  const minReg = sortedBySum.at(-1);
+  const shareOf = (sum: number | undefined) =>
+    sum !== undefined && data.totalSum > 0 ? Number(((sum / data.totalSum) * 100).toFixed(2)) : 0;
+  const maxRegFmt = formatMeasure(maxReg?.totalSum ?? null, data.indicator, data.unit);
+  const minRegFmt = formatMeasure(minReg?.totalSum ?? null, data.indicator, data.unit);
+  const maxRegRatio = formatStatRatio(shareOf(maxReg?.totalSum));
+  const minRegRatio = formatStatRatio(shareOf(minReg?.totalSum));
+
+  const cells: readonly OverviewCell[] = [
+    { label: `已选 ${regions.length} 个区划 · ${totalLabel}`, value: totalFmt.value, unit: totalFmt.unit, primary: true },
+    {
+      label: '最高区划',
+      name: maxReg?.xzqmc ?? '-',
+      value: maxRegFmt.value,
+      unit: maxRegFmt.unit,
+      badge: maxRegRatio
+    },
+    {
+      label: '最低区划',
+      name: minReg?.xzqmc ?? '-',
+      value: minRegFmt.value,
+      unit: minRegFmt.unit,
+      badge: minRegRatio
+    },
+    {
+      label: '主导分类',
+      name: topCatName,
+      value: topCatFmt.value,
+      unit: topCatFmt.unit,
+      badge: formatStatRatio(topCatRatio)
+    }
+  ];
+  const brief: readonly OverviewBriefItem[] = [
+    { prefix: '已选', emphasis: String(regions.length), tone: 'num', suffix: '个区划' },
+    { prefix: '合计', emphasis: totalFmt.value, tone: 'num', suffix: totalFmt.unit || undefined },
+    { prefix: '最高', emphasis: maxReg?.xzqmc ?? '-', tone: 'cat', trailingNum: maxRegRatio },
+    { prefix: '主导', emphasis: topCatName, tone: 'cat', trailingNum: formatStatRatio(topCatRatio) }
+  ];
   return { cells, brief };
 }
 

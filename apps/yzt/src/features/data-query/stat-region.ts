@@ -1,17 +1,25 @@
-import type { RegionCascaderOption, RegionCatalog } from '@/shared/map/region/region-catalog';
+import type { RegionCascaderOption, RegionCatalog, RegionLevel } from '@/shared/map/region/region-catalog';
 import type { QueryRequest } from './api';
 import type { LayerRun } from './composables/useQueryResults';
 
+/** 自定义统计行政区划选择器的可选态描述 */
+export interface SelectableCustomRegionScope {
+  readonly kind: 'selectable';
+  readonly baseCode: string;
+  readonly baseName: string;
+  /** 省级快照提供市/区县两列，市级快照提供单列区县 */
+  readonly levelMode: 'two-level' | 'district-only';
+  readonly options: readonly RegionCascaderOption[];
+  readonly cityCodes: ReadonlySet<string>;
+  readonly districtCodes: ReadonlySet<string>;
+  readonly allowedCodes: ReadonlySet<string>;
+  readonly codeToName: ReadonlyMap<string, string>;
+  readonly placeholder: string;
+}
+
 /** 自定义统计行政区划选择器的作用域描述（严格绑定上次已执行查询的快照） */
 export type CustomRegionScope =
-  | {
-      readonly kind: 'selectable';
-      readonly baseCode: string;
-      readonly baseName: string;
-      readonly options: readonly RegionCascaderOption[];
-      readonly allowedCodes: ReadonlySet<string>;
-      readonly placeholder: string;
-    }
+  | SelectableCustomRegionScope
   | {
       readonly kind: 'locked';
       readonly reason: 'leaf' | 'spatial';
@@ -19,13 +27,15 @@ export type CustomRegionScope =
       readonly tooltip: string;
     };
 
-/** 将独立选中的市/区划代码整理为后端 query-stat 可接收的 xzqdm 参数（不做数量限制与父子折叠） */
+/** 将同级选中的市或区县代码整理为后端 query-stat 可接收的 xzqdm 参数 */
 export interface CustomRegionResolution {
   readonly xzqdm: string;
   /** 是否相对主查询基准进一步缩小了范围 */
   readonly narrowed: boolean;
-  /** 规范化后留存的区划代码（空数组表示未缩小、按基准范围统计） */
+  /** 规范化后留存的同级区划代码（空数组表示未缩小、按基准范围统计） */
   readonly selectedCodes: readonly string[];
+  /** 当前已选区划所属层级（null 表示未选择） */
+  readonly level: RegionLevel | null;
 }
 
 /** 生成本次查询快照的范围身份键；仅随已执行查询变化，不受左侧未提交草稿影响 */
@@ -39,14 +49,29 @@ export function snapshotScopeKeyOf(request: QueryRequest): string {
   return `shp:${request.fileId}`;
 }
 
-/** 收集当前作用域下全部可选节点代码（支持父子独立勾选，市级与区县级均计入） */
-function collectAllCodes(options: readonly RegionCascaderOption[], out: Set<string>): void {
-  for (const node of options) {
-    out.add(node.value);
-    if (node.children && node.children.length > 0) {
-      collectAllCodes(node.children, out);
+/** 判断单个代码在当前作用域下的行政区划层级 */
+export function codeLevelInScope(scope: SelectableCustomRegionScope, code: string): RegionLevel | null {
+  if (scope.cityCodes.has(code)) {
+    return 'city';
+  }
+  if (scope.districtCodes.has(code)) {
+    return 'district';
+  }
+  return null;
+}
+
+/** 推导当前已选区划列表锁定的行政区划层级（同次统计仅允许同一层级） */
+export function regionSelectionLevelOf(
+  scope: SelectableCustomRegionScope,
+  codes: readonly string[]
+): RegionLevel | null {
+  for (const code of codes) {
+    const level = codeLevelInScope(scope, code);
+    if (level !== null) {
+      return level;
     }
   }
+  return null;
 }
 
 /** 根据上次已执行查询的结果快照，推导自定义统计的行政区划可选范围与锁定态 */
@@ -66,14 +91,30 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
   const baseCode = request.xzqdm;
   if (baseCode === catalog.province.code) {
     const options = catalog.cascaderOptions({ includeProvince: false });
+    const cityCodes = new Set<string>();
+    const districtCodes = new Set<string>();
     const allowedCodes = new Set<string>();
-    collectAllCodes(options, allowedCodes);
+    const codeToName = new Map<string, string>();
+    for (const city of options) {
+      cityCodes.add(city.value);
+      allowedCodes.add(city.value);
+      codeToName.set(city.value, city.label);
+      for (const district of city.children ?? []) {
+        districtCodes.add(district.value);
+        allowedCodes.add(district.value);
+        codeToName.set(district.value, district.label);
+      }
+    }
     return {
       kind: 'selectable',
       baseCode,
       baseName: catalog.province.name,
+      levelMode: 'two-level',
       options,
+      cityCodes,
+      districtCodes,
       allowedCodes,
+      codeToName,
       placeholder: `全部（${catalog.province.name}）`
     };
   }
@@ -99,12 +140,18 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
     value: district.code,
     label: district.name
   }));
+  const districtCodes = new Set(districts.map(district => district.code));
+  const codeToName = new Map(districts.map(district => [district.code, district.name]));
   return {
     kind: 'selectable',
     baseCode: region.code,
     baseName: region.name,
+    levelMode: 'district-only',
     options,
-    allowedCodes: new Set(districts.map(district => district.code)),
+    cityCodes: new Set(),
+    districtCodes,
+    allowedCodes: districtCodes,
+    codeToName,
     placeholder: `全部（${region.name}）`
   };
 }
@@ -112,25 +159,106 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
 /**
  * 推导发送给后端 /query-stat/aggregate 与 /export 的 xzqdm：
  * - 空选时回落为主查询基准单码（如 320000 / 320100）
- * - 非空时剔除越界项并去重，直接按独立选中的市/区县代码逗号拼接透传，不设数量上限
+ * - 严格禁止跨级混选：仅保留与首个合法代码同层级的区划，去重后按逗号拼接透传，不设数量上限
  */
 export function resolveCustomRegionXzqdm(
   scope: CustomRegionScope,
   rawSelected: readonly string[]
 ): CustomRegionResolution {
   if (scope.kind !== 'selectable') {
-    return { xzqdm: '', narrowed: false, selectedCodes: [] };
+    return { xzqdm: '', narrowed: false, selectedCodes: [], level: null };
   }
   const unique: string[] = [];
   const seen = new Set<string>();
+  let lockedLevel: RegionLevel | null = null;
   for (const code of rawSelected) {
-    if (scope.allowedCodes.has(code) && !seen.has(code)) {
-      seen.add(code);
-      unique.push(code);
+    if (!scope.allowedCodes.has(code) || seen.has(code)) {
+      continue;
     }
+    const level = codeLevelInScope(scope, code);
+    if (level === null) {
+      continue;
+    }
+    if (lockedLevel === null) {
+      lockedLevel = level;
+    } else if (level !== lockedLevel) {
+      continue;
+    }
+    seen.add(code);
+    unique.push(code);
   }
   if (unique.length === 0) {
-    return { xzqdm: scope.baseCode, narrowed: false, selectedCodes: [] };
+    return { xzqdm: scope.baseCode, narrowed: false, selectedCodes: [], level: null };
   }
-  return { xzqdm: unique.join(','), narrowed: true, selectedCodes: unique };
+  return { xzqdm: unique.join(','), narrowed: true, selectedCodes: unique, level: lockedLevel };
+}
+
+/** 切换单个行政区划节点的勾选态：禁止跨级混选且勾选设区市绝不联动子区县 */
+export function toggleCustomRegionCode(
+  scope: SelectableCustomRegionScope,
+  current: readonly string[],
+  code: string
+): readonly string[] {
+  const targetLevel = codeLevelInScope(scope, code);
+  if (targetLevel === null) {
+    return current;
+  }
+  const lockedLevel = regionSelectionLevelOf(scope, current);
+  if (lockedLevel !== null && lockedLevel !== targetLevel) {
+    return current;
+  }
+  if (current.includes(code)) {
+    return current.filter(item => item !== code);
+  }
+  return [...current, code];
+}
+
+/** 设区市列「全选 / 取消全选」：仅在未选或已选市级时生效，不联动下属区县 */
+export function toggleAllCustomCities(
+  scope: SelectableCustomRegionScope,
+  current: readonly string[]
+): readonly string[] {
+  if (scope.levelMode !== 'two-level') {
+    return current;
+  }
+  const lockedLevel = regionSelectionLevelOf(scope, current);
+  if (lockedLevel === 'district') {
+    return current;
+  }
+  const allCities = scope.options.map(option => option.value);
+  const selectedSet = new Set(current);
+  const allSelected = allCities.length > 0 && allCities.every(code => selectedSet.has(code));
+  return allSelected ? [] : allCities;
+}
+
+/** 指定设区市下区县列（或市级快照单列）「全选 / 取消全选」：保留跨市已选的其他区县 */
+export function toggleAllCustomDistricts(
+  scope: SelectableCustomRegionScope,
+  current: readonly string[],
+  cityCode?: string
+): readonly string[] {
+  const lockedLevel = regionSelectionLevelOf(scope, current);
+  if (lockedLevel === 'city') {
+    return current;
+  }
+  const targetDistricts =
+    scope.levelMode === 'district-only'
+      ? scope.options.map(option => option.value)
+      : (scope.options.find(option => option.value === cityCode)?.children?.map(child => child.value) ?? []);
+  if (targetDistricts.length === 0) {
+    return current;
+  }
+  const selectedSet = new Set(current);
+  const allSelected = targetDistricts.every(code => selectedSet.has(code));
+  if (allSelected) {
+    const removeSet = new Set(targetDistricts);
+    return current.filter(code => !removeSet.has(code));
+  }
+  const next = [...current];
+  for (const code of targetDistricts) {
+    if (!selectedSet.has(code)) {
+      next.push(code);
+    }
+  }
+  return next;
 }

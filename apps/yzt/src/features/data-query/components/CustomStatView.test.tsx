@@ -1,5 +1,5 @@
 import { mount } from '@vue/test-utils';
-import { ElCascader, ElOption, ElSelect } from 'element-plus';
+import { ElOption, ElSelect } from 'element-plus';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computed, nextTick, ref, shallowRef } from 'vue';
 import { required } from '@/shared/testing/required';
@@ -7,6 +7,7 @@ import type { ResultStatistics, StatTopN, StatViewState } from '../composables/u
 import type { StatAggregateResult, StatIndicator, StatMethod } from '../stat-api';
 import type { CustomRegionScope } from '../stat-region';
 import { CustomStatView } from './CustomStatView';
+import { RegionLevelSelect } from './RegionLevelSelect';
 
 interface FakeChart {
   readonly dom: HTMLElement;
@@ -111,19 +112,21 @@ interface MakeStatsOverrides {
   readonly indicators?: readonly StatIndicator[];
   readonly customRegionScope?: CustomRegionScope;
   readonly customRegions?: readonly string[];
+  readonly selectedSeries?: readonly string[] | null;
   readonly canResetCustom?: boolean;
   readonly customFetching?: boolean;
   readonly customRunId?: number;
   readonly setCustomRegions?: (codes: readonly string[]) => void;
   readonly startCustomStat?: () => void;
   readonly resetCustom?: () => void;
-  readonly exportCsv?: () => Promise<boolean>;
+  readonly exportReport?: () => Promise<boolean>;
 }
 
 const DEFAULT_SCOPE: CustomRegionScope = {
   kind: 'selectable',
   baseCode: '320000',
   baseName: '江苏省',
+  levelMode: 'two-level',
   options: [
     {
       value: '320100',
@@ -133,9 +136,24 @@ const DEFAULT_SCOPE: CustomRegionScope = {
         { value: '320104', label: '秦淮区' },
         { value: '320105', label: '建邺区' }
       ]
+    },
+    {
+      value: '320200',
+      label: '无锡市',
+      children: [{ value: '320205', label: '锡山区' }]
     }
   ],
-  allowedCodes: new Set(['320100', '320102', '320104', '320105']),
+  cityCodes: new Set(['320100', '320200']),
+  districtCodes: new Set(['320102', '320104', '320105', '320205']),
+  allowedCodes: new Set(['320100', '320200', '320102', '320104', '320105', '320205']),
+  codeToName: new Map([
+    ['320100', '南京市'],
+    ['320200', '无锡市'],
+    ['320102', '玄武区'],
+    ['320104', '秦淮区'],
+    ['320105', '建邺区'],
+    ['320205', '锡山区']
+  ]),
   placeholder: '全部（江苏省）'
 };
 
@@ -153,9 +171,10 @@ function makeStats(
   const topN = ref<StatTopN>(initialTopN);
   const overviewCollapsed = ref(false);
   const customRegions = ref<readonly string[]>(overrides.customRegions ?? []);
+  const selectedSeries = shallowRef<readonly string[] | null>(overrides.selectedSeries ?? null);
   const canResetCustom = ref(overrides.canResetCustom ?? false);
   const resetCustom = vi.fn<() => void>(overrides.resetCustom ?? (() => undefined));
-  const exportCsv = vi.fn<() => Promise<boolean>>(overrides.exportCsv ?? (async () => true));
+  const exportReport = vi.fn<() => Promise<boolean>>(overrides.exportReport ?? (async () => true));
   const setCustomRegions = vi.fn<(codes: readonly string[]) => void>(
     overrides.setCustomRegions ??
       (codes => {
@@ -190,6 +209,8 @@ function makeStats(
     topN: computed(() => topN.value),
     customRegionScope: computed(() => overrides.customRegionScope ?? DEFAULT_SCOPE),
     customRegions: computed(() => customRegions.value),
+    isMultiRegionDraft: computed(() => customRegions.value.length >= 2),
+    selectedSeries: computed(() => selectedSeries.value),
     canResetCustom: computed(() => canResetCustom.value),
     overviewCollapsed,
     overviewState: computed(() => ({ kind: 'loading' })),
@@ -198,7 +219,7 @@ function makeStats(
     customState: computed(() => customState.value),
     customFetching: computed(() => customFetching.value),
     customRunId: computed(() => customRunId.value),
-    exportingCsv: ref(false),
+    exportingReport: ref(false),
     setLanduseLevel: () => undefined,
     setDimension: () => undefined,
     setIndicator: () => undefined,
@@ -208,13 +229,16 @@ function makeStats(
       topN.value = next;
     },
     setCustomRegions,
+    setSelectedSeries: codes => {
+      selectedSeries.value = codes;
+    },
     startCustomStat,
     resetCustom,
     setOverviewCollapsed: next => {
       overviewCollapsed.value = next;
     },
     retry: () => undefined,
-    exportCsv
+    exportReport
   };
   return {
     stats,
@@ -224,8 +248,9 @@ function makeStats(
     overviewCollapsed,
     resetCustom,
     setCustomRegions,
+    selectedSeries,
     startCustomStat,
-    exportCsv,
+    exportReport,
     canResetCustom
   };
 }
@@ -233,6 +258,7 @@ function makeStats(
 afterEach(() => {
   charts.length = 0;
   observed.clear();
+  document.body.innerHTML = '';
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -323,7 +349,7 @@ describe('CustomStatView', () => {
     expect(lastPatch.xAxis?.axisLabel?.width).toBeGreaterThanOrEqual(28);
   });
 
-  it('未开始时下方干净留白（无空态提示卡片与骨架屏）；级联开启 checkStrictly 支持独立选市/区；开始统计按钮纯文字无图标', async () => {
+  it('未开始时下方干净留白（无空态提示卡片与骨架屏）；使用同级多选区划器；开始统计按钮纯文字无图标', async () => {
     const { stats, resetCustom, setCustomRegions, startCustomStat, canResetCustom } = makeStats(
       buildManyItemsResult(),
       ['sum'],
@@ -350,12 +376,12 @@ describe('CustomStatView', () => {
     expect(startBtn.text().trim()).toBe('开始统计');
     expect(startBtn.find('svg').exists()).toBe(false);
 
-    // 行政区划级联启用 checkStrictly 独立选市/选区，直接透传所选代码列表
-    const cascader = wrapper.findComponent(ElCascader);
-    expect(cascader.props('props')).toMatchObject({ multiple: true, checkStrictly: true, emitPath: false });
-    cascader.vm.$emit('update:modelValue', ['320100', '320102']);
+    // 使用同级多选行政区划器 RegionLevelSelect
+    const regionSelect = wrapper.findComponent(RegionLevelSelect);
+    expect(regionSelect.exists()).toBe(true);
+    regionSelect.vm.$emit('update:modelValue', ['320100', '320200']);
     await nextTick();
-    expect(setCustomRegions).toHaveBeenLastCalledWith(['320100', '320102']);
+    expect(setCustomRegions).toHaveBeenLastCalledWith(['320100', '320200']);
 
     const resetBtn = wrapper.get('[data-custom-stat-reset]');
     expect(resetBtn.attributes('disabled')).toBeDefined();
@@ -395,7 +421,7 @@ describe('CustomStatView', () => {
     expect(wrapper.get('[data-custom-stat-start]').text().trim()).toBe('统计中…');
     expect(wrapper.get('[data-custom-stat-start]').attributes('disabled')).toBeDefined();
     expect(wrapper.get('[data-custom-stat-reset]').attributes('disabled')).toBeDefined();
-    expect(wrapper.findComponent(ElCascader).props('disabled')).toBe(true);
+    expect(wrapper.findComponent(RegionLevelSelect).props('disabled')).toBe(true);
     const selectsDuringLoad = wrapper.findAllComponents(ElSelect);
     expect(selectsDuringLoad.every(sel => sel.props('disabled') === true)).toBe(true);
     expect(wrapper.findAll('[data-stat-method]').every(btn => btn.attributes('disabled') !== undefined)).toBe(true);
@@ -433,8 +459,112 @@ describe('CustomStatView', () => {
     expect(wrapper.get('[data-custom-stat-start]').text().trim()).toBe('开始统计');
     expect(wrapper.get('[data-custom-stat-start]').attributes('disabled')).toBeUndefined();
     expect(wrapper.get('[data-custom-stat-reset]').attributes('disabled')).toBeUndefined();
-    expect(wrapper.findComponent(ElCascader).props('disabled')).toBe(false);
+    expect(wrapper.findComponent(RegionLevelSelect).props('disabled')).toBe(false);
     expect(wrapper.findAllComponents(ElSelect).every(sel => sel.props('disabled') === false)).toBe(true);
+  });
+
+  it('多区划对比渲染柱折组合图与多区划概况，支持「筛选分类」浮层快捷预设、单分类勾选与导出 Excel', async () => {
+    const series = Array.from({ length: 7 }, (_, index) => ({
+      code: `c${index}`,
+      name: `权属分类${index}`,
+      totalCount: 1000 - index * 100,
+      totalSum: 10_000 - index * 1000,
+      values: [
+        { code: '320100', name: '南京市', count: 600 - index * 50, sum: 6000 - index * 500, avg: 10, ratio: 30 - index * 3 },
+        { code: '320200', name: '无锡市', count: 400 - index * 50, sum: 4000 - index * 500, avg: 10, ratio: 25 - index * 2 }
+      ]
+    }));
+    const multiData: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320100,320200',
+      dimension: 'QSXZ',
+      dimensionName: '权属性质',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 7,
+      totalCount: 5600,
+      totalSum: 56_000,
+      avgPerCategory: 8000,
+      maxName: '权属分类0',
+      maxSum: 10_000,
+      maxRatio: 17.86,
+      minName: '权属分类6',
+      minSum: 4000,
+      minRatio: 7.14,
+      overview: '概况',
+      groupedByRegion: true,
+      xaxisType: 'REGION',
+      xaxis: [
+        { code: '320100', name: '南京市' },
+        { code: '320200', name: '无锡市' }
+      ],
+      regions: [
+        { xzqdm: '320100', xzqmc: '南京市', totalCount: 3400, totalSum: 34_000, avgPerCategory: 4857, items: [] },
+        { xzqdm: '320200', xzqmc: '无锡市', totalCount: 2200, totalSum: 22_000, avgPerCategory: 3143, items: [] }
+      ],
+      series,
+      items: series.map(item => ({
+        code: item.code,
+        name: item.name,
+        count: item.totalCount,
+        sum: item.totalSum,
+        avg: 10,
+        ratio: Number(((item.totalSum / 56_000) * 100).toFixed(2))
+      }))
+    };
+
+    const { stats, exportReport } = makeStats(multiData, ['sum'], '15', {
+      customRegions: ['320100', '320200']
+    });
+    const wrapper = mount(CustomStatView, { props: { stats }, attachTo: document.body });
+    await nextTick();
+
+    // 标题、4 列多区划概况、导出 Excel、默认前 5 项筛选按钮、隐藏柱/折切换
+    expect(wrapper.text()).toContain('按权属性质多区划对比图斑面积');
+    expect(wrapper.text()).toContain('已选 2 个区划 · 图斑总面积');
+    expect(wrapper.text()).toContain('最高区划');
+    expect(wrapper.text()).toContain('最低区划');
+    expect(wrapper.text()).toContain('主导分类');
+    expect(wrapper.find('[data-chart-type]').exists()).toBe(false);
+    expect(wrapper.get('[data-custom-stat-export]').text().trim()).toBe('导出 Excel');
+    expect(wrapper.get('[data-stat-category-count]').text().trim()).toBe('5/7');
+
+    // 柱折组合图：1 根区划总面积柱 + 默认前 5 条分类折线 = 6 个系列
+    const chart = required(charts[0], '多区划组合图实例');
+    const firstOpt = chart.options.at(-1) as { series?: readonly { type?: string; name?: string }[] };
+    expect(firstOpt.series).toHaveLength(6);
+    expect(firstOpt.series?.[0]).toMatchObject({ type: 'bar', name: '区划总面积' });
+    expect(firstOpt.series?.slice(1).every(item => item.type === 'line')).toBe(true);
+
+    // 点开「筛选分类」浮层，切到「全选」后 7 条折线全部上屏（1 柱 + 7 线 = 8 个系列）
+    await wrapper.get('[data-stat-category-filter-trigger]').trigger('click');
+    await nextTick();
+    const filterPop = required(
+      document.body.querySelector<HTMLElement>('[data-stat-category-filter-popover]'),
+      '分类筛选浮层'
+    );
+    required(filterPop.querySelector<HTMLButtonElement>('[data-stat-cat-preset="all"]'), '全选预设').click();
+    await nextTick();
+    await nextTick();
+    expect(wrapper.get('[data-stat-category-count]').text().trim()).toBe('7/7');
+    const allOpt = chart.options.at(-1) as { series?: readonly { type?: string }[] };
+    expect(allOpt.series).toHaveLength(8);
+
+    // 点击清空：仍保留底层区划汇总柱，不销毁图表
+    required(filterPop.querySelector<HTMLButtonElement>('[data-stat-cat-clear]'), '清空按钮').click();
+    await nextTick();
+    await nextTick();
+    expect(wrapper.get('[data-stat-category-count]').text().trim()).toBe('0/7');
+    const onlyBarOpt = chart.options.at(-1) as { series?: readonly { type?: string }[] };
+    expect(onlyBarOpt.series).toHaveLength(1);
+    expect(onlyBarOpt.series?.[0]?.type).toBe('bar');
+
+    // 点击导出 Excel 触发 exportReport
+    await wrapper.get('[data-custom-stat-export]').trigger('click');
+    expect(exportReport).toHaveBeenCalledTimes(1);
   });
 
   it('末级区县或空间范围快照下行政区划呈锁定禁用态，业务错误透传服务端文案且保留配置区', async () => {
@@ -450,7 +580,7 @@ describe('CustomStatView', () => {
     const wrapper = mount(CustomStatView, { props: { stats } });
     await nextTick();
 
-    expect(wrapper.find('[data-custom-region-cascader]').exists()).toBe(false);
+    expect(wrapper.find('[data-custom-region-select]').exists()).toBe(false);
     const locked = wrapper.get('[data-custom-region-locked]');
     expect(locked.get<HTMLInputElement>('input').element.value).toBe('南京市 / 玄武区');
     expect(locked.get<HTMLInputElement>('input').element.disabled).toBe(true);

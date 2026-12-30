@@ -245,7 +245,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
     owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(await owner.exportCsv()).toBe(true);
+    expect(await owner.exportReport()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportBody).toStrictEqual({
       layerCode: 'bgdc_dltb_2025',
@@ -507,7 +507,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     );
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     // 未点开始统计时不可导出
-    expect(await owner.exportCsv()).toBe(false);
+    expect(await owner.exportReport()).toBe(false);
 
     owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
@@ -517,7 +517,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(owner.methods.value).toStrictEqual(['avg']);
     expect(owner.appliedMethods.value).toStrictEqual(['sum', 'avg']);
 
-    const ok = await owner.exportCsv();
+    const ok = await owner.exportReport();
     expect(ok).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportedBody).toStrictEqual({
@@ -702,7 +702,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       conditions: "DLBM IN ('0101')"
     });
 
-    expect(await owner.exportCsv()).toBe(true);
+    expect(await owner.exportReport()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportedBody).toMatchObject({
       dimension: 'QSXZ',
@@ -710,7 +710,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
   });
 
-  it('自定义统计支持独立选市/选区与无上限多选，修改配置与重置仅改草稿，点击开始统计后统一发请求', async () => {
+  it('自定义统计禁止跨级混选、多区划自动切计算方法单选，修改配置与重置仅改草稿，点击开始统计后统一发请求', async () => {
     const requestedXzqdm: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
@@ -773,20 +773,32 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(owner.customRunId.value).toBe(0);
     expect(requestedXzqdm).toStrictEqual([]);
 
-    // 独立勾选南京市 + 玄武区 + 改维度：只改草稿，不发请求
-    owner.setCustomRegions(['320100', '320102']);
+    // 混传南京市 + 玄武区 + 苏州市：自动过滤跨级的玄武区仅留同级市，且 ≥ 2 个区划时计算方法自动转为单选
+    owner.setCustomRegions(['320100', '320102', '320500']);
     owner.setDimension('DLBM');
-    expect(owner.customRegions.value).toStrictEqual(['320100', '320102']);
+    expect(owner.customRegions.value).toStrictEqual(['320100', '320500']);
+    expect(owner.isMultiRegionDraft.value).toBe(true);
+    expect(owner.methods.value).toStrictEqual(['sum']);
+    owner.toggleMethod('ratio');
+    expect(owner.methods.value).toStrictEqual(['ratio']);
     expect(owner.canResetCustom.value).toBe(true);
     expect(requestedXzqdm).toStrictEqual([]);
 
-    // 点击「开始统计」：直接透传混选市区 320100,320102
+    // 点击「开始统计」：直接透传同级多市 320100,320500
     owner.startCustomStat();
     expect(owner.customRunId.value).toBe(1);
+    expect(owner.appliedMethods.value).toStrictEqual(['ratio']);
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
-    expect(requestedXzqdm).toStrictEqual(['320100,320102']);
+    expect(requestedXzqdm).toStrictEqual(['320100,320500']);
 
-    // 跨市选择 12 个区县（超出旧 9 个上限）并点击开始统计：全部逗号拼接放行透传
+    // 设置折线分类筛选后切换维度重算：自动清空旧维度的分类筛选状态（回到 null 默认前 5 项）
+    owner.setSelectedSeries(['0101', '1101']);
+    expect(owner.selectedSeries.value).toStrictEqual(['0101', '1101']);
+    owner.setDimension('QSXZ');
+    owner.startCustomStat();
+    expect(owner.selectedSeries.value).toBeNull();
+
+    // 跨市选择 12 个同级区县并点击开始统计：全部逗号拼接放行透传
     const crossTwelve = [
       ...LOCAL_REGION_CATALOG.districtsOf('320100')
         .slice(0, 6)
@@ -797,15 +809,16 @@ describe('useResultStatistics 统计状态拥有者', () => {
     ];
     owner.setCustomRegions(crossTwelve);
     expect(owner.customRegions.value).toStrictEqual(crossTwelve);
-    expect(requestedXzqdm).toStrictEqual(['320100,320102']);
     owner.startCustomStat();
     await vi.waitFor(() => expect(requestedXzqdm.at(-1)).toBe(crossTwelve.join(',')));
 
-    // 点击重置：仅还原 4 项配置草稿，不自动发请求，也不重置已展示的图表类型
+    // 点击重置：仅还原 4 项配置草稿（单区划恢复双方法），不自动发请求，也不重置已展示的图表类型
     const countBeforeReset = requestedXzqdm.length;
     owner.setChartType('line');
     owner.resetCustom();
     expect(owner.customRegions.value).toStrictEqual([]);
+    expect(owner.isMultiRegionDraft.value).toBe(false);
+    expect(owner.methods.value).toStrictEqual(['sum', 'avg']);
     expect(owner.dimension.value).toBe('QSXZ');
     expect(owner.chartType.value).toBe('line');
     expect(owner.canResetCustom.value).toBe(false);

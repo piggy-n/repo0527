@@ -2,7 +2,7 @@ import { HttpResponse, http as mock } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import {
-  exportStatCsv,
+  exportStatReport,
   fetchStatAggregate,
   fetchStatFields,
   fetchStatIndicators,
@@ -268,21 +268,110 @@ describe('查询结果统计接口（stat-api）', () => {
     ).rejects.toMatchObject({ kind: 'business', code: 40000 });
   });
 
-  it('导出统计结果 CSV 支持行政区与空间范围，缺省响应头时生成不含 undefined 的回退文件名', async () => {
+  it('多区划聚合响应按新结构解析 groupedByRegion、xaxis、series 与 regions，并兼容未返回扩展字段的旧节点', async () => {
+    server.use(
+      mock.post('/backend/api/query-stat/aggregate', () =>
+        HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: '320100,320200',
+            dimension: 'QSXZ',
+            dimensionName: '权属性质',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 2,
+            totalCount: 2000,
+            totalSum: 1321_252.75,
+            avgPerCategory: 660_626.38,
+            maxName: '国有土地所有权',
+            maxSum: 372_705.34,
+            maxRatio: 28.21,
+            minName: '集体土地所有权',
+            minSum: 292_229.03,
+            minRatio: 22.12,
+            overview: '概况',
+            groupedByRegion: true,
+            xaxisType: 'REGION',
+            xaxis: [
+              { code: '320100', name: '南京市' },
+              { code: '320200', name: '无锡市' }
+            ],
+            series: [
+              {
+                code: '10',
+                name: '国有土地所有权',
+                totalCount: 102_611,
+                totalSum: 372_705.34,
+                values: [
+                  { code: '320100', name: '南京市', count: 30_990, sum: 62_556.84, avg: 2.02, ratio: 9.38 },
+                  { code: '320200', name: '无锡市', count: 71_621, sum: 310_148.5, avg: 4.33, ratio: 47.39 }
+                ]
+              }
+            ],
+            regions: [
+              {
+                xzqdm: '320100',
+                xzqmc: '南京市',
+                totalCount: 1_182_399,
+                totalSum: 666_796.72,
+                avgPerCategory: 95_256.67,
+                items: [{ code: '10', name: '国有土地所有权', count: 30_990, sum: 62_556.84, avg: 2.02, ratio: 9.38 }]
+              },
+              {
+                xzqdm: '320200',
+                xzqmc: '无锡市',
+                totalCount: 830_727,
+                totalSum: 654_456.03,
+                avgPerCategory: 81_807,
+                items: [{ code: '10', name: '国有土地所有权', count: 71_621, sum: 310_148.5, avg: 4.33, ratio: 47.39 }]
+              }
+            ],
+            items: [{ code: '10', name: '国有土地所有权', count: 102_611, sum: 372_705.34, avg: 3.63, ratio: 28.21 }]
+          })
+        )
+      )
+    );
+
+    const multi = await fetchStatAggregate({
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320100,320200',
+      conditions: '',
+      dimension: 'QSXZ',
+      indicator: 'TBMJ',
+      method: 'sum'
+    });
+    expect(multi.groupedByRegion).toBe(true);
+    expect(multi.xaxisType).toBe('REGION');
+    expect(multi.xaxis?.map(item => item.name)).toStrictEqual(['南京市', '无锡市']);
+    expect(multi.series?.[0]?.values).toHaveLength(2);
+    expect(multi.regions?.map(item => item.xzqmc)).toStrictEqual(['南京市', '无锡市']);
+  });
+
+  it('导出统计报表默认走带样式 Excel（.xlsx）并支持显式 format: csv，缺省响应头时生成正确扩展名的回退文件名', async () => {
     const sentBodies: unknown[] = [];
     server.use(
       mock.post('/backend/api/query-stat/export', async ({ request }) => {
-        const body = (await request.json()) as { geometry?: string };
+        const body = (await request.json()) as { geometry?: string; format?: string };
         sentBodies.push(body);
-        if (body.geometry) {
+        if (body.format === 'csv') {
           return new HttpResponse('统计维度,维度名称\n地类编码,水田\n', {
             headers: { 'Content-Type': 'text/csv;charset=UTF-8' }
           });
         }
-        return new HttpResponse('统计维度,维度名称\n耕地坡度级别,≤2°\n', {
+        if (body.geometry) {
+          return new HttpResponse(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+            headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }
+          });
+        }
+        return new HttpResponse(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
           headers: {
-            'Content-Type': 'text/csv;charset=UTF-8',
-            'Content-Disposition': 'attachment; filename="query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.csv"'
+            'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Content-Disposition': 'attachment; filename="query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.xlsx"'
           }
         });
       })
@@ -298,9 +387,9 @@ describe('查询结果统计接口（stat-api）', () => {
       indicator: 'TBMJ',
       method: 'sum'
     } as const;
-    const regionFile = await exportStatCsv(regionParams);
+    const regionFile = await exportStatReport(regionParams);
     expect(sentBodies[0]).toStrictEqual(regionParams);
-    expect(regionFile.fileName).toBe('query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.csv');
+    expect(regionFile.fileName).toBe('query_stat_bgdc_dltb_2025_320000_GDPDJB_TBMJ.xlsx');
 
     const spatialParams = {
       layerCode: 'bgdc_dltb_2025',
@@ -313,8 +402,12 @@ describe('查询结果统计接口（stat-api）', () => {
       indicator: 'TBMJ',
       method: 'sum'
     } as const;
-    const spatialFile = await exportStatCsv(spatialParams);
+    const spatialFile = await exportStatReport(spatialParams);
     expect(sentBodies[1]).toStrictEqual(spatialParams);
-    expect(spatialFile.fileName).toBe('query_stat_bgdc_dltb_2025_DLBM_TBMJ.csv');
+    expect(spatialFile.fileName).toBe('query_stat_bgdc_dltb_2025_DLBM_TBMJ.xlsx');
+
+    const csvFile = await exportStatReport({ ...spatialParams, format: 'csv' });
+    expect(sentBodies[2]).toStrictEqual({ ...spatialParams, format: 'csv' });
+    expect(csvFile.fileName).toBe('query_stat_bgdc_dltb_2025_DLBM_TBMJ.csv');
   });
 });

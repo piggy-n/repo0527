@@ -149,6 +149,8 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       topN: computed(() => '15'),
       customRegionScope: computed(() => deriveCustomRegionScope(run, LOCAL_REGION_CATALOG)),
       customRegions: computed(() => []),
+      isMultiRegionDraft: computed(() => false),
+      selectedSeries: computed(() => null),
       canResetCustom: computed(() => false),
       overviewCollapsed: ref(false),
       overviewState: computed((): StatViewState => ({ kind: 'ready', data: CUSTOM_DATA })),
@@ -157,7 +159,7 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       customState: computed(() => customState.value),
       customFetching: computed(() => customFetching.value),
       customRunId: computed(() => customRunId.value),
-      exportingCsv: ref(false),
+      exportingReport: ref(false),
       setLanduseLevel: ignore,
       setDimension: ignore,
       setIndicator: ignore,
@@ -165,6 +167,7 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       setChartType: ignore,
       setTopN: ignore,
       setCustomRegions: ignore,
+      setSelectedSeries: ignore,
       startCustomStat: () => {
         customRunId.value += 1;
         customFetching.value = true;
@@ -173,7 +176,7 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       resetCustom: ignore,
       setOverviewCollapsed: ignore,
       retry: ignore,
-      exportCsv: () => Promise.resolve(true)
+      exportReport: () => Promise.resolve(true)
     };
 
     const result: QueryResults = {

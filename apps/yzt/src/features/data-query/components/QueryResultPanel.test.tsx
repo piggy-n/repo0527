@@ -440,11 +440,17 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         kind: 'selectable',
         baseCode: '320000',
         baseName: '江苏省',
+        levelMode: 'two-level',
         options: [],
+        cityCodes: new Set(),
+        districtCodes: new Set(),
         allowedCodes: new Set(),
+        codeToName: new Map(),
         placeholder: '全部（江苏省）'
       })),
       customRegions: computed(() => []),
+      isMultiRegionDraft: computed(() => false),
+      selectedSeries: computed(() => null),
       canResetCustom: computed(() => false),
       overviewCollapsed,
       overviewState: computed(() => overviewState.value),
@@ -453,7 +459,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       customState: computed(() => customState.value),
       customFetching: computed(() => false),
       customRunId: computed(() => 1),
-      exportingCsv: ref(false),
+      exportingReport: ref(false),
       setLanduseLevel: value => {
         landuseLevel.value = value;
       },
@@ -467,13 +473,14 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       },
       setTopN: () => undefined,
       setCustomRegions: () => undefined,
+      setSelectedSeries: () => undefined,
       startCustomStat: () => undefined,
       resetCustom: () => undefined,
       setOverviewCollapsed: value => {
         overviewCollapsed.value = value;
       },
       retry: retried,
-      exportCsv: async () => true
+      exportReport: async () => true
     };
 
     const result: QueryResults = {
@@ -578,6 +585,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         tooltip: '空间范围查询暂不支持按行政区划筛选'
       })),
       customRegions: computed(() => []),
+      isMultiRegionDraft: computed(() => false),
+      selectedSeries: computed(() => null),
       canResetCustom: computed(() => false),
       overviewCollapsed: ref(false),
       overviewState: computed(() => ({ kind: 'loading' })),
@@ -586,7 +595,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       customState: computed(() => ({ kind: 'idle' })),
       customFetching: computed(() => false),
       customRunId: computed(() => 0),
-      exportingCsv: ref(false),
+      exportingReport: ref(false),
       setLanduseLevel: () => undefined,
       setDimension: () => undefined,
       setIndicator: () => undefined,
@@ -594,11 +603,12 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       setChartType: () => undefined,
       setTopN: () => undefined,
       setCustomRegions: () => undefined,
+      setSelectedSeries: () => undefined,
       startCustomStat: () => undefined,
       resetCustom: () => undefined,
       setOverviewCollapsed: () => undefined,
       retry: () => undefined,
-      exportCsv: async () => true
+      exportReport: async () => true
     };
     const result: QueryResults = {
       runs,
