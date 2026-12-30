@@ -106,14 +106,13 @@ export const FilePreviewDialog = defineComponent({
 
     function renderLoading() {
       const { phase, progress } = props.model;
-      const hint = '关闭窗口可停止本次预览';
       return (
         <div class={styles.center} role="status">
           <ElIcon size={40} class="is-loading">
             <Loading />
           </ElIcon>
           <strong>{phase.value === 'reading' ? '正在读取文件…' : '正在准备预览…'}</strong>
-          <span>{progress.value ? `已接收 ${formatFileBytes(progress.value.loaded)} · ${hint}` : hint}</span>
+          {progress.value && <span>已接收 {formatFileBytes(progress.value.loaded)}</span>}
         </div>
       );
     }

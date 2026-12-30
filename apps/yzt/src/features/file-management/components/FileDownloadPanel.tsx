@@ -14,14 +14,14 @@ function receivingText({ progress }: FileDownloadTask): string {
   if (typeof progress?.percent === 'number') {
     return `正在接收 · ${progress.percent}%`;
   }
-  return progress ? `正在接收 · 已接收 ${formatFileBytes(progress.loaded)}（总量未知）` : '正在接收…';
+  return progress ? `正在接收 · 已接收 ${formatFileBytes(progress.loaded)}` : '正在接收…';
 }
 
 // 文字固定的几种状态；接收中和失败另外拼
 const PHASE_TEXTS: Record<Exclude<FileDownloadPhase, 'receiving' | 'error'>, string> = {
-  checking: '文件已接收，正在检查下载内容',
+  checking: '正在校验文件',
   done: '已交给浏览器保存',
-  canceled: '已取消本次下载'
+  canceled: '已取消'
 };
 
 function statusText(task: FileDownloadTask): string {

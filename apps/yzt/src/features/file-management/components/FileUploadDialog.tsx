@@ -109,7 +109,7 @@ export const FileUploadDialog = defineComponent({
                 type="textarea"
                 rows={2}
                 resize="vertical"
-                placeholder="可选，补充这批文件的说明"
+                placeholder="请输入备注"
               />
             </ElFormItem>
           </ElForm>
@@ -121,7 +121,6 @@ export const FileUploadDialog = defineComponent({
       const { files, locked } = props.model;
       return (
         <MxSection title="待上传文件">
-          <p class={styles.hint}>本次选择的文件共用以上分类、年份、标签与备注。</p>
           <ElUpload
             // 草稿清空后重建上传区，ElUpload 内部记着的文件随之清掉
             key={files.value.length === 0 ? 'empty' : 'files'}
@@ -139,7 +138,6 @@ export const FileUploadDialog = defineComponent({
             <div>
               将文件拖到此处，或 <span class={styles.choose}>点击选择</span>
             </div>
-            <span class={styles.hint}>支持同时选择多个文件</span>
           </ElUpload>
           {errorOf('files') && (
             <p class={styles.validation} role="alert">
@@ -168,9 +166,11 @@ export const FileUploadDialog = defineComponent({
               </li>
             ))}
           </ul>
-          <p class={styles.hint}>
-            已选择 {files.value.length} 个文件，共 {formatFileBytes(totalBytes.value)}
-          </p>
+          {files.value.length > 0 && (
+            <p class={styles.hint}>
+              已选择 {files.value.length} 个文件，共 {formatFileBytes(totalBytes.value)}
+            </p>
+          )}
         </MxSection>
       );
     }
@@ -183,9 +183,8 @@ export const FileUploadDialog = defineComponent({
         <div aria-live="polite" class={styles.status}>
           {showProgress.value && phase.value === 'sending' && (
             <>
-              <p>{percent === null ? '正在发送文件，总大小暂不可用' : `正在发送文件 · ${percent}%`}</p>
+              <p>{percent === null ? '正在发送文件…' : `正在发送文件 · ${percent}%`}</p>
               {percent !== null && <ElProgress percentage={percent} showText={false} />}
-              <p class={styles.hint}>关闭窗口不影响正在上传的任务。</p>
             </>
           )}
           {showProgress.value && phase.value === 'processing' && (

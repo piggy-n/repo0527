@@ -48,9 +48,14 @@ async function fillUpload(wrapper: Awaited<ReturnType<typeof openUpload>>) {
 }
 
 describe('正式上传入口', () => {
-  it.each(['footer', 'header'] as const)('%s 关闭清空文件和填写，标题复用 MxTitle 且不展示上传人', async action => {
+  it.each(['footer', 'header'] as const)('%s 关闭清空文件和填写，标题复用 MxTitle 且界面简洁无冗余说明', async action => {
     const wrapper = await openUpload();
+    expect(dialog().get<HTMLTextAreaElement>('textarea').attributes('placeholder')).toBe('请输入备注');
+    expect(dialog().text()).not.toContain('本次选择的文件共用');
+    expect(dialog().text()).not.toContain('支持同时选择多个文件');
+    expect(dialog().text()).not.toContain('已选择 0 个文件');
     await fillUpload(wrapper);
+    expect(dialog().text()).toContain('已选择 1 个文件');
     expect(wrapper.findComponent({ name: 'MxTitle' }).text()).toBe('上传文件');
     expect(dialog().text()).not.toContain('上传人');
     if (action === 'footer') {
