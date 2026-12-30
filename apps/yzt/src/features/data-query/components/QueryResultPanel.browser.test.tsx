@@ -25,12 +25,24 @@ import { CUSTOM_STAT_LOADING_COPY, type StatLoadingPhase, StatLoadingPanel } fro
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
 
-function assertColumnHeroCentered(card: HTMLElement, badgeSvg: SVGSVGElement) {
+function assertVerticalAxisAligned(card: HTMLElement, badgeSvg: SVGSVGElement, title: HTMLElement) {
   const cardRect = card.getBoundingClientRect();
-  const heroRect = required(badgeSvg.parentElement?.parentElement, 'hero 容器').getBoundingClientRect();
+  const hero = required(badgeSvg.parentElement?.parentElement, 'hero 容器');
+  const badgeRect = badgeSvg.getBoundingClientRect();
+  const titleRect = title.getBoundingClientRect();
+  const midStep = required(card.querySelector<HTMLElement>('[data-timeline-step="2"]'), '中间步骤节点');
+  const midStepRect = midStep.getBoundingClientRect();
+  const cancelBtn = required(card.querySelector<HTMLElement>('[data-stat-loading-cancel]'), '取消按钮');
   const cardCenterX = cardRect.left + cardRect.width / 2;
-  const heroCenterX = heroRect.left + heroRect.width / 2;
-  expect(Math.abs(heroCenterX - cardCenterX)).toBeLessThanOrEqual(1);
+
+  // 图标与文字上下各占一行，与下方中间步骤共享同一中轴线且无裁剪溢出
+  expect(getComputedStyle(hero).flexDirection).toBe('column');
+  expect(badgeRect.bottom).toBeLessThanOrEqual(titleRect.top);
+  expect(Math.abs(badgeRect.left + badgeRect.width / 2 - cardCenterX)).toBeLessThanOrEqual(1);
+  expect(Math.abs(titleRect.left + titleRect.width / 2 - cardCenterX)).toBeLessThanOrEqual(1);
+  expect(Math.abs(midStepRect.left + midStepRect.width / 2 - cardCenterX)).toBeLessThanOrEqual(1);
+  expect(card.scrollHeight).toBeLessThanOrEqual(card.clientHeight + 2);
+  expect(cancelBtn.getBoundingClientRect().bottom).toBeLessThanOrEqual(cardRect.bottom + 1);
 }
 const EMPTY_GROUP: StyleGroup = { sources: {}, layers: [] };
 const GUID_A = '0000007508924045a3420bf70c036cbb';
@@ -983,7 +995,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     }
   });
 
-  it('StatLoadingPanel 计时递增不引发图标和标题左右晃动，进入完成态时打勾图标与标题严格居中（常规与紧凑矮屏）', async () => {
+  it('StatLoadingPanel 全视图统一上下居中排布（含非全屏 296/320px 展开态），计时零晃动且完成图标居中无裁切', async () => {
     const host = document.body.appendChild(document.createElement('div'));
     host.style.position = 'relative';
     host.style.width = '960px';
@@ -1057,14 +1069,16 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         const checkCenterY = checkRect.top + checkRect.height / 2;
         expect(Math.abs(checkCenterX - badgeCenterX)).toBeLessThanOrEqual(1);
         expect(Math.abs(checkCenterY - badgeCenterY)).toBeLessThanOrEqual(1);
-        return { card, badgeSvg };
+        return { card, badgeSvg, title };
       };
 
-      // 验证常规高度（280px）、紧凑矮屏（220px，此前 position:static 导致晃动与偏左）及极矮横排（150px）
+      // 验证常规高度（280px）、320px 面板对应高度（220px）、296px 矮屏面板对应高度（200px）均保持上下居中无裁切，极矮（150px）兜底横排
       const normal = await assertNoJitterAndCenteredComplete(280, 'column');
-      assertColumnHeroCentered(normal.card, normal.badgeSvg);
-      const compact = await assertNoJitterAndCenteredComplete(220, 'column');
-      assertColumnHeroCentered(compact.card, compact.badgeSvg);
+      assertVerticalAxisAligned(normal.card, normal.badgeSvg, normal.title);
+      const expanded320 = await assertNoJitterAndCenteredComplete(220, 'column');
+      assertVerticalAxisAligned(expanded320.card, expanded320.badgeSvg, expanded320.title);
+      const expanded296 = await assertNoJitterAndCenteredComplete(200, 'column');
+      assertVerticalAxisAligned(expanded296.card, expanded296.badgeSvg, expanded296.title);
       await assertNoJitterAndCenteredComplete(150, 'row');
     } finally {
       wrapper.unmount();

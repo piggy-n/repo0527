@@ -54,11 +54,59 @@
   }
 }
 
-// 中等矮视口（含宽屏或窄屏）下改为横向精简 hero + 紧凑间距；耗时徽章维持绝对定位在右侧，杜绝数字变化晃动与完成态偏左
+// 非全屏中等高度（属性表格/统计图表 296～320px 展开态）仍保持与自定义统计一致的上下居中排布，
+// 适当缩小圆环与节点尺寸并收紧竖向间距，确保含取消按钮时无裁剪、无滚动且与中轴线严格对称
 @container stat-loading (height < 244px) {
   .card {
     gap: 10px;
     padding: var(--space-xs) var(--space-md);
+  }
+
+  .card .hero {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .card .badgeStage,
+  .card .badgeSvg {
+    width: 42px;
+    height: 42px;
+  }
+
+  .card .checkSvg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .card .miniBars {
+    height: 13px;
+  }
+
+  .card .miniBar {
+    width: 3px;
+    height: 12px;
+  }
+
+  .card .step {
+    gap: var(--space-xs);
+  }
+
+  .card .node {
+    width: 24px;
+    height: 24px;
+  }
+
+  .card .connector {
+    margin-top: 11px;
+  }
+}
+
+// 极矮宽视口（如小屏下被压缩的自定义统计 < 164px）兜底切为单行横排，固定标题与耗时槽宽防止跨阶段位移与裁切
+@container stat-loading (height < 164px) and (width >= 680px) {
+  .card {
+    flex-direction: row;
+    gap: var(--space-lg);
+    padding: var(--space-sm) var(--space-lg);
   }
 
   .card .hero {
@@ -84,15 +132,6 @@
   .card .miniBar {
     width: 3px;
     height: 11px;
-  }
-}
-
-// 极矮宽视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排；固定标题与耗时槽宽防止跨阶段位移与撞上时间轴
-@container stat-loading (height < 196px) and (width >= 680px) {
-  .card {
-    flex-direction: row;
-    gap: var(--space-lg);
-    padding: var(--space-sm) var(--space-lg);
   }
 
   .card .title {
