@@ -19,24 +19,27 @@ import type {
   TilesetSphere,
   Unsubscribe
 } from '@mx/map-core';
-import { DEFAULT_LRU_CACHE, LRUCache } from '3d-tiles-renderer';
+import { DEFAULT_LRU_CACHE, DownloadPriorityQueue, LRUCache, PriorityQueue } from '3d-tiles-renderer';
 import { createNanoEvents } from 'nanoevents';
 import { Color, Matrix4, Raycaster, WebGLRenderer } from 'three';
 import { AnimatedModel, type ModelPlacement } from './animated-model';
+import { defaultDynamicSseFactor, DistanceBudget } from './distance-budget';
 import { type BudgetPose, ErrorScale } from './error-scale';
 import { FrameMath, toNdc, withDeeperFar } from './frame';
-import { SceneActivityTracker } from './scene-activity-tracker';
-import { watchCacheRemovals } from './tile-tracking';
 import type { FogUniform } from './lighting';
-import { TileUploader } from './tile-uploader';
+import { foveatedPriorityCallback, type ProgressiveTile } from './progressive-traversal';
 import type { CullWindow } from './request-cull';
-import { splatShares } from './splat-share';
+import { SceneActivityTracker } from './scene-activity-tracker';
 import { SplatEntry, type SplatEntryInspection, type SplatLibrary } from './splat-entry';
+import { splatShares } from './splat-share';
+import { AsyncSemaphore } from './tile-load-plugin';
+import { watchCacheRemovals } from './tile-tracking';
+import { TileUploader } from './tile-uploader';
 import { type ClipBox, TilesetEntry, type TilesetEntryInspection } from './tileset-entry';
 import { WalkMarker } from './walk-marker';
 
 // 缓存预算 1 GB + 1 GB（ADR 0147 第 5 节，沿用当时 Cesium 每个瓦片集的数值），所有瓦片集共用一份。
-// 放不下时放宽屏幕误差，见 docs/modules/map-three.md"缓存"
+// 放不下时先由距离优先衰减远景，仍超载再放宽全局屏幕误差（ADR 0200），见 docs/modules/map-three.md"缓存"
 const MEGABYTE = 1024 * 1024;
 const CACHE_BYTES = 1024 * MEGABYTE;
 const CACHE_OVERFLOW_BYTES = 1024 * MEGABYTE;
@@ -44,6 +47,13 @@ const CACHE_OVERFLOW_BYTES = 1024 * MEGABYTE;
 const UPLOAD_BYTES_PER_FRAME = 16 * MEGABYTE;
 // 相机在一块瓦片加载完之前走的路达到瓦片直径就不请求，加载时间按实测（request-cull.ts）。实测见 docs/modules/map-three.md"动着的时候不请求"
 const REQUEST_CULL_WINDOW: CullWindow = 'auto';
+// 匹配浏览器 HTTP/1.1 单源 6 连接上限，防止多余请求卡在浏览器套接字队列里无法被动态重排与取消（ADR 0200）
+const MAX_DOWNLOADS_PER_ORIGIN = 6;
+// 解析队列槽位放大至 12，CPU glTF 解析并发由 AsyncSemaphore 单独限制为 5，避免等待 GPU 上传阻塞后续 CPU 解析
+const MAX_PARSE_QUEUE_JOBS = 12;
+const MAX_CPU_PARSE_CONCURRENCY = 5;
+// loadAncestors=false 下预留 12% 软水位余量：pinnedBytes 达到 88% 且需求仍超上限时提前触发放宽，留空位给父级替换块
+const SOFT_HEADROOM_RATIO = 0.88;
 const FRAME_MS = 1000 / 60;
 // 高斯泼溅的总预算（高斯个数，ADR 0149 第 5 节）：加了几份就平分，隐藏的、还在读索引的也算（隐藏的调度器仍占着数据）；
 // 不是内存上限，默认值等显卡机器实测后再定（L.3）
@@ -61,6 +71,8 @@ export interface ThreeSceneRendererOptions {
   readonly requestCullWindow?: CullWindow | null;
   /** 高斯泼溅的总预算（高斯个数），加了几份就平分 */
   readonly splatBudget?: number;
+  /** 远景动态屏幕误差衰减基础系数（ADR 0200）；不传按缓存上限默认（2 GB 及以下 3.5，以上 2） */
+  readonly dynamicSseFactor?: number;
   /**
    * 瓦片记完字节以后释放内存里的贴图（ADR 0155 第 5 节，默认释放）：渲染进程省下约一个缓存大小；
    * 代价是上下文丢了以后瓦片要重新下载。测量工具用 false 作对照
@@ -93,6 +105,8 @@ export interface ThreeSceneInspection {
   readonly uploadBytesPerFrame: number | null;
   /** 屏幕误差放宽的倍数 */
   readonly errorScale: number;
+  /** 当前远景动态屏幕误差衰减系数（基础值 + 自适应保护加码） */
+  readonly dynamicSseFactor: number;
   /** 锁在这个姿态上：相机不离开就不再收紧 */
   readonly locked: boolean;
   /** 最粗一层也放不下，再放宽也没有用 */
@@ -155,6 +169,9 @@ export class ThreeSceneRenderer implements SceneRenderer {
   readonly #models = new Map<string, AnimatedModel>();
   readonly #math = new FrameMath();
   readonly #cache = new LRUCache();
+  readonly #downloadQueue = new DownloadPriorityQueue();
+  readonly #parseQueue = new PriorityQueue();
+  readonly #parseSemaphore = new AsyncSemaphore(MAX_CPU_PARSE_CONCURRENCY);
   readonly #raycaster = new Raycaster();
   readonly #scratch = new Matrix4();
   readonly #fog: FogUniform = { value: 0 };
@@ -162,9 +179,11 @@ export class ThreeSceneRenderer implements SceneRenderer {
   readonly #pointer = new WalkMarker(this.#math, 'pointer');
   readonly #backdrop = new Color();
   readonly #scale: ErrorScale;
+  readonly #distanceBudget: DistanceBudget;
   readonly #uploader: TileUploader;
   #cacheBytes: number;
   #cacheLimitBytes: number;
+  #dynamicSseBaseFactor: number;
   readonly #requestCullWindow: CullWindow | null;
   #splatBudget: number;
   #uploadBytesPerFrame: number | null;
@@ -204,6 +223,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     uploadBytesPerFrame = UPLOAD_BYTES_PER_FRAME,
     requestCullWindow = REQUEST_CULL_WINDOW,
     splatBudget = SPLAT_BUDGET,
+    dynamicSseFactor,
     releaseImages = true,
     budgetSource
   }: ThreeSceneRendererOptions = {}) {
@@ -214,13 +234,19 @@ export class ThreeSceneRenderer implements SceneRenderer {
     this.#unsubscribeBudget = budgetSource?.subscribe(budget => this.setBudget(budget)) ?? null;
     this.#cacheBytes = cacheBytes;
     this.#cacheLimitBytes = cacheLimitBytes;
+    this.#dynamicSseBaseFactor = dynamicSseFactor ?? defaultDynamicSseFactor(cacheLimitBytes);
     this.#requestCullWindow = requestCullWindow;
     this.#cache.unloadPriorityCallback = DEFAULT_LRU_CACHE.unloadPriorityCallback;
     // 缓存移除一块（淘汰、满了不留）时库不发事件，淘汰还在画完以后的微任务、动画帧里：在等的块这时不结算就一直是加载中
     watchCacheRemovals(this.#cache, () => this.#settleLater());
     this.#cache.minBytesSize = cacheBytes;
     this.#cache.maxBytesSize = cacheLimitBytes;
+    this.#downloadQueue.maxJobsPerOrigin = MAX_DOWNLOADS_PER_ORIGIN;
+    this.#downloadQueue.priorityCallback = foveatedPriorityCallback as never;
+    this.#parseQueue.maxJobs = MAX_PARSE_QUEUE_JOBS;
+    this.#parseQueue.priorityCallback = foveatedPriorityCallback as never;
     this.#scale = new ErrorScale({ hardBytes: cacheLimitBytes });
+    this.#distanceBudget = new DistanceBudget(cacheLimitBytes, this.#dynamicSseBaseFactor);
     this.#uploader = new TileUploader(uploadBytesPerFrame, () => this.#requestFrame());
   }
 
@@ -271,12 +297,14 @@ export class ThreeSceneRenderer implements SceneRenderer {
    * 改预算（ADR 0155 第 4 节：丢上下文降档、用户恢复画质）：缓存的上限调小以后，库在下一次更新时淘汰到新的大小，
    * 淘汰不掉的按放宽的规则放宽；放宽的判断重新来
    */
-  setBudget({ cacheBytes, cacheLimitBytes, uploadBytesPerFrame, splatBudget }: SceneBudget): void {
+  setBudget({ cacheBytes, cacheLimitBytes, uploadBytesPerFrame, splatBudget, dynamicSseFactor }: SceneBudget): void {
+    const nextDynamicSse = dynamicSseFactor ?? defaultDynamicSseFactor(cacheLimitBytes);
     if (
       cacheBytes === this.#cacheBytes &&
       cacheLimitBytes === this.#cacheLimitBytes &&
       uploadBytesPerFrame === this.#uploadBytesPerFrame &&
-      splatBudget === this.#splatBudget
+      splatBudget === this.#splatBudget &&
+      nextDynamicSse === this.#dynamicSseBaseFactor
     ) {
       return;
     }
@@ -284,9 +312,11 @@ export class ThreeSceneRenderer implements SceneRenderer {
     this.#cacheLimitBytes = cacheLimitBytes;
     this.#uploadBytesPerFrame = uploadBytesPerFrame;
     this.#splatBudget = splatBudget;
+    this.#dynamicSseBaseFactor = nextDynamicSse;
     this.#cache.minBytesSize = cacheBytes;
     this.#cache.maxBytesSize = cacheLimitBytes;
     this.#scale.setBudget({ hardBytes: cacheLimitBytes });
+    this.#distanceBudget.setBudget(cacheLimitBytes, nextDynamicSse);
     this.#uploader.setBytesPerFrame(uploadBytesPerFrame);
     this.#shareSplatBudget();
     this.#requestFrame();
@@ -307,7 +337,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
       for (const entry of this.#tilesets.values()) {
         entry.discardContent();
       }
-      this.#scale.release();
+      this.#releaseBudgetLock();
     }
   }
 
@@ -337,13 +367,59 @@ export class ThreeSceneRenderer implements SceneRenderer {
     } else {
       webgl.clearDepth();
     }
+    // 第一段：遍历全部可见瓦片集并汇总待下载块，跨模型按屏幕中心与物理距离公平提交至共享 LRU（ADR 0200）
     const drawn: TilesetEntry[] = [];
+    const pooled: { readonly entry: TilesetEntry; readonly tile: ProgressiveTile }[] = [];
     for (const [id, entry] of this.#tilesets) {
       if (lifted && id !== lifted.modelId) {
         entry.skipFrame();
-      } else if (entry.prepare(frame, surface, canvas.width, canvas.height)) {
+      } else {
+        const deferred = entry.prepareTraversal(frame, surface, canvas.width, canvas.height);
+        if (deferred !== null) {
+          drawn.push(entry);
+          for (const tile of deferred) {
+            pooled.push({ entry, tile });
+          }
+        }
+      }
+    }
+    if (pooled.length > 0) {
+      pooled.sort((a, b) => -foveatedPriorityCallback(a.tile, b.tile));
+      for (const { entry, tile } of pooled) {
+        entry.commitTile(tile);
+      }
+    }
+    for (const entry of drawn) {
+      entry.finishTraversal();
+    }
+
+    // 第二段：存在粗模兜底时启用双区间 DepthRange（主精块 [0, 0.5]，粗模兜底 [0.5, 1]），靠硬件 Early-Z 零重影覆写；
+    // 稳态无兜底时直接走标准 [0, 1] 单遍绘制，与高斯泼溅和叠加模型深度完全对齐
+    const hasAnyFallback = drawn.some(entry => entry.hasFallback);
+    if (hasAnyFallback) {
+      const { gl } = surface;
+      gl.depthRange(0, 0.5);
+      for (const entry of drawn) {
+        entry.setRenderPass('primary');
+        if (entry.hasPrimary) {
+          webgl.render(entry.scene, entry.camera);
+        }
+      }
+      gl.depthRange(0.5, 1);
+      for (const entry of drawn) {
+        entry.setRenderPass('fallback');
+        if (entry.hasFallback) {
+          webgl.render(entry.scene, entry.camera);
+        }
+      }
+      gl.depthRange(0, 1);
+      for (const entry of drawn) {
+        entry.setRenderPass('all');
+      }
+    } else {
+      for (const entry of drawn) {
+        entry.setRenderPass('all');
         webgl.render(entry.scene, entry.camera);
-        drawn.push(entry);
       }
     }
     this.#adjustErrorScale(drawn, surface);
@@ -407,6 +483,10 @@ export class ThreeSceneRenderer implements SceneRenderer {
       prepared: tileset,
       options,
       cache: this.#cache,
+      downloadQueue: this.#downloadQueue,
+      parseQueue: this.#parseQueue,
+      parseSemaphore: this.#parseSemaphore,
+      getDynamicSseFactor: () => this.#distanceBudget.factor,
       math: this.#math,
       fog: this.#fog,
       uploader: this.#uploader,
@@ -425,7 +505,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
       }
     });
     entry.setErrorScale(this.#scale.value);
-    this.#scale.release();
+    this.#releaseBudgetLock();
     this.#tilesets.set(id, entry);
     try {
       const sphere = await entry.load(signal);
@@ -449,7 +529,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
 
   updateTileset(id: string, options: TilesetOptions): void {
     this.#tilesets.get(id)?.setOptions(options);
-    this.#scale.release();
+    this.#releaseBudgetLock();
     this.#surface?.requestRepaint();
   }
 
@@ -461,7 +541,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     this.#tilesets.delete(id);
     this.#activity.forget(id);
     entry[Symbol.dispose]();
-    this.#scale.release();
+    this.#releaseBudgetLock();
     this.#surface?.requestRepaint();
   }
 
@@ -597,7 +677,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     this.#shareSplatBudget();
     this.#marker.setLift(this.#liftShift());
     this.#pointer.setLift(this.#liftShift());
-    this.#scale.release();
+    this.#releaseBudgetLock();
     this.#surface?.requestRepaint();
   }
 
@@ -654,6 +734,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
       cacheLimitBytes: this.#cache.maxBytesSize,
       uploadBytesPerFrame: this.#uploadBytesPerFrame,
       errorScale: this.#scale.value,
+      dynamicSseFactor: this.#distanceBudget.factor,
       locked: this.#scale.locked,
       saturated: this.#scale.saturated,
       refused: this.#refused,
@@ -725,7 +806,12 @@ export class ThreeSceneRenderer implements SceneRenderer {
     this.#surface?.requestRepaint();
   }
 
-  // 这一帧所有瓦片集更新完了：按缓存的状况调屏幕误差，下一帧生效（规则见 ErrorScale）
+  #releaseBudgetLock(): void {
+    this.#scale.release();
+    this.#distanceBudget.release();
+  }
+
+  // 这一帧所有瓦片集更新完了：先由距离优先自适应保护收紧远景，仍超载再按软水位交由全局 ErrorScale 放宽
   #adjustErrorScale(drawn: readonly TilesetEntry[], surface: SceneSurface): void {
     const now = performance.now();
     const elapsedMs = this.#lastFrameAt === 0 ? FRAME_MS : now - this.#lastFrameAt;
@@ -737,9 +823,11 @@ export class ThreeSceneRenderer implements SceneRenderer {
     let pendingBytes = 0;
     let culledBytes = 0;
     let usedTiles = 0;
-    let culled = false;
+    let culledCount = 0;
+    let loading = 0;
     for (const entry of drawn) {
-      culled ||= entry.culled > 0;
+      culledCount += entry.culled;
+      loading += entry.loading;
       const demand = entry.demand();
       refused += demand.refused;
       pinnedBytes += demand.pinnedBytes;
@@ -757,9 +845,25 @@ export class ThreeSceneRenderer implements SceneRenderer {
       return;
     }
     const { cachedBytes } = this.#cache as unknown as { readonly cachedBytes: number };
-    const motion = this.#scale.update({ refused, cachedBytes, pinnedBytes, pendingBytes, usedTiles }, pose, elapsedMs);
-    // 有没请求的瓦片时要再画一帧：相机停下以后没有别的理由再画，它们就永远不会被请求
-    this.#steady = motion === 'steady' && !culled;
+    const distanceChanging = this.#distanceBudget.update(
+      { refused, cachedBytes, loading, culled: culledCount },
+      pose,
+      elapsedMs
+    );
+    // 远景衰减已饱和且已固定字节达 88% 同时总需求超过缓存上限时，提前让全局 ErrorScale 温和介入，
+    // 留出 12% 缓存空位供 loadAncestors=false 的更粗父级替换块顺利入场
+    const softHeadroomBreached =
+      pinnedBytes >= this.#cacheLimitBytes * SOFT_HEADROOM_RATIO &&
+      this.#distanceBudget.saturated &&
+      (pinnedBytes + pendingBytes > this.#cacheLimitBytes || (pendingBytes === 0 && loading > 0));
+    const effectiveRefused = refused > 0 ? refused : softHeadroomBreached ? 1 : 0;
+    const motion = this.#scale.update(
+      { refused: effectiveRefused, cachedBytes, pinnedBytes, pendingBytes, usedTiles },
+      pose,
+      elapsedMs
+    );
+    // 有没请求的瓦片或远景衰减仍在调整时要再画一帧：相机停下以后没有别的理由再画，它们就永远不会被请求
+    this.#steady = motion === 'steady' && culledCount === 0 && !distanceChanging;
     if (!this.#steady) {
       surface.requestRepaint();
     }

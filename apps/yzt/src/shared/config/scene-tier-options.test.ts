@@ -5,12 +5,13 @@ import { SCENE_TIER_BUDGETS, SCENE_TIER_SETTINGS, SCENE_TIERS } from './scene-ti
 const MEGABYTE = 1024 * 1024;
 const GIGABYTE = 1024 * MEGABYTE;
 
-// 上传和泼溅各档相同，只有缓存的两个数不同
-const budget = (cacheGB: number, limitGB: number) => ({
+// 上传和泼溅各档相同，缓存和远景动态 SSE 衰减系数按档位设置
+const budget = (cacheGB: number, limitGB: number, dynamicSseFactor: number) => ({
   cacheBytes: cacheGB * GIGABYTE,
   cacheLimitBytes: limitGB * GIGABYTE,
   uploadBytesPerFrame: 16 * MEGABYTE,
-  splatBudget: 3_000_000
+  splatBudget: 3_000_000,
+  dynamicSseFactor
 });
 
 describe('三维的设备档位', () => {
@@ -19,12 +20,12 @@ describe('三维的设备档位', () => {
     expect(SCENE_TIER_SETTINGS).toStrictEqual(['auto', 'low', 'standard', 'high', 'workstation']);
   });
 
-  it('各档的数值：工作站档 12 GB 不再加载、淘汰到 9 GB（ADR 0166），原来三档不变（ADR 0155）', () => {
+  it('各档的数值：工作站档 12 GB 不再加载、淘汰到 9 GB（ADR 0166），2 GB 及以下档远景衰减 3.5，高配档 2（ADR 0200）', () => {
     expect(SCENE_TIER_BUDGETS).toStrictEqual({
-      low: budget(0.5, 1),
-      standard: budget(1, 2),
-      high: budget(3, 6),
-      workstation: budget(9, 12)
+      low: budget(0.5, 1, 3.5),
+      standard: budget(1, 2, 3.5),
+      high: budget(3, 6, 2),
+      workstation: budget(9, 12, 2)
     });
   });
 

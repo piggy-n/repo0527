@@ -147,12 +147,13 @@ export interface SceneRenderer extends Disposable {
   on<E extends keyof SceneRendererEvents>(event: E, callback: SceneRendererEvents[E]): Unsubscribe;
 }
 
-/** 三维的预算（ADR 0155 第 1 节）：瓦片缓存淘汰到、到它不再加载（字节），每帧提前上传（字节，null 不提前上传），泼溅的总预算（高斯个数） */
+/** 三维的预算（ADR 0155 第 1 节、ADR 0200）：瓦片缓存淘汰到、到它不再加载（字节），每帧提前上传（字节，null 不提前上传），泼溅的总预算（高斯个数），以及可选的远景动态屏幕误差衰减系数 */
 export interface SceneBudget {
   readonly cacheBytes: number;
   readonly cacheLimitBytes: number;
   readonly uploadBytesPerFrame: number | null;
   readonly splatBudget: number;
+  readonly dynamicSseFactor?: number;
 }
 
 /**

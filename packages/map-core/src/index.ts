@@ -167,7 +167,13 @@ export {
   WALK_VIEWS,
   yawToHeading
 } from './scene/nav/walker';
-export { type LoadJson, type PreparedTile, type PreparedTileset, prepareTileset } from './scene/prepare-tileset';
+export {
+  type LoadJson,
+  type PreparedTile,
+  type PreparedTileset,
+  prepareRootTileset,
+  prepareTileset
+} from './scene/prepare-tileset';
 export { EYE_HEIGHT, RoutePath, type RoutePose, smoothAngle } from './scene/route-path';
 export { RouteTimeline } from './scene/route-play';
 export {

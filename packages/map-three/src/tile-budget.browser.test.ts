@@ -1,6 +1,6 @@
 import { type CameraState, type LngLat, MapLibreView, MapSession, type SceneBudget, type SceneFrame, type TilesetLayer } from '@mx/map-core';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import { blockTileset, FIXTURE_ORIGIN, serveFixtures, texturedBoxGlb } from './testing/fixtures';
+import { blockTileset, enuToEcef, FIXTURE_ORIGIN, serveFixtures, texturedBoxGlb } from './testing/fixtures';
 import { required } from './testing/required';
 import { type ThreeSceneInspection, ThreeSceneRenderer, type ThreeSceneRendererOptions } from './three-scene-renderer';
 
@@ -876,5 +876,120 @@ describe('ThreeSceneRenderer 的预算来源（ADR 0155）', () => {
 
     expect(source.shownCalls).toEqual([true, false]);
     expect(source.subscribers).toBe(0);
+  });
+});
+
+describe('ThreeSceneRenderer 渐进单块即显与按需外部索引（ADR 0200）', () => {
+  it('渐进单块即显：部分细瓦片先到立即进入主通道显示，未齐的粗父块留在兜底通道而不隐藏已就绪细块', { timeout: TEST_TIMEOUT }, async () => {
+    const ctx = await setup(ROOMY);
+    // 前 4 块细瓦片立即返回，其余 60 块延迟 2.5 秒：旧版 kickActiveChildren 会整组隐藏，渐进模式立刻显示
+    showBlocks(ctx, await serveBlocks('progressive-single', { fineDelayMs: 2500, promptFine: 4 }));
+    await until(() => {
+      const blocks = inspect(ctx).tilesets.blocks;
+      return blocks !== undefined && blocks.detail.sharp >= 1 && blocks.detail.waiting >= 1;
+    }, '首批就绪精块立即显示且粗模兜底保留');
+    const mid = inspect(ctx);
+    expect(mid.settled).toBe(false);
+    expect(mid.tilesets.blocks?.detail.sharp).toBeGreaterThanOrEqual(1);
+    expect(mid.tilesets.blocks?.detail.waiting).toBeGreaterThanOrEqual(1);
+
+    const final = await settle(ctx);
+    expect(final.errorScale).toBe(1);
+    expect(final.tilesets.blocks?.visible).toBe(64);
+    expect(final.tilesets.blocks?.detail).toEqual({ sharp: 64, relaxed: 0, waiting: 0, finest: 0, additive: 0 });
+    expect(ctx.errors).toEqual([]);
+  });
+
+  it('按需外部索引：根索引就绪不等待子外部 JSON，渲染时按需拉取子外部 JSON 并拦截越界引用', { timeout: TEST_TIMEOUT }, async () => {
+    const ctx = await setup(ROOMY);
+    const glb = await texturedBoxGlb(20, 32);
+    const rootBounds = { box: [0, 0, 5, 40, 0, 0, 0, 40, 0, 0, 0, 5] };
+    onTestFinished(
+      serveFixtures({
+        '/lazy/tileset.json': {
+          asset: { version: '1.1' },
+          geometricError: 100,
+          root: {
+            transform: enuToEcef(MODEL_AT),
+            boundingVolume: rootBounds,
+            geometricError: 100,
+            refine: 'REPLACE',
+            children: [{ boundingVolume: rootBounds, geometricError: 40, content: { uri: 'sub/child.json' } }]
+          }
+        },
+        '/lazy/sub/child.json': {
+          asset: { version: '1.1' },
+          geometricError: 40,
+          root: {
+            boundingVolume: rootBounds,
+            geometricError: 40,
+            refine: 'REPLACE',
+            content: { uri: '../leaf.glb' }
+          }
+        },
+        '/lazy/leaf.glb': glb
+      })
+    );
+    // 让 sub/child.json 晚 600ms 返回，证实根索引就绪完全不等待它
+    let childFinished = false;
+    const served = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/lazy/sub/child.json')) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        const res = await served(input, init);
+        childFinished = true;
+        return res;
+      }
+      return served(input, init);
+    };
+    onTestFinished(() => {
+      window.fetch = served;
+    });
+
+    showBlocks(ctx, `${FIXTURE_ORIGIN}/lazy/tileset.json`);
+    await until(() => ctx.view.sceneStatus.get('blocks')?.state === 'ready', '根索引立即就绪');
+    expect(childFinished).toBe(false);
+
+    const state = await settle(ctx);
+    expect(childFinished).toBe(true);
+    expect(state.tilesets.blocks?.visible).toBe(1);
+    expect(ctx.errors).toEqual([]);
+
+    // 按需外部 JSON 里引用超出数据目录的地址时被拦截并报加载失败
+    onTestFinished(
+      serveFixtures({
+        '/escape/tileset.json': {
+          asset: { version: '1.1' },
+          geometricError: 100,
+          root: {
+            transform: enuToEcef(MODEL_AT),
+            boundingVolume: rootBounds,
+            geometricError: 100,
+            refine: 'REPLACE',
+            children: [{ boundingVolume: rootBounds, geometricError: 40, content: { uri: 'sub/bad.json' } }]
+          }
+        },
+        '/escape/sub/bad.json': {
+          asset: { version: '1.1' },
+          geometricError: 40,
+          root: {
+            boundingVolume: rootBounds,
+            geometricError: 40,
+            refine: 'REPLACE',
+            content: { uri: '../../secret/evil.glb' }
+          }
+        }
+      })
+    );
+    ctx.session.scene.set({
+      tilesets: [{ id: 'escape', url: `${FIXTURE_ORIGIN}/escape/tileset.json`, show: true, lighting: 'sun', attempt: 0 }],
+      underground: null
+    });
+    await until(() => ctx.view.sceneStatus.get('escape')?.state === 'failed', '越界外部引用触发失败');
+    const failed = ctx.view.sceneStatus.get('escape');
+    expect(failed?.state).toBe('failed');
+    const reason = failed?.state === 'failed' ? String((failed.error as Error).cause ?? failed.error) : '';
+    expect(reason).toContain('超出数据目录');
   });
 });

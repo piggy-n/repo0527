@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { MAX_INDEX_DOWNLOADS } from './index-loader';
 import type { PreparedTileset } from './prepare-tileset';
 import type { ModelFraming, SceneStatus, TilesetLayer } from './scene-content-model';
 import { SceneTilesetSync, type TilesetHost, type TilesetOptions } from './tileset-sync';
@@ -172,33 +171,22 @@ describe('SceneTilesetSync', () => {
     expect(host.options.get('white-b')?.show).toBe(true);
   });
 
-  it('同时加入几个外部索引很多的瓦片集：索引的下载不会超过浏览器未完成请求的上限，都能就绪', async () => {
-    // 浏览器（Chromium 每个渲染进程 2700 个）超过上限的请求立即以网络错误失败：这里按比例缩成 4 个瓦片集各 300 个索引、上限 500
-    const BROWSER_LIMIT = 500;
+  it('同时加入几个外部索引很多的瓦片集：只读根索引，不预拉子外部索引（ADR 0200）', async () => {
     const EXTERNALS = 300;
-    let active = 0;
-    let maxActive = 0;
+    const requested: string[] = [];
     const loadJson = async (url: string) => {
-      active++;
-      maxActive = Math.max(maxActive, active);
-      try {
-        if (active > BROWSER_LIMIT) {
-          throw new TypeError('Failed to fetch');
-        }
-        await Promise.resolve();
-        const { pathname } = new URL(url);
-        if (pathname.endsWith('/tileset.json')) {
-          const children = Array.from({ length: EXTERNALS }, (_, index) => ({
-            boundingVolume: { sphere: [index, 0, 0, 1] },
-            geometricError: 5,
-            content: { uri: `block-${index}.json` }
-          }));
-          return { asset: { version: '1.1' }, geometricError: 10, root: { ...tilesetJson('').root, children } };
-        }
-        return tilesetJson(pathname.split('/').at(-1)?.replace('.json', '') ?? '');
-      } finally {
-        active--;
+      requested.push(url);
+      await Promise.resolve();
+      const { pathname } = new URL(url);
+      if (pathname.endsWith('/tileset.json')) {
+        const children = Array.from({ length: EXTERNALS }, (_, index) => ({
+          boundingVolume: { sphere: [index, 0, 0, 1] },
+          geometricError: 5,
+          content: { uri: `block-${index}.json` }
+        }));
+        return { asset: { version: '1.1' }, geometricError: 10, root: { ...tilesetJson('').root, children } };
       }
+      throw new Error(`不应在同步阶段预拉子外部索引：${url}`);
     };
     const { host, sync, states } = setup(loadJson);
     const ids = ['xwq01', 'xwq02', 'xwq03', 'xwq06'];
@@ -211,8 +199,7 @@ describe('SceneTilesetSync', () => {
     await flush();
 
     expect(states()).toStrictEqual({ xwq01: 'ready', xwq02: 'ready', xwq03: 'ready', xwq06: 'ready' });
-    // 四个瓦片集一共只占这么多个
-    expect(maxActive).toBe(MAX_INDEX_DOWNLOADS);
+    expect(requested).toStrictEqual(ids.map(id => `https://models.test/${id}/tileset.json`));
   });
 
   it('撤下、释放时中止进行中的加载，不再报告', async () => {

@@ -30,6 +30,8 @@ export interface SceneTierBudget {
   readonly uploadBytesPerFrame: number;
   /** 高斯泼溅的总预算（高斯个数） */
   readonly splatBudget: number;
+  /** 远景动态屏幕误差衰减初始系数（ADR 0200：2 GB 及以下档取 3.5 防止四模型超载回退，高配档取 2） */
+  readonly dynamicSseFactor: number;
 }
 
 const MEGABYTE = 1024 * 1024;
@@ -38,31 +40,35 @@ const GIGABYTE = 1024 * MEGABYTE;
 const UPLOAD_BYTES_PER_FRAME = 16 * MEGABYTE;
 const SPLAT_BUDGET = 3_000_000;
 
-/** 各档的数值：2026-11-12 定，高档同日按 1920×1080 的补测从 4 GB 改为 6 GB；工作站档 2026-11-17 定（ADR 0166） */
+/** 各档的数值：2026-11-12 定，高档同日按 1920×1080 的补测从 4 GB 改为 6 GB；工作站档 2026-11-17 定（ADR 0166）；远景动态 SSE 衰减系数见 ADR 0200 */
 export const SCENE_TIER_BUDGETS: Readonly<Record<SceneTier, SceneTierBudget>> = {
   low: {
     cacheBytes: 0.5 * GIGABYTE,
     cacheLimitBytes: GIGABYTE,
     uploadBytesPerFrame: UPLOAD_BYTES_PER_FRAME,
-    splatBudget: SPLAT_BUDGET
+    splatBudget: SPLAT_BUDGET,
+    dynamicSseFactor: 3.5
   },
   standard: {
     cacheBytes: GIGABYTE,
     cacheLimitBytes: 2 * GIGABYTE,
     uploadBytesPerFrame: UPLOAD_BYTES_PER_FRAME,
-    splatBudget: SPLAT_BUDGET
+    splatBudget: SPLAT_BUDGET,
+    dynamicSseFactor: 3.5
   },
   high: {
     cacheBytes: 3 * GIGABYTE,
     cacheLimitBytes: 6 * GIGABYTE,
     uploadBytesPerFrame: UPLOAD_BYTES_PER_FRAME,
-    splatBudget: SPLAT_BUDGET
+    splatBudget: SPLAT_BUDGET,
+    dynamicSseFactor: 2
   },
   // 16 GB 显存、1920×1080：按高档在 6 GB 显存上的实测外推；淘汰线 9 GB 让新吴区交界处 z17 转回来不重新下载，z18 只留得下一部分（ADR 0166 后果）
   workstation: {
     cacheBytes: 9 * GIGABYTE,
     cacheLimitBytes: 12 * GIGABYTE,
     uploadBytesPerFrame: UPLOAD_BYTES_PER_FRAME,
-    splatBudget: SPLAT_BUDGET
+    splatBudget: SPLAT_BUDGET,
+    dynamicSseFactor: 2
   }
 };

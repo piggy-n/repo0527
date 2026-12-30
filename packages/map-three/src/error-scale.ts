@@ -68,7 +68,8 @@ function samePose(a: BudgetPose, b: BudgetPose): boolean {
   return a.position.every((value, axis) => value === b.position[axis]) && a.direction.every((value, axis) => value === b.direction[axis]);
 }
 
-function movedAway(from: BudgetPose, to: BudgetPose): boolean {
+/** 相机离开放宽时的位置超过高度的 25%（至少 5 米），或者转过 10°，算换了姿态 */
+export function movedAway(from: BudgetPose, to: BudgetPose): boolean {
   const distance = Math.hypot(
     to.position[0] - from.position[0],
     to.position[1] - from.position[1],

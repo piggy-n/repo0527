@@ -3,7 +3,7 @@ import { abortReason } from '@mx/utils';
 import { describe, expect, it, vi } from 'vitest';
 import { translation } from './nav/nav-frame';
 import { navigationLeaves } from './nav/nav-leaves';
-import { type LoadJson, type PreparedTile, prepareTileset } from './prepare-tileset';
+import { type LoadJson, type PreparedTile, prepareRootTileset, prepareTileset } from './prepare-tileset';
 
 const BASE = 'https://maps.test/3dt/SZ_3DT/';
 const SPHERE = { sphere: [1, 2, 3, 100] };
@@ -438,5 +438,120 @@ describe('prepareTileset', () => {
     controller.abort(new DOMException('卸载了', 'AbortError'));
     const files = { [`${BASE}tileset.json`]: { root: { boundingVolume: SPHERE, geometricError: 0 } } };
     await expect(prepare(files, controller.signal)).rejects.toThrow('卸载了');
+  });
+});
+
+describe('prepareRootTileset（按需外部索引，ADR 0200）', () => {
+  it('不预拉子节点的外部索引：保留绝对地址、几何误差并记录允许的数据目录前缀', async () => {
+    const load = vi.fn<LoadJson>(async url => {
+      if (url === `${BASE}tileset.json`) {
+        return {
+          asset: { version: '1.1' },
+          geometricError: 1000,
+          root: {
+            boundingVolume: SPHERE,
+            geometricError: 1000,
+            refine: 'REPLACE',
+            children: [
+              { boundingVolume: SPHERE, geometricError: 163.9, content: { uri: 'top/0.json' } },
+              { boundingVolume: SPHERE, geometricError: 20, content: { url: 'top/leaf.glb' } }
+            ]
+          }
+        };
+      }
+      throw new Error(`不应预拉子外部索引：${url}`);
+    });
+
+    const prepared = await prepareRootTileset(`${BASE}tileset.json`, load, new AbortController().signal);
+
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(prepared.baseDirectory).toBe(BASE);
+    const [externalChild, leafChild] = prepared.root.children ?? [];
+    expect(externalChild?.content).toStrictEqual({ uri: `${BASE}top/0.json` });
+    expect(externalChild?.geometricError).toBe(163.9);
+    expect(leafChild?.content).toStrictEqual({ uri: `${BASE}top/leaf.glb` });
+    expect(leafChild?.geometricError).toBe(0);
+  });
+
+  it('根节点自身直接引用外部索引时展开单链以拿到真实包围体，其下子外部索引仍按需保留', async () => {
+    const load = vi.fn<LoadJson>(async url => {
+      if (url === `${BASE}tileset.json`) {
+        return {
+          asset: { version: '1.1' },
+          geometricError: 500,
+          root: { boundingVolume: ROOT_SPHERE, geometricError: 500, content: { uri: 'top/root.json' } }
+        };
+      }
+      if (url === `${BASE}top/root.json`) {
+        return {
+          asset: { version: '1.1' },
+          geometricError: 200,
+          root: {
+            boundingVolume: SPHERE,
+            geometricError: 200,
+            children: [{ boundingVolume: SPHERE, geometricError: 50, content: { uri: 'sub/a.json' } }]
+          }
+        };
+      }
+      throw new Error(`不应预拉子外部索引：${url}`);
+    });
+
+    const prepared = await prepareRootTileset(`${BASE}tileset.json`, load, new AbortController().signal);
+
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(prepared.root.boundingVolume).toStrictEqual(SPHERE);
+    expect(prepared.root.children?.[0]?.content).toStrictEqual({ uri: `${BASE}top/sub/a.json` });
+    expect(prepared.root.children?.[0]?.geometricError).toBe(50);
+  });
+
+  it('根索引里仍拒绝目录外引用和带子节点的外部索引引用，并去掉目录外的空占位', async () => {
+    const loadOut = loader({
+      [`${BASE}tileset.json`]: {
+        root: {
+          boundingVolume: SPHERE,
+          geometricError: 10,
+          children: [{ boundingVolume: SPHERE, geometricError: 5, content: { uri: '../secret/a.json' } }]
+        }
+      }
+    });
+    await expect(prepareRootTileset(`${BASE}tileset.json`, loadOut, new AbortController().signal)).rejects.toThrow(
+      '超出数据目录'
+    );
+
+    const loadWithKids = loader({
+      [`${BASE}tileset.json`]: {
+        root: {
+          boundingVolume: SPHERE,
+          geometricError: 10,
+          children: [
+            {
+              boundingVolume: SPHERE,
+              geometricError: 5,
+              content: { uri: 'a.json' },
+              children: [{ boundingVolume: SPHERE, geometricError: 0, content: { uri: 'b.glb' } }]
+            }
+          ]
+        }
+      }
+    });
+    await expect(prepareRootTileset(`${BASE}tileset.json`, loadWithKids, new AbortController().signal)).rejects.toThrow(
+      '不能再有子节点'
+    );
+
+    const loadEmpty = loader({
+      [`${BASE}tileset.json`]: {
+        root: {
+          boundingVolume: SPHERE,
+          geometricError: 10,
+          children: [
+            { boundingVolume: { sphere: [0, 0, 0, 0] }, geometricError: 0, content: { uri: '../empty.glb' } },
+            { boundingVolume: SPHERE, geometricError: 5, content: { uri: 'top/0.json' } }
+          ]
+        }
+      }
+    });
+    const prepared = await prepareRootTileset(`${BASE}tileset.json`, loadEmpty, new AbortController().signal);
+    expect(prepared.root.children).toHaveLength(1);
+    expect(prepared.root.children?.[0]?.content?.uri).toBe(`${BASE}top/0.json`);
   });
 });

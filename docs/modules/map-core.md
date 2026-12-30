@@ -22,7 +22,7 @@
 | `scene/scene-content-model.ts` | `SceneContentModel`：三维独有的内容（瓦片集、钻地、路线漫游或步行），整体替换、校验、合并通知；`SceneStatus`、按种类区分的 `RoamStatus` 等三维视图报告的类型（ADR 0081、0083、0086） |
 | `scene/route-play.ts` | 路线漫游每帧怎么推进（`routeAdvance`：转弯时放慢；`routeTurn`：平滑、转头限速），播放（`RouteRoamer`）和估算共用；`RouteTimeline`：按这个规则模拟一遍，给出全程和剩余的秒数（ADR 0156 第 5 节） |
 | `scene/route-path.ts` | `RoutePath`：路线漫游的几何，累计三维长度、按走过的距离取视点（点上写了眼高的按它插值，矮墓道用，ADR 0156）、脚下的地板和朝向；`smoothAngle`（ADR 0083） |
-| `scene/prepare-tileset.ts` | `prepareTileset`：3D Tiles 索引的整理（外部索引的根节点换到引用它的位置、空占位、目录外的引用、循环、几何误差、绝对地址），下载函数注入，一个索引失败时中止其余的下载（ADR 0081、0148；导航网格也要用，从 map-cesium 移来，ADR 0085） |
+| `scene/prepare-tileset.ts` | `prepareTileset`（完整树展开，导航网格用）与 `prepareRootTileset`（仅整理根索引并记录 `baseDirectory`，子外部索引交由渲染器按需流式加载，ADR 0200）：外部索引的根节点换到引用它的位置、空占位、目录外的引用、循环、几何误差、绝对地址，下载函数注入（ADR 0081、0148、0200） |
 | `scene/index-loader.ts` | `createIndexLoader`：整理索引的下载，经它的下载共用名额、暂时的失败退避重试；`fetchJson`：默认的下载，状态码不是 2xx 时以 `HttpStatusError` 结束（见下面"索引的下载"） |
 | `scene/nav/` | 导航网格（ADR 0085）：`b3dm.ts` 解析、`ply.ts` LCC2 碰撞网格的解析（ADR 0156）、`heightfield.ts` 高度场、`regions.ts` 区域、`nav-grid.ts` 查询（`NavGrid`）、`spawn.ts` 出生点、`levels.ts` 楼层、`floor-map.ts` 按区域着色的平面图、`nav-frame.ts` 坐标系（瓦片集的和泼溅的）、`nav-leaves.ts` 叶节点、`nav-build.ts` 构建流程、`walkway.ts` 补的地板（ADR 0172）；`nav-grid.worker.ts` 是 Worker 入口，处理函数在 `nav-worker-handlers.ts`；`walker.ts` 步行者和点击、脱困、出生点的规则（ADR 0086）；`third-person.ts` 第三人称的弹簧臂、点穿人物和步态（ADR 0090）；`nav-testing.ts` 只供测试 |
 | `selection/selection-model.ts` | `SelectionModel`：选中的要素，只存数据源和业务主键（ADR 0047 第 4 节） |
@@ -407,13 +407,9 @@ provide(MAP_TERRAIN, terrain); // MapCanvas 交给 MapLibreView 的 terrain；�
 
 ### 索引的下载
 
-- 加入瓦片集之前，`prepareTileset` 要把外部索引全部读完（ADR 0148），同一层的一起下载。倾斜摄影的外部索引很多：新吴区01、02、03、06 各 1240、1326、1529、1421 个，一共 5516 个、约 200 MB；单独整理一个时同时未完成的请求最多约 1000 个
-- Chromium 每个渲染进程最多 2700 个未完成的请求，超出的立即以 `net::ERR_INSUFFICIENT_RESOURCES` 失败（`fetch` 抛 `TypeError`）。以前下载不限并发，几个模型一起加就超了，一个索引失败整个模型记为失败。2026-11-17 对 15.111 复现：用浏览器自带的网络模拟给每个请求加 20 ms 延迟，同时整理这四个，Chromium 156 三个失败，Edge 157 四个都失败（同时未完成最多 2699 个）；不加延迟时这台机器到服务器约 4 ms，请求回得快，堆不到上限。Playwright 的请求拦截（`page.route`）会让请求在浏览器里多挂一会儿，不加延迟也超，不能拿它当证据
-- `SceneTilesetSync` 的所有瓦片集共用一个 `createIndexLoader`：同时最多 `MAX_INDEX_DOWNLOADS`（16）个，先到先下。HTTP/1.1 下浏览器对一台服务器只开 6 条连接，名额再多也只是在浏览器里排队。同一份实测（20 ms 延迟、四个一起）：6 个 31.1 秒、16 个 29.1 秒、64 个 28.7 秒，吞吐和单独整理一个时一样（约 190 个/秒）；不加延迟 10.3 秒，不限并发时是 11.1 秒。名额只管整理索引，模型的 glb 由瓦片库自己的队列下载
-- 暂时的失败（网络错误、5xx、408、429）等 0.5 秒、2 秒各重试一次（`INDEX_RETRY_DELAYS`），等的时候不占名额；404 和内容错误不重试。状态码只认 `fetchJson` 的 `HttpStatusError`，别的下载函数抛的错误只有 `TypeError` 会重试
-- 一个索引最终失败，`prepareTileset` 中止同一次整理里其余的下载（排队的离开队伍、让出名额），整个瓦片集记为失败，行里的"重试"重新整理。撤下、释放时同样中止
-- 导航网格（`features/scene-models` 的 `loadNavigation`）直接调用 `prepareTileset`，不经这个下载器：能漫游的模型索引少
-- 复现的做法：在服务器上的任意一个索引页面里（同源，不用登录）把 `prepareTileset`、`createIndexLoader` 打包注入，用 CDP 的 `Network.emulateNetworkConditions` 加延迟，对几个模型同时整理，数同时未完成的请求和失败的原因
+- **按需外部索引（ADR 0200）**：`SceneTilesetSync` 改为调用 `prepareRootTileset`，加入瓦片集前只读根 `tileset.json`（若根节点自身直接引用外部 `.json`，仅展开单链以拿到真实包围体），不再预先递归拉取数千个子外部 `.json`（此前新吴区 01/02/03/06 共 5,516 个、约 200 MB，机械盘冷启动仅索引就耗时 54.9 秒）。子外部 `.json` 保留绝对地址与几何误差交给 `3d-tiles-renderer` 在视锥遍历时按需流式加载，并由 `TileLoadPlugin` 实时执行目录越界校验与 ADR 0148 误差约束
+- `SceneTilesetSync` 仍经 `createIndexLoader` 下载根索引：所有瓦片集共用并发上限（`MAX_INDEX_DOWNLOADS = 16`），暂时的失败（网络错误、5xx、408、429）按 `INDEX_RETRY_DELAYS`（0.5 秒、2 秒）退避重试；404 和内容错误不重试
+- 完整树展开的 `prepareTileset` 保留给室内导航网格构建（`features/scene-models` 的 `loadNavigation`），能漫游的室内模型索引很少，无需分流
 
 ### app 的地图运行时与开发页
 

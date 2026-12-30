@@ -19,6 +19,8 @@ export interface PreparedTileset {
   readonly [key: string]: unknown;
   readonly geometricError: number;
   readonly root: PreparedTile;
+  /** 按需加载外部索引时记录的数据目录前缀：后续按需请求的外部索引与瓦片内容不得超出该目录 */
+  readonly baseDirectory?: string;
 }
 
 type JsonObject = Readonly<Record<string, unknown>>;
@@ -65,13 +67,21 @@ interface Context {
   readonly directory: string;
   readonly load: LoadJson;
   readonly signal: AbortSignal;
+  /** 是否递归下载并内联子节点的外部索引：导航网格需要完整叶树（true），渲染按需流式加载外部索引（false） */
+  readonly inlineExternals: boolean;
 }
 
-// 下面几条规则按当时 Cesium 引擎的瓦片选择定（ADR 0148），3d-tiles-renderer 下没有逐条核对（docs/backlog.md）。
-// 节点的误差：叶节点为 0（不用再细分，旧项目里错误的误差会让当时的 Cesium 选不稳层级），有内容的用自己的；
-// 没有内容的取自己和子节点的较大值：它或子节点被改小，当时的 Cesium 停在没有内容的节点上，这一块就空了
-function errorOf(tile: JsonObject, children: readonly PreparedTile[], hasContent: boolean, where: string): number {
-  if (children.length === 0) {
+// 下面几条规则按当时 Cesium 引擎的瓦片选择定（ADR 0148），3d-tiles-renderer 渲染时也沿用（ADR 0200）。
+// 节点的误差：真正的叶节点（不是未展开的外部索引）为 0，有内容的用自己的；
+// 没有内容的取自己和子节点的较大值：避免停在没有内容的节点上出现空洞
+function errorOf(
+  tile: JsonObject,
+  children: readonly PreparedTile[],
+  hasContent: boolean,
+  where: string,
+  externalPlaceholder = false
+): number {
+  if (children.length === 0 && !externalPlaceholder) {
     return 0;
   }
   const error = tile.geometricError;
@@ -146,13 +156,28 @@ async function prepareTile(
     throw new Error(`瓦片引用超出数据目录：${uri ?? ''}`);
   }
   const rawChildren = Array.isArray(tile.children) ? tile.children : [];
-  if (target !== undefined && new URL(target).pathname.endsWith('.json')) {
-    // 3D Tiles 规定引用外部索引的瓦片不能有子节点：当时的 Cesium 遇到时的显示和可见判断对不上
+  const isExternalJson = target !== undefined && new URL(target).pathname.endsWith('.json');
+  if (isExternalJson) {
+    // 3D Tiles 规定引用外部索引的瓦片不能有子节点
     if (rawChildren.length > 0) {
       throw new Error(`${where} 引用了外部索引，不能再有子节点：${uri ?? ''}`);
     }
     if (ancestors.includes(target)) {
       throw new Error(`索引循环引用：${uri ?? ''}`);
+    }
+    // 渲染场景（inlineExternals=false）下不展开子节点的外部索引，保留绝对地址交给渲染器按需流式加载；
+    // 根节点自身直接引用外部索引时仍展开单链，保证根节点包围体和变换齐全
+    if (inline && !context.inlineExternals) {
+      const rest = without(tile, ['content', 'children', 'geometricError', 'boundingVolume']);
+      const content = { ...without(isObject(tile.content) ? tile.content : {}, ['url']), uri: target };
+      return [
+        {
+          ...rest,
+          boundingVolume,
+          geometricError: errorOf(tile, [], true, where, true),
+          content
+        }
+      ];
     }
     const external = await readTileset(target, context);
     const rootWhere = `${target} 的瓦片`;
@@ -160,9 +185,9 @@ async function prepareTile(
     if (!root) {
       return [];
     }
-    // 当时的 Cesium 对外部索引总是走到它的根节点，引用瓦片自己不参与选择，所以根节点换到引用瓦片的位置
+    // 外部索引的根节点换到引用瓦片的位置
     const placed = hoist(tile, root, where, rootWhere);
-    // 根节点没有内容时当时的 Cesium 在它不细分期间继续画上一级，换上来的空节点做不到，改为换上它的子节点
+    // 根节点没有内容时改为换上它的子节点
     if (inline && !placed.content) {
       return (placed.children ?? []).map(child => hoist(placed, child, rootWhere, rootWhere));
     }
@@ -200,17 +225,18 @@ function constrain(tile: PreparedTile, parentError: number): PreparedTile {
   return { ...tile, geometricError, ...(children ? { children } : {}) };
 }
 
-/**
- * 读入并整理 3D Tiles 索引：外部索引的根节点换到引用它的位置、去掉数据目录外的空占位、拒绝目录外的引用和循环引用、
- * 修正几何误差，内容地址改成绝对地址；只读索引，不下载模型。一个索引失败整个就失败，其余进行中的下载随之中止
- */
-export async function prepareTileset(url: string, load: LoadJson, signal: AbortSignal): Promise<PreparedTileset> {
+async function prepareWithMode(
+  url: string,
+  load: LoadJson,
+  signal: AbortSignal,
+  inlineExternals: boolean
+): Promise<PreparedTileset> {
   signal.throwIfAborted();
   // 同一层的外部索引一起下载：一个失败时中止其余的，不再占着连接和下载名额
   const controller = new AbortController();
   const stop = () => controller.abort(abortReason(signal));
   signal.addEventListener('abort', stop, { once: true });
-  const context: Context = { directory: new URL('.', url).href, load, signal: controller.signal };
+  const context: Context = { directory: new URL('.', url).href, load, signal: controller.signal, inlineExternals };
   try {
     const json = await readTileset(url, context);
     const [root] = await prepareTile(field(json, 'root', url), url, [url], context, false);
@@ -218,11 +244,32 @@ export async function prepareTileset(url: string, load: LoadJson, signal: AbortS
       throw new Error(`${url} 的根节点是空占位`);
     }
     const constrained = constrain(root, root.geometricError);
-    return { ...json, geometricError: constrained.geometricError, root: constrained };
+    return {
+      ...json,
+      geometricError: constrained.geometricError,
+      root: constrained,
+      ...(inlineExternals ? {} : { baseDirectory: context.directory })
+    };
   } catch (error) {
     controller.abort(error);
     throw error;
   } finally {
     signal.removeEventListener('abort', stop);
   }
+}
+
+/**
+ * 读入并整理完整 3D Tiles 索引：递归合并全部外部索引、去掉数据目录外的空占位、拒绝目录外的引用和循环引用、
+ * 修正几何误差，内容地址改成绝对地址；用于需要完整叶树的导航网格构建。一个索引失败整个就失败
+ */
+export function prepareTileset(url: string, load: LoadJson, signal: AbortSignal): Promise<PreparedTileset> {
+  return prepareWithMode(url, load, signal, true);
+}
+
+/**
+ * 仅读入并整理根 3D Tiles 索引（ADR 0200）：不递归下载子节点的外部索引，保留外部索引的绝对地址与几何误差，
+ * 交给渲染器按需流式加载；同时记录 baseDirectory 供渲染器对后续按需请求做目录越界校验
+ */
+export function prepareRootTileset(url: string, load: LoadJson, signal: AbortSignal): Promise<PreparedTileset> {
+  return prepareWithMode(url, load, signal, false);
 }

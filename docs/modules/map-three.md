@@ -72,8 +72,8 @@ MapLibre 里叠放只由图层顺序决定（6.12 源码）：第一个三维层
 - **远裁剪面**：墨卡托投影时往地下放宽约一个相机高度（`withDeeperFar`）。MapLibre 的远裁剪面只比最远的地面远 1%，垂直俯视时 z18 只有约 3.5 米，星海广场站的轨道区间整段被裁掉，瓦片也不选。渲染器画模型前后都清深度，不和 MapLibre 共用，放宽不影响二维图层。
 - **投影过渡**：墨卡托、地球各用一个矩阵，过渡段在裁剪空间按 MapLibre 着色器的 `mix(flat, globe, t)` 插值，z<12 也画；地球背面（锚点在裁剪面后面）整个不画。
 - **相机**：从裁剪矩阵拆出 Three 的相机（同 maplibre-gl-three 的 MapCameraSync），瓦片的视锥裁剪、屏幕误差、拾取都用它。
-- **瓦片**：每个瓦片集一个 `TilesRenderer`，整理后的索引用 Blob 地址交给它（内容地址都是绝对地址）；屏幕误差上限默认 8，清单写了 `maximumScreenSpaceError` 的模型用它，都沿用 Cesium 时定的值（来历见标签 `cesium-engine-2026-11` 里 `docs/modules/map-cesium.md` 的"瓦片集的显存预算"）；放不下时按下面"缓存"放宽。
-- **首批瓦片到位**：瓦片集显示后，某一帧更新完已经没有排队、下载、解析中的瓦片（`loadProgress` 为 1），算首批到位；不在视野里时第一帧就到，同 Cesium 的 `initialTilesLoaded`。
+- **瓦片**：每个瓦片集一个 `ProgressiveTilesRenderer`（ADR 0200），根索引用 Blob 地址交给它、外部子索引按需流式加载并实时做目录越界校验和 ADR 0148 误差规范化；关闭 `loadAncestors`、`loadSiblings`，移除 `kickActiveChildren` 同级串行屏障，就绪精块立即进入主通道（`group`），未覆盖粗模留在兜底通道（`fallbackGroup`），冷启动顺带拉取最浅 1 层轻量化粗模作为底托。存在兜底粗模时启用双区间硬件 `gl.depthRange`（主 `[0, 0.5]`、兜底 `[0.5, 1]`，绘制后立即恢复 `[0, 1]`），稳态无兜底时走标准 `[0, 1]` 单遍绘制；不启用 `TilesFadePlugin`。所有瓦片集共享下载队列（`maxJobsPerOrigin = 6`）、解析队列（`maxJobs = 12`，CPU glTF 解析并发经 `AsyncSemaphore(5)` 与 GPU 上传解耦），每帧先遍历再跨模型按屏幕中心注视点与物理距离公平提交至共享缓存。屏幕误差上限默认 8，清单写了 `maximumScreenSpaceError` 的模型用它；300 米死区以外按距离乘性衰减屏幕误差，显存吃紧时先由 `DistanceBudget` 加码远景衰减，仍超载再按下面"缓存"放宽全局误差。
+- **首批瓦片到位**：瓦片集显示后，某一帧跨模型提交结束后已经没有排队、下载、解析中的瓦片（`loadProgress` 为 1）且没有暂缓请求的瓦片，算首批到位；不在视野里时第一帧就到，同 Cesium 的 `initialTilesLoaded`。
 
 ## 缓存（3C.4，ADR 0147 第 5 节）
 

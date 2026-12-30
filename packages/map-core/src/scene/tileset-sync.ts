@@ -1,5 +1,5 @@
 import { createIndexLoader } from './index-loader';
-import { type LoadJson, type PreparedTileset, prepareTileset } from './prepare-tileset';
+import { type LoadJson, type PreparedTileset, prepareRootTileset } from './prepare-tileset';
 import {
   type GroundPoint,
   type ModelFraming,
@@ -172,11 +172,11 @@ export class SceneTilesetSync implements Disposable {
     void this.#prepareAndAdd(entry);
   }
 
-  // 整理索引、交给引擎；中止的不报告，失败记进状态
+  // 整理根索引、交给引擎（外部索引由渲染器按需流式加载，ADR 0200）；中止的不报告，失败记进状态
   async #prepareAndAdd(entry: TilesetEntry): Promise<void> {
     const { signal } = entry.controller;
     try {
-      const prepared = await prepareTileset(entry.layer.url, this.#loadJson, signal);
+      const prepared = await prepareRootTileset(entry.layer.url, this.#loadJson, signal);
       signal.throwIfAborted();
       const options = this.#optionsFor(entry);
       const framing = await this.#host.addTileset(entry.layer.id, prepared, options, signal, entry.layer.ground);

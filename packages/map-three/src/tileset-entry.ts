@@ -9,8 +9,7 @@ import {
   type TilesetSphere
 } from '@mx/map-core';
 import { abortReason } from '@mx/utils';
-import type { LRUCache } from '3d-tiles-renderer';
-import { TilesRenderer } from '3d-tiles-renderer';
+import type { DownloadPriorityQueue, LRUCache, PriorityQueue } from '3d-tiles-renderer';
 import {
   Box3,
   Group,
@@ -29,8 +28,10 @@ import type { BudgetPose } from './error-scale';
 import type { FrameMath } from './frame';
 import { createSunLights, type FogUniform, TilesetMaterials } from './lighting';
 import { LocalFrame } from './local-frame';
+import type { ProgressiveTile } from './progressive-traversal';
+import { ProgressiveTilesRenderer } from './progressive-tiles-renderer';
 import { type CullWindow, RequestCull } from './request-cull';
-import { type TileInternals, TileLoadPlugin } from './tile-load-plugin';
+import { type AsyncSemaphore, type TileInternals, TileLoadPlugin } from './tile-load-plugin';
 import { TILE_UNLOADED, tileOutcome, trackTileRequests } from './tile-tracking';
 import type { TileUploader } from './tile-uploader';
 
@@ -48,6 +49,14 @@ export interface TilesetEntryOptions {
   readonly options: TilesetOptions;
   /** 所有瓦片集共用的缓存 */
   readonly cache: LRUCache;
+  /** 所有瓦片集共用的下载队列（跨模型按中心距离统一排序，单源并发贴合 HTTP/1.1） */
+  readonly downloadQueue: DownloadPriorityQueue;
+  /** 所有瓦片集共用的解析队列 */
+  readonly parseQueue: PriorityQueue;
+  /** CPU 解析并发信号量（与 GPU 分帧上传队列解耦） */
+  readonly parseSemaphore: AsyncSemaphore;
+  /** 当前远景动态 SSE 衰减系数（基础值 + 自适应保护加码） */
+  readonly getDynamicSseFactor: () => number;
   readonly math: FrameMath;
   /** 渲染器共用的头灯远处压暗开关 */
   readonly fog: FogUniform;
@@ -76,6 +85,9 @@ export interface ClipBox {
   readonly half: Vector3;
   readonly shift: number;
 }
+
+/** 渐进绘制时的渲染通道选择 */
+export type TilesetRenderPass = 'all' | 'primary' | 'fallback';
 
 // 盒子六个面的平面（盒子的局部系）：法线朝外，盒子里面在每个平面的负侧
 const BOX_FACES = [
@@ -144,7 +156,7 @@ export interface TilesetEntryInspection {
   /** 现在：等下载和下载中的、解析中的瓦片数 */
   readonly downloading: number;
   readonly parsing: number;
-  /** 这一帧在用的瓦片数，和其中视野外的：REPLACE 的节点要等全部子节点，视野外的也算 */
+  /** 这一帧在用的瓦片数，和其中视野外的 */
   readonly used: number;
   readonly usedOutOfView: number;
   /** 正在被高斯泼溅的范围裁剪（ADR 0149） */
@@ -175,9 +187,9 @@ export interface TilesetHit {
 
 // 屏幕误差上限的默认值；清单可以按模型改（docs/config/3dt-manifest.md）
 const ERROR_TARGET = 8;
-// 一层完成这么多块瓦片才估计这一层的大小：一块特别大的瓦片不能让需求一下子超过上限，放宽了就收不回来。
-// 之前不估计，也不借别的层的大小：开始加载时只有粗的几层有样本，粗瓦片大时细的一层按它估计远超实际，停着就放宽锁住
+// 一层完成这么多块瓦片才估计这一层的大小：一块特别大的瓦片不能让需求一下子超过上限，放宽了就收不回来
 const MIN_SIZE_SAMPLES = 3;
+
 // 命中的面用的材质；多材质的网格按面的材质序号取
 function hitMaterial({ object, face }: Intersection): Material | undefined {
   const { material } = object as Mesh;
@@ -187,12 +199,18 @@ function hitMaterial({ object, face }: Intersection): Material | undefined {
 // 半透明的表面不算：隔着玻璃点到的是后面
 const opaque = (hit: Intersection) => hitMaterial(hit)?.transparent !== true;
 
+// 去掉仅给渲染器做目录安全校验用的 baseDirectory，确保序列化给 3d-tiles-renderer 的根 JSON 符合规范
+function serializePrepared(prepared: PreparedTileset): string {
+  const { baseDirectory: _, ...clean } = prepared;
+  return JSON.stringify(clean);
+}
+
 /**
- * 一个 3D Tiles 瓦片集（ADR 0147 第 5 节）：一个 TilesRenderer，局部系锚在包围球的球心；
- * 每帧按这一帧的投影换算自己的相机，再由渲染器画到共用的 GL 上下文里
+ * 一个 3D Tiles 瓦片集（ADR 0147 第 5 节、ADR 0200）：一个 ProgressiveTilesRenderer，局部系锚在包围球的球心；
+ * 每帧先遍历出待下载块，再由渲染器跨模型统一按中心距离提交，最后按主/兜底通道绘制到共用的 GL 上下文里
  */
 export class TilesetEntry implements Disposable {
-  readonly tiles: TilesRenderer;
+  readonly tiles: ProgressiveTilesRenderer;
   readonly scene = new Scene();
   readonly camera = new PerspectiveCamera();
   readonly #math: FrameMath;
@@ -245,6 +263,10 @@ export class TilesetEntry implements Disposable {
     prepared,
     options,
     cache,
+    downloadQueue,
+    parseQueue,
+    parseSemaphore,
+    getDynamicSseFactor,
     math,
     fog,
     uploader,
@@ -263,12 +285,25 @@ export class TilesetEntry implements Disposable {
     this.#events = events;
     this.#options = options;
     this.#materials = new TilesetMaterials(fog, this.#clipPlanes);
-    // 整理后的索引里内容都是绝对地址，用 Blob 地址交给瓦片库，读到根索引后释放
-    this.#url = URL.createObjectURL(new Blob([JSON.stringify(prepared)], { type: 'application/json' }));
-    const tiles = new TilesRenderer(this.#url);
+    // 根索引里内容都是绝对地址，用 Blob 地址交给瓦片库，读到根索引后释放；外部子索引按需流式加载
+    this.#url = URL.createObjectURL(new Blob([serializePrepared(prepared)], { type: 'application/json' }));
+    const tiles = new ProgressiveTilesRenderer(this.#url, getDynamicSseFactor);
     tiles.lruCache = cache;
+    tiles.downloadQueue = downloadQueue;
+    tiles.parseQueue = parseQueue;
+    // 渐进单块即显（ADR 0200）：不再强行拉取全部视外兄弟和全部中间祖先，由轻量化冷启动粗底托补齐上下文
+    tiles.loadAncestors = false;
+    tiles.loadSiblings = false;
     tiles.errorTarget = this.#errorTarget();
-    tiles.registerPlugin(new TileLoadPlugin(uploader, cache, tile => this.#onTileReady(tile)));
+    tiles.registerPlugin(
+      new TileLoadPlugin({
+        uploader,
+        cache,
+        parseSemaphore,
+        baseDirectory: prepared.baseDirectory,
+        onReady: tile => this.#onTileReady(tile)
+      })
+    );
     // 库没有按瓦片决定要不要请求的接口：选瓦片时调用的这个方法是唯一的入口。版本锁定，浏览器测试用真实的库验证
     const internals = tiles as unknown as TilesInternals;
     const queue = internals.queueTileForDownload.bind(tiles);
@@ -313,8 +348,24 @@ export class TilesetEntry implements Disposable {
     tiles.addEventListener('needs-update', () => events.repaint());
     this.tiles = tiles;
     this.#root.matrixAutoUpdate = false;
-    this.#root.add(tiles.group);
+    this.#root.add(tiles.group, tiles.fallbackGroup);
     this.scene.add(this.#root, ...createSunLights());
+  }
+
+  /** 这一帧是否有主清晰通道内容可画 */
+  get hasPrimary(): boolean {
+    return this.tiles.hasPrimary;
+  }
+
+  /** 这一帧是否有粗模兜底通道内容可画 */
+  get hasFallback(): boolean {
+    return this.tiles.hasFallback;
+  }
+
+  /** 切换双通道绘制时的可见组：稳态无兜底时直接走 all 单遍绘制 */
+  setRenderPass(pass: TilesetRenderPass): void {
+    this.tiles.group.visible = pass !== 'fallback';
+    this.tiles.fallbackGroup.visible = pass === 'fallback';
   }
 
   /** 读入根索引：锚点放在包围球的球心，给出包围球；signal 中止时以它的原因结束 */
@@ -365,7 +416,8 @@ export class TilesetEntry implements Disposable {
 
   setOptions(options: TilesetOptions): void {
     if (options.lighting !== this.#options.lighting) {
-      this.#materials.apply(this.tiles.group, options.lighting);
+      // 同时覆盖主通道 group 和兜底通道 fallbackGroup 里的已加载瓦片
+      this.#materials.apply(this.#root, options.lighting);
     }
     this.#options = options;
     this.tiles.errorTarget = this.#errorTarget();
@@ -377,7 +429,6 @@ export class TilesetEntry implements Disposable {
     this.#clipBoxes = boxes;
     this.#placeClip();
   }
-
 
   /** 抬高 meters 米（ADR 0147 第 4 节）：0 时恢复 */
   setLift(meters: number): void {
@@ -402,7 +453,7 @@ export class TilesetEntry implements Disposable {
     }
     const { center } = sphere;
     const sphereLowest = fromEcef([center.x, center.y, center.z])[2] - sphere.radius;
-    let boxLowest = Infinity;
+    let boxLowest = Number.POSITIVE_INFINITY;
     const corner = new Vector3();
     for (const x of [box.min.x, box.max.x]) {
       for (const y of [box.min.y, box.max.y]) {
@@ -442,12 +493,15 @@ export class TilesetEntry implements Disposable {
     this.tiles.errorTarget = this.#errorTarget();
   }
 
-  /** 这一帧对缓存的需求：最近一次 prepare 之后读 */
+  /** 这一帧对缓存的需求：最近一次 finishTraversal 之后读 */
   demand(): TilesetDemand {
     const { usedSet, loadingTiles, stats } = this.tiles as unknown as TilesInternals;
     let pinnedBytes = 0;
     for (const tile of usedSet) {
-      pinnedBytes += this.#cache.getMemoryUsage(tile);
+      // 跳过因更粗父节点尚未加载而临时保底的旧子块，避免与正在加载的父节点重复记账
+      if (tile.traversal.isLeaf || tile.traversal.isFallback) {
+        pinnedBytes += this.#cache.getMemoryUsage(tile);
+      }
     }
     // 缓存满的时候排不进队的瓦片不知道是哪些，按最深一层算
     let pendingBytes = stats.refused * this.#sizeAt(this.#deepestSized);
@@ -461,7 +515,9 @@ export class TilesetEntry implements Disposable {
     // 没有请求的也算：这一路还是要它们。不算的话动着的时候需求总是很低，一路收紧，停下时要从最细的一层开始放宽
     let culledBytes = 0;
     for (const tile of this.#culled) {
-      culledBytes += this.#sizeAt(tile.internal.depth);
+      if (tile.internal.hasRenderableContent) {
+        culledBytes += this.#sizeAt(tile.internal.depth);
+      }
     }
     return {
       refused: stats.refused,
@@ -491,7 +547,11 @@ export class TilesetEntry implements Disposable {
     }
     const position = new Vector3().copy(this.camera.position).applyMatrix4(frame.toEcef);
     const direction = this.camera.getWorldDirection(new Vector3()).transformDirection(frame.toEcef);
-    return { position: [position.x, position.y, position.z], direction: [direction.x, direction.y, direction.z], height: this.camera.position.y };
+    return {
+      position: [position.x, position.y, position.z],
+      direction: [direction.x, direction.y, direction.z],
+      height: this.camera.position.y
+    };
   }
 
   inspect(): TilesetEntryInspection {
@@ -524,40 +584,53 @@ export class TilesetEntry implements Disposable {
     };
   }
 
-  /** 画一帧之前：按这一帧的投影换算相机、选瓦片；不显示、根索引没到、在地球背面时不画 */
-  prepare(frame: SceneFrame, surface: SceneSurface, width: number, height: number): boolean {
+  /**
+   * 两段式帧准备的第一段：换算相机并执行非阻塞遍历，返回本帧待下载块给渲染器跨模型统一排序提交；
+   * 不显示、根索引没到、在地球背面时返回 null
+   */
+  prepareTraversal(frame: SceneFrame, surface: SceneSurface, width: number, height: number): ProgressiveTile[] | null {
     this.#drawn = false;
     // 不画的时候没有暂缓的块：暂缓的只在选瓦片时记下
     this.#culled.clear();
     const localFrame = this.#frame;
     if (!this.#options.show || !localFrame) {
       this.#releaseUsed();
-      return false;
+      return null;
     }
     this.#anchor ??= surface.anchor(...localFrame.anchor);
     if (this.#math.behindGlobe(frame, this.#anchor)) {
       this.#releaseUsed();
-      return false;
+      return null;
     }
     this.#math.syncCamera(this.camera, this.#math.clipMatrix(frame, this.#anchor, this.#clip), frame);
     this.scene.updateMatrixWorld(true);
     this.tiles.setResolution(this.camera, width, height);
     this.#updateRequestCull();
     this.#selectedWith = this.tiles.errorTarget;
-    this.tiles.update();
+    const deferred = this.tiles.traverseOnly();
     this.#pinned = true;
-    // 还有没请求的瓦片时库的进度也是 1：要等它们都到了才算
+    this.#drawn = true;
+    return deferred;
+  }
+
+  /** 两段式帧准备的第二段：向共享 LRU 提交跨模型排序后的单块瓦片 */
+  commitTile(tile: ProgressiveTile): boolean {
+    return this.tiles.commitTile(tile);
+  }
+
+  /** 两段式帧准备的第三段：提交结束后调度淘汰，并在此刻判断首批瓦片是否到位 */
+  finishTraversal(): void {
+    this.tiles.finishUpdate();
+    // 还有没请求的瓦片时库的进度也是 1：要等它们都到了才算；必须在 commitTile 排完本帧请求后再判
     if (!this.#initial && this.tiles.root && this.tiles.loadProgress === 1 && this.#culled.size === 0) {
       this.#initial = true;
       this.#events.initial();
     }
-    this.#drawn = true;
-    return true;
   }
 
   /**
    * 按最近一帧的投影拾取：射线由裁剪矩阵的逆直接算出近处、远处两点（ndc 是画布上的点），不用拆出的相机位置。
-   * 地球投影的过渡段是两个投影的插值，拆出的位置不是真正的投影中心，用它会偏一两个像素
+   * 渐进加载期间优先拾取主通道精块，未命中时回退拾取兜底粗模
    */
   pick(raycaster: Raycaster, ndc: readonly [number, number]): TilesetHit | null {
     const localFrame = this.#frame;
@@ -567,8 +640,17 @@ export class TilesetEntry implements Disposable {
     const { origin, direction } = raycaster.ray;
     origin.set(ndc[0], ndc[1], -1).unproject(this.camera);
     direction.set(ndc[0], ndc[1], 1).unproject(this.camera).sub(origin).normalize();
-    // 裁掉的部分画不出来，也不该拾取到
-    const hit = raycaster.intersectObject(this.tiles.group, true).find(item => opaque(item) && !this.#isClipped(item.point));
+    // 裁掉的部分画不出来，也不该拾取到；优先命中已清晰的主通道瓦片，未命中再回退到粗模底托
+    const primaryHit = raycaster
+      .intersectObject(this.tiles.group, true)
+      .find(item => opaque(item) && !this.#isClipped(item.point));
+    const hit =
+      primaryHit ??
+      (this.tiles.hasFallback
+        ? raycaster
+            .intersectObject(this.tiles.fallbackGroup, true)
+            .find(item => opaque(item) && !this.#isClipped(item.point))
+        : undefined);
     if (!hit) {
       return null;
     }
@@ -651,9 +733,9 @@ export class TilesetEntry implements Disposable {
     }
   }
 
-  // 只拦还没开始的瓦片。外部索引在整理时都展开了，走到这里的都是有内容的瓦片
+  // 只拦还没开始的有内容瓦片；外部子索引不拦（但仍受中心距离队列排序），加快树展开
   #cullsRequest(tile: TileInternals): boolean {
-    if (!this.#requestCull || tile.internal.loadingState !== TILE_UNLOADED) {
+    if (!this.#requestCull || tile.internal.loadingState !== TILE_UNLOADED || tile.internal.hasUnrenderableContent) {
       return false;
     }
     tile.engineData.boundingVolume.getSphere(this.#sphere);
@@ -694,7 +776,7 @@ export class TilesetEntry implements Disposable {
     return (this.#options.maximumScreenSpaceError ?? ERROR_TARGET) * this.#errorScale;
   }
 
-  // 只在读数时算，不在每帧里：屏幕误差是库最近一次更新时算的，和那时的上限比
+  // 只在读数时算，不在每帧里：兜底通道里的粗模一律记为 waiting，其余按屏幕误差和清单上限分
   #displayedDetail(): DisplayedDetail {
     const detail = { sharp: 0, relaxed: 0, waiting: 0, finest: 0, additive: 0 };
     if (!this.#drawn) {
@@ -704,6 +786,10 @@ export class TilesetEntry implements Disposable {
     const base = this.#options.maximumScreenSpaceError ?? ERROR_TARGET;
     const errorTarget = this.#selectedWith;
     for (const tile of visibleTiles) {
+      if (tile.traversal.isFallback) {
+        detail.waiting++;
+        continue;
+      }
       const { error } = tile.traversal;
       // ADD 的不管细不细都显示，子节点在视野外、被优化跳过时也什么都不等：看不出是不是在等
       if (tile.refine === 'ADD') {
