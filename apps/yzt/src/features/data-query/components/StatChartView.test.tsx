@@ -11,22 +11,26 @@ interface FakeChart {
   readonly dom: HTMLElement;
   readonly options: unknown[];
   zoomStart: number;
+  readonly listeners: Map<string, (params: { dataIndex?: number }) => void>;
   readonly setOption: ReturnType<typeof vi.fn<(option: unknown) => void>>;
   readonly resize: ReturnType<typeof vi.fn<() => void>>;
   readonly dispose: ReturnType<typeof vi.fn<() => void>>;
   readonly dispatchAction: ReturnType<typeof vi.fn<() => void>>;
   readonly getDom: () => HTMLElement;
   readonly getOption: () => unknown;
-  readonly on: ReturnType<typeof vi.fn<() => void>>;
+  readonly getDataURL: ReturnType<typeof vi.fn<() => string>>;
+  readonly on: ReturnType<typeof vi.fn<(event: string, handler: (params: { dataIndex?: number }) => void) => void>>;
 }
 
 const charts = vi.hoisted((): FakeChart[] => []);
 vi.mock('../stat-chart-runtime', () => ({
   createStatChart: (dom: HTMLElement) => {
+    const listeners = new Map<string, (params: { dataIndex?: number }) => void>();
     const chart: FakeChart = {
       dom,
       options: [],
       zoomStart: 0,
+      listeners,
       setOption: vi.fn<(option: unknown) => void>(option => {
         chart.options.push(option);
       }),
@@ -35,7 +39,10 @@ vi.mock('../stat-chart-runtime', () => ({
       dispatchAction: vi.fn<() => void>(),
       getDom: () => dom,
       getOption: () => ({ dataZoom: [{ startValue: chart.zoomStart, endValue: chart.zoomStart + 3 }] }),
-      on: vi.fn<() => void>()
+      getDataURL: vi.fn<() => string>(() => 'data:image/png;base64,'),
+      on: vi.fn<(event: string, handler: (params: { dataIndex?: number }) => void) => void>((event, handler) => {
+        listeners.set(event, handler);
+      })
     };
     charts.push(chart);
     return chart;
@@ -491,5 +498,149 @@ describe('StatChartView', () => {
     expect(wrapper.emitted('switchTable')).toHaveLength(1);
     expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
     expect(wrapper.find('[data-stat-chart-view]').exists()).toBe(true);
+  });
+
+  it('地类指标卡无括号后缀；点击一级类联动展示下属二级类与面包屑返回；二级类长尾项支持筛选展开全部与总览 PNG 下载', async () => {
+    const landuseLevel = ref<'primary' | 'secondary'>('primary');
+    const secondaryItems = [
+      { code: '0101', name: '水田', count: 600, sum: 3000, avg: 5, ratio: 30 },
+      { code: '0103', name: '旱地', count: 400, sum: 1000, avg: 2.5, ratio: 10 },
+      { code: '0701', name: '城镇住宅用地', count: 500, sum: 2000, avg: 4, ratio: 20 },
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        code: `12${String(idx + 1).padStart(2, '0')}`,
+        name: `扩展二级类${idx + 1}`,
+        count: 100 - idx,
+        sum: 300 - idx * 10,
+        avg: 3,
+        ratio: 3
+      }))
+    ];
+    const data: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: secondaryItems.length,
+      totalCount: secondaryItems.reduce((acc, item) => acc + item.count, 0),
+      totalSum: secondaryItems.reduce((acc, item) => acc + item.sum, 0),
+      avgPerCategory: 500,
+      maxName: '水田',
+      maxSum: 3000,
+      maxRatio: 30,
+      minName: '扩展二级类12',
+      minSum: 190,
+      minRatio: 3,
+      overview: '概况',
+      items: secondaryItems
+    };
+    const base = makeStats(data, true);
+    const stats: ResultStatistics = {
+      ...base,
+      landuseLevel: computed(() => landuseLevel.value),
+      setLanduseLevel: next => {
+        landuseLevel.value = next;
+      }
+    };
+
+    const wrapper = mount(StatChartView, {
+      props: { stats, targetKey: 'bgdc_dltb_2025', targetLabel: '地类图斑 2025', scopeLabel: '江苏省' },
+      attachTo: document.body
+    });
+    await nextTick();
+    await nextTick();
+
+    // 指标卡仅显示「地类层级」，不带（一级类）/（二级类）括号后缀
+    expect(wrapper.text()).toContain('地类层级');
+    expect(wrapper.text()).not.toContain('地类层级（一级类）');
+    expect(wrapper.text()).not.toContain('地类层级（二级类）');
+
+    // 点击一级类「耕地」：进入下钻态，展示面包屑「全部一级类 / 耕地」、联动右侧柱图标题与左侧 KPI（1,000 个、2 个二级类）
+    await wrapper.get('[data-stat-legend-item="01"]').trigger('click');
+    await nextTick();
+    await nextTick();
+    expect(wrapper.get('[data-stat-breadcrumb-root]').text()).toBe('全部一级类');
+    expect(wrapper.get('[data-stat-breadcrumb-current]').text()).toBe('耕地');
+    expect(wrapper.text()).toContain('耕地图斑数量');
+    expect(wrapper.text()).toContain('1,000');
+    expect(wrapper.find('[data-stat-legend-item="0101"]').exists()).toBe(true);
+    expect(wrapper.find('[data-stat-legend-item="0103"]').exists()).toBe(true);
+    expect(wrapper.find('[data-stat-legend-item="0701"]').exists()).toBe(false);
+
+    // 暴露的 downloadPng 导出整张总览合图并带上清晰的钻取标题
+    const createObjectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:overview-png');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      downloads.push(this.download);
+    });
+    const drawnTexts: string[] = [];
+    class FakeImage extends EventTarget {
+      width = 400;
+      height = 300;
+      set src(_value: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'middle',
+      scale: () => undefined,
+      fillRect: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      closePath: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      fillText: (text: string) => drawnTexts.push(text),
+      drawImage: () => undefined
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb =>
+      cb(new Blob(['overview'], { type: 'image/png' }))
+    );
+
+    const exposed = wrapper.vm as unknown as { downloadPng: () => Promise<void> };
+    await exposed.downloadPng();
+    expect(downloads[0]).toBe('江苏省-地类图斑 2025-耕地二级类统计.png');
+    expect(drawnTexts).toContain('江苏省 · 地类图斑 2025 · 耕地二级类统计');
+    expect(createObjectUrl).toHaveBeenCalledTimes(1);
+
+    // 点击面包屑「全部一级类」返回总览
+    await wrapper.get('[data-stat-breadcrumb-root]').trigger('click');
+    await nextTick();
+    expect(wrapper.find('[data-stat-breadcrumb]').exists()).toBe(false);
+    expect(wrapper.find('[data-stat-legend-item="01"]').exists()).toBe(true);
+
+    // 切到全量二级类（15 项）：默认合并其余 4 个二级类，点击「其余 4 个二级类」打开筛选浮层并可一键显示全部 15 项
+    await wrapper.get('[data-landuse-level="secondary"]').trigger('click');
+    await nextTick();
+    await nextTick();
+    expect(wrapper.find('[data-stat-other-row="true"]').exists()).toBe(true);
+    expect(wrapper.get('[data-overview-category-count]').text().trim()).toBe('11/15');
+
+    await wrapper.get('[data-stat-other-row="true"]').trigger('click');
+    await nextTick();
+    const pop = required(
+      document.body.querySelector<HTMLElement>('[data-overview-category-popover]'),
+      '全部分类明细浮层'
+    );
+    required(pop.querySelector<HTMLButtonElement>('[data-overview-cat-preset="all"]'), '显示全部按钮').click();
+    await nextTick();
+    await nextTick();
+    expect(wrapper.find('[data-stat-other-row="true"]').exists()).toBe(false);
+    expect(wrapper.findAll('[data-stat-legend-item]')).toHaveLength(15);
+    expect(wrapper.get('[data-overview-category-count]').text().trim()).toBe('全部 15');
   });
 });

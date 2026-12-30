@@ -203,8 +203,12 @@ export function buildDonutChartOption(items: readonly StatDisplayItem[], support
           return '';
         }
         const safeName = escapeHtml(item.name);
+        const ratioSuffix =
+          item.globalRatio !== undefined
+            ? `本类 ${item.ratio}% · 占全部 ${item.globalRatio}%`
+            : `${item.ratio}%`;
         const areaRow = supportsArea
-          ? `<div>面积：<b>${formatStatDecimal(item.sum, 2)}</b> 公顷（${item.ratio}%）</div>`
+          ? `<div>面积：<b>${formatStatDecimal(item.sum, 2)}</b> 公顷（${ratioSuffix}）</div>`
           : '';
         return [
           `<div style="font-weight:600;color:#1F2937;margin-bottom:4px">`,
@@ -293,8 +297,12 @@ export function buildOverviewBarOption(
           return '';
         }
         const safeName = escapeHtml(item.name);
+        const ratioSuffix =
+          item.globalRatio !== undefined
+            ? `本类 ${item.ratio}% · 占全部 ${item.globalRatio}%`
+            : `${item.ratio}%`;
         const areaRow = supportsArea
-          ? `<div>面积：<b>${formatStatDecimal(item.sum, 2)}</b> 公顷（${item.ratio}%）</div>`
+          ? `<div>面积：<b>${formatStatDecimal(item.sum, 2)}</b> 公顷（${ratioSuffix}）</div>`
           : '';
         return [
           `<div style="font-weight:600;color:#1F2937;margin-bottom:4px">`,

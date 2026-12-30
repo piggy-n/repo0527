@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   composeChartPngBlob,
+  composeOverviewPngBlob,
   computeChartPngLayout,
+  computeOverviewPngLayout,
   dataUrlToBlob,
   truncateCanvasText
 } from './stat-chart-export';
@@ -118,5 +120,85 @@ describe('stat-chart-export', () => {
     const raw = dataUrlToBlob(TINY_PNG_DATA_URL);
     expect(fallback.type).toBe('image/png');
     expect(fallback.size).toBe(raw.size);
+  });
+
+  it('方案 B 统计图表总览合图：按图例条目动态计算高度，并在离屏 2× Canvas 合成总标题、3 项指标条、环形图含圆心总值与图例及柱状图', async () => {
+    const compactLayout = computeOverviewPngLayout(4, 2);
+    expect(compactLayout.legendCols).toBe(1);
+    expect(compactLayout.pixelWidth).toBe(2240);
+    const expandedLayout = computeOverviewPngLayout(44, 2);
+    expect(expandedLayout.legendCols).toBe(2);
+    expect(expandedLayout.logicalHeight).toBeGreaterThan(compactLayout.logicalHeight);
+
+    const drawnTexts: string[] = [];
+    let drawImageCount = 0;
+    const fakeCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+      scale: () => undefined,
+      fillRect: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      closePath: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      fillText: (text: string) => drawnTexts.push(text),
+      drawImage: () => {
+        drawImageCount += 1;
+      }
+    };
+
+    class FakeImage extends EventTarget {
+      width = 400;
+      height = 300;
+      set src(_value: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      fakeCtx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => {
+      callback(new Blob(['overview-png'], { type: 'image/png' }));
+    });
+
+    const blob = await composeOverviewPngBlob({
+      title: '江苏省 · 地类图斑 2025 · 耕地二级类统计',
+      kpis: [
+        { title: '图斑总数', value: '6,320,093', unit: '个' },
+        { title: '图斑总面积', value: '427.43', unit: '万公顷' },
+        { title: '地类层级', value: '3', unit: '个' }
+      ],
+      donutTitle: '耕地二级类面积构成',
+      donutDataUrl: TINY_PNG_DATA_URL,
+      donutCenterValue: '427.43',
+      donutCenterSub: '万公顷 · 总面积',
+      legendItems: [
+        { color: '#597EF7', name: '水田', ratioText: '72.5%' },
+        { color: '#36A9CE', name: '旱地', ratioText: '27.5%' }
+      ],
+      barTitle: '耕地图斑数量',
+      barUnit: '单位：个',
+      barDataUrl: TINY_PNG_DATA_URL,
+      pixelRatio: 2
+    });
+
+    expect(blob.type).toBe('image/png');
+    expect(await blob.text()).toBe('overview-png');
+    expect(drawImageCount).toBe(2);
+    expect(drawnTexts).toContain('江苏省 · 地类图斑 2025 · 耕地二级类统计');
+    expect(drawnTexts).toContain('图斑总数');
+    expect(drawnTexts).toContain('地类层级');
+    expect(drawnTexts).toContain('耕地二级类面积构成');
+    expect(drawnTexts).toContain('水田');
+    expect(drawnTexts).toContain('耕地图斑数量');
   });
 });

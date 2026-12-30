@@ -29,6 +29,7 @@ import {
   buildMultiRegionOverview,
   buildStructuredOverview,
   defaultSelectedSeriesCodes,
+  formatCustomChartTitle,
   formatIndicatorOptionLabel,
   formatStatInt,
   isMultiRegionResult,
@@ -63,10 +64,6 @@ function renderFallback(
   );
 }
 
-function chartTitleOf(dimensionName: string, indicatorName: string, multiRegion: boolean): string {
-  return multiRegion ? `按${dimensionName}多区划对比${indicatorName}` : `按${dimensionName}统计${indicatorName}`;
-}
-
 /**
  * 查询结果「自定义统计」视图：顶部「统计配置」（行政区划同级多选 | 统计维度 | 统计指标 | 计算方法 | 开始统计 | 重置）、
  * 4 阶段常驻 DOM 统一 Loading 过渡面板、4 列两层高对比「统计概况」以及单区划柱/折图或多区划柱折组合对比图
@@ -75,8 +72,10 @@ export const CustomStatView = defineComponent({
   name: 'CustomStatView',
   props: {
     stats: { type: Object as PropType<ResultStatistics>, required: true },
-    /** 当前查询对象的显示名称（导出图片命名用） */
+    /** 当前查询对象的显示名称（标题与导出图片命名用） */
     targetLabel: { type: String, default: '查询结果' },
+    /** 主查询快照的统计范围名称（如江苏省、框选区域，供单区划与空间查询标题展示） */
+    scopeLabel: { type: String, default: '' },
     /** 当前查询对象标识（用于切页签时清理上一对象的过渡计时器） */
     targetKey: { type: String as PropType<string | null>, default: null }
   },
@@ -356,20 +355,52 @@ export const CustomStatView = defineComponent({
 
     onBeforeUnmount(disposeChart);
 
+    // 按已提交生效的数据快照解析范围名称（不随未点击「开始统计」的草稿改动飘移）
+    const effectiveScopeLabel = computed(() => {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready') {
+        return props.scopeLabel;
+      }
+      const xzqdm = state.data.xzqdm?.trim();
+      const scope = props.stats.customRegionScope.value;
+      if (xzqdm && !xzqdm.includes(',') && scope.kind === 'selectable') {
+        if (xzqdm === scope.baseCode) {
+          return scope.baseName;
+        }
+        const named = scope.codeToName.get(xzqdm);
+        if (named) {
+          return named;
+        }
+      }
+      return props.scopeLabel;
+    });
+
+    const activeChartTitle = computed(() => {
+      const state = props.stats.customState.value;
+      if (state.kind !== 'ready') {
+        return '';
+      }
+      return formatCustomChartTitle({
+        scopeLabel: effectiveScopeLabel.value,
+        targetLabel: props.targetLabel,
+        dimensionName: state.data.dimensionName,
+        indicatorName: state.data.indicatorName,
+        multiRegion: isMultiRegion.value,
+        ...(state.data.xaxis ? { axes: state.data.xaxis } : {})
+      });
+    });
+
     const downloadPng = async () => {
       const chart = chartInstance.value;
       const state = props.stats.customState.value;
       if (!chart || state.kind !== 'ready') {
         return;
       }
-      const multiRegion = isMultiRegion.value;
-      const title = chartTitleOf(state.data.dimensionName, state.data.indicatorName, multiRegion);
+      const title = activeChartTitle.value;
       const dataUrl = chart.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
-      const modeTag = multiRegion ? '-多区划对比' : '';
-      const fileName = `${props.targetLabel}${modeTag}-${state.data.dimensionName}-${state.data.indicatorName}.png`;
+      const fileName = `${title.replaceAll(/\s*·\s*/g, '-')}.png`;
       const blob = await composeChartPngBlob(dataUrl, {
         title,
-        subtitle: props.targetLabel,
         pixelRatio: 2
       });
       saveFile({ blob, fileName });
@@ -736,9 +767,7 @@ export const CustomStatView = defineComponent({
 
               <section class={[styles.chartCard, loading.revealAnimated.value && styles.resultRevealChart]}>
                 <div class={styles.chartHeader}>
-                  <MxTitle level="section">
-                    {chartTitleOf(state.data.dimensionName, state.data.indicatorName, isMultiRegion.value)}
-                  </MxTitle>
+                  <MxTitle level="section">{activeChartTitle.value}</MxTitle>
                   <div class={styles.chartActions}>
                     {isMultiRegion.value ? (
                       <StatCategoryFilterButton

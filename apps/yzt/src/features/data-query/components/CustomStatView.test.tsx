@@ -527,11 +527,14 @@ describe('CustomStatView', () => {
     const { stats, exportReport } = makeStats(multiData, ['sum'], '15', {
       customRegions: ['320100', '320200']
     });
-    const wrapper = mount(CustomStatView, { props: { stats }, attachTo: document.body });
+    const wrapper = mount(CustomStatView, {
+      props: { stats, targetLabel: '地类图斑 2025', scopeLabel: '江苏省' },
+      attachTo: document.body
+    });
     await nextTick();
 
-    // 标题、4 列多区划概况、导出 Excel、默认前 5 项筛选按钮、隐藏柱/折切换
-    expect(wrapper.text()).toContain('按权属性质多区划对比图斑面积');
+    // 简洁标题（区划 + 资源对象 + 维度指标对比）、4 列多区划概况、导出 Excel、默认前 5 项筛选按钮、隐藏柱/折切换
+    expect(wrapper.text()).toContain('南京市、无锡市 · 地类图斑 2025 · 权属性质图斑面积对比');
     expect(wrapper.text()).toContain('已选 2 个区划 · 图斑总面积');
     expect(wrapper.text()).toContain('最高区划');
     expect(wrapper.text()).toContain('最低区划');
@@ -717,7 +720,9 @@ describe('CustomStatView', () => {
     );
 
     const { stats } = makeStats(buildManyItemsResult(), ['sum'], '15');
-    const wrapper = mount(CustomStatView, { props: { stats, targetLabel: '地类图斑 2022' } });
+    const wrapper = mount(CustomStatView, {
+      props: { stats, targetLabel: '地类图斑 2022', scopeLabel: '江苏省' }
+    });
     await nextTick();
     await nextTick();
 
@@ -728,9 +733,9 @@ describe('CustomStatView', () => {
     await downloadBtn.trigger('click');
     await vi.waitFor(() => expect(clickedDownloads).toHaveLength(1));
 
-    expect(clickedDownloads[0]).toBe('地类图斑 2022-地类名称-图斑面积.png');
-    expect(drawnTexts).toContain('按地类名称统计图斑面积');
-    expect(drawnTexts).toContain('地类图斑 2022');
+    // state.data.xzqdm 为 320102（玄武区），页面与 PNG 导出使用同一简洁标题
+    expect(clickedDownloads[0]).toBe('玄武区-地类图斑 2022-地类名称图斑面积.png');
+    expect(drawnTexts).toStrictEqual(['玄武区 · 地类图斑 2022 · 地类名称图斑面积']);
     expect(createObjectUrl).toHaveBeenCalledTimes(1);
   });
 });

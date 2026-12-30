@@ -1,11 +1,14 @@
-import { InfoFilled, WarningFilled } from '@element-plus/icons-vue';
+import { ArrowRight, InfoFilled, WarningFilled } from '@element-plus/icons-vue';
 import { MxTitle } from '@mx/ui';
 import { useResizeObserver } from '@vueuse/core';
 import type { ECharts } from 'echarts/core';
 import { ElButton, ElIcon } from 'element-plus';
 import { computed, defineComponent, nextTick, onBeforeUnmount, type PropType, ref, shallowRef, watch } from 'vue';
+import { saveFile } from '@/shared/file-transfer';
 import type { ResultStatistics } from '../composables/useResultStatistics';
 import { useStatLoadingTransition } from '../composables/useStatLoadingTransition';
+import type { StatAggregateItem } from '../stat-api';
+import { composeOverviewPngBlob } from '../stat-chart-export';
 import {
   buildDonutChartOption,
   buildOverviewBarOption,
@@ -17,15 +20,24 @@ import {
 } from '../stat-chart-options';
 import { createStatChart } from '../stat-chart-runtime';
 import {
+  filterLanduseByPrimary,
+  findLandusePrimary,
   formatAreaSmart,
+  formatOverviewPngTitle,
   formatStatInt,
   formatStatRatio,
+  GENERIC_CHART_PALETTE,
   type LanduseStatLevel,
   normalizeStatItems,
   rollupLandusePrimary,
   type StatDisplayItem,
-  summarizeDisplayItems
+  summarizeDisplayItems,
+  toAllDisplayItems
 } from '../stat-model';
+import {
+  type OverviewCategoryFilter,
+  OverviewCategoryFilterButton
+} from './OverviewCategoryFilterButton';
 import styles from './StatChartView.module.scss';
 import { OVERVIEW_STAT_LOADING_COPY, StatLoadingPanel } from './StatLoadingPanel';
 
@@ -49,22 +61,33 @@ function renderFallback(
   );
 }
 
+/** 暴露给外层结果栏调用的总览图导出能力 */
+export interface StatChartViewExposed {
+  readonly downloadPng: () => Promise<void>;
+}
+
 /**
  * 查询结果「统计图表」视图：常规展开态为左指标卡 + 中环形图 + 右柱状图三列；
- * 全屏展开态（maximized）切为上 3 列横排指标卡 + 中全宽环形图与明细图例 + 下全宽宽幅柱状图（方案 B）
+ * 全屏展开态（maximized）切为上 3 列横排指标卡 + 中全宽环形图与明细图例 + 下全宽宽幅柱状图（方案 B）；
+ * 支持地类一二级联动下钻与面包屑返回、长尾分类展开/筛选以及总览合图 PNG 下载
  */
 export const StatChartView = defineComponent({
   name: 'StatChartView',
   props: {
     stats: { type: Object as PropType<ResultStatistics>, required: true },
     maximized: { type: Boolean, default: false },
-    /** 当前查询对象标识（用于切页签时清理上一对象的过渡计时器） */
-    targetKey: { type: String as PropType<string | null>, default: null }
+    /** 当前查询对象标识（用于切页签时清理上一对象的过渡计时器与下钻态） */
+    targetKey: { type: String as PropType<string | null>, default: null },
+    /** 当前查询对象的显示名称（导出总览 PNG 标题与文件名用） */
+    targetLabel: { type: String, default: '查询结果' },
+    /** 当前主查询快照范围名称（如江苏省、框选区域，供总览 PNG 标题用） */
+    scopeLabel: { type: String, default: '' }
   },
   emits: {
-    switchTable: () => true
+    switchTable: () => true,
+    exportReady: (ready: boolean) => typeof ready === 'boolean'
   },
-  setup(props, { emit }) {
+  setup(props, { emit, expose }) {
     const loading = useStatLoadingTransition({
       state: computed(() => props.stats.overviewState.value),
       fetching: computed(() => props.stats.overviewFetching.value),
@@ -74,9 +97,12 @@ export const StatChartView = defineComponent({
     });
     const donutEl = ref<HTMLElement>();
     const barEl = ref<HTMLElement>();
+    const filterBtnRef = ref<{ readonly open: () => void }>();
     const donutInstance = shallowRef<ECharts | null>(null);
     const barInstance = shallowRef<ECharts | null>(null);
     const hoveredIndex = ref(-1);
+    const drilledPrimary = ref<string | null>(null);
+    const categoryFilter = shallowRef<OverviewCategoryFilter>({ mode: 'top11' });
     let lastBarSlots = -1;
     let lastBarLabelLayout: XAxisLabelLayout | null = null;
     let barLabelSyncFrame = 0;
@@ -87,6 +113,69 @@ export const StatChartView = defineComponent({
       return state.kind === 'ready' && props.stats.isLanduse.value && state.data.dimension.toUpperCase() === 'DLBM';
     });
 
+    // 切对象、刷新数据或切地类层级时自动复位下钻态与分类筛选态
+    watch(
+      [() => props.targetKey, () => props.stats.overviewState.value],
+      () => {
+        drilledPrimary.value = null;
+        categoryFilter.value = { mode: 'top11' };
+      }
+    );
+    watch(
+      () => props.stats.landuseLevel.value,
+      () => {
+        drilledPrimary.value = null;
+        categoryFilter.value = { mode: 'top11' };
+      }
+    );
+
+    const enrichedItems = computed((): readonly StatAggregateItem[] => {
+      const state = props.stats.overviewState.value;
+      if (state.kind !== 'ready') {
+        return [];
+      }
+      return normalizeStatItems(state.data.items, isLanduseCode.value);
+    });
+
+    const drilledInfo = computed(() =>
+      isLanduseCode.value && drilledPrimary.value !== null ? findLandusePrimary(drilledPrimary.value) : null
+    );
+
+    const drilledItems = computed((): readonly StatDisplayItem[] => {
+      if (!drilledInfo.value) {
+        return [];
+      }
+      return filterLanduseByPrimary(enrichedItems.value, drilledInfo.value.code);
+    });
+
+    const isPrimaryDrillable = computed(
+      () => isLanduseCode.value && props.stats.landuseLevel.value === 'primary' && drilledInfo.value === null
+    );
+
+    // 可按「前 11 项 / 全部 / 自定义勾选」筛选的原始明细列表（地类全量二级类、下钻后二级类或普通多分类）
+    const filterableRawItems = computed((): readonly StatAggregateItem[] => {
+      const state = props.stats.overviewState.value;
+      if (state.kind !== 'ready' || isPrimaryDrillable.value) {
+        return [];
+      }
+      if (drilledInfo.value) {
+        return drilledItems.value;
+      }
+      return enrichedItems.value;
+    });
+
+    const canFilterCategories = computed(() => filterableRawItems.value.length > 12);
+
+    const rawColorMap = computed(() => {
+      const map = new Map<string, string>();
+      filterableRawItems.value.forEach((item, index) => {
+        map.set(item.code, GENERIC_CHART_PALETTE[index % GENERIC_CHART_PALETTE.length] ?? '#597EF7');
+      });
+      return map;
+    });
+
+    const colorOfRawCategory = (code: string): string => rawColorMap.value.get(code) ?? '#597EF7';
+
     const displayItems = computed((): readonly StatDisplayItem[] => {
       const state = props.stats.overviewState.value;
       if (state.kind !== 'ready') {
@@ -94,14 +183,48 @@ export const StatChartView = defineComponent({
       }
       const { data } = state;
       const landuseCode = isLanduseCode.value;
-      const enriched = normalizeStatItems(data.items, landuseCode);
-      if (landuseCode) {
-        if (props.stats.landuseLevel.value === 'primary') {
-          return rollupLandusePrimary(enriched, data.totalSum, data.totalCount);
-        }
-        return summarizeDisplayItems(enriched, data.totalSum, data.totalCount, 11, count => `其余 ${count} 个二级类`);
+      if (isPrimaryDrillable.value) {
+        return rollupLandusePrimary(enrichedItems.value, data.totalSum, data.totalCount);
       }
-      return summarizeDisplayItems(enriched, data.totalSum, data.totalCount, 11, count => `其余 ${count} 类`);
+      if (drilledInfo.value) {
+        const items = drilledItems.value;
+        if (items.length <= 12) {
+          return items;
+        }
+        const filter = categoryFilter.value;
+        if (filter.mode === 'all') {
+          return items;
+        }
+        if (filter.mode === 'custom') {
+          const chosen = new Set(filter.codes);
+          return items.filter(item => chosen.has(item.code));
+        }
+        const groupSum = items.reduce((acc, item) => acc + item.sum, 0);
+        const groupCount = items.reduce((acc, item) => acc + item.count, 0);
+        return summarizeDisplayItems(items, groupSum, groupCount, 11, count => `其余 ${count} 个二级类`);
+      }
+
+      const raw = enrichedItems.value;
+      const filter = categoryFilter.value;
+      if (raw.length > 12) {
+        if (filter.mode === 'all') {
+          return toAllDisplayItems(raw, data.totalCount);
+        }
+        if (filter.mode === 'custom') {
+          const chosen = new Set(filter.codes);
+          return toAllDisplayItems(
+            raw.filter(item => chosen.has(item.code)),
+            data.totalCount
+          );
+        }
+      }
+      return summarizeDisplayItems(
+        raw,
+        data.totalSum,
+        data.totalCount,
+        11,
+        landuseCode ? count => `其余 ${count} 个二级类` : count => `其余 ${count} 类`
+      );
     });
 
     const supportsArea = computed(() => {
@@ -109,21 +232,103 @@ export const StatChartView = defineComponent({
       return state.kind === 'ready' && state.data.indicator !== 'COUNT' && state.data.unit === '公顷';
     });
 
-    const centerReadout = computed(() => {
+    // 下钻至具体一级类时，左侧 3 张 KPI 与环形圆心同步联动为该一级类口径
+    const activeSummary = computed(() => {
+      const state = props.stats.overviewState.value;
+      if (state.kind !== 'ready') {
+        return { totalCount: 0, totalSum: 0, categoryCount: 0 };
+      }
+      if (drilledInfo.value) {
+        const items = drilledItems.value;
+        return {
+          totalCount: items.reduce((acc, item) => acc + item.count, 0),
+          totalSum: Number(items.reduce((acc, item) => acc + item.sum, 0).toFixed(2)),
+          categoryCount: items.length
+        };
+      }
+      const isPrimary = isLanduseCode.value && props.stats.landuseLevel.value === 'primary';
+      return {
+        totalCount: state.data.totalCount,
+        totalSum: state.data.totalSum,
+        categoryCount: isPrimary ? displayItems.value.length : state.data.categoryCount
+      };
+    });
+
+    const defaultCenterReadout = computed(() => {
       const state = props.stats.overviewState.value;
       if (state.kind !== 'ready') {
         return { value: '', sub: '' };
       }
+      const summary = activeSummary.value;
+      if (supportsArea.value) {
+        const fmt = formatAreaSmart(summary.totalSum);
+        return { value: fmt.value, sub: `${fmt.unit} · 总面积` };
+      }
+      return { value: formatStatInt(summary.totalCount), sub: '个 · 图斑总数' };
+    });
+
+    const centerReadout = computed(() => {
       const active = hoveredIndex.value >= 0 ? displayItems.value[hoveredIndex.value] : undefined;
       if (active) {
         return { value: formatStatRatio(active.ratio), sub: active.name };
       }
-      if (supportsArea.value) {
-        const fmt = formatAreaSmart(state.data.totalSum);
-        return { value: fmt.value, sub: `${fmt.unit} · 总面积` };
-      }
-      return { value: formatStatInt(state.data.totalCount), sub: '个 · 图斑总数' };
+      return defaultCenterReadout.value;
     });
+
+    const canExportOverview = computed(
+      () =>
+        loading.phase.value === null &&
+        props.stats.overviewState.value.kind === 'ready' &&
+        displayItems.value.length > 0
+    );
+
+    watch(
+      canExportOverview,
+      ready => {
+        emit('exportReady', ready);
+      },
+      { immediate: true, flush: 'sync' }
+    );
+
+    function drillIntoPrimary(primaryCode: string): void {
+      if (!isPrimaryDrillable.value || !findLandusePrimary(primaryCode)) {
+        return;
+      }
+      hoveredIndex.value = -1;
+      categoryFilter.value = { mode: 'top11' };
+      drilledPrimary.value = primaryCode;
+    }
+
+    function exitDrill(): void {
+      hoveredIndex.value = -1;
+      drilledPrimary.value = null;
+      categoryFilter.value = { mode: 'top11' };
+    }
+
+    function handleLevelToggle(level: LanduseStatLevel): void {
+      hoveredIndex.value = -1;
+      drilledPrimary.value = null;
+      categoryFilter.value = { mode: 'top11' };
+      if (props.stats.landuseLevel.value !== level) {
+        props.stats.setLanduseLevel(level);
+      }
+    }
+
+    function handleCategoryActivate(index: number): void {
+      const item = displayItems.value[index];
+      if (!item) {
+        return;
+      }
+      if (isPrimaryDrillable.value) {
+        drillIntoPrimary(item.code);
+        return;
+      }
+      if (item.code === '__other__') {
+        filterBtnRef.value?.open();
+        return;
+      }
+      panBarToIndex(index);
+    }
 
     function cancelBarLabelSync(): void {
       if (barLabelSyncFrame !== 0) {
@@ -231,7 +436,7 @@ export const StatChartView = defineComponent({
         chart.on('mouseout', () => syncHighlight(-1, 'donut'));
         chart.on('click', params => {
           if (typeof params.dataIndex === 'number') {
-            panBarToIndex(params.dataIndex);
+            handleCategoryActivate(params.dataIndex);
           }
         });
         donutInstance.value = chart;
@@ -248,6 +453,16 @@ export const StatChartView = defineComponent({
           }
         });
         chart.on('mouseout', () => syncHighlight(-1, 'bar'));
+        chart.on('click', params => {
+          if (typeof params.dataIndex === 'number') {
+            const clicked = displayItems.value[params.dataIndex];
+            if (clicked && isPrimaryDrillable.value) {
+              drillIntoPrimary(clicked.code);
+            } else if (clicked?.code === '__other__') {
+              filterBtnRef.value?.open();
+            }
+          }
+        });
         chart.on('datazoom', scheduleBarLabelSync);
         barInstance.value = chart;
       }
@@ -313,29 +528,108 @@ export const StatChartView = defineComponent({
 
     onBeforeUnmount(disposeCharts);
 
+    async function downloadPng(): Promise<void> {
+      const state = props.stats.overviewState.value;
+      const donut = donutInstance.value;
+      const bar = barInstance.value;
+      const items = displayItems.value;
+      if (state.kind !== 'ready' || !donut || !bar || items.length === 0) {
+        return;
+      }
+      const landuseCode = isLanduseCode.value;
+      const area = supportsArea.value;
+      const summary = activeSummary.value;
+      const areaFmt = area ? formatAreaSmart(summary.totalSum) : null;
+      const topItem = items[0];
+      const thirdTitle = landuseCode ? '地类层级' : '分类统计';
+      const thirdUnit = landuseCode ? '个' : '个分类';
+      const drilled = drilledInfo.value;
+      const donutTitle = drilled
+        ? `${drilled.name}二级类面积构成`
+        : landuseCode
+          ? '地类面积构成'
+          : area
+            ? '分类面积构成'
+            : '分类数量构成';
+      const barTitle = drilled
+        ? `${drilled.name}图斑数量`
+        : landuseCode
+          ? '各地类图斑数量'
+          : '各分类图斑数量';
+      const title = formatOverviewPngTitle({
+        scopeLabel: props.scopeLabel,
+        targetLabel: props.targetLabel,
+        dimensionName: state.data.dimensionName,
+        isLanduseCode: landuseCode,
+        landuseLevel: props.stats.landuseLevel.value,
+        drilledPrimaryName: drilled?.name ?? null
+      });
+
+      const kpis = [
+        { title: '图斑总数', value: formatStatInt(summary.totalCount), unit: '个' },
+        area && areaFmt
+          ? { title: '图斑总面积', value: areaFmt.value, unit: areaFmt.unit }
+          : {
+              title: '占比最高分类',
+              value: topItem ? formatStatRatio(topItem.ratio) : '-',
+              unit: topItem?.name ?? ''
+            },
+        { title: thirdTitle, value: formatStatInt(summary.categoryCount), unit: thirdUnit }
+      ];
+
+      const center = defaultCenterReadout.value;
+      const donutDataUrl = donut.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
+      const barDataUrl = bar.getDataURL({ type: 'png', pixelRatio: 2, backgroundColor: '#FFFFFF' });
+      const blob = await composeOverviewPngBlob({
+        title,
+        kpis,
+        donutTitle,
+        donutDataUrl,
+        donutCenterValue: center.value,
+        donutCenterSub: center.sub,
+        legendItems: items.map(item => ({
+          color: item.color,
+          name: item.name,
+          ratioText: formatStatRatio(item.ratio)
+        })),
+        barTitle,
+        barUnit: '单位：个',
+        barDataUrl,
+        pixelRatio: 2
+      });
+      const fileName = `${title.replaceAll(/\s*·\s*/g, '-')}.png`;
+      saveFile({ blob, fileName });
+    }
+
+    expose({ downloadPng });
+
     const renderLevelToggle = () => {
       if (!isLanduseCode.value) {
         return null;
       }
       const current = props.stats.landuseLevel.value;
+      const drilled = drilledInfo.value !== null;
       const levels: readonly { readonly value: LanduseStatLevel; readonly label: string }[] = [
         { value: 'primary', label: '一级类' },
         { value: 'secondary', label: '二级类' }
       ];
       return (
         <div class={styles.levelSwitch} role="group" aria-label="地类层级">
-          {levels.map(item => (
-            <button
-              key={item.value}
-              type="button"
-              class={[styles.levelBtn, current === item.value && styles.levelActive]}
-              aria-pressed={current === item.value}
-              data-landuse-level={item.value}
-              onClick={() => props.stats.setLanduseLevel(item.value)}
-            >
-              {item.label}
-            </button>
-          ))}
+          {levels.map(item => {
+            const active = !drilled && current === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                class={[styles.levelBtn, active && styles.levelActive]}
+                aria-pressed={active}
+                data-landuse-level={item.value}
+                onClick={() => handleLevelToggle(item.value)}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
       );
     };
@@ -406,18 +700,22 @@ export const StatChartView = defineComponent({
         return renderFallback('neutral', '当前查询范围内没有可统计的图斑');
       }
 
-      const { data } = state;
       const items = displayItems.value;
       const landuseCode = isLanduseCode.value;
       const area = supportsArea.value;
-      const areaFmt = area ? formatAreaSmart(data.totalSum) : null;
+      const summary = activeSummary.value;
+      const areaFmt = area ? formatAreaSmart(summary.totalSum) : null;
       const topItem = items[0];
-      const isPrimary = props.stats.landuseLevel.value === 'primary';
-      const thirdTitle = landuseCode ? (isPrimary ? '地类层级（一级类）' : '地类层级（二级类）') : '分类统计';
-      const thirdValue = landuseCode && isPrimary ? formatStatInt(items.length) : formatStatInt(data.categoryCount);
+      const drilled = drilledInfo.value;
+      const thirdTitle = landuseCode ? '地类层级' : '分类统计';
+      const thirdValue = formatStatInt(summary.categoryCount);
       const thirdUnit = landuseCode ? '个' : '个分类';
       const donutTitle = landuseCode ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
-      const barTitle = landuseCode ? '各地类图斑数量' : '各分类图斑数量';
+      const barTitle = drilled
+        ? `${drilled.name}图斑数量`
+        : landuseCode
+          ? '各地类图斑数量'
+          : '各分类图斑数量';
       const maxRatio = items.reduce((acc, item) => Math.max(acc, item.ratio), 0);
       const legendValueOf = (item: StatDisplayItem): string => {
         if (area) {
@@ -426,6 +724,7 @@ export const StatChartView = defineComponent({
         }
         return `${formatStatInt(item.count)} 个`;
       };
+      const emptyFiltered = items.length === 0 && categoryFilter.value.mode === 'custom';
 
       return (
         <div
@@ -437,7 +736,7 @@ export const StatChartView = defineComponent({
             <div class={styles.kpiCard} data-kpi-card>
               <MxTitle level="section">图斑总数</MxTitle>
               <div class={styles.kpiValueRow}>
-                <span class={styles.kpiValue}>{formatStatInt(data.totalCount)}</span>
+                <span class={styles.kpiValue}>{formatStatInt(summary.totalCount)}</span>
                 <span class={styles.kpiUnit}>个</span>
               </div>
             </div>
@@ -473,59 +772,123 @@ export const StatChartView = defineComponent({
 
           <section class={styles.card} data-stat-donut-card>
             <div class={styles.cardHeader}>
-              <MxTitle level="section">{donutTitle}</MxTitle>
-              {renderLevelToggle()}
+              {drilled ? (
+                <nav class={styles.breadcrumb} aria-label="地类层级导航" data-stat-breadcrumb>
+                  <span class={styles.breadcrumbBar} aria-hidden="true" />
+                  <button
+                    type="button"
+                    class={styles.breadcrumbRoot}
+                    data-stat-breadcrumb-root
+                    onClick={exitDrill}
+                  >
+                    全部一级类
+                  </button>
+                  <span class={styles.breadcrumbSep} aria-hidden="true">
+                    /
+                  </span>
+                  <span class={styles.breadcrumbCurrent} title={drilled.name} data-stat-breadcrumb-current>
+                    {drilled.name}
+                  </span>
+                </nav>
+              ) : (
+                <MxTitle level="section">{donutTitle}</MxTitle>
+              )}
+              <div class={styles.cardTools}>
+                {canFilterCategories.value && (
+                  <OverviewCategoryFilterButton
+                    ref={filterBtnRef}
+                    items={filterableRawItems.value}
+                    filter={categoryFilter.value}
+                    supportsArea={area}
+                    colorOf={colorOfRawCategory}
+                    onUpdate:filter={(next: OverviewCategoryFilter) => (categoryFilter.value = next)}
+                  />
+                )}
+                {renderLevelToggle()}
+              </div>
             </div>
-            <div class={styles.donutLayout}>
-              <div class={styles.donutWrap}>
-                <div ref={donutEl} class={styles.chartCanvas} />
-                <div class={styles.donutCenter}>
-                  <span class={styles.donutCenterVal} data-donut-center-val>
-                    {centerReadout.value.value}
-                  </span>
-                  <span class={styles.donutCenterSub} data-donut-center-sub>
-                    {centerReadout.value.sub}
-                  </span>
+            {emptyFiltered ? (
+              <div class={styles.emptyFilter}>
+                <span>未勾选展示分类</span>
+                <ElButton
+                  link
+                  type="primary"
+                  size="small"
+                  onClick={() => (categoryFilter.value = { mode: 'all' })}
+                >
+                  显示全部
+                </ElButton>
+              </div>
+            ) : (
+              <div class={styles.donutLayout}>
+                <div class={styles.donutWrap}>
+                  <div ref={donutEl} class={styles.chartCanvas} />
+                  <div class={styles.donutCenter}>
+                    <span class={styles.donutCenterVal} data-donut-center-val>
+                      {centerReadout.value.value}
+                    </span>
+                    <span class={styles.donutCenterSub} data-donut-center-sub>
+                      {centerReadout.value.sub}
+                    </span>
+                  </div>
+                </div>
+                <div
+                  class={[
+                    styles.legend,
+                    items.length <= 6 && styles.legendSingle,
+                    items.length > 12 && styles.legendScrollTop
+                  ]}
+                >
+                  {items.map((item, index) => {
+                    const isOther = item.code === '__other__';
+                    const drillable = isPrimaryDrillable.value;
+                    return (
+                      <button
+                        key={`${index}:${item.code}`}
+                        type="button"
+                        class={[
+                          styles.legendItem,
+                          hoveredIndex.value === index && styles.legendHighlight,
+                          hoveredIndex.value >= 0 && hoveredIndex.value !== index && styles.legendDimmed,
+                          isOther && styles.legendOther
+                        ]}
+                        title={item.name}
+                        data-stat-legend-item={item.code}
+                        data-stat-other-row={isOther ? 'true' : undefined}
+                        onMouseenter={() => syncHighlight(index, 'legend')}
+                        onMouseleave={() => syncHighlight(-1, 'legend')}
+                        onClick={() => handleCategoryActivate(index)}
+                      >
+                        <span class={styles.legendSwatch} style={{ backgroundColor: item.color }} />
+                        <span class={styles.legendName}>{item.name}</span>
+                        {props.maximized && (
+                          <>
+                            <span class={styles.legendVal} data-legend-val>
+                              {legendValueOf(item)}
+                            </span>
+                            <span class={styles.legendBarTrack} aria-hidden="true">
+                              <span
+                                class={styles.legendBarFill}
+                                style={{
+                                  width: `${maxRatio > 0 ? (item.ratio / maxRatio) * 100 : 0}%`,
+                                  backgroundColor: item.color
+                                }}
+                              />
+                            </span>
+                          </>
+                        )}
+                        <span class={styles.legendPct}>{formatStatRatio(item.ratio)}</span>
+                        {(drillable || isOther) && (
+                          <ElIcon class={styles.legendArrow} aria-hidden="true">
+                            <ArrowRight />
+                          </ElIcon>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
-              <div class={[styles.legend, items.length <= 6 && styles.legendSingle]}>
-                {items.map((item, index) => (
-                  <button
-                    key={`${index}:${item.code}`}
-                    type="button"
-                    class={[
-                      styles.legendItem,
-                      hoveredIndex.value === index && styles.legendHighlight,
-                      hoveredIndex.value >= 0 && hoveredIndex.value !== index && styles.legendDimmed
-                    ]}
-                    title={item.name}
-                    onMouseenter={() => syncHighlight(index, 'legend')}
-                    onMouseleave={() => syncHighlight(-1, 'legend')}
-                    onClick={() => panBarToIndex(index)}
-                  >
-                    <span class={styles.legendSwatch} style={{ backgroundColor: item.color }} />
-                    <span class={styles.legendName}>{item.name}</span>
-                    {props.maximized && (
-                      <>
-                        <span class={styles.legendVal} data-legend-val>
-                          {legendValueOf(item)}
-                        </span>
-                        <span class={styles.legendBarTrack} aria-hidden="true">
-                          <span
-                            class={styles.legendBarFill}
-                            style={{
-                              width: `${maxRatio > 0 ? (item.ratio / maxRatio) * 100 : 0}%`,
-                              backgroundColor: item.color
-                            }}
-                          />
-                        </span>
-                      </>
-                    )}
-                    <span class={styles.legendPct}>{formatStatRatio(item.ratio)}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            )}
           </section>
 
           <section class={styles.card} data-stat-bar-card>
@@ -533,7 +896,13 @@ export const StatChartView = defineComponent({
               <MxTitle level="section">{barTitle}</MxTitle>
               <span class={styles.cardUnit}>单位：个</span>
             </div>
-            <div ref={barEl} class={styles.barCanvas} />
+            {emptyFiltered ? (
+              <div class={styles.emptyFilter}>
+                <span>未勾选展示分类</span>
+              </div>
+            ) : (
+              <div ref={barEl} class={styles.barCanvas} />
+            )}
           </section>
         </div>
       );

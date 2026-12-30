@@ -782,6 +782,19 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(statChartView.getAttribute('data-stat-maximized')).toBeNull();
 
       // 切到自定义统计：尚未点击「开始统计」时面板高度自动收紧贴合统计配置卡片底部，不保留大块空白
+      const overviewPngBtn = required(
+        resultPanel.querySelector<HTMLButtonElement>('[data-stat-overview-export-png]'),
+        '统计图表总览下载 PNG 按钮'
+      );
+      expect(overviewPngBtn.disabled).toBe(false);
+      // 一级类点击联动下钻到耕地二级类，再点面包屑返回
+      required(resultPanel.querySelector<HTMLButtonElement>('[data-stat-legend-item="01"]'), '耕地一级类').click();
+      await nextTick();
+      expect(resultPanel.querySelector('[data-stat-breadcrumb-current]')?.textContent?.trim()).toBe('耕地');
+      required(resultPanel.querySelector<HTMLButtonElement>('[data-stat-breadcrumb-root]'), '返回全部一级类').click();
+      await nextTick();
+      expect(resultPanel.querySelector('[data-stat-breadcrumb]')).toBeNull();
+
       const customToggle = required(
         resultPanel.querySelector<HTMLButtonElement>('button[data-view-mode="custom"]'),
         '自定义统计按钮'

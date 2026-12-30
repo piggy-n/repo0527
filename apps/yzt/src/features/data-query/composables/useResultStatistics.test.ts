@@ -687,25 +687,25 @@ describe('useResultStatistics 统计状态拥有者', () => {
     const { owner, mode } = mountOwner(makeRun(), 'chart');
     await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
 
-    // 切到自定义统计：复用同一份 /fields 缓存并停留在 idle 空态，点击开始统计后再透传快照 conditions 聚合与导出
+    // 切到自定义统计：复用同一份 /fields 缓存、默认选中下拉首项 DLBM 并停留在 idle 空态，点击开始统计后再透传快照 conditions 聚合与导出
     mode.value = 'custom';
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
     expect(fieldConditions).toStrictEqual(['']);
     expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ']);
-    expect(owner.dimension.value).toBe('QSXZ');
+    expect(owner.dimension.value).toBe('DLBM');
     expect(aggregateBodies).toHaveLength(1);
 
     owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
     expect(aggregateBodies.at(-1)).toMatchObject({
-      dimension: 'QSXZ',
+      dimension: 'DLBM',
       conditions: "DLBM IN ('0101')"
     });
 
     expect(await owner.exportReport()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportedBody).toMatchObject({
-      dimension: 'QSXZ',
+      dimension: 'DLBM',
       conditions: "DLBM IN ('0101')"
     });
   });

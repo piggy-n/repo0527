@@ -86,6 +86,63 @@
   justify-content: space-between;
   gap: var(--space-sm);
   margin-bottom: 4px;
+  min-width: 0;
+}
+
+.cardTools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+// 一二级下钻面包屑：沿用 MxTitle 蓝色竖杠，左侧可点击返回全部一级类
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-size-base);
+  line-height: var(--line-height-base);
+}
+
+.breadcrumbBar {
+  flex: none;
+  width: 3px;
+  height: 14px;
+  border-radius: 999px;
+  background-color: var(--color-primary);
+}
+
+.breadcrumbRoot {
+  flex: none;
+  padding: 0 2px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-weight: var(--font-weight-regular);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-primary);
+  }
+}
+
+.breadcrumbSep {
+  flex: none;
+  color: var(--color-text-placeholder);
+  font-size: var(--font-size-xs);
+}
+
+.breadcrumbCurrent {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-title);
+  font-weight: var(--font-weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cardUnit {
@@ -190,7 +247,7 @@
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 10px;
+  gap: 2px 8px;
   align-content: safe center;
   padding-right: 2px;
 }
@@ -199,10 +256,51 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+.legendScrollTop {
+  align-content: start;
+}
+
+.legendOther {
+  .legendName {
+    color: var(--color-primary);
+  }
+
+  .legendArrow {
+    opacity: 0.85;
+    color: var(--color-primary);
+  }
+}
+
+.legendArrow {
+  flex: none;
+  margin-left: -2px;
+  font-size: var(--font-size-xs);
+  color: var(--color-text-placeholder);
+  opacity: 0;
+  transition: opacity 140ms ease, color 140ms ease;
+
+  .legendItem:hover &,
+  .legendHighlight & {
+    opacity: 1;
+    color: var(--color-primary);
+  }
+}
+
+.emptyFilter {
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+
 .legendItem {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
   height: 19px;
   padding: 0 4px;

@@ -286,4 +286,31 @@
       cursor: not-allowed;
     }
   }
+
+  // 统计图表总览 PNG 导出按钮：与视图切换控件同高（24px）且保持独立边框与留白，不受图标按钮 28px 正方形约束
+  .overviewExportBtn:global(.el-button) {
+    width: auto;
+    height: 24px;
+    margin-right: 4px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    background-color: var(--color-bg-container);
+    color: var(--color-text-primary);
+    font-size: var(--font-size-xs);
+
+    &:hover:not(:global(.is-disabled)),
+    &:focus-visible:not(:global(.is-disabled)) {
+      border-color: var(--color-primary-border-hover);
+      background-color: var(--color-primary-bg-light);
+      color: var(--color-primary);
+    }
+
+    &:global(.is-disabled),
+    &:global(.is-disabled):hover {
+      border-color: var(--color-border-light);
+      background-color: var(--color-bg-page);
+      color: var(--color-text-disabled);
+    }
+  }
 }

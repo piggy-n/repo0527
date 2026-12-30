@@ -2,6 +2,7 @@ import { ApiError } from '@/shared/http/errors';
 import type {
   StatAggregateItem,
   StatAggregateResult,
+  StatAxisItem,
   StatField,
   StatIndicator,
   StatIndicatorCode,
@@ -12,7 +13,7 @@ import type {
 /** 地类图斑统计层级：按《三调》归并的一级类，或后端返回的二级类 */
 export type LanduseStatLevel = 'primary' | 'secondary';
 
-/** 统计图表的一条类目（含配色与图斑数占比） */
+/** 统计图表的一条类目（含配色、图斑数占比与下钻时的全局占比） */
 export interface StatDisplayItem {
   readonly code: string;
   readonly name: string;
@@ -22,6 +23,8 @@ export interface StatDisplayItem {
   readonly avg: number;
   readonly ratio: number;
   readonly countRatio: number;
+  /** 下钻至某一级类内部时记录占全量的原始占比，供悬停提示补充上下文 */
+  readonly globalRatio?: number;
 }
 
 /** 自定义统计概况卡片的单列结构（仅两层：上标签/类目名、下 20px 核心大数字） */
@@ -298,6 +301,62 @@ export function statSeriesPresetsOf(total: number): readonly SeriesFilterPreset[
   ];
 }
 
+/** 一级地类标识与配色信息 */
+export interface LandusePrimaryInfo {
+  readonly code: string;
+  readonly name: string;
+  readonly color: string;
+}
+
+/** 按一级类代码查找《三调》一级地类信息 */
+export function findLandusePrimary(primaryCode: string): LandusePrimaryInfo | null {
+  const match = LANDUSE_CHART_GROUPS.find(group => group.code === primaryCode);
+  return match ? { code: match.code, name: match.name, color: match.color } : null;
+}
+
+/** 按二级地类编码反查其归属的一级地类 */
+export function landusePrimaryOf(secondaryCode: string): LandusePrimaryInfo {
+  const group = CODE_TO_PRIMARY_GROUP.get(secondaryCode.toUpperCase()) ?? OTHER_LANDUSE_GROUP;
+  return { code: group.code, name: group.name, color: group.color };
+}
+
+/** 筛选出属于指定一级类的全部二级类明细，并重算组内占比（原全量占比记入 globalRatio） */
+export function filterLanduseByPrimary(
+  items: readonly StatAggregateItem[],
+  primaryCode: string
+): readonly StatDisplayItem[] {
+  const matched = items.filter(item => landusePrimaryOf(item.code).code === primaryCode);
+  const groupSum = matched.reduce((acc, item) => acc + item.sum, 0);
+  const groupCount = matched.reduce((acc, item) => acc + item.count, 0);
+  const palette = GENERIC_CHART_PALETTE;
+  return matched
+    .toSorted((a, b) => b.sum - a.sum || b.count - a.count)
+    .map((item, index): StatDisplayItem => ({
+      code: item.code,
+      name: item.name,
+      color: palette[index % palette.length] ?? '#597EF7',
+      count: item.count,
+      sum: item.sum,
+      avg: item.avg,
+      ratio: groupSum > 0 ? Number(((item.sum / groupSum) * 100).toFixed(2)) : 0,
+      countRatio: groupCount > 0 ? Number(((item.count / groupCount) * 100).toFixed(2)) : 0,
+      globalRatio: item.ratio
+    }));
+}
+
+/** 将多类目明细直接转为全量展示项（不合并其余项，供「显示全部」与筛选聚焦使用） */
+export function toAllDisplayItems(
+  items: readonly StatAggregateItem[],
+  totalCount: number
+): StatDisplayItem[] {
+  const palette = GENERIC_CHART_PALETTE;
+  return items.map((item, index): StatDisplayItem => ({
+    ...item,
+    color: palette[index % palette.length] ?? '#597EF7',
+    countRatio: totalCount > 0 ? Number(((item.count / totalCount) * 100).toFixed(2)) : 0
+  }));
+}
+
 /** 将地类二级类明细按表 A.2 归并为实际有数据的一级类，按面积降序排列 */
 export function rollupLandusePrimary(
   items: readonly StatAggregateItem[],
@@ -369,7 +428,6 @@ export function summarizeDisplayItems(
 }
 
 const OVERVIEW_DIM_PRIORITY = ['CCN', 'CZCLX', 'DLBM', 'DLMC', 'QSXZ', 'TYPE'] as const;
-const CUSTOM_DIM_PRIORITY = ['GDPDJB', 'QSXZ', 'CCN', 'CZCLX', 'DLBM', 'DLMC', 'TYPE'] as const;
 
 /** 可选统计维度字段（仅字符型 selectable 为 true），已关联字典的排在前面 */
 export function selectableFieldsOf(fields: readonly StatField[]): StatField[] {
@@ -377,7 +435,11 @@ export function selectableFieldsOf(fields: readonly StatField[]): StatField[] {
   return [...selectable.filter(field => field.dict !== null), ...selectable.filter(field => field.dict === null)];
 }
 
-/** 为统计图表或自定义统计自动挑选最合适的默认分类维度 */
+/**
+ * 为统计图表或自定义统计挑选默认分类维度：
+ * - 自定义统计直接取下拉列表第 1 项，与统计指标默认取首项一致，避免默认跳选列表中段字段；
+ * - 统计图表（总览）对地类图斑优先取 DLBM 以支持一二级地类归并联动
+ */
 export function pickDefaultDimension(
   property: string,
   fields: readonly StatField[],
@@ -387,20 +449,106 @@ export function pickDefaultDimension(
   if (selectable.length === 0) {
     return null;
   }
-  if (purpose === 'overview' && isLanduseLayer(property)) {
+  if (purpose === 'custom') {
+    return selectable[0]?.code ?? null;
+  }
+  if (isLanduseLayer(property)) {
     const dlbm = selectable.find(field => field.code.toUpperCase() === 'DLBM');
     if (dlbm) {
       return dlbm.code;
     }
   }
-  const priority = purpose === 'overview' ? OVERVIEW_DIM_PRIORITY : CUSTOM_DIM_PRIORITY;
-  for (const code of priority) {
+  for (const code of OVERVIEW_DIM_PRIORITY) {
     const match = selectable.find(field => field.code.toUpperCase() === code);
     if (match) {
       return match.code;
     }
   }
   return selectable[0]?.code ?? null;
+}
+
+/** 规范化单范围标题片段（如「南京市 / 玄武区」精简为「南京市玄武区」） */
+export function normalizeTitleScope(scopeLabel: string): string {
+  const trimmed = scopeLabel.trim();
+  if (trimmed === '') {
+    return '';
+  }
+  return trimmed.replaceAll(/\s*\/\s*/g, '');
+}
+
+/** 将多区划横轴压缩为简洁清晰的范围描述（≤3 项直列，≥4 项简写如「南京市等 6 市」） */
+export function formatMultiRegionScopeLabel(axes: readonly StatAxisItem[]): string {
+  const names = axes.map(item => item.name.trim()).filter(name => name !== '');
+  if (names.length === 0) {
+    return '';
+  }
+  if (names.length <= 3) {
+    return names.join('、');
+  }
+  const first = names[0] ?? '';
+  const unit = names.every(name => name.endsWith('市'))
+    ? '市'
+    : names.every(name => name.endsWith('区') || name.endsWith('县'))
+      ? '区县'
+      : '个区划';
+  return `${first}等 ${names.length} ${unit}`;
+}
+
+export interface CustomChartTitleInput {
+  readonly scopeLabel: string;
+  readonly targetLabel: string;
+  readonly dimensionName: string;
+  readonly indicatorName: string;
+  readonly multiRegion: boolean;
+  readonly axes?: readonly StatAxisItem[];
+}
+
+/** 构建自定义统计简洁标题（页面展示与下载 PNG 一致）：{范围} · {资源对象} · {维度}{指标}[对比] */
+export function formatCustomChartTitle({
+  scopeLabel,
+  targetLabel,
+  dimensionName,
+  indicatorName,
+  multiRegion,
+  axes
+}: CustomChartTitleInput): string {
+  const scope = multiRegion && axes && axes.length > 0 ? formatMultiRegionScopeLabel(axes) : normalizeTitleScope(scopeLabel);
+  const subject = `${dimensionName}${indicatorName}${multiRegion ? '对比' : ''}`;
+  return [scope, targetLabel.trim(), subject].filter(part => part !== '').join(' · ');
+}
+
+export interface OverviewPngTitleInput {
+  readonly scopeLabel: string;
+  readonly targetLabel: string;
+  readonly dimensionName: string;
+  readonly isLanduseCode: boolean;
+  readonly landuseLevel: LanduseStatLevel;
+  readonly drilledPrimaryName?: string | null;
+}
+
+/** 构建统计图表总览 PNG 导出标题：{范围} · {资源对象} · {统计内容} */
+export function formatOverviewPngTitle({
+  scopeLabel,
+  targetLabel,
+  dimensionName,
+  isLanduseCode,
+  landuseLevel,
+  drilledPrimaryName
+}: OverviewPngTitleInput): string {
+  const scope = normalizeTitleScope(scopeLabel);
+  let subject: string;
+  if (isLanduseCode) {
+    if (drilledPrimaryName) {
+      subject = `${drilledPrimaryName}二级类统计`;
+    } else if (landuseLevel === 'secondary') {
+      subject = '二级地类统计图表';
+    } else {
+      subject = '地类统计图表';
+    }
+  } else {
+    subject = `${dimensionName}统计图表`;
+  }
+  return [scope, targetLabel.trim(), subject].filter(part => part !== '').join(' · ');
 }
 
 /** 整数千分位 */

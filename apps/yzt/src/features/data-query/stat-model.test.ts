@@ -6,12 +6,18 @@ import {
   buildMultiRegionOverview,
   buildStructuredOverview,
   defaultSelectedSeriesCodes,
+  filterLanduseByPrimary,
+  findLandusePrimary,
   formatAreaSmart,
+  formatCustomChartTitle,
   formatIndicatorOptionLabel,
   formatMeasure,
+  formatMultiRegionScopeLabel,
+  formatOverviewPngTitle,
   formatStatRatio,
   isMissingAreaError,
   isMultiRegionResult,
+  landusePrimaryOf,
   normalizeStatItems,
   normalizeStatSeries,
   pickDefaultDimension,
@@ -21,6 +27,7 @@ import {
   sanitizeMethodsForIndicator,
   statSeriesPresetsOf,
   summarizeDisplayItems,
+  toAllDisplayItems,
   toggleStatMethods
 } from './stat-model';
 
@@ -102,18 +109,119 @@ describe('stat-model 纯函数逻辑', () => {
     expect(summarized.at(-1)?.count).toBe(30);
   });
 
-  it('统计图表与自定义统计按优先级选择默认维度，排除不可选字段', () => {
+  it('统计图表按业务优先级选默认维度，自定义统计直接默认选下拉首项并排除不可选字段', () => {
     expect(pickDefaultDimension('bgdc_dltb', SAMPLE_FIELDS, 'overview')).toBe('DLBM');
-    expect(pickDefaultDimension('bgdc_dltb', SAMPLE_FIELDS, 'custom')).toBe('GDPDJB');
+    // SAMPLE_FIELDS 关联字典字段排在最前，首项为 QSXZ（不再强制跳选列表中段的 GDPDJB）
+    expect(pickDefaultDimension('bgdc_dltb', SAMPLE_FIELDS, 'custom')).toBe('QSXZ');
     const monitoringFields: readonly StatField[] = [
       { code: 'DLBM', name: '变化前地类编码', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
       { code: 'CCN', name: '变化后类型名称', fieldType: 'Char', selectable: true, dict: null }
     ];
     expect(pickDefaultDimension('csxhjctb_fljgp', monitoringFields, 'overview')).toBe('CCN');
-    expect(pickDefaultDimension('csxhjctb_fljgp', monitoringFields, 'custom')).toBe('CCN');
+    expect(pickDefaultDimension('csxhjctb_fljgp', monitoringFields, 'custom')).toBe('DLBM');
     expect(
       pickDefaultDimension('csxhjctb_fljgp', [{ code: 'TBMJ', name: '面积', fieldType: 'Float', selectable: false, dict: null }], 'overview')
     ).toBeNull();
+  });
+
+  it('地类一级下钻二级明细筛选重算组内占比并保留全量占比，支持全量不折叠展开', () => {
+    expect(findLandusePrimary('01')).toMatchObject({ code: '01', name: '耕地' });
+    expect(landusePrimaryOf('0101')).toMatchObject({ code: '01', name: '耕地' });
+    expect(landusePrimaryOf('9999')).toMatchObject({ code: '12', name: '其他土地' });
+
+    const items = [
+      { code: '0101', name: '水田', count: 60, sum: 300, avg: 5, ratio: 30 },
+      { code: '0103', name: '旱地', count: 40, sum: 100, avg: 2.5, ratio: 10 },
+      { code: '0701', name: '城镇住宅用地', count: 100, sum: 600, avg: 6, ratio: 60 }
+    ];
+    const farmland = filterLanduseByPrimary(items, '01');
+    expect(farmland.map(item => item.code)).toStrictEqual(['0101', '0103']);
+    expect(farmland[0]).toMatchObject({ ratio: 75, countRatio: 60, globalRatio: 30 });
+    expect(farmland[1]).toMatchObject({ ratio: 25, countRatio: 40, globalRatio: 10 });
+    expect(toAllDisplayItems(items, 200)).toHaveLength(3);
+  });
+
+  it('自定义统计与统计图表标题简洁突出范围、资源对象与统计内容，多区划自动简写', () => {
+    expect(
+      formatCustomChartTitle({
+        scopeLabel: '江苏省',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '权属性质',
+        indicatorName: '图斑面积',
+        multiRegion: false
+      })
+    ).toBe('江苏省 · 地类图斑 2025 · 权属性质图斑面积');
+
+    expect(
+      formatCustomChartTitle({
+        scopeLabel: '南京市 / 玄武区',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '耕地坡度级别',
+        indicatorName: '图斑数量',
+        multiRegion: false
+      })
+    ).toBe('南京市玄武区 · 地类图斑 2025 · 耕地坡度级别图斑数量');
+
+    expect(
+      formatCustomChartTitle({
+        scopeLabel: '江苏省',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '耕地坡度级别',
+        indicatorName: '图斑数量',
+        multiRegion: true,
+        axes: [
+          { code: '320200', name: '无锡市' },
+          { code: '320100', name: '南京市' },
+          { code: '320300', name: '徐州市' }
+        ]
+      })
+    ).toBe('无锡市、南京市、徐州市 · 地类图斑 2025 · 耕地坡度级别图斑数量对比');
+
+    expect(
+      formatMultiRegionScopeLabel([
+        { code: '320100', name: '南京市' },
+        { code: '320200', name: '无锡市' },
+        { code: '320300', name: '徐州市' },
+        { code: '320400', name: '常州市' }
+      ])
+    ).toBe('南京市等 4 市');
+    expect(
+      formatMultiRegionScopeLabel([
+        { code: '320102', name: '玄武区' },
+        { code: '320104', name: '秦淮区' },
+        { code: '320105', name: '建邺区' },
+        { code: '320106', name: '鼓楼区' }
+      ])
+    ).toBe('玄武区等 4 区县');
+
+    expect(
+      formatOverviewPngTitle({
+        scopeLabel: '江苏省',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '地类编码',
+        isLanduseCode: true,
+        landuseLevel: 'primary'
+      })
+    ).toBe('江苏省 · 地类图斑 2025 · 地类统计图表');
+    expect(
+      formatOverviewPngTitle({
+        scopeLabel: '江苏省',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '地类编码',
+        isLanduseCode: true,
+        landuseLevel: 'primary',
+        drilledPrimaryName: '耕地'
+      })
+    ).toBe('江苏省 · 地类图斑 2025 · 耕地二级类统计');
+    expect(
+      formatOverviewPngTitle({
+        scopeLabel: '江苏省',
+        targetLabel: '地类图斑 2025',
+        dimensionName: '地类编码',
+        isLanduseCode: true,
+        landuseLevel: 'secondary'
+      })
+    ).toBe('江苏省 · 地类图斑 2025 · 二级地类统计图表');
   });
 
   it('计算方法切换：单区划支持 1～2 项双纵轴，多区划自动单选直接切换，COUNT 始终禁用 avg', () => {

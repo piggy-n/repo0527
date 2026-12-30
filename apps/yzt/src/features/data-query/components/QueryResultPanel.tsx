@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Close, FullScreen, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
+import { ArrowDown, ArrowUp, Close, FullScreen, Picture, ScaleToOriginal, Warning } from '@element-plus/icons-vue';
 import { useMapOverlay } from '@mx/map-vue';
 import { MxPanel, MxTitle } from '@mx/ui';
 import {
@@ -50,7 +50,7 @@ import { CustomStatView } from './CustomStatView';
 import { ExportButton } from './ExportButton';
 import { type ObjectTab, ObjectTabs } from './ObjectTabs';
 import styles from './QueryResultPanel.module.scss';
-import { StatChartView } from './StatChartView';
+import { StatChartView, type StatChartViewExposed } from './StatChartView';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
 export type ResultView = 'collapsed' | 'expanded' | 'maximized';
@@ -102,9 +102,11 @@ const QueryStatHost = defineComponent({
   },
   emits: {
     switchTable: () => true,
-    customCompact: (compact: boolean) => typeof compact === 'boolean'
+    customCompact: (compact: boolean) => typeof compact === 'boolean',
+    overviewExportReady: (ready: boolean) => typeof ready === 'boolean'
   },
-  setup(props, { emit }) {
+  setup(props, { emit, expose }) {
+    const chartViewRef = ref<StatChartViewExposed>();
     const regionCatalogQuery = props.injectedStats ? null : useRegionCatalogQuery();
     const owned = props.injectedStats
       ? null
@@ -139,19 +141,37 @@ const QueryStatHost = defineComponent({
       },
       { immediate: true, flush: 'sync' }
     );
+    watch(
+      () => props.mode,
+      mode => {
+        if (mode !== 'chart') {
+          emit('overviewExportReady', false);
+        }
+      },
+      { immediate: true, flush: 'sync' }
+    );
+    expose({
+      downloadOverviewPng: () => chartViewRef.value?.downloadPng()
+    });
     return () => {
       const current = stats.value;
       if (!current) {
         return null;
       }
+      const targetLabel = props.run?.label ?? '查询结果';
+      const scopeLabel = props.run?.summary.scope.text ?? '';
       if (props.mode === 'chart') {
         return (
           <StatChartView
             key="chart"
+            ref={chartViewRef}
             stats={current}
             maximized={props.maximized}
             targetKey={props.run?.key ?? null}
+            targetLabel={targetLabel}
+            scopeLabel={scopeLabel}
             onSwitchTable={() => emit('switchTable')}
+            onExportReady={(ready: boolean) => emit('overviewExportReady', ready)}
           />
         );
       }
@@ -159,7 +179,8 @@ const QueryStatHost = defineComponent({
         <CustomStatView
           key="custom"
           stats={current}
-          targetLabel={props.run?.label ?? '查询结果'}
+          targetLabel={targetLabel}
+          scopeLabel={scopeLabel}
           targetKey={props.run?.key ?? null}
           onSwitchTable={() => emit('switchTable')}
         />
@@ -221,6 +242,13 @@ export const QueryResultPanel = defineComponent({
     useMapOverlay(element, 'bottom');
     const displayMode = ref<ResultDisplayMode>('table');
     const customCompact = ref(false);
+    const overviewExportReady = ref(false);
+    const statHostRef = ref<{ readonly downloadOverviewPng: () => Promise<void> | undefined }>();
+    watch(displayMode, next => {
+      if (next !== 'chart') {
+        overviewExportReady.value = false;
+      }
+    });
     const statStore = createStatPreferencesStore();
     const sortState = shallowRef<ResultSortState | null>(null);
     const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
@@ -564,6 +592,19 @@ export const QueryResultPanel = defineComponent({
                       stale={props.stale}
                     />
                   )}
+                  {!collapsed && mode === 'chart' && (
+                    <ElButton
+                      key="overview-png"
+                      class={styles.overviewExportBtn}
+                      size="small"
+                      icon={Picture}
+                      disabled={!overviewExportReady.value}
+                      data-stat-overview-export-png
+                      onClick={() => void statHostRef.value?.downloadOverviewPng()}
+                    >
+                      下载 PNG
+                    </ElButton>
+                  )}
                   <ElTooltip
                     key="collapse"
                     ref={collapseTip}
@@ -622,6 +663,7 @@ export const QueryResultPanel = defineComponent({
                 return (
                   <QueryStatHost
                     key="stat"
+                    ref={statHostRef}
                     mode={mode}
                     run={run}
                     revision={props.result.revision.value}
@@ -629,6 +671,7 @@ export const QueryResultPanel = defineComponent({
                     maximized={view === 'maximized'}
                     injectedStats={props.stats}
                     onCustomCompact={(compact: boolean) => (customCompact.value = compact)}
+                    onOverviewExportReady={(ready: boolean) => (overviewExportReady.value = ready)}
                     onSwitchTable={() => (displayMode.value = 'table')}
                   />
                 );
