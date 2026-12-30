@@ -342,6 +342,7 @@ export const DataQueryPage = defineComponent({
                   onLocate={locateRow}
                   onOrderedRows={(rows: readonly ResultRecord[]) => (orderedRows.value = rows)}
                   onRefresh={() => notifySubmit(query.submit())}
+                  onCancel={query.cancelSubmit}
                   onSelect={query.showResult}
                   onRemove={query.removeResult}
                   onClose={query.closeResults}

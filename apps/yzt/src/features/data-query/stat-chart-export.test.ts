@@ -175,7 +175,7 @@ describe('stat-chart-export', () => {
       kpis: [
         { title: '图斑总数', value: '6,320,093', unit: '个' },
         { title: '图斑总面积', value: '427.43', unit: '万公顷' },
-        { title: '地类层级', value: '3', unit: '个' }
+        { title: '地类层级数量', value: '3', unit: '个' }
       ],
       donutTitle: '耕地二级类面积构成',
       donutDataUrl: TINY_PNG_DATA_URL,
@@ -196,7 +196,7 @@ describe('stat-chart-export', () => {
     expect(drawImageCount).toBe(2);
     expect(drawnTexts).toContain('江苏省 · 地类图斑 2025 · 耕地二级类统计');
     expect(drawnTexts).toContain('图斑总数');
-    expect(drawnTexts).toContain('地类层级');
+    expect(drawnTexts).toContain('地类层级数量');
     expect(drawnTexts).toContain('耕地二级类面积构成');
     expect(drawnTexts).toContain('水田');
     expect(drawnTexts).toContain('耕地图斑数量');

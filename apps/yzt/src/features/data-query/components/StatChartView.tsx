@@ -541,8 +541,8 @@ export const StatChartView = defineComponent({
       const summary = activeSummary.value;
       const areaFmt = area ? formatAreaSmart(summary.totalSum) : null;
       const topItem = items[0];
-      const thirdTitle = landuseCode ? '地类层级' : '分类统计';
-      const thirdUnit = landuseCode ? '个' : '个分类';
+      const thirdTitle = landuseCode ? '地类层级数量' : '分类数量';
+      const thirdUnit = '个';
       const drilled = drilledInfo.value;
       const donutTitle = drilled
         ? `${drilled.name}二级类面积构成`
@@ -707,9 +707,9 @@ export const StatChartView = defineComponent({
       const areaFmt = area ? formatAreaSmart(summary.totalSum) : null;
       const topItem = items[0];
       const drilled = drilledInfo.value;
-      const thirdTitle = landuseCode ? '地类层级' : '分类统计';
+      const thirdTitle = landuseCode ? '地类层级数量' : '分类数量';
       const thirdValue = formatStatInt(summary.categoryCount);
-      const thirdUnit = landuseCode ? '个' : '个分类';
+      const thirdUnit = '个';
       const donutTitle = landuseCode ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
       const barTitle = drilled
         ? `${drilled.name}图斑数量`

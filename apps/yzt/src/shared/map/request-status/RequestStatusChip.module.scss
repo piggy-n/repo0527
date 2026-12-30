@@ -220,6 +220,8 @@
   margin-top: 2px;
   color: var(--color-warning-text);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
 .empty {

@@ -225,4 +225,6 @@
   padding: 0 6px;
   border-radius: 999px;
   background-color: var(--color-neutral-bg);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }

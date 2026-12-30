@@ -21,8 +21,17 @@ import { type LanduseStatLevel, toggleStatMethods } from '../stat-model';
 import { deriveCustomRegionScope } from '../stat-region';
 import { QueryFeatureDetail } from './QueryFeatureDetail';
 import { QueryResultPanel, type ResultView } from './QueryResultPanel';
+import { CUSTOM_STAT_LOADING_COPY, type StatLoadingPhase, StatLoadingPanel } from './StatLoadingPanel';
 
 const CAMERA: CameraState = { center: [119.4, 32.9], zoom: 7, bearing: 0, pitch: 0 };
+
+function assertColumnHeroCentered(card: HTMLElement, badgeSvg: SVGSVGElement) {
+  const cardRect = card.getBoundingClientRect();
+  const heroRect = required(badgeSvg.parentElement?.parentElement, 'hero 容器').getBoundingClientRect();
+  const cardCenterX = cardRect.left + cardRect.width / 2;
+  const heroCenterX = heroRect.left + heroRect.width / 2;
+  expect(Math.abs(heroCenterX - cardCenterX)).toBeLessThanOrEqual(1);
+}
 const EMPTY_GROUP: StyleGroup = { sources: {}, layers: [] };
 const GUID_A = '0000007508924045a3420bf70c036cbb';
 const GUID_B = '0000007508924045a3420bf70c036cbc';
@@ -784,9 +793,11 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       // 切到自定义统计：尚未点击「开始统计」时面板高度自动收紧贴合统计配置卡片底部，不保留大块空白
       const overviewPngBtn = required(
         resultPanel.querySelector<HTMLButtonElement>('[data-stat-overview-export-png]'),
-        '统计图表总览下载 PNG 按钮'
+        '统计图表总览下载 PNG 图标按钮'
       );
       expect(overviewPngBtn.disabled).toBe(false);
+      expect(overviewPngBtn.textContent?.trim()).toBe('');
+      expect(overviewPngBtn.getAttribute('aria-label')).toBe('下载 PNG');
       // 一级类点击联动下钻到耕地二级类，再点面包屑返回
       required(resultPanel.querySelector<HTMLButtonElement>('[data-stat-legend-item="01"]'), '耕地一级类').click();
       await nextTick();
@@ -966,6 +977,95 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       } finally {
         bitmap.close();
       }
+    } finally {
+      wrapper.unmount();
+      host.remove();
+    }
+  });
+
+  it('StatLoadingPanel 计时递增不引发图标和标题左右晃动，进入完成态时打勾图标与标题严格居中（常规与紧凑矮屏）', async () => {
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.position = 'relative';
+    host.style.width = '960px';
+    host.style.background = '#eef2f7';
+    const style = host.appendChild(document.createElement('style'));
+    style.textContent = THEME_CSS;
+
+    const boxHeight = ref(220);
+    const phase = ref<StatLoadingPhase>('loading');
+    const elapsedMs = ref(400);
+
+    const Host = defineComponent({
+      setup() {
+        return () => (
+          <div style={{ width: '960px', height: `${boxHeight.value}px`, display: 'flex' }}>
+            <StatLoadingPanel
+              phase={phase.value}
+              elapsedMs={elapsedMs.value}
+              copy={CUSTOM_STAT_LOADING_COPY}
+              compact
+              cancelable
+            />
+          </div>
+        );
+      }
+    });
+
+    const wrapper = mount(Host, { attachTo: host });
+    try {
+      await document.fonts.ready;
+      await nextTick();
+
+      const assertNoJitterAndCenteredComplete = async (height: number, expectedDirection: 'column' | 'row') => {
+        boxHeight.value = height;
+        phase.value = 'loading';
+        elapsedMs.value = 400;
+        await nextTick();
+
+        const card = required(host.querySelector<HTMLElement>('[data-stat-loading]'), 'Loading 卡片');
+        const title = required(card.querySelector<HTMLElement>('[data-loading-title]'), 'Loading 标题');
+        const elapsed = required(card.querySelector<HTMLElement>('[data-loading-elapsed]'), '耗时徽章');
+        const badgeSvg = required(card.querySelector<SVGSVGElement>('svg'), 'Loading 圆环');
+        const checkSvg = required(card.querySelectorAll<SVGSVGElement>('svg')[1], '完成打勾图标');
+
+        const baseTitleLeft = title.getBoundingClientRect().left;
+        const baseBadgeLeft = badgeSvg.getBoundingClientRect().left;
+        const baseElapsedWidth = elapsed.getBoundingClientRect().width;
+
+        const checkTick = async (ms: number) => {
+          elapsedMs.value = ms;
+          await nextTick();
+          expect(Math.abs(elapsed.getBoundingClientRect().width - baseElapsedWidth)).toBeLessThan(0.5);
+          expect(Math.abs(title.getBoundingClientRect().left - baseTitleLeft)).toBeLessThan(0.5);
+          expect(Math.abs(badgeSvg.getBoundingClientRect().left - baseBadgeLeft)).toBeLessThan(0.5);
+        };
+
+        // 耗时从 0.4s → 1.1s → 3.8s → 12.8s 递增：耗时徽章宽度锁死，图标与标题 0px 位移
+        await checkTick(1100);
+        await checkTick(3800);
+        await checkTick(12800);
+
+        // 切入 completing 完成态：打勾图标在圆环正中心
+        phase.value = 'completing';
+        await nextTick();
+        expect(getComputedStyle(card).flexDirection).toBe(expectedDirection);
+        const badgeRect = badgeSvg.getBoundingClientRect();
+        const checkRect = checkSvg.getBoundingClientRect();
+        const badgeCenterX = badgeRect.left + badgeRect.width / 2;
+        const badgeCenterY = badgeRect.top + badgeRect.height / 2;
+        const checkCenterX = checkRect.left + checkRect.width / 2;
+        const checkCenterY = checkRect.top + checkRect.height / 2;
+        expect(Math.abs(checkCenterX - badgeCenterX)).toBeLessThanOrEqual(1);
+        expect(Math.abs(checkCenterY - badgeCenterY)).toBeLessThanOrEqual(1);
+        return { card, badgeSvg };
+      };
+
+      // 验证常规高度（280px）、紧凑矮屏（220px，此前 position:static 导致晃动与偏左）及极矮横排（150px）
+      const normal = await assertNoJitterAndCenteredComplete(280, 'column');
+      assertColumnHeroCentered(normal.card, normal.badgeSvg);
+      const compact = await assertNoJitterAndCenteredComplete(220, 'column');
+      assertColumnHeroCentered(compact.card, compact.badgeSvg);
+      await assertNoJitterAndCenteredComplete(150, 'row');
     } finally {
       wrapper.unmount();
       host.remove();

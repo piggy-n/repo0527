@@ -19,7 +19,6 @@ import { useRegionCatalogQuery } from '@/shared/map/region/queries';
 import { LOCAL_REGION_CATALOG } from '@/shared/map/region/region-catalog';
 import { MAP_TOOLTIP_PROPS } from '@/shared/map/tooltip';
 import { TableLoadError } from '@/shared/table/TableLoadError';
-import { TableSkeleton } from '@/shared/table/TableSkeleton';
 import type { ResultRecord } from '../api';
 import {
   type ColumnFilter,
@@ -36,6 +35,7 @@ import {
   type StatPreferencesStore,
   useResultStatistics
 } from '../composables/useResultStatistics';
+import { useStatLoadingTransition } from '../composables/useStatLoadingTransition';
 import {
   formatResultCell,
   formatResultCellDetail,
@@ -51,6 +51,7 @@ import { ExportButton } from './ExportButton';
 import { type ObjectTab, ObjectTabs } from './ObjectTabs';
 import styles from './QueryResultPanel.module.scss';
 import { StatChartView, type StatChartViewExposed } from './StatChartView';
+import { StatLoadingPanel, TABLE_QUERY_LOADING_COPY } from './StatLoadingPanel';
 
 /** 结果面板的大小：收起只留标题栏，最大化占满所在的列（同旧页面的收起、展开、最大化） */
 export type ResultView = 'collapsed' | 'expanded' | 'maximized';
@@ -223,6 +224,8 @@ export const QueryResultPanel = defineComponent({
     orderedRows: (rows: readonly ResultRecord[]) => Array.isArray(rows),
     /** 条件过时时点击顶栏警示图标立即重新查询 */
     refresh: () => true,
+    /** 属性表格进度加载期间点击取消，交由外层同步中止查询并回退表单状态 */
+    cancel: () => true,
     close: () => true
   },
   setup(props, { emit }) {
@@ -251,8 +254,42 @@ export const QueryResultPanel = defineComponent({
     });
     const statStore = createStatPreferencesStore();
     const sortState = shallowRef<ResultSortState | null>(null);
-    const showSkeleton = useDelayedFlag(() => props.result.initialLoading.value);
-    const showMask = useDelayedFlag(() => props.result.refreshing.value);
+    const showMask = useDelayedFlag(() => props.result.refreshing.value && !props.result.submitting.value);
+    const tableLoadingState = computed(() => {
+      if (props.result.isError.value) {
+        return { kind: 'error' as const };
+      }
+      if (props.result.initialLoading.value || props.result.submitting.value) {
+        return { kind: 'loading' as const };
+      }
+      return props.result.page.value !== undefined ? { kind: 'ready' as const } : { kind: 'idle' as const };
+    });
+    const tableLoading = useStatLoadingTransition({
+      state: tableLoadingState,
+      fetching: computed(() => props.result.initialLoading.value || props.result.submitting.value),
+      enabled: computed(() => displayMode.value === 'table' && props.view !== 'collapsed' && props.result.active.value !== null),
+      triggerId: computed(() => 0),
+      targetKey: computed(() => props.result.active.value?.key ?? null)
+    });
+    // 整个加载周期内锁定取消按钮占位，避免完成态 submitting 变 false 时卸载按钮导致卡片上下跳动
+    const tableCanCancel = ref(props.result.submitting.value);
+    watch(
+      [() => tableLoading.phase.value, () => props.result.submitting.value] as const,
+      ([phase, submitting]) => {
+        if (phase === null) {
+          tableCanCancel.value = false;
+          return;
+        }
+        if (submitting) {
+          tableCanCancel.value = true;
+        }
+      },
+      { immediate: true }
+    );
+    const handleTableCancel = () => {
+      tableLoading.cancel();
+      emit('cancel');
+    };
     // 按结果对象独立保存列显示过滤与统计视图偏好，对象被移出或清空结果时同步清理
     const columnFilters = shallowRef<ReadonlyMap<string, ColumnFilter>>(new Map());
     watch(
@@ -345,9 +382,6 @@ export const QueryResultPanel = defineComponent({
     };
 
     const renderEmpty = () => {
-      if (showSkeleton.value) {
-        return <TableSkeleton />;
-      }
       if (props.result.initialLoading.value) {
         return '';
       }
@@ -390,7 +424,7 @@ export const QueryResultPanel = defineComponent({
       const columns = visibleColumns.value;
       const rows = columns.length === 0 && props.result.columns.value.length > 0 ? [] : [...sortedRows.value];
       return (
-        <div ref={tableWrap} class={styles.table}>
+        <div ref={tableWrap} class={[styles.table, tableLoading.revealAnimated.value && styles.tableReveal]}>
           <ElTable
             ref={tableRef}
             data={rows}
@@ -572,9 +606,10 @@ export const QueryResultPanel = defineComponent({
                         </div>
                       </div>
                     ),
-              // 右上角图标按钮：列设置与导出（仅属性表格）、收起、最大化、关闭
+              // 右上角图标按钮：竖线与左侧视图切换区隔开，按视图展示列设置/导出或统计图表下载 PNG，统一为纯图标风格
               actions: () => (
                 <div class={styles.tools} onMousedown={dismissHeaderTips}>
+                  <span class={styles.toolsDivider} aria-hidden="true" />
                   {!collapsed && mode === 'table' && (
                     <ColumnFilterButton
                       key="columns"
@@ -593,17 +628,18 @@ export const QueryResultPanel = defineComponent({
                     />
                   )}
                   {!collapsed && mode === 'chart' && (
-                    <ElButton
-                      key="overview-png"
-                      class={styles.overviewExportBtn}
-                      size="small"
-                      icon={Picture}
-                      disabled={!overviewExportReady.value}
-                      data-stat-overview-export-png
-                      onClick={() => void statHostRef.value?.downloadOverviewPng()}
-                    >
-                      下载 PNG
-                    </ElButton>
+                    <ElTooltip key="overview-png" {...MAP_TOOLTIP_PROPS} content="下载 PNG" placement="top">
+                      <span class={styles.disabledAction}>
+                        <ElButton
+                          link
+                          icon={Picture}
+                          aria-label="下载 PNG"
+                          disabled={!overviewExportReady.value}
+                          data-stat-overview-export-png
+                          onClick={() => void statHostRef.value?.downloadOverviewPng()}
+                        />
+                      </span>
+                    </ElTooltip>
                   )}
                   <ElTooltip
                     key="collapse"
@@ -658,6 +694,20 @@ export const QueryResultPanel = defineComponent({
                   return null;
                 }
                 if (mode === 'table') {
+                  const phase = tableLoading.phase.value;
+                  if (phase !== null) {
+                    return (
+                      <StatLoadingPanel
+                        phase={phase}
+                        exiting={tableLoading.exiting.value}
+                        elapsedMs={tableLoading.elapsedMs.value}
+                        copy={TABLE_QUERY_LOADING_COPY}
+                        compact={view !== 'maximized'}
+                        cancelable={tableCanCancel.value}
+                        onCancel={handleTableCancel}
+                      />
+                    );
+                  }
                   return renderTable();
                 }
                 return (
@@ -676,7 +726,7 @@ export const QueryResultPanel = defineComponent({
                   />
                 );
               },
-              footer: collapsed || mode !== 'table' ? undefined : renderPagination
+              footer: collapsed || mode !== 'table' || tableLoading.phase.value !== null ? undefined : renderPagination
             }}
           </MxPanel>
         </div>

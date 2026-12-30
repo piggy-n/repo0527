@@ -54,7 +54,7 @@
   }
 }
 
-// 中等矮视口（含宽屏或窄屏）下改为横向精简 hero + 紧凑间距，高度仅约 132px，绝不裁切
+// 中等矮视口（含宽屏或窄屏）下改为横向精简 hero + 紧凑间距；耗时徽章维持绝对定位在右侧，杜绝数字变化晃动与完成态偏左
 @container stat-loading (height < 244px) {
   .card {
     gap: 10px;
@@ -85,19 +85,25 @@
     width: 3px;
     height: 11px;
   }
-
-  .card .elapsed {
-    position: static;
-    margin-left: var(--space-sm);
-  }
 }
 
-// 极矮宽视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排，避免圆环、进度条与取消按钮被裁切
+// 极矮宽视口下结果面板按可用高度动态收紧时，Loading 卡片切为单行横排；固定标题与耗时槽宽防止跨阶段位移与撞上时间轴
 @container stat-loading (height < 196px) and (width >= 680px) {
   .card {
     flex-direction: row;
     gap: var(--space-lg);
     padding: var(--space-sm) var(--space-lg);
+  }
+
+  .card .title {
+    min-width: 112px;
+    text-align: left;
+  }
+
+  .card .elapsed {
+    position: static;
+    flex: none;
+    margin-left: var(--space-sm);
   }
 
   .card .timeline {
@@ -140,6 +146,7 @@
 
 .badgeStage {
   position: relative;
+  flex: none;
   display: grid;
   place-items: center;
   width: 58px;
@@ -178,6 +185,7 @@
 }
 
 .badgeSvg {
+  display: block;
   width: 58px;
   height: 58px;
   color: var(--color-primary);
@@ -198,6 +206,7 @@
 
 // 持续匀速旋转容器：跨 starting → loading 不断帧、不重置角度
 .ringSpinnerGroup {
+  transform-box: view-box;
   transform-origin: 29px 29px;
   animation: continuous-spin 1.05s linear infinite;
   transition: opacity 200ms ease;
@@ -230,6 +239,7 @@
   stroke-width: 2.8;
   stroke-linecap: round;
   transform: rotate(-90deg);
+  transform-box: view-box;
   transform-origin: 29px 29px;
   stroke-dasharray: 164;
   stroke-dashoffset: 164;
@@ -242,11 +252,15 @@
   opacity: 1;
 }
 
-// 圆心迷你统计柱：持续轻柔呼吸，跨 starting → loading 不断帧
+// 圆心迷你统计柱：显式 inset+auto 居中，持续轻柔呼吸不断帧
 .miniBars {
   position: absolute;
+  inset: 0;
+  margin: auto;
   display: inline-flex;
   align-items: flex-end;
+  justify-content: center;
+  width: fit-content;
   gap: 3px;
   height: 16px;
   transition: opacity 160ms ease, transform 200ms ease;
@@ -289,6 +303,9 @@
 
 .checkSvg {
   position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
   width: 26px;
   height: 26px;
   pointer-events: none;
@@ -337,11 +354,13 @@
   color: var(--color-success);
 }
 
-// 绝对定位在主标题右侧，淡入淡出时不造成主标题水平偏移
+// 固定宽度 + 等宽数字，绝对定位在主标题右侧，数字递增与完成态淡出均不导致图标和标题水平偏移
 .elapsed {
   position: absolute;
   left: calc(100% + var(--space-sm));
-  padding: 1px 8px;
+  box-sizing: border-box;
+  width: 52px;
+  padding: 1px 6px;
   border-radius: 999px;
   background-color: var(--color-neutral-bg-light);
   color: var(--color-text-secondary);
@@ -349,6 +368,8 @@
   font-weight: var(--font-weight-medium);
   line-height: var(--line-height-compact);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+  text-align: center;
   white-space: nowrap;
   opacity: 0;
   transform: scale(0.92);
@@ -416,6 +437,9 @@
 
 .nodeCheck {
   position: absolute;
+  inset: 0;
+  margin: auto;
+  display: block;
   width: 13px;
   height: 13px;
   opacity: 0;

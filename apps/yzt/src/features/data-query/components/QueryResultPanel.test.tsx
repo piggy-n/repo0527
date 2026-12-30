@@ -825,4 +825,161 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       vi.useRealTimers();
     }
   });
+
+  it('属性表格加载态采用统一进度 Loading 面板（无骨架屏），支持取消与完成过渡，统计图表顶栏「下载 PNG」为纯图标按钮', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = makeRun('query');
+      const initialLoading = ref(true);
+      const submitting = ref(true);
+      const pageData = shallowRef<{ total: number; pageNum: number; pages: number; list: ResultRecord[] } | undefined>(
+        undefined
+      );
+      const canceled = vi.fn<() => void>();
+      const result: QueryResults = {
+        runs: shallowRef([run]),
+        active: computed(() => run),
+        columns: computed(() => [{ prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true }]),
+        page: computed(() => pageData.value),
+        total: computed(() => pageData.value?.total ?? 0),
+        pageNum: ref(1),
+        initialLoading: computed(() => initialLoading.value),
+        refreshing: computed(() => false),
+        spatialLoading: computed(() => false),
+        submitting: computed(() => submitting.value),
+        isError: ref(false),
+        drawn: shallowRef(null),
+        revision: ref(1),
+        submit: () => undefined,
+        cancel: () => true,
+        clear: () => undefined,
+        drop: () => undefined,
+        reorder: () => undefined,
+        setActive: () => undefined,
+        setPage: () => undefined,
+        refresh: async () => undefined,
+        deriveGroup: () => ({ sources: {}, layers: [] })
+      };
+      const exporter: QueryExport = {
+        exporting: ref(false),
+        blocked: computed(() => null),
+        formats: shallowRef(['excel']),
+        run: async () => false
+      };
+      const stats: ResultStatistics = {
+        isLanduse: computed(() => true),
+        supportsArea: computed(() => true),
+        selectableFields: computed(() => []),
+        indicators: computed(() => []),
+        landuseLevel: computed(() => 'primary'),
+        dimension: computed(() => null),
+        indicator: computed(() => 'TBMJ'),
+        methods: computed(() => ['sum']),
+        appliedMethods: computed(() => ['sum']),
+        chartType: computed(() => 'bar'),
+        topN: computed(() => '15'),
+        customRegionScope: computed((): CustomRegionScope => ({
+          kind: 'locked',
+          reason: 'leaf',
+          label: '江苏省',
+          tooltip: ''
+        })),
+        customRegions: computed(() => []),
+        isMultiRegionDraft: computed(() => false),
+        selectedSeries: computed(() => null),
+        canResetCustom: computed(() => false),
+        overviewCollapsed: ref(false),
+        overviewState: computed(() => ({ kind: 'loading' })),
+        overviewFetching: computed(() => false),
+        overviewRunId: computed(() => 0),
+        customState: computed(() => ({ kind: 'idle' })),
+        customFetching: computed(() => false),
+        customRunId: computed(() => 0),
+        exportingReport: ref(false),
+        setLanduseLevel: () => undefined,
+        setDimension: () => undefined,
+        setIndicator: () => undefined,
+        toggleMethod: () => undefined,
+        setChartType: () => undefined,
+        setTopN: () => undefined,
+        setCustomRegions: () => undefined,
+        setSelectedSeries: () => undefined,
+        startCustomStat: () => undefined,
+        cancelCustomStat: () => false,
+        cancelOverviewStat: () => false,
+        resetCustom: () => undefined,
+        setOverviewCollapsed: () => undefined,
+        retry: () => undefined,
+        exportReport: async () => false
+      };
+      const Host = defineComponent({
+        setup() {
+          provideMap({ groups: [], camera: CAMERA });
+          return () => (
+            <QueryResultPanel
+              result={result}
+              exporter={exporter}
+              stats={stats}
+              view="expanded"
+              onCancel={canceled}
+            />
+          );
+        }
+      });
+      const wrapper = mount(Host, { attachTo: document.body });
+      await Promise.resolve();
+
+      // 首次查询显示表格专属三步进度 Loading 面板，不渲染骨架屏且隐藏底部分页
+      expect(wrapper.find('.el-skeleton').exists()).toBe(false);
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('starting');
+      expect(wrapper.get('[data-loading-title]').text()).toBe('开始查询');
+      expect(wrapper.get('[data-timeline-step="1"]').text()).toContain('解析条件');
+      expect(wrapper.get('[data-timeline-step="2"]').text()).toContain('检索数据');
+      expect(wrapper.get('[data-timeline-step="3"]').text()).toContain('加载表格');
+      expect(wrapper.find('.el-pagination').exists()).toBe(false);
+
+      vi.advanceTimersByTime(220);
+      await Promise.resolve();
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('loading');
+      expect(wrapper.get('[data-loading-title]').text()).toBe('正在加载属性数据');
+
+      // 点击取消按钮触发 cancel 事件并立即关闭 Loading
+      await wrapper.get('[data-stat-loading-cancel]').trigger('click');
+      expect(canceled).toHaveBeenCalledTimes(1);
+
+      // 再次进入加载并完成：展示完成打勾态后淡出显示属性表格与分页
+      initialLoading.value = false;
+      submitting.value = false;
+      await Promise.resolve();
+      initialLoading.value = true;
+      submitting.value = true;
+      await Promise.resolve();
+      vi.advanceTimersByTime(220);
+      await Promise.resolve();
+      vi.advanceTimersByTime(200);
+      initialLoading.value = false;
+      submitting.value = false;
+      pageData.value = { total: 1, pageNum: 1, pages: 1, list: [{ guid: VALID_GUID, dlmc: '水田' }] };
+      await Promise.resolve();
+      vi.advanceTimersByTime(20);
+      await Promise.resolve();
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('completing');
+      expect(wrapper.get('[data-loading-title]').text()).toBe('查询完成');
+
+      vi.advanceTimersByTime(650);
+      await Promise.resolve();
+      expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+      expect(wrapper.find('.el-table').exists()).toBe(true);
+      expect(wrapper.find('.el-pagination').exists()).toBe(true);
+
+      // 切到统计图表：右上角「下载 PNG」为纯图标按钮（无内联文字），不与视图切换按钮混淆
+      const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
+      await chartRadio?.trigger('click');
+      const exportPngBtn = wrapper.get('[data-stat-overview-export-png]');
+      expect(exportPngBtn.text().trim()).toBe('');
+      expect(exportPngBtn.attributes('aria-label')).toBe('下载 PNG');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

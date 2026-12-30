@@ -114,6 +114,8 @@
 .duration {
   padding-left: 8px;
   border-left: 1px solid var(--color-divider);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
 }
 
 .remove {

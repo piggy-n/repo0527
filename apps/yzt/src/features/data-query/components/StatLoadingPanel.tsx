@@ -29,6 +29,15 @@ export const OVERVIEW_STAT_LOADING_COPY: StatLoadingCopy = {
   steps: ['读取结果', '汇总指标', '绘制图表']
 };
 
+export const TABLE_QUERY_LOADING_COPY: StatLoadingCopy = {
+  titles: {
+    starting: '开始查询',
+    loading: '正在加载属性数据',
+    completing: '查询完成'
+  },
+  steps: ['解析条件', '检索数据', '加载表格']
+};
+
 type StepStatus = 'pending' | 'active' | 'done';
 type ConnectorState = 'idle' | 'flowing' | 'done';
 
@@ -118,7 +127,7 @@ export const StatLoadingPanel = defineComponent({
                   <span class={styles.miniBar} />
                 </div>
                 <svg class={styles.checkSvg} viewBox="0 0 26 26">
-                  <path class={styles.checkPath} d="M6 13.5 L11 18.4 L20.4 8.6" />
+                  <path class={styles.checkPath} d="M6.2 13.4 L10.8 18 L19.8 8.2" />
                 </svg>
               </div>
               <div class={styles.titleAnchor}>

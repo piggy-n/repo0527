@@ -189,6 +189,22 @@
   outline: none;
 }
 
+.tableReveal {
+  animation: table-reveal 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes table-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .numericCell {
   font-variant-numeric: tabular-nums;
 }
@@ -258,6 +274,15 @@
   }
 }
 
+// 视图切换与右侧操作图标组之间的细竖线分隔，彻底区隔「视图切换」与「面板操作」
+.toolsDivider {
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin-right: 4px;
+  background-color: var(--color-divider);
+}
+
 // 右上角的图标按钮：同为 28 见方、图标 16、间距 4，颜色比默认的链接按钮深，悬停有底色（用户 2026-12-09）
 .tools {
   display: flex;
@@ -284,33 +309,6 @@
       background: none;
       color: var(--color-text-disabled);
       cursor: not-allowed;
-    }
-  }
-
-  // 统计图表总览 PNG 导出按钮：与视图切换控件同高（24px）且保持独立边框与留白，不受图标按钮 28px 正方形约束
-  .overviewExportBtn:global(.el-button) {
-    width: auto;
-    height: 24px;
-    margin-right: 4px;
-    padding: 0 10px;
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-sm);
-    background-color: var(--color-bg-container);
-    color: var(--color-text-primary);
-    font-size: var(--font-size-xs);
-
-    &:hover:not(:global(.is-disabled)),
-    &:focus-visible:not(:global(.is-disabled)) {
-      border-color: var(--color-primary-border-hover);
-      background-color: var(--color-primary-bg-light);
-      color: var(--color-primary);
-    }
-
-    &:global(.is-disabled),
-    &:global(.is-disabled):hover {
-      border-color: var(--color-border-light);
-      background-color: var(--color-bg-page);
-      color: var(--color-text-disabled);
     }
   }
 }

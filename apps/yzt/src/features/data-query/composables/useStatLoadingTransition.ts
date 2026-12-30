@@ -10,8 +10,8 @@ const EXITING_DURATION_MS = 180;
 const ELAPSED_TICK_MS = 100;
 
 export interface StatLoadingTransitionOptions {
-  /** 当前统计视图状态机 */
-  readonly state: ComputedRef<StatViewState>;
+  /** 当前视图状态机（仅读取 kind 驱动过渡，供统计图表、自定义统计与属性表格共用） */
+  readonly state: ComputedRef<{ readonly kind: StatViewState['kind'] }>;
   /** 聚合请求是否正在进行（含 refetch） */
   readonly fetching: ComputedRef<boolean>;
   /** 当前是否允许展示统一 Loading 面板（如自定义统计等待元数据阶段为 false） */

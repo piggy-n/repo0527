@@ -554,8 +554,8 @@ describe('StatChartView', () => {
     await nextTick();
     await nextTick();
 
-    // 指标卡仅显示「地类层级」，不带（一级类）/（二级类）括号后缀
-    expect(wrapper.text()).toContain('地类层级');
+    // 指标卡显示「地类层级数量」，不带（一级类）/（二级类）括号后缀
+    expect(wrapper.text()).toContain('地类层级数量');
     expect(wrapper.text()).not.toContain('地类层级（一级类）');
     expect(wrapper.text()).not.toContain('地类层级（二级类）');
 
