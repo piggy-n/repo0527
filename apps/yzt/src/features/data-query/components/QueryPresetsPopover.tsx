@@ -411,7 +411,7 @@ export const QueryPresetsPopover = defineComponent({
               clearable
               prefixIcon={Search}
               modelValue={keyword.value}
-              placeholder={isSaved ? '搜索名称、对象或区域' : '搜索对象或区域'}
+              placeholder={isSaved ? '搜索方案' : '搜索历史'}
               aria-label="搜索方案"
               data-presets-search
               onUpdate:modelValue={(value: string) => (keyword.value = value)}

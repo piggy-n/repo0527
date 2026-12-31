@@ -41,7 +41,7 @@ describe('ConditionForm', () => {
     const wrapper = mount(ConditionForm, {
       props: { state: { status: 'ready', fields: [] }, conditions: EMPTY_CONDITIONS, ...SUBJECT }
     });
-    expect(wrapper.text()).toContain('未配置筛选字段，查询全部数据');
+    expect(wrapper.text()).toContain('暂无筛选字段');
     expect(wrapper.findAll('button').some(button => button.text() === '+ 添加条件')).toBe(false);
     await expandExpression(wrapper);
     expect(wrapper.get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据');

@@ -392,7 +392,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
       });
     }
     if (restored.length === 0) {
-      return { ok: false, reason: '该方案中的资源在当前目录中均不可用' };
+      return { ok: false, reason: '方案中无可用资源' };
     }
     setMode('query');
     const preservedColors = new Map(results.runs.value.map(run => [run.key, run.color]));
@@ -589,7 +589,7 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
         return { kind: 'canceled' };
       }
       if (parsed.rule === null) {
-        return { kind: 'invalid', reason: '没有识别出查询条件，请换个说法' };
+        return { kind: 'invalid', reason: '未识别出查询条件' };
       }
       if (!results.submitting.value) {
         pendingSubmitRollback = { submitted: submitted.value };

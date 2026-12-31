@@ -434,10 +434,10 @@ export const CustomStatView = defineComponent({
       const isCount = props.stats.indicator.value === 'COUNT';
       const active = props.stats.methods.value.includes(method);
       if (method === 'avg' && isCount) {
-        return '图斑数量无单图斑均值概念';
+        return '图斑数量不支持均值';
       }
       if (!props.stats.isMultiRegionDraft.value && !active && props.stats.methods.value.length >= 2) {
-        return '双纵轴最多同时对比 2 种计算方法，请先取消一项';
+        return '最多同时选择 2 种方法';
       }
       return null;
     };
@@ -656,25 +656,25 @@ export const CustomStatView = defineComponent({
         });
       }
       if (state.kind === 'unsupported-layer') {
-        return renderFallback('neutral', '当前图层暂不支持统计分析', {
+        return renderFallback('neutral', '当前图层不支持统计', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-conditions') {
-        return renderFallback('info', '请先添加属性筛选条件后再使用自定义统计', {
+        return renderFallback('info', '请先添加属性条件', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-fields') {
-        return renderFallback('neutral', '当前查询条件下没有可用于统计的维度字段', {
+        return renderFallback('neutral', '暂无可统计维度', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-indicators') {
-        return renderFallback('neutral', '当前图层没有可用于统计的指标', {
+        return renderFallback('neutral', '暂无可统计指标', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
@@ -707,7 +707,7 @@ export const CustomStatView = defineComponent({
               onClick: props.stats.retry
             })
           ) : state.kind === 'empty' ? (
-            renderFallback('neutral', '当前查询范围内没有可统计的图斑')
+            renderFallback('neutral', '暂无统计数据')
           ) : (
             <div class={styles.scroll} data-custom-stat-scroll>
               {ov && (

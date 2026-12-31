@@ -264,7 +264,7 @@ export const DataQueryPage = defineComponent({
             boundariesVisible={visible}
             pickTool={FEATURE_PICK_TOOL}
             pickEnabled={pickReady}
-            pickTip={pickReady ? '点选要素' : '查询后可点选结果要素'}
+            pickTip={pickReady ? '点选要素' : '查询后可用'}
             onUpdate:boundariesOpen={changeBoundariesOpen}
           />
         </div>

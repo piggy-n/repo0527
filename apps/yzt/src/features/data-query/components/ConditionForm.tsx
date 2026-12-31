@@ -361,7 +361,7 @@ export const ConditionForm = defineComponent({
             {renderListHead()}
             {listOpen.value && (
               <div class={styles.plainBox}>
-                <div class={styles.empty}>未配置筛选字段，查询全部数据</div>
+                <div class={styles.empty}>暂无筛选字段</div>
               </div>
             )}
             <div class={styles.foot}>{renderExpression(fields)}</div>

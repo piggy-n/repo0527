@@ -671,25 +671,25 @@ export const StatChartView = defineComponent({
         });
       }
       if (state.kind === 'unsupported-layer') {
-        return renderFallback('neutral', '当前图层暂不支持统计分析', {
+        return renderFallback('neutral', '当前图层不支持统计', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-conditions') {
-        return renderFallback('info', '请先添加属性筛选条件后再查看统计图表', {
+        return renderFallback('info', '请先添加属性条件', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-fields') {
-        return renderFallback('neutral', '当前查询条件下没有可用于统计的维度字段', {
+        return renderFallback('neutral', '暂无可统计维度', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
       }
       if (state.kind === 'no-indicators') {
-        return renderFallback('neutral', '当前图层没有可用于统计的指标', {
+        return renderFallback('neutral', '暂无可统计指标', {
           label: '切到属性表格',
           onClick: () => emit('switchTable')
         });
@@ -701,7 +701,7 @@ export const StatChartView = defineComponent({
         });
       }
       if (state.kind === 'empty') {
-        return renderFallback('neutral', '当前查询范围内没有可统计的图斑');
+        return renderFallback('neutral', '暂无统计数据');
       }
 
       const items = displayItems.value;

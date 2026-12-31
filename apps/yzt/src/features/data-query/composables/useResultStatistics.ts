@@ -268,7 +268,7 @@ export function useResultStatistics({
       return { kind: 'ready', params: { geometry: run.request.geometry, relation: 'INTERSECTS' } };
     }
     if (shpQuery.isError.value) {
-      return { kind: 'error', message: 'SHP 文件解析失败，请重新上传有效的面图层' };
+      return { kind: 'error', message: 'SHP 解析失败，请上传有效面图层' };
     }
     const parsed = shpQuery.data.value;
     if (!parsed) {

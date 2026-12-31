@@ -437,7 +437,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       disabledChartRadio.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
       await vi.waitFor(() => {
         const tip = document.querySelector<HTMLElement>('.el-popper[role="tooltip"]');
-        expect(tip?.textContent).toContain('请先添加至少一项属性条件后查看统计图表');
+        expect(tip?.textContent).toContain('添加属性条件后可查看');
       });
       disabledChartRadio.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
       // 全量表头超出容器宽时产生横向滚动，且最右侧固定操作列始终贴右可见

@@ -208,7 +208,7 @@ export function useQueryScope(map: Parameters<typeof useShapeDraw>[0]): QuerySco
       // 发给后端的几何都要整理（ADR 0051 第 4 节）：自相交的多边形整理不出来
       const geometry = queryGeometry(current.shape.polygon, current.shape.pixelSize);
       if (geometry === null) {
-        return { ok: false, reason: '画的范围太复杂或自相交，请重新绘制' };
+        return { ok: false, reason: '绘制范围自相交，请重绘' };
       }
       const [west, south, east, north] = bbox(geometry);
       return {

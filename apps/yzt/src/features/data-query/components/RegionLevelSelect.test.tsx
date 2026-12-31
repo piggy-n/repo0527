@@ -51,7 +51,7 @@ describe('RegionLevelSelect 行政区划同级多选器', () => {
     await nextTick();
 
     // 触发框初始显示占位，点开浮层
-    expect(wrapper.get('[data-custom-region-trigger]').text()).toContain('全部（江苏省）');
+    expect(wrapper.get('[data-custom-region-trigger]').text()).toContain('江苏省');
     await wrapper.get('[data-custom-region-trigger]').trigger('click');
     await nextTick();
 

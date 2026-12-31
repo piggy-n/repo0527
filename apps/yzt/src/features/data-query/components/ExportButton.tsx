@@ -94,7 +94,7 @@ export const ExportButton = defineComponent({
               </ElCheckbox>
             ))}
           </ElCheckboxGroup>
-          {props.stale && <p class={styles.staleHint}>条件已改动尚未重新查询，本次导出上次查询结果</p>}
+          {props.stale && <p class={styles.staleHint}>条件已变更，将导出上次查询结果</p>}
           <div class={styles.footer}>
             <ElButton size="small" onClick={close}>
               取消

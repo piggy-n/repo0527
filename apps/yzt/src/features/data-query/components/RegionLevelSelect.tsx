@@ -224,7 +224,7 @@ export const RegionLevelSelect = defineComponent({
                 全选
               </ElCheckbox>
               {cityDisabled.value ? (
-                <ElTooltip {...MAP_TOOLTIP_PROPS} content="同次统计仅支持同级多选，清空区县后可选市级" placement="top">
+                <ElTooltip {...MAP_TOOLTIP_PROPS} content="仅支持同级多选，清空区县后可选市级" placement="top">
                   <span class={[styles.colTag, styles.lockedTag]} data-region-level-locked="city">
                     已选区县
                   </span>
@@ -290,7 +290,7 @@ export const RegionLevelSelect = defineComponent({
                 全选
               </ElCheckbox>
               {districtDisabled.value ? (
-                <ElTooltip {...MAP_TOOLTIP_PROPS} content="同次统计仅支持同级多选，清空市级后可选区县" placement="top">
+                <ElTooltip {...MAP_TOOLTIP_PROPS} content="仅支持同级多选，清空市级后可选区县" placement="top">
                   <span class={[styles.colTag, styles.lockedTag]} data-region-level-locked="district">
                     已选市级
                   </span>
@@ -402,7 +402,7 @@ export const RegionLevelSelect = defineComponent({
             size="small"
             clearable
             prefixIcon={Search}
-            placeholder={props.scope.levelMode === 'two-level' ? '搜索设区市或区县' : '搜索区县名称'}
+            placeholder={props.scope.levelMode === 'two-level' ? '搜索区划' : '搜索区县'}
             aria-label="搜索行政区划"
             onUpdate:modelValue={(value: string) => (keyword.value = value)}
           />

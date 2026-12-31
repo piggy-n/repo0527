@@ -290,7 +290,7 @@ export const QueryResultPanel = defineComponent({
         activeConditionSummary.value?.availability ?? {
           enabled: false as const,
           kind: 'no-conditions' as const,
-          reason: '请先添加至少一项属性条件后查看统计图表'
+          reason: '添加属性条件后可查看'
         }
     );
     watch(displayMode, next => {
@@ -457,9 +457,9 @@ export const QueryResultPanel = defineComponent({
         return <TableLoadError onRetry={() => void props.result.refresh()} />;
       }
       if (props.result.columns.value.length > 0 && visibleColumns.value.length === 0) {
-        return '已隐藏全部列，请在列设置中重新勾选';
+        return '已隐藏全部列';
       }
-      return '没有符合条件的数据';
+      return '暂无数据';
     };
 
     const renderActionCell = ({ row }: { row: ResultRecord }) => {
@@ -471,7 +471,7 @@ export const QueryResultPanel = defineComponent({
         );
       }
       return (
-        <ElTooltip {...MAP_TOOLTIP_PROPS} content="该结果缺少要素标识，暂不支持定位" placement="left">
+        <ElTooltip {...MAP_TOOLTIP_PROPS} content="缺少要素标识，无法定位" placement="left">
           <span class={styles.disabledAction}>
             <ElButton link type="primary" disabled>
               定位
@@ -607,7 +607,7 @@ export const QueryResultPanel = defineComponent({
                       <ElTooltip
                         key="stale"
                         {...MAP_TOOLTIP_PROPS}
-                        content="条件已改动，点击立即重新查询"
+                        content="条件已变更，点击重新查询"
                         placement="top"
                       >
                         <button

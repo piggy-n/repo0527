@@ -148,7 +148,7 @@ export const OverviewCategoryFilterButton = defineComponent({
               size="small"
               clearable
               prefixIcon={Search}
-              placeholder="搜索分类名称或代码"
+              placeholder="搜索分类"
               aria-label="搜索统计分类"
               onUpdate:modelValue={(value: string) => (keyword.value = value)}
             />

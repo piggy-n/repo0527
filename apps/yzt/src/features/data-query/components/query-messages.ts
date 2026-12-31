@@ -17,7 +17,7 @@ export function notifySubmit(result: SubmitResult): void {
 /** 加入查询对象超过上限，整批没加（ADR 0188） */
 export function notifyLayerToggle(result: LayerToggle): void {
   if (result === 'full') {
-    ElMessage.warning(options(`最多 ${MAX_QUERY_OBJECTS} 个查询对象，请先移除`));
+    ElMessage.warning(options(`最多选择 ${MAX_QUERY_OBJECTS} 个查询对象`));
   }
 }
 
@@ -41,8 +41,8 @@ export function notifyDrawn(outcome: DrawOutcome): void {
     return;
   }
   if (outcome.total > 0) {
-    ElMessage.success(options(`空间查询成功，已绘制 ${outcome.total} 个结果`));
+    ElMessage.success(options(`已绘制 ${outcome.total} 个结果`));
   } else {
-    ElMessage.warning(options('查询成功，但没有可绘制的空间结果'));
+    ElMessage.warning(options('无空间结果可绘制'));
   }
 }

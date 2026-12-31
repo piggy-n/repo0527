@@ -85,7 +85,7 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
       kind: 'locked',
       reason: 'spatial',
       label: summary.scope.text,
-      tooltip: '空间范围查询暂不支持按行政区划筛选'
+      tooltip: '空间查询不支持按区划筛选'
     };
   }
   const baseCode = request.xzqdm;
@@ -115,7 +115,7 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
       districtCodes,
       allowedCodes,
       codeToName,
-      placeholder: `全部（${catalog.province.name}）`
+      placeholder: catalog.province.name
     };
   }
   const region = catalog.find(baseCode);
@@ -124,7 +124,7 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
       kind: 'locked',
       reason: 'leaf',
       label: summary.scope.text,
-      tooltip: '当前查询范围不可继续筛选行政区划'
+      tooltip: '当前范围不支持区划筛选'
     };
   }
   const districts = region.level === 'city' ? catalog.districtsOf(region.code) : [];
@@ -133,7 +133,7 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
       kind: 'locked',
       reason: 'leaf',
       label: catalog.pathOf(region),
-      tooltip: '当前查询已限定至末级区县'
+      tooltip: '已限定至末级区县'
     };
   }
   const options: RegionCascaderOption[] = districts.map(district => ({
@@ -152,7 +152,7 @@ export function deriveCustomRegionScope(run: LayerRun | null, catalog: RegionCat
     districtCodes,
     allowedCodes: districtCodes,
     codeToName,
-    placeholder: `全部（${region.name}）`
+    placeholder: region.name
   };
 }
 

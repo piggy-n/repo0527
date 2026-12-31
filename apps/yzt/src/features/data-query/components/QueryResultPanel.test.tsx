@@ -215,7 +215,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     const text = popover?.textContent ?? '';
     expect(text).toContain('导出');
     expect(text).toContain('地类图斑 2022');
-    expect(text).toContain('本次导出上次查询结果');
+    expect(text).toContain('条件已变更，将导出上次查询结果');
     expect(text).not.toContain('选多种格式时打包为一个 zip');
 
     // 取消勾选全部格式时禁用确认导出按钮；重新勾选后恢复并触发导出
@@ -398,7 +398,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       label => label.textContent?.includes('图斑面积')
     );
     tbmjLabel?.click();
-    await vi.waitFor(() => expect(wrapper.text()).toContain('没有符合条件的数据'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('暂无数据'));
     expect(wrapper.text()).not.toContain('已隐藏全部列');
 
     // 再查出数据（小写 prop）后，地类名称列与数据行正常显示
@@ -550,7 +550,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.find('button[aria-label="列设置"]').exists()).toBe(false);
     expect(wrapper.find('button[aria-label="导出"]').exists()).toBe(false);
     expect(wrapper.find('footer').exists()).toBe(false);
-    expect(wrapper.text()).toContain('请先添加属性筛选条件后再查看统计图表');
+    expect(wrapper.text()).toContain('请先添加属性条件');
 
     const backBtn = wrapper.findAll('button').find(btn => btn.text() === '切到属性表格');
     await backBtn?.trigger('click');
@@ -938,7 +938,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     // 场景 1：无属性条件对象 -> 禁用统计图表并配置清晰原因提示，自定义统计仍可用
     expect(chartRadio()?.classes()).toContain('is-disabled');
     expect(findChartTip()?.props('disabled')).toBe(false);
-    expect(findChartTip()?.props('content')).toBe('请先添加至少一项属性条件后查看统计图表');
+    expect(findChartTip()?.props('content')).toBe('添加属性条件后可查看');
     await chartRadio()?.trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table');
     expect(wrapper.get('button[data-view-mode="custom"]').attributes('disabled')).toBeUndefined();
@@ -947,7 +947,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     activeKey.value = nonGroupableRun.key;
     await Promise.resolve();
     expect(chartRadio()?.classes()).toContain('is-disabled');
-    expect(findChartTip()?.props('content')).toBe('当前属性条件不含可分组维度');
+    expect(findChartTip()?.props('content')).toBe('当前条件无可分组维度');
 
     // 场景 3：切到带 2 个分类条件 + 1 个面积条件的对象 -> 统计图表解锁，副栏右侧显示紧凑维度下拉
     activeKey.value = withMultiDimsRun.key;

@@ -391,7 +391,7 @@ describe('stat-model 纯函数逻辑', () => {
       availability: {
         enabled: false,
         kind: 'no-conditions',
-        reason: '请先添加至少一项属性条件后查看统计图表'
+        reason: '添加属性条件后可查看'
       },
       groupableCodes: []
     });
@@ -432,7 +432,7 @@ describe('stat-model 纯函数逻辑', () => {
     expect(nonGroupableOnly.availability).toStrictEqual({
       enabled: false,
       kind: 'no-groupable-conditions',
-      reason: '当前属性条件不含可分组维度'
+      reason: '当前条件无可分组维度'
     });
     expect(nonGroupableOnly.groupableCodes).toStrictEqual([]);
 

@@ -634,7 +634,7 @@ describe('CustomStatView', () => {
     });
     const emptyWrapper = mount(CustomStatView, { props: { stats: emptyIndicatorStats } });
     await nextTick();
-    expect(emptyWrapper.text()).toContain('当前图层没有可用于统计的指标');
+    expect(emptyWrapper.text()).toContain('暂无可统计指标');
     await emptyWrapper.get('button').trigger('click');
     expect(emptyWrapper.emitted('switchTable')).toHaveLength(1);
   });

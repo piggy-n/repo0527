@@ -28,12 +28,12 @@ export function useQueryExport(
 
   const blocked = computed(() => {
     if (result.active.value === null) {
-      return '请先完成一次查询后再导出';
+      return '请先查询后再导出';
     }
     if (result.initialLoading.value) {
       return '查询中';
     }
-    return result.isError.value || result.total.value === 0 ? '当前查询结果为空，无可导出数据' : null;
+    return result.isError.value || result.total.value === 0 ? '暂无可导出数据' : null;
   });
 
   return {

@@ -112,12 +112,12 @@ export const ColumnFilterButton = defineComponent({
             size="small"
             clearable
             prefixIcon={Search}
-            placeholder="搜索字段名或代码"
+            placeholder="搜索字段"
             aria-label="搜索列"
             onUpdate:modelValue={(value: string) => (keyword.value = value)}
           />
           <div class={styles.actions} data-column-filter-actions>
-            <span class={styles.actionsHint}>{searching ? `匹配 ${matched.length} 项` : '自定义显隐'}</span>
+            <span class={styles.actionsHint}>{searching ? `匹配 ${matched.length} 项` : ''}</span>
             <div class={styles.actionsButtons}>
               <button
                 type="button"
@@ -175,7 +175,7 @@ export const ColumnFilterButton = defineComponent({
       const tip = disabled
         ? '暂无可筛选的列'
         : filtered.value
-          ? `列设置（已显示 ${visibleSet.value.size} / ${props.columns.length} 列）`
+          ? `列设置（${visibleSet.value.size}/${props.columns.length}）`
           : '列设置';
       return (
         <ElPopover
