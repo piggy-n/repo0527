@@ -88,7 +88,7 @@ export interface EdgeStyle {
 export const EDGE_STYLES: Readonly<Record<GraphEdgeKind, EdgeStyle>> = {
   organize: {
     label: '组织关系',
-    description: '总节点和四个大类的组织关系，只用于展示，不代表数据之间的对应',
+    description: '仅用于分类展示',
     color: '#64748b',
     dash: null,
     text: '#475569'

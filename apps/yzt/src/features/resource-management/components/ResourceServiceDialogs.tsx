@@ -94,7 +94,7 @@ export const ResourceServiceDialogs = defineComponent({
         await copy(url);
         ElMessage.success('地址已复制');
       } catch {
-        ElMessage.error('复制失败，请手动复制');
+        ElMessage.error('复制失败');
       }
     }
 
@@ -152,7 +152,7 @@ export const ResourceServiceDialogs = defineComponent({
     function renderList() {
       const items = owner.items.value;
       if (items.length === 0) {
-        return <ElEmpty imageSize={64} description={`暂无${label.value}，点击“新增”添加`} />;
+        return <ElEmpty imageSize={64} description={`暂无${label.value}`} />;
       }
       return <div class={styles.list}>{items.map(renderCard)}</div>;
     }

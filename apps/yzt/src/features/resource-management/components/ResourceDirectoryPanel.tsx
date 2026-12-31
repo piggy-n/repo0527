@@ -464,9 +464,9 @@ export const ResourceDirectoryPanel = defineComponent({
           default: () => [
             props.error && (
               <ElAlert key="error" type="error" closable={false} class={styles.notice}>
-                目录加载失败{props.nodes.length > 0 ? '，当前显示上次结果' : ''}
+                目录加载失败
                 <ElButton link type="primary" onClick={() => emit('retry')}>
-                  重试目录
+                  重试
                 </ElButton>
               </ElAlert>
             ),

@@ -381,7 +381,7 @@ export function createGraphDisplay(
 
   function edgeTooltip(edge: GraphEdge): string {
     const names = [nodeById.get(edge.source)?.name, nodeById.get(edge.target)?.name].join(' → ');
-    return `${names}<br>${edge.label}${edge.kind === 'organize' ? '（组织关系，只用于展示）' : ''}`;
+    return `${names}<br>${edge.label}`;
   }
 
   return {

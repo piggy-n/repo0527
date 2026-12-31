@@ -119,7 +119,7 @@ describe('RelationToolbar', () => {
 describe('GraphNodeDetail', () => {
   it('没选中时提示；选中分类时列出关系，点关联的节点定位过去', async () => {
     const { wrapper, owner } = mountWater();
-    expect(wrapper.text()).toContain('请选择知识图谱节点');
+    expect(wrapper.text()).toContain('未选择节点');
 
     owner.select('land-survey/1101');
     await flushPromises();

@@ -177,7 +177,7 @@ export const DictionaryPickDialog = defineComponent({
           <>
             {treeQuery.isError.value && (
               <ElAlert class={styles.notice} type="error" closable={false}>
-                字典刷新失败，当前显示上次结果
+                字典刷新失败
                 <ElButton link type="primary" onClick={() => void treeQuery.refetch()}>
                   重试
                 </ElButton>

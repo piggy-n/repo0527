@@ -89,7 +89,7 @@ describe('ResourceDetailPanel', () => {
     expect(wrapper.find('input[type="file"]').exists()).toBe(false);
     expect(wrapper.findAll('input')).toHaveLength(0);
     expect(wrapper.find('footer').exists()).toBe(false);
-    expect(wrapper.find('header').text()).toContain('2025 · 查看');
+    expect(wrapper.find('header').text()).toContain('2025');
     expect(wrapper.text()).toContain('数据分类土地资源');
 
     await wrapper.find('header button').trigger('click');

@@ -90,7 +90,7 @@ export const DataApplicationDialog = defineComponent({
       }
       const result = await owner.submit();
       if (result?.kind === 'success') {
-        ElMessage.success('申请已提交，审核通过后可在申请列表下载');
+        ElMessage.success('申请已提交');
       } else if (result?.kind === 'error') {
         ElMessage.error(result.message);
       }
@@ -115,7 +115,7 @@ export const DataApplicationDialog = defineComponent({
               maxlength={APPLY_NAME_MAX_LENGTH}
             />
           </ElFormItem>
-          <ElFormItem label="数据需求（主题图层）" prop="layerCode">
+          <ElFormItem label="数据需求" prop="layerCode">
             <ElSelect
               modelValue={form.layerCode}
               onUpdate:modelValue={(value: string) => (form.layerCode = value)}
@@ -174,7 +174,7 @@ export const DataApplicationDialog = defineComponent({
             <ElInput
               modelValue={form.purpose}
               onUpdate:modelValue={(value: string) => (form.purpose = value)}
-              placeholder="如：用于年度耕地保护考核台账编制"
+              placeholder="请输入申请用途"
               maxlength={APPLY_PURPOSE_MAX_LENGTH}
               showWordLimit
             />

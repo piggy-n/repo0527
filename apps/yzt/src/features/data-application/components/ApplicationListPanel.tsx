@@ -44,7 +44,7 @@ export const ApplicationListPanel = defineComponent({
     async function download(application: Application) {
       const result = await downloads.start(application);
       if (result?.kind === 'done') {
-        ElMessage.success('已交给浏览器下载');
+        ElMessage.success('开始下载');
       } else if (result?.kind === 'error') {
         ElMessage.error(result.message);
       }

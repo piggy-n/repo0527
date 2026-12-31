@@ -132,8 +132,8 @@ export const GraphNodeDetail = defineComponent({
       if (!detail) {
         return (
           <section class={styles.root} aria-live="polite">
-            <strong class={styles.name}>请选择知识图谱节点</strong>
-            <p class={styles.meta}>在图上点击节点，查看所在层级、关联关系和字段；双击可收起或展开下级</p>
+            <strong class={styles.name}>未选择节点</strong>
+            <p class={styles.meta}>点击节点查看详情，双击展开或收起下级</p>
           </section>
         );
       }

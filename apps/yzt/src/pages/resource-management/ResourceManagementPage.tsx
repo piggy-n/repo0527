@@ -104,7 +104,7 @@ export const ResourceManagementPage = defineComponent({
                 <ElAlert class={styles.notice} type="error" closable={false}>
                   年份加载失败
                   <ElButton link type="primary" onClick={() => void yearsQuery.refetch()}>
-                    重试年份
+                    重试
                   </ElButton>
                 </ElAlert>
               ),

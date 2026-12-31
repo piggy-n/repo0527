@@ -244,11 +244,11 @@ describe('DataExtractionDialog', () => {
 
     await click('湿地');
     expect(owner.step.value).toBe('graph');
-    expect(dialog().textContent).toContain('请选择知识图谱节点');
+    expect(dialog().textContent).toContain('未选择节点');
     // 没选节点时数据名称、数据需求是空的，必填校验不通过
     await click('开始取数');
-    await vi.waitFor(() => expect(dialog().textContent).toContain('请选择节点或填写数据名称'));
-    expect(dialog().textContent).toContain('请选择节点或填写数据需求');
+    await vi.waitFor(() => expect(dialog().textContent).toContain('请输入数据名称'));
+    expect(dialog().textContent).toContain('请输入数据需求');
     expect(owner.step.value).toBe('graph');
 
     owner.legacy.select(required(owner.legacy.view.value.nodes.at(-1), '湿地的节点').id);
@@ -256,7 +256,7 @@ describe('DataExtractionDialog', () => {
     const inputs = [...dialog().querySelectorAll<HTMLInputElement>('.el-form-item input')].slice(0, 2);
     expect(inputs.map(input => input.value)).toEqual([owner.form.dataName, owner.form.requirement]);
     expect(owner.form.requirement).toBe(`${owner.form.dataName}图层`);
-    expect(dialog().textContent).not.toContain('请选择节点或填写数据名称');
+    expect(dialog().textContent).not.toContain('请输入数据名称');
     await click('全选');
     expect(owner.form.formats).toEqual(['Excel', 'Word', 'Echarts', 'SHP', 'GDB']);
     await click('清空');
@@ -278,7 +278,7 @@ describe('DataExtractionDialog', () => {
 
     await click('水资源调查监测成果');
     expect(dialog().querySelector('[role="group"][aria-label="数据成果"]')).not.toBeNull();
-    expect(dialog().textContent).toContain('请选择知识图谱节点');
+    expect(dialog().textContent).toContain('未选择节点');
     expect(required(document.querySelector('.el-dialog'), '弹窗').className).toContain('wide');
 
     owner.relation.select('water-survey/HL_FS');

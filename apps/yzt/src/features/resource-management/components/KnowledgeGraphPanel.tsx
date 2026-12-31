@@ -30,7 +30,7 @@ export const KnowledgeGraphPanel = defineComponent({
     // 能开关的是按钮；组织关系和上下级一直显示，只是说明
     function renderEdge(item: LegendEdge) {
       const style = EDGE_STYLES[item.kind];
-      const description = item.available ? style.description : `${style.description}（暂无关系数据）`;
+      const description = item.available ? style.description : '暂无关系数据';
       return (
         <ElTooltip key={item.kind} {...MAP_TOOLTIP_PROPS} content={description} placement="top">
           {item.toggleable || !item.available ? (

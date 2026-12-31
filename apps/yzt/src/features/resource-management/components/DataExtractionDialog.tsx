@@ -31,8 +31,8 @@ const STEP_INDEX: Record<ExtractionStep, number> = { search: 0, graph: 1, done: 
 
 // 数据名称和数据需求选了节点自动填写，可以改，不能空着
 const RULES: FormRules = {
-  dataName: [{ required: true, whitespace: true, message: '请选择节点或填写数据名称', trigger: 'blur' }],
-  requirement: [{ required: true, whitespace: true, message: '请选择节点或填写数据需求', trigger: 'blur' }]
+  dataName: [{ required: true, whitespace: true, message: '请输入数据名称', trigger: 'blur' }],
+  requirement: [{ required: true, whitespace: true, message: '请输入数据需求', trigger: 'blur' }]
 };
 
 /**
@@ -86,7 +86,7 @@ export const DataExtractionDialog = defineComponent({
                   search();
                 }
               }}
-              placeholder="请输入地类名称搜索（如：河流、耕地、居住用地）"
+              placeholder="请输入地类名称"
               aria-label="搜索关键词"
               prefixIcon={Search}
               clearable
@@ -117,7 +117,7 @@ export const DataExtractionDialog = defineComponent({
     function renderFormatLabel() {
       return (
         <span class={styles.formatLabel}>
-          数据格式（可多选）
+          数据格式
           <span>
             <ElButton link type="primary" onClick={() => (owner.form.formats = [...DATA_FORMATS])}>
               全选
@@ -145,7 +145,7 @@ export const DataExtractionDialog = defineComponent({
             <ElInput
               modelValue={form.requirement}
               onUpdate:modelValue={(value: string) => (form.requirement = value)}
-              placeholder="选择节点后自动生成，如：河流线图层"
+              placeholder="选择节点后自动填写"
             />
           </ElFormItem>
           <ElFormItem label="行政区划">
@@ -196,7 +196,7 @@ export const DataExtractionDialog = defineComponent({
             <ElInput
               modelValue={form.purpose}
               onUpdate:modelValue={(value: string) => (form.purpose = value)}
-              placeholder="如：用于年度耕地保护考核台账编制"
+              placeholder="请输入申请用途"
               maxlength={PURPOSE_MAX_LENGTH}
               showWordLimit
             />
@@ -268,11 +268,7 @@ export const DataExtractionDialog = defineComponent({
         closeOnClickModal={false}
       >
         {{
-          header: () => (
-            <MxTitle level="panel" description="选择业务标签，点亮知识节点，完成数据提取">
-              知识库-自助取数
-            </MxTitle>
-          ),
+          header: () => <MxTitle level="panel">知识库-自助取数</MxTitle>,
           default: () => (
             <>
               <ElSteps class={styles.steps} active={STEP_INDEX[owner.step.value]} finishStatus="success" alignCenter>

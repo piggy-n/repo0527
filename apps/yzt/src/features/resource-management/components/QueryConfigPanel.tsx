@@ -114,7 +114,7 @@ export const QueryConfigPanel = defineComponent({
       if (stage.value === 'sending') {
         return percent.value === null ? '正在上传…' : `正在上传 ${percent.value}%`;
       }
-      return stage.value === 'processing' ? '文件已发送，正在处理…' : message.value;
+      return stage.value === 'processing' ? '正在处理…' : message.value;
     }
 
     function renderImportStatus() {
@@ -233,9 +233,9 @@ export const QueryConfigPanel = defineComponent({
         <>
           {owner.query.isError.value && (
             <ElAlert class={styles.notice} type="error" closable={false}>
-              字段加载失败{loaded ? '，当前显示上次结果' : ''}
+              字段加载失败
               <ElButton link type="primary" onClick={() => void owner.query.refetch()}>
-                重试字段
+                重试
               </ElButton>
             </ElAlert>
           )}
@@ -305,7 +305,7 @@ export const QueryConfigPanel = defineComponent({
           headerTone="muted"
           class={styles.panel}
           title={target?.name ?? '查询配置'}
-          description={`${target?.year ?? '年份未提供'} · 查询配置`}
+          description={target?.year ? `${target.year} · 查询配置` : '查询配置'}
           data-query-config
         >
           {{

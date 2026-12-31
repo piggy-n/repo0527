@@ -225,7 +225,7 @@ export const ApplicationDialog = defineComponent({
                   type="textarea"
                   modelValue={form.reason}
                   onUpdate:modelValue={(value: string) => (form.reason = value)}
-                  placeholder="申请人会在消息里看到这段原因"
+                  placeholder="请输入不通过原因"
                   maxlength={REASON_MAX_LENGTH}
                   showWordLimit
                   autosize={{ minRows: 3, maxRows: 6 }}

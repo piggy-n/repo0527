@@ -81,21 +81,21 @@ export const ResourceTable = defineComponent({
           <div class={styles.state}>
             资源列表加载失败
             <ElButton link type="primary" onClick={() => emit('retry')}>
-              重试列表
+              重试
             </ElButton>
           </div>
         );
       }
-      return props.selected ? '暂无资源，可调整筛选条件后查询' : '请先加载并选择资源目录';
+      return props.selected ? '暂无资源' : '请先选择资源目录';
     }
 
     return () => (
       <>
         {props.error && props.rows.length > 0 && (
           <ElAlert type="error" closable={false} class={styles.notice}>
-            刷新失败，以下为上次结果。
+            刷新失败
             <ElButton link type="primary" onClick={() => emit('retry')}>
-              重试列表
+              重试
             </ElButton>
           </ElAlert>
         )}

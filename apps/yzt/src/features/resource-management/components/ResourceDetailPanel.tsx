@@ -125,9 +125,9 @@ export const ResourceDetailPanel = defineComponent({
         <>
           {owner.query.isError.value && (
             <ElAlert class={styles.notice} type="error" closable={false}>
-              资源详情加载失败{data ? '，当前显示上次结果' : ''}
+              资源详情加载失败
               <ElButton link type="primary" onClick={() => void owner.query.refetch()}>
-                重试详情
+                重试
               </ElButton>
             </ElAlert>
           )}
@@ -155,7 +155,7 @@ export const ResourceDetailPanel = defineComponent({
           headerTone="muted"
           class={styles.panel}
           title={target?.name ?? '资源详情'}
-          description={`${target?.year ?? '年份未提供'} · 查看`}
+          description={target?.year ? String(target.year) : undefined}
           data-resource-detail
         >
           {{

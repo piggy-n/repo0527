@@ -203,7 +203,7 @@ export function useDirectoryEditor(tree: MaybeRefOrGetter<ResourceDirectory[]>) 
       return false;
     }
     if (isStale(current)) {
-      error.value = current.kind === 'remove' ? '目录已变化，请重新操作' : '目录已变化，请关闭后重新操作';
+      error.value = '目录已变化，请重新操作';
       return false;
     }
     if (check.value.state === 'checking' || check.value.state === 'blocked') {
