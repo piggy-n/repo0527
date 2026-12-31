@@ -143,7 +143,7 @@ export function scopeConflict(cityCodes: readonly string[], hasArea: boolean): C
     label: '监测范围',
     question: `同时提到了自定义范围和${text}，要用哪一个？`,
     options: [
-      { label: hasArea ? '用自定义范围' : '用自定义范围（去上传）', say: '用自定义范围' },
+      { label: hasArea ? '用自定义范围' : '上传自定义范围', say: '用自定义范围' },
       { label: `用${text}`, say: names.join('、') }
     ]
   };

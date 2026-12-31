@@ -26,12 +26,11 @@ const RECOGNITIONS: readonly Recognition[] = ['half', 'intersect'];
 
 // 选项的说明：写清楚取自 Excel 的哪条规则
 const RULE_NOTES: Readonly<Record<Rule, string>> = {
-  new: '卫生服务站、文化活动站按步行 15 分钟（1000 米），2025 年起采用',
-  old: '站点按步行 5 分钟（300 米），服务中心仍为 15 分钟'
+  new: '站点按步行 15 分钟（1000 米）',
+  old: '站点按步行 5 分钟（300 米），中心 15 分钟'
 };
-const RECOGNITION_NOTES: Readonly<Record<Recognition, string>> = {
-  half: '住宅图斑 50% 以上面积位于服务范围内时认定为覆盖',
-  intersect: '与服务范围相交的住宅图斑即认定为覆盖，与消防救援、派出所覆盖率的认定方式一致'
+const RECOGNITION_NOTES: Partial<Readonly<Record<Recognition, string>>> = {
+  intersect: '图斑与服务范围相交即覆盖'
 };
 
 // 单选组的值换回选项；不在选项里的忽略
@@ -175,7 +174,7 @@ export const ParamFields = defineComponent({
                   </ElRadioButton>
                 ))}
               </ElRadioGroup>
-              <p class={styles.note}>{RECOGNITION_NOTES[params.recognition]}</p>
+              {RECOGNITION_NOTES[params.recognition] && <p class={styles.note}>{RECOGNITION_NOTES[params.recognition]}</p>}
             </>,
             scenario,
             scope
@@ -200,7 +199,7 @@ export const ParamFields = defineComponent({
                   }
                 }}
               />
-              <p class={styles.note}>以七普常住人口为基准，仅影响人均类指标</p>
+              <p class={styles.note}>以七普常住人口为基准</p>
             </>,
             () => [scenario(), <span class={styles.value}>{signedPercent(params.popChange)}</span>],
             scope
@@ -212,12 +211,9 @@ export const ParamFields = defineComponent({
               <div class={styles.walkList}>
                 {conditions.indicatorIds.filter(id => paramApplies(key, id)).map(renderWalkRow)}
               </div>
-              <p class={styles.note}>
-                单位：分钟。5、10、15 分钟按计算方法为 300、500、1000 米，更长的按每分钟约 67 米换算；最长为标准时长的 3 倍，且不超过 30 分钟
-              </p>
+              <p class={styles.note}>单位：分钟</p>
             </>,
-            scenario,
-            '每项指标单独设置，名称和结果同步变化'
+            scenario
           );
       }
     };

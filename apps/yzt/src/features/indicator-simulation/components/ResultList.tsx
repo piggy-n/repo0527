@@ -13,13 +13,13 @@ import { formatRatio } from '../scope/area-tree';
 import styles from './ResultList.module.scss';
 
 // 覆盖占比的提示：结果只算范围内的部分；市的行再写各覆盖几个区县
-function coverTitle({ name, share, cover }: RankRow): string {
-  const base = `${name}有 ${formatRatio(share ?? 1)} 的面积在范围内，结果只算这部分`;
+function coverTitle({ share, cover }: RankRow): string {
+  const base = `范围内占比 ${formatRatio(share ?? 1)}，仅统计范围内部分`;
   if (!cover) {
     return base;
   }
   const parts = [cover.full > 0 && `完整覆盖 ${cover.full} 个`, cover.partial > 0 && `部分覆盖 ${cover.partial} 个`];
-  return `${base}；${cover.total} 个区县里，${parts.filter(Boolean).join('、')}`;
+  return `${base}（${parts.filter(Boolean).join('、')} / 共 ${cover.total} 区县）`;
 }
 
 /**

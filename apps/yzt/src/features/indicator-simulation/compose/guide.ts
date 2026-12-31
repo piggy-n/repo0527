@@ -90,7 +90,7 @@ function memoryOptions(composition: Composition, removedCities: readonly string[
 /** 引导卡说什么、给什么选项；由条件和对话的状态推导 */
 export function composeGuide(composition: Composition, input: GuideInput): ComposeGuide {
   const { conditions } = composition;
-  const { conflicts, said, intent, removedCities } = input;
+  const { conflicts, said, removedCities } = input;
   const lack: readonly ConditionKind[] = missingConditions(conditions);
   const known = knownConditions(composition);
   const labels = new Set([...lack.map(kind => CONDITION_LABELS[kind]), ...conflicts.map(conflict => conflict.label)]);
@@ -108,15 +108,12 @@ export function composeGuide(composition: Composition, input: GuideInput): Compo
   }
   if (lack.includes('region')) {
     const question =
-      scopeKind === 'area'
-        ? rich`还缺${em('自定义范围')}，可以上传、绘制，或改用行政区划：`
-        : rich`还缺${em('监测范围')}，可以回复城市名称，或选择：`;
+      scopeKind === 'area' ? rich`请补充${em('自定义范围')}：` : rich`请补充${em('监测范围')}：`;
     return { ...base, kind: 'scope', question, options: memoryOptions(composition, removedCities) };
   }
   if (lack.length > 0) {
     const names = lack.map(kind => CONDITION_LABELS[kind]).join('、');
-    return { ...base, kind: 'missing', question: rich`还缺${em(names)}，可以直接说，或在左侧选择。`, options: [] };
+    return { ...base, kind: 'missing', question: rich`请补充${em(names)}。`, options: [] };
   }
-  const ready = intent ? '条件已齐全，确认后开始计算；也可以继续调整。' : '条件已齐全，可以开始计算。';
-  return { ...base, kind: 'ready', question: [ready], options: [] };
+  return { ...base, kind: 'ready', question: ['条件已齐，可以开始计算。'], options: [] };
 }

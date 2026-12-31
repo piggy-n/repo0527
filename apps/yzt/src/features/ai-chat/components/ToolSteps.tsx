@@ -63,7 +63,7 @@ export const ToolSteps = defineComponent({
                     {step.status === 'failed' ? (
                       <pre class={styles.json}>{stepErrorJson(step)}</pre>
                     ) : (
-                      <p class={styles.description}>{stepDescription(step)}</p>
+                      stepDescription(step) !== '' && <p class={styles.description}>{stepDescription(step)}</p>
                     )}
                   </div>
                 </li>

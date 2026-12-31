@@ -25,7 +25,7 @@ describe('interpretView', () => {
       ['result', { indicatorId: 'A-39' }],
       ['result', {}]
     ]);
-    expect(interpretView('看苏州市', conditions)?.reply).toBe('放大到苏州市，设施和服务范围放大后显示。');
+    expect(interpretView('看苏州市', conditions)?.reply).toBe('已定位到苏州市。');
   });
 
   it('改条件、改参数、控制计算的说法，条件外的市、年度、指标，都不算看结果；不再按达标着色（2026-10-30）', () => {

@@ -134,9 +134,7 @@ describe('摘要、提示和卡片说明', () => {
     const { tree, coverage } = await treeOf(WIDE_RINGS);
     expect(areaSummary(tree)).toBe(`范围跨南京市等 ${tree.cities.length} 个市，涉及 ${tree.full + tree.partial} 个区县。`);
     expect(coverage.outsideArea).toBeGreaterThan(0);
-    expect(coverageNotices(coverage)).toEqual([
-      `范围有 ${formatKm2(coverage.outsideArea)} 平方千米在江苏省外，不参与计算`
-    ]);
+    expect(coverageNotices(coverage)).toEqual([`省外 ${formatKm2(coverage.outsideArea)} km² 不参与计算`]);
   });
 
   it('大部分在省外时写进提示；只沿边界相交的区县不算影响结果，不写提示', async () => {
@@ -148,12 +146,12 @@ describe('摘要、提示和卡片说明', () => {
     };
     const notices = coverageNotices(outside);
     expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatch(/，范围的大部分在省外$/);
+    expect(notices[0]).toMatch(/^省外 [\d,.]+ km² 不参与计算$/);
   });
 
   it('不能用的原因按类型写给用户：说怎么办，不带节点数、坐标系名称这类技术细节', () => {
-    expect(problemText('crs')).toBe('文件的坐标系不支持，请转换为经纬度坐标后上传');
-    expect(problemText('outside')).toBe('范围不在江苏省内，请检查后重新绘制或上传');
+    expect(problemText('crs')).toBe('坐标系不支持，请转为经纬度后上传');
+    expect(problemText('outside')).toBe('范围不在江苏省内');
     const codes: readonly AreaProblemCode[] = [
       'file-type',
       'file-size',

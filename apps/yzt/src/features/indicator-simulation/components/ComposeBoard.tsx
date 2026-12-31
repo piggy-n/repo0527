@@ -450,7 +450,7 @@ export const ComposeBoard = defineComponent({
                   {conflict ? '待确认' : '待补充'}
                 </ElTag>
               </div>
-              <p class={styles.pendingNote}>{conflict ? '指令里的范围有冲突，确认后继续' : '计算前需要指定；可以直接回复，或选择'}</p>
+              <p class={styles.pendingNote}>{conflict ? '范围冲突，待确认' : '请选择或回复范围'}</p>
               {!conflict && (
                 <div class={styles.pendingActions}>
                   <CityPicker placement="bottom" onPick={cityCodes => emit('cities', cityCodes)}>
@@ -585,7 +585,7 @@ export const ComposeBoard = defineComponent({
                   class={styles.handle}
                   data-indicator-handle={id}
                   aria-label={`调整顺序：${name}`}
-                  title="拖动或按上下方向键调整顺序"
+                  title="拖动调整顺序"
                   onKeydown={event => void onHandleKeydown(event, id)}
                 >
                   <SvgIcon name="drag-handle" />
@@ -617,7 +617,7 @@ export const ComposeBoard = defineComponent({
       if (all.length === 0) {
         return (
           <div key="empty" class={styles.empty}>
-            所选指标没有可调整的计算参数
+            无可调参数
           </div>
         );
       }
@@ -686,13 +686,6 @@ export const ComposeBoard = defineComponent({
       });
     };
 
-    const outputHint = () => {
-      if (props.conflicts.length > 0) {
-        return '在下方回复或点选项确认';
-      }
-      return props.asking ? '可以直接回复，或从左侧选择' : '从左侧点选或拖入';
-    };
-
     const renderOutput = () => {
       if (!visible(OUTPUT_NODE)) {
         return null;
@@ -727,9 +720,11 @@ export const ComposeBoard = defineComponent({
               ? `${years.length} 个年度 × ${area ? '自定义范围' : `${cityCodes.length} 市`} × ${indicatorIds.length} 项指标`
               : blockerText(conditions.value, props.conflicts)}
           </span>
-          <span class={styles.meta}>
-            {ready.value ? outputText(years.length * (area ? 1 : cityCodes.length) * indicatorIds.length, area) : outputHint()}
-          </span>
+          {ready.value && (
+            <span class={styles.meta}>
+              {outputText(years.length * (area ? 1 : cityCodes.length) * indicatorIds.length, area)}
+            </span>
+          )}
           {status}
           <ElButton
             class={styles.start}

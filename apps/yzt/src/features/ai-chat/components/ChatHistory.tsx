@@ -125,15 +125,10 @@ export const ChatHistory = defineComponent({
         return props.loading ? renderSkeleton() : null;
       }
       if (props.sessions.length === 0) {
-        return renderState(
-          '暂无历史对话',
-          '开始一次新的空间查询后，这里会自动保存历史记录',
-          () => emit('newSession'),
-          '新对话'
-        );
+        return renderState('暂无历史对话', '', () => emit('newSession'), '新对话');
       }
       if (sections.value.length === 0) {
-        return <p class={styles.noMatch}>没有找到相关的历史对话</p>;
+        return <p class={styles.noMatch}>无匹配结果</p>;
       }
       return (
         <div class={styles.list}>

@@ -20,7 +20,6 @@ function renderWelcome() {
     <div class={styles.welcome}>
       <ChatAvatar class={styles.robot} speaker="assistant" size={56} />
       <h3 class={styles.greeting}>您好，我是空间查询助手</h3>
-      <p class={styles.intro}>支持自然资源空间数据、图层、统计、分析等多维度查询与知识问答</p>
     </div>
   );
 }
@@ -70,7 +69,6 @@ export const ChatConversation = defineComponent({
       <section class={styles.examples} aria-label="快捷提问">
         <div class={styles.examplesHeader}>
           <span class={styles.examplesTitle}>快捷提问</span>
-          <span class={styles.examplesCount}>{examples.value.length} 个建议</span>
           <ElTooltip content="换一批" placement="top">
             <ElButton class={styles.refresh} link icon={RefreshRight} aria-label="换一批" onClick={refreshExamples} />
           </ElTooltip>

@@ -262,8 +262,8 @@ describe('RunStage', () => {
     expect(first.text()).toMatch(/^[\d.]+%$/);
     expect(first.classes().join(' ')).toContain('ratioPartial');
     await first.trigger('mouseenter');
-    await vi.waitFor(() => expect(document.body.textContent).toContain('的面积在范围内，结果只算这部分；'));
-    expect(document.body.textContent).toMatch(/个区县里，(完整覆盖 \d+ 个、)?部分覆盖 \d+ 个/);
+    await vi.waitFor(() => expect(document.body.textContent).toContain('，仅统计范围内部分'));
+    expect(document.body.textContent).toMatch(/（(完整覆盖 \d+ 个、)?部分覆盖 \d+ 个 \/ 共 \d+ 区县）/);
   });
 
   it('行政区边界在结果地图的控制栏（ADR 0128）：勾选改页面的拥有者；切到计算流程时浮层隐藏，切回来还在', async () => {

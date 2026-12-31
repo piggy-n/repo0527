@@ -132,7 +132,7 @@ describe('步行时长的说法（ADR 0125）', () => {
   it('不在档位上的取最接近的一档并说明；所选指标都不是步行类时不改并说明', () => {
     const change = changeOf(interpretCommand('社区卫生改成步行 12 分钟', walking));
     expect(change.composition.params.walkMinutes).toEqual({ 'A-31': 10 });
-    expect(change.notes.join()).toContain('已取最接近的一档');
+    expect(change.notes.join()).toContain('已按最接近档位取值');
     const none = interpretCommand('步行时长改成 10 分钟', {
       ...current,
       conditions: { ...current.conditions, indicatorIds: ['A-39'] }
@@ -166,7 +166,7 @@ describe('自定义范围的说法（ADR 0121）', () => {
     const only = changeOf(interpretCommand('只看苏州市', custom));
     expect(only.composition.conditions.scope).toEqual(citiesScope(['320500']));
     expect(only.conditionsChanged).toBe(true);
-    expect(only.said[0]).toBe('范围改为苏州市（自定义范围「宁镇交界」仍保留，说"改回自定义范围"可以切回）');
+    expect(only.said[0]).toBe('范围改为苏州市');
     expect(rememberedScopes(only.composition).area).toBe(area);
     const added = changeOf(interpretCommand('加上无锡市', custom));
     expect(added.composition.conditions.scope).toEqual(citiesScope(['320100', '320200', '321100']));

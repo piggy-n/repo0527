@@ -76,7 +76,7 @@ const MapChrome = defineComponent({
       const editReason = !draft
         ? '先上传或绘制范围'
         : !editor.canEdit.value
-          ? '范围太复杂，不能逐点编辑，可以重新绘制或上传'
+          ? '节点过多，暂不支持逐点编辑'
           : undefined;
       const buttons: ToolButton[] = [
         {
@@ -121,7 +121,7 @@ const MapChrome = defineComponent({
                 icon: 'trash' as const,
                 onClick: () => {
                   if (editor.edit.removeSelected() === 'minimum') {
-                    ElMessage.warning('每个环至少要保留 3 个节点');
+                    ElMessage.warning('至少保留 3 个节点');
                   }
                 }
               }
@@ -222,7 +222,7 @@ export const ScopeAreaDialog = defineComponent({
               aria-label="范围名称"
               modelValue={editor.name.value}
               maxlength={30}
-              placeholder="上传或绘制后填写"
+              placeholder="请输入范围名称"
               disabled={!editor.draft.value}
               onUpdate:modelValue={(value: string) => editor.setName(value)}
             />
@@ -281,7 +281,7 @@ export const ScopeAreaDialog = defineComponent({
                       onUpdate:boundariesOpen={open => (boundariesOpen.value = open)}
                     />
                   </div>
-                  {dragging.value && <div class={styles.drop}>松开鼠标上传范围文件</div>}
+                  {dragging.value && <div class={styles.drop}>松开上传文件</div>}
                 </div>
                 <AreaAnalysisPanel class={styles.analysis} editor={editor} />
               </div>

@@ -202,23 +202,22 @@ export function coverageNotices(coverage: AreaCoverage): string[] {
   if (coverage.outsideArea <= 0) {
     return [];
   }
-  const most = coverage.outsideArea > coverage.area / 2 ? '，范围的大部分在省外' : '';
-  return [`范围有 ${formatKm2(coverage.outsideArea)} 平方千米在江苏省外，不参与计算${most}`];
+  return [`省外 ${formatKm2(coverage.outsideArea)} km² 不参与计算`];
 }
 
 const PROBLEM_TEXT: Readonly<Record<AreaProblemCode, string>> = {
-  'file-type': '不支持这种文件，请上传 GeoJSON 或 Shapefile',
-  'file-size': '文件太大，请精简后重新上传',
-  'file-empty': '文件里没有可用的范围，请检查后重新上传',
-  'file-corrupt': '文件无法读取，请检查后重新上传',
-  'file-parts': 'Shapefile 的文件不完整，建议打包成 .zip 后上传',
-  crs: '文件的坐标系不支持，请转换为经纬度坐标后上传',
-  'geometry-type': '文件里没有面，不能作为范围',
-  'geometry-invalid': '范围不是有效的面，请重新绘制或上传',
-  'too-complex': '范围太复杂，请精简后重新上传',
-  'too-small': '范围太小，请重新绘制或上传',
-  'too-large': '范围太大，请缩小后重新绘制或上传',
-  outside: '范围不在江苏省内，请检查后重新绘制或上传'
+  'file-type': '不支持该格式，请上传 GeoJSON 或 Shapefile',
+  'file-size': '文件过大，请精简后上传',
+  'file-empty': '文件无可用范围',
+  'file-corrupt': '文件无法读取',
+  'file-parts': 'Shapefile 文件不完整，请打包为 .zip 上传',
+  crs: '坐标系不支持，请转为经纬度后上传',
+  'geometry-type': '文件不含面要素',
+  'geometry-invalid': '范围图形无效，请重新绘制或上传',
+  'too-complex': '范围过于复杂，请精简后上传',
+  'too-small': '范围过小，请重新绘制或上传',
+  'too-large': '范围过大，请缩小后重试',
+  outside: '范围不在江苏省内'
 };
 
 /** 不能用的原因写给用户看的话：说清楚怎么办；具体的技术原因收在"查看原因"里（ADR 0131） */

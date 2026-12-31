@@ -54,9 +54,9 @@ describe('stepDescription', () => {
     );
   });
 
-  it('没有关键字段时按状态给出说明', () => {
-    expect(stepDescription(step({ status: 'running' }))).toBe('正在调用相关空间查询能力。');
-    expect(stepDescription(step())).toBe('已完成数据获取与结果处理。');
+  it('没有关键字段时返回空串，避免与状态标签重复', () => {
+    expect(stepDescription(step({ status: 'running' }))).toBe('');
+    expect(stepDescription(step())).toBe('');
   });
 });
 

@@ -57,7 +57,7 @@ describe('ParamPopover', () => {
     const draft = { ...defaultParams(), recognition: 'intersect' };
     expect(wrapper.emitted('preview')).toEqual([[draft]]);
     expect(wrapper.text()).toContain('自定义口径');
-    expect(wrapper.text()).toContain('与消防救援、派出所覆盖率的认定方式一致');
+    expect(wrapper.text()).toContain('图斑与服务范围相交即覆盖');
     expect(ok()?.attributes('disabled')).toBeUndefined();
 
     await ok()?.trigger('click');

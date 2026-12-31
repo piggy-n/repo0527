@@ -140,7 +140,7 @@ export const ConditionLibrary = defineComponent({
               <SvgIcon name="geometry-polygon" />
               地图绘制
             </button>
-            <p class={styles.entryNote}>支持 GeoJSON、Shapefile（.zip），坐标系为 CGCS2000 或 WGS84</p>
+            <p class={styles.entryNote}>支持 GeoJSON / Shapefile（.zip），CGCS2000 或 WGS84</p>
           </div>
         );
       }
@@ -272,7 +272,7 @@ export const ConditionLibrary = defineComponent({
             ),
             default: () => (
               <div class={styles.body}>
-                {section('监测年份', <span class={styles.extra}>可多选</span>, renderYears())}
+                {section('监测年份', null, renderYears())}
                 {section(
                   props.pendingScope
                     ? [

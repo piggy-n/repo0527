@@ -59,7 +59,7 @@ describe('composeGuide', () => {
     const guide = composeGuide(pending, quiet);
     expect(guide.kind).toBe('scope');
     expect(guide.lead).toEqual({ tone: 'known', text: '已识别：2025 年 · 社区卫生服务设施步行15分钟覆盖率等 2 项指标。' });
-    expect(plainText(guide.question)).toBe('还缺监测范围，可以回复城市名称，或选择：');
+    expect(plainText(guide.question)).toBe('请补充监测范围：');
     expect(guide.scopeKind).toBe('cities');
     expect(guide.options).toEqual([]);
   });
@@ -68,7 +68,7 @@ describe('composeGuide', () => {
     const area = withScopeKind(pending, 'area');
     const guide = composeGuide(area, { ...quiet, said: ['已加上人均公园绿地', '计算已停止'] });
     expect(guide.lead).toEqual({ tone: 'said', text: '已加上人均公园绿地；计算已停止。' });
-    expect(plainText(guide.question)).toBe('还缺自定义范围，可以上传、绘制，或改用行政区划：');
+    expect(plainText(guide.question)).toBe('请补充自定义范围：');
     expect(guide.scopeKind).toBe('area');
   });
 
@@ -94,9 +94,9 @@ describe('composeGuide', () => {
   it('别的条件缺时说可以直接说；都齐了时按有没有说过要计算写法不同', () => {
     const noIndicator = { ...complete, conditions: { ...complete.conditions, indicatorIds: [] } };
     expect(composeGuide(noIndicator, quiet).kind).toBe('missing');
-    expect(plainText(composeGuide(noIndicator, quiet).question)).toBe('还缺监测指标，可以直接说，或在左侧选择。');
-    expect(composeGuide(complete, quiet)).toMatchObject({ kind: 'ready', question: ['条件已齐全，确认后开始计算；也可以继续调整。'] });
-    expect(composeGuide(complete, { ...quiet, intent: false }).question).toEqual(['条件已齐全，可以开始计算。']);
+    expect(plainText(composeGuide(noIndicator, quiet).question)).toBe('请补充监测指标。');
+    expect(composeGuide(complete, quiet)).toMatchObject({ kind: 'ready', question: ['条件已齐，可以开始计算。'] });
+    expect(composeGuide(complete, { ...quiet, intent: false }).question).toEqual(['条件已齐，可以开始计算。']);
   });
 });
 

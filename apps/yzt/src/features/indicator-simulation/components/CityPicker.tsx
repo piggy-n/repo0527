@@ -88,7 +88,7 @@ export const CityPicker = defineComponent({
                 ))}
               </div>
               <div class={styles.footer}>
-                <span>{picks.value.size > 0 ? `已选 ${picks.value.size} 个市` : '可以多选'}</span>
+                <span>{picks.value.size > 0 ? `已选 ${picks.value.size} 个市` : ''}</span>
                 <ElButton type="primary" size="small" disabled={picks.value.size === 0} onClick={confirm}>
                   确定
                 </ElButton>

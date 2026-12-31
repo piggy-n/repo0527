@@ -291,7 +291,7 @@ describe('ComposeStage 的自定义范围（ADR 0121）', () => {
     );
     await kind.get('input').setValue(true);
     expect(composition.state.value.conditions.scope).toEqual({ kind: 'area', area: null });
-    expect(wrapper.text()).toContain('支持 GeoJSON、Shapefile（.zip）');
+    expect(wrapper.text()).toContain('支持 GeoJSON / Shapefile（.zip）');
     expect(nodes(wrapper, 'region')).toEqual([]);
 
     await buttonOf(wrapper, '上传文件或在地图上绘制范围').trigger('click');
@@ -368,8 +368,8 @@ describe('ComposeStage 先对话、后补充范围（ADR 0129）', () => {
     expect(region.classes().join(' ')).toMatch(/_pendingNode_/);
     expect(buttonOf(wrapper, '开始计算').attributes('disabled')).toBeDefined();
     expect(wrapper.get('[data-node="output"]').text()).toContain('待补充：监测范围');
-    expect(wrapper.get('[aria-label="指标预估结果"]').text()).toContain('补充监测范围后显示预估');
-    expect(guideOf(wrapper).text()).toContain('已识别：2025 年 · 社区卫生服务设施步行15分钟覆盖率。还缺监测范围');
+    expect(wrapper.get('[aria-label="指标预估结果"]').text()).toContain('待补充监测范围');
+    expect(guideOf(wrapper).text()).toContain('已识别：2025 年 · 社区卫生服务设施步行15分钟覆盖率。请补充监测范围');
     expect(wrapper.text()).toContain('等待补充：监测范围');
     expect(wrapper.find('[class*="_pendingTag_"]').text()).toBe('待补充');
     expect(wrapper.get<HTMLTextAreaElement>('[aria-label="计算指令"]').element.value).toBe('');
@@ -399,7 +399,7 @@ describe('ComposeStage 先对话、后补充范围（ADR 0129）', () => {
     expect(wrapper.emitted('start')).toBeUndefined();
     expect(wrapper.get('[data-node="region"]').classes().join(' ')).not.toMatch(/_pendingNode_/);
     expect(wrapper.find('[class*="_pendingTag_"]').exists()).toBe(false);
-    expect(guideOf(wrapper).text()).toContain('条件已齐全');
+    expect(guideOf(wrapper).text()).toContain('条件已齐');
     await guideButton(wrapper, '开始计算').trigger('click');
     expect(wrapper.emitted('start')).toHaveLength(1);
   });

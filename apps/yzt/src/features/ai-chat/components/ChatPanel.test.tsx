@@ -186,7 +186,7 @@ describe('ChatPanel', () => {
     await wrapper.get('[aria-label^="删除"]').trigger('click');
 
     await vi.waitFor(() => expect(success).toHaveBeenCalledWith('历史对话已删除'));
-    expect(confirm).toHaveBeenCalledWith('确认删除该历史对话？删除后不可恢复。', '删除历史对话', expect.anything());
+    expect(confirm).toHaveBeenCalledWith('删除后不可恢复，确认删除？', '删除历史对话', expect.anything());
     expect(deleted).toEqual(['s-1']);
     expect(owner.sessionId.value).not.toBe('s-1');
   });

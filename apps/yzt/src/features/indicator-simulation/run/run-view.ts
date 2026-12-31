@@ -12,11 +12,11 @@ export function planText(plan: ApplyPlan): string {
   const name = stepDefinition(plan.restart).name;
   switch (plan.outcome) {
     case 'saved':
-      return `「${name}」尚未执行，保存后执行到这一步时生效`;
+      return `将在「${name}」步骤生效`;
     case 'rerun':
       break;
   }
   // 按左侧的行数：数据准备的三路算一个环节
   const reused = STEP_GROUPS.findIndex(group => plan.restart !== null && group.steps.includes(plan.restart));
-  return `将从「${name}」重算，前面 ${reused} 个环节复用已有结果`;
+  return reused > 0 ? `从「${name}」重算，复用前 ${reused} 步` : `从「${name}」重算`;
 }

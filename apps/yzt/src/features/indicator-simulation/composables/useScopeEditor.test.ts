@@ -101,7 +101,7 @@ describe('范围弹窗的拥有者', () => {
     editor.start('choose');
     editor.upload([new File(['{"type":'], 'broken.geojson')]);
     const failed = await settled(editor);
-    expect(failed).toMatchObject({ status: 'failed', retryable: false, message: '文件无法读取，请检查后重新上传' });
+    expect(failed).toMatchObject({ status: 'failed', retryable: false, message: '文件无法读取' });
     expect(failed.status === 'failed' && failed.detail?.startsWith('broken.geojson 不是有效的 JSON')).toBe(true);
     expect(editor.canUndo.value).toBe(false);
 
@@ -134,7 +134,7 @@ describe('范围弹窗的拥有者', () => {
     expect(failed).toMatchObject({
       status: 'failed',
       retryable: true,
-      message: '区县数据还没有加载好，请稍后重试',
+      message: '区县数据未就绪，请重试',
       detail: null
     });
 

@@ -56,7 +56,7 @@ export const ChatPanel = defineComponent({
 
     async function removeSession(sessionId: string) {
       const removed = await removal.remove(sessionId, () =>
-        confirm('删除历史对话', '确认删除该历史对话？删除后不可恢复。')
+        confirm('删除历史对话', '删除后不可恢复，确认删除？')
       );
       if (!removed) {
         return;
@@ -68,7 +68,7 @@ export const ChatPanel = defineComponent({
     }
 
     async function removeAll() {
-      if (await removal.removeAll(() => confirm('删除全部历史对话', '确认删除全部历史对话？删除后不可恢复。'))) {
+      if (await removal.removeAll(() => confirm('删除全部历史对话', '删除后不可恢复，确认清空全部记录？'))) {
         ElMessage.success('历史对话已清空');
         props.chat.newSession();
       }

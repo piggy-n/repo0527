@@ -82,7 +82,7 @@ const THINK_MS = 900;
 const STEP_MS = 450;
 const LAUNCH_MS = 1000;
 
-const HINT = '未能识别，可以直接说范围（南京市、全省）、年份、指标（加上人均公园绿地）或参数（按旧规程）';
+const HINT = '未能识别，请说明范围、年份、指标或参数';
 
 // 等一段时间；中止时提前结束，调用方返回后再看信号
 function wait(ms: number, signal: AbortSignal): Promise<void> {

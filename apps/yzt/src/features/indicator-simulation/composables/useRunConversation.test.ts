@@ -103,7 +103,7 @@ describe('useRunConversation', () => {
     expect(run.state.value.paused).toBe(false);
     conversation.send('继续');
     expect(outline(log.entries.value).filter(line => line.startsWith('AI'))).toEqual([
-      'AI：已暂停。输入"继续"恢复计算，也可先调整参数或范围。',
+      'AI：已暂停，输入“继续”可恢复。',
       'AI：继续计算。',
       'AI：计算未暂停。'
     ]);
@@ -202,7 +202,7 @@ describe('useRunConversation', () => {
 
     conversation.send('看苏州市');
     expect([result.selection.value?.cityCode, view.value]).toEqual(['320500', 'result']);
-    expect(conversation.reply.value).toBe('放大到苏州市，设施和服务范围放大后显示。');
+    expect(conversation.reply.value).toBe('已定位到苏州市。');
     expect(conversation.suggestions.value.slice(0, 3)).toEqual(['看南京市', '看人均公园绿地', '回看计算流程']);
     expect(conversation.example.value).toBe('看南京市');
     conversation.send('看 2024 年');
@@ -214,7 +214,7 @@ describe('useRunConversation', () => {
     conversation.send('回看计算流程');
     expect(view.value).toBe('flow');
     expect(conversation.reply.value).toBeNull();
-    expect(lastReply(log.entries.value)).toBe('已切换到计算流程，可点击标题栏"计算结果"返回。');
+    expect(lastReply(log.entries.value)).toBe('已切换到计算流程。');
     expect(run.state.value.versions).toBe(versions);
   });
 
@@ -227,7 +227,7 @@ describe('useRunConversation', () => {
     conversation.send('看南京市');
     expect(conversation.reply.value).toBe('当前计算范围仅含南京市。');
     conversation.send('今天天气怎么样');
-    expect(conversation.reply.value).toContain('查看结果可尝试');
+    expect(conversation.reply.value).toContain('可切换结果视图或调整条件重算');
     conversation.send('看无锡市');
     expect(run.state.value.conditions?.scope).toEqual(citiesScope(['320100', '320200']));
     // 改了就重新计算：回复只记在时间线上（回到流程图由页面按计算状态切换）
@@ -288,7 +288,7 @@ describe('计算阶段新增、替换、移除范围（ADR 0129）', () => {
     start();
     expect(conversation.send('上传范围')).toBe('upload');
     expect(conversation.send('绘制范围')).toBe('draw');
-    expect(lastReply(log.entries.value)).toContain('已打开地图绘制，计算暂停');
+    expect(lastReply(log.entries.value)).toContain('计算已暂停，绘制确定后重新计算');
     expect(conversation.suggestions.value).toEqual(expect.arrayContaining(['绘制范围', '移除范围']));
     expect(conversation.example.value).not.toMatch(/绘制范围|移除范围/);
   });

@@ -36,7 +36,7 @@ const INTERVENE_ROOM = 400 + 24;
 
 const APPLIED_MESSAGES: Readonly<Record<ApplyOutcome, string | null>> = {
   unchanged: null,
-  saved: '参数已保存，执行到对应步骤时生效',
+  saved: '参数已保存',
   rerun: '已按调整重新计算'
 };
 
@@ -111,7 +111,7 @@ export const RunStage = defineComponent({
     const stop = () => {
       intervening.value = false;
       run.stop();
-      ElMessage.success('已停止计算，配置的条件已保留');
+      ElMessage.success('已停止计算');
     };
 
     const onApplied = (outcome: ApplyOutcome) => {
@@ -190,7 +190,7 @@ export const RunStage = defineComponent({
           {running ? (
             <ElPopconfirm
               key="stop"
-              title="停止计算？配置的条件会保留"
+              title="确认停止计算？"
               confirmButtonText="停止"
               cancelButtonText="继续"
               onConfirm={stop}

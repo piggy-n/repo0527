@@ -59,11 +59,11 @@ export const AiDock = defineComponent({
       } else if (outcome === 'draw') {
         scope?.editor.start('draw');
       } else if (outcome === 'empty') {
-        ElMessage.warning(conversation ? '请输入指令，按 Tab 键填入示例' : '请输入计算指令，按 Tab 键填入示例');
+        ElMessage.warning('请输入指令（按 Tab 填入示例）');
       } else if (outcome === 'unrecognized') {
-        ElMessage.warning('未识别到监测指标，可点击"换一批"更换示例');
+        ElMessage.warning('未识别到监测指标');
       } else if (outcome === 'stopped') {
-        ElMessage.success('已停止计算，配置的条件已保留');
+        ElMessage.success('已停止计算');
       }
     };
 

@@ -60,7 +60,7 @@ const ratioOf = (row: Pick<ReturnType<Wrapper['get']>, 'get'>) => row.get('[clas
 describe('AreaAnalysisPanel', () => {
   it('还没有范围时说明怎样上传、绘制，不列坐标系、文件后缀这些细节', () => {
     const { wrapper } = mountPanel();
-    expect(wrapper.text()).toContain('上传范围文件，或用地图左上角的工具绘制范围');
+    expect(wrapper.text()).toContain('上传、拖入或绘制范围');
     expect(wrapper.text()).toContain('支持 GeoJSON、Shapefile');
     expect(wrapper.text()).not.toMatch(/CGCS2000|\.shp|MB/);
   });
@@ -104,7 +104,7 @@ describe('AreaAnalysisPanel', () => {
   it('区县多时先只列各市，点开看区县；按覆盖方式筛选、按名称搜索时展开符合的', async () => {
     const { wrapper, editor } = mountPanel();
     await analyzed(editor, [box(118.6, 31.6, 120.6, 33.4)]);
-    expect(wrapper.text()).toContain('江苏省外，不参与计算');
+    expect(wrapper.text()).toContain('km² 不参与计算');
     expect(districtNames(wrapper)).toEqual([]);
     await cityButton(wrapper, '镇江市').trigger('click');
     expect(districtNames(wrapper)).toHaveLength(6);
@@ -124,7 +124,7 @@ describe('AreaAnalysisPanel', () => {
     await search.setValue('江宁');
     expect(districtNames(wrapper)).toEqual(['江宁区']);
     await search.setValue('不存在');
-    expect(wrapper.text()).toContain('没有符合条件的区县');
+    expect(wrapper.text()).toContain('无匹配区县');
   });
 
   it('行里是名称、占比和面积，不再有标签；市的占比是占全市的，面积和区县个数在悬浮提示里，读屏也能读到', async () => {
@@ -226,7 +226,7 @@ describe('AreaAnalysisPanel', () => {
     const { wrapper, editor } = mountPanel({ status: 'loading' });
     await analyzed(editor, NINGZHEN_RINGS);
     const alert = wrapper.get('[role="alert"]');
-    expect(alert.text()).toContain('区县数据还没有加载好');
+    expect(alert.text()).toContain('区县数据未就绪');
     expect(alert.findAll('button').map(button => button.text())).toEqual(['重试']);
   });
 
@@ -238,7 +238,7 @@ describe('AreaAnalysisPanel', () => {
     });
     await flushPromises();
     const alert = wrapper.get('[role="alert"]');
-    expect(alert.text()).toContain('文件无法读取，请检查后重新上传');
+    expect(alert.text()).toContain('文件无法读取');
     expect(wrapper.text()).not.toContain('JSON');
     expect(wrapper.find('ol').exists()).toBe(false);
     const reason = required(

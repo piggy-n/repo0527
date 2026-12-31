@@ -59,8 +59,8 @@ const renderStep = (step: AnalysisStep, index: number) => (
 const renderEmpty = () => (
   <div class={styles.empty}>
     <ChatAvatar speaker="assistant" size={56} />
-    <p>上传范围文件，或用地图左上角的工具绘制范围</p>
-    <small>支持 GeoJSON、Shapefile，也可以把文件拖到地图上</small>
+    <p>上传、拖入或绘制范围</p>
+    <small>支持 GeoJSON、Shapefile</small>
   </div>
 );
 
@@ -122,7 +122,7 @@ export const AreaAnalysisPanel = defineComponent({
               )}
               {editor.canUndo.value && (
                 <ElButton link type="primary" onClick={editor.undo}>
-                  撤销，回到上一个范围
+                  撤销
                 </ElButton>
               )}
               {detail && (
@@ -261,7 +261,7 @@ export const AreaAnalysisPanel = defineComponent({
             {list.length > 0 ? (
               <ul class={styles.cities}>{list.map(renderCity)}</ul>
             ) : (
-              <p class={styles.none}>没有符合条件的区县</p>
+              <p class={styles.none}>无匹配区县</p>
             )}
           </div>
           {current.touches.length > 0 && (
@@ -272,7 +272,7 @@ export const AreaAnalysisPanel = defineComponent({
                 aria-expanded={touchesOpen.value}
                 onClick={() => (touchesOpen.value = !touchesOpen.value)}
               >
-                只与边界相交、不算覆盖的区县 {current.touches.length} 个
+                仅边界相交 {current.touches.length} 个区县
               </ElButton>
               {touchesOpen.value && <p>{current.touches.map(item => item.name).join('、')}</p>}
             </div>

@@ -40,14 +40,14 @@ export const EstimateBar = defineComponent({
     const renderRows = () => {
       const { model, conditions } = props;
       if (model.status === 'loading') {
-        return <p class={styles.status}>区县数据加载中，稍后显示预估</p>;
+        return <p class={styles.status}>数据加载中…</p>;
       }
       if (model.status === 'failed') {
-        return <p class={styles.status}>区县数据加载失败，无法预估</p>;
+        return <p class={styles.status}>数据加载失败</p>;
       }
       const current = result.value;
       if (!current) {
-        return <p class={styles.status}>{props.pendingScope ? '补充监测范围后显示预估' : '选择年份、范围和指标后显示预估'}</p>;
+        return <p class={styles.status}>{props.pendingScope ? '待补充监测范围' : '选择条件后显示预估'}</p>;
       }
       const more = conditions.indicatorIds.length - ROWS;
       return (
@@ -82,7 +82,7 @@ export const EstimateBar = defineComponent({
               </div>
             );
           })}
-          {more > 0 && <p class={styles.status}>另有 {more} 项指标，开始计算后查看</p>}
+          {more > 0 && <p class={styles.status}>另有 {more} 项指标</p>}
         </div>
       );
     };

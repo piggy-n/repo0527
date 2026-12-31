@@ -85,7 +85,7 @@ export function stepDescription(step: ToolStep): string {
   if (summary.length > 0) {
     return summary.join('；');
   }
-  return step.status === 'running' ? '正在调用相关空间查询能力。' : '已完成数据获取与结果处理。';
+  return '';
 }
 
 // content='...' 包着的 JSON 尽量还原成对象，便于排查；解析不了时保留原文

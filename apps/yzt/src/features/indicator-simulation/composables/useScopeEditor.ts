@@ -378,7 +378,7 @@ export function useScopeEditor(
       }
       const atlas = atlasOf();
       if (!atlas) {
-        progress.fail('区县数据还没有加载好，请稍后重试');
+        progress.fail('区县数据未就绪，请重试');
         return;
       }
       const covered = await analyzer.cover(next.geometry, regionsOf(atlas), '江苏省', signal);
@@ -409,7 +409,7 @@ export function useScopeEditor(
       };
     } catch (error) {
       if (!signal.aborted && !isAbort(error)) {
-        progress.fail('分析没有完成，请重试；多次失败时换一个文件或重新绘制');
+        progress.fail('分析失败，请重试或重新上传');
       }
     }
   }

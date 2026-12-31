@@ -27,7 +27,7 @@ export function interpretView(input: string, conditions: SimulationConditions): 
     return null;
   }
   if (text.includes('流程')) {
-    return { patch: {}, show: 'flow', reply: '已切换到计算流程，可点击标题栏"计算结果"返回。' };
+    return { patch: {}, show: 'flow', reply: '已切换到计算流程。' };
   }
   if (/全省|全部|整体|推演范围|计算范围/.test(text) && /看|回/.test(text)) {
     return { patch: { cityCode: null }, show: 'result', reply: '回到整个计算范围。' };
@@ -40,7 +40,7 @@ export function interpretView(input: string, conditions: SimulationConditions): 
   const city = findCities(text).find(code => cityCodes.includes(code));
   if (city !== undefined) {
     return cityCodes.length > 1
-      ? { patch: { cityCode: city }, show: 'result', reply: `放大到${cityName(city)}，设施和服务范围放大后显示。` }
+      ? { patch: { cityCode: city }, show: 'result', reply: `已定位到${cityName(city)}。` }
       : { patch: {}, show: 'result', reply: `当前计算范围仅含${cityName(city)}。` };
   }
   const indicator = findIndicators(text).find(id => conditions.indicatorIds.includes(id));

@@ -48,10 +48,9 @@ export interface RunConversationHooks {
   readonly onScopeRemoved?: (said: readonly string[]) => void;
 }
 
-const HINT = '未能识别该指令，可尝试：暂停、继续、停止；改成旧规程、相交即算、人口增加 10%；加上苏州市、移除范围、去掉人均公园绿地。';
+const HINT = '未能识别该指令，可控制计算或调整条件与参数。';
 // 推演完成后还能看结果
-const DONE_HINT =
-  '未能识别该指令。查看结果可尝试：看南京市、看 2025 年、回看计算流程；调整条件可尝试：改成旧规程、相交即算、加上苏州市、移除范围、去掉人均公园绿地。';
+const DONE_HINT = '未能识别该指令，可切换结果视图或调整条件重算。';
 
 // 控制计算的快捷说法：太短，不拿来做占位的示例
 const CONTROLS: ReadonlySet<string> = new Set(['暂停', '继续', '停止计算', '调整条件', '回看计算流程', '绘制范围', '移除范围']);
@@ -107,7 +106,7 @@ export function useRunConversation(
     const action = scopeAction(input);
     if (action === 'draw') {
       // 只记在时间线上：取消后不该留在结果页的输入框下面
-      log.ai(phase.value === 'done' ? '已打开地图绘制；确定后将从「条件解析」重新计算。' : '已打开地图绘制，计算暂停；确定后将从「条件解析」重新计算，取消后继续。');
+      log.ai(phase.value === 'done' ? '已打开地图绘制，确定后重新计算。' : '计算已暂停，绘制确定后重新计算。');
     }
     if (action) {
       return action;
@@ -126,9 +125,9 @@ export function useRunConversation(
         return 'stopped';
       case 'pause':
         if (phase.value === 'done') {
-          say('计算已完成。请说明需要调整的内容，将在当前版本基础上重新计算。');
+          say('计算已完成，可直接说明需要调整的条件。');
         } else {
-          say(userPause.pause() ? '已暂停。输入"继续"恢复计算，也可先调整参数或范围。' : '计算已处于暂停状态。');
+          say(userPause.pause() ? '已暂停，输入“继续”可恢复。' : '当前已暂停。');
         }
         return 'replied';
       case 'resume':

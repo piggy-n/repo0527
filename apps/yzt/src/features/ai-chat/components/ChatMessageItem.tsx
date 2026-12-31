@@ -40,13 +40,13 @@ export const ChatMessageItem = defineComponent({
               <span class={styles.dot} />
               <span class={styles.dot} />
               <span class={styles.dot} />
-              <span>AI 正在思考</span>
+              <span>正在思考</span>
             </div>
           )}
           {content !== '' && (
             <div class={[styles.markdown, pending && styles.streaming]} innerHTML={html.value} />
           )}
-          {!pending && content === '' && error === null && <p class={styles.empty}>（无回复）</p>}
+          {!pending && content === '' && error === null && <p class={styles.empty}>无回复</p>}
           {error !== null && <p class={styles.error}>请求失败：{error}</p>}
         </div>
       );

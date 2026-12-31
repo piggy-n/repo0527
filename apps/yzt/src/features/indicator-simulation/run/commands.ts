@@ -5,7 +5,7 @@ import { AREA_WORDS, findCities, findIndicators, saidScope } from '../compose/pr
 import { applyWalk, findWalk } from '../compose/walk-prompt';
 import { scopeText } from '../flow/plan';
 import { simulationIndicator, standardWalkMinutes, walkOptions } from '../model/indicators';
-import { areaLabel, areaScope, citiesScope, scopeCityCodes, type SimulationScope } from '../model/scope';
+import { areaScope, citiesScope, scopeCityCodes, type SimulationScope } from '../model/scope';
 import {
   changedParams,
   defaultParams,
@@ -192,7 +192,7 @@ export function interpretCommand(input: string, current: Composition): RunComman
     if (applied === 0) {
       notes.push(`所选指标不适用${PARAM_LABELS.walk}`);
     } else if (snapped) {
-      notes.push(`${PARAM_LABELS.walk}按 5 分钟一档，最长为标准时长的 3 倍且不超过 30 分钟，已取最接近的一档`);
+      notes.push(`${PARAM_LABELS.walk}已按最接近档位取值`);
     }
   }
   next = keepWalkMinutes(next, indicatorIds);
@@ -200,11 +200,8 @@ export function interpretCommand(input: string, current: Composition): RunComman
   const said: string[] = [];
   const scopeChanged = !sameScope(scope, conditions.scope);
   if (scopeChanged) {
-    const { area } = rememberedScopes(current);
     if (scopeCityCodes(scope).length > 0) {
-      // 从自定义范围改为行政区划时说明范围还在
-      const kept = scope.kind === 'cities' && area ? `（${areaLabel(area)}仍保留，说"改回自定义范围"可以切回）` : '';
-      said.push(`范围改为${scopeText(scope)}${kept}`);
+      said.push(`范围改为${scopeText(scope)}`);
     } else if (scope.kind === 'area' && conditions.scope.kind === 'cities') {
       said.push('监测范围改用自定义范围');
     } else {

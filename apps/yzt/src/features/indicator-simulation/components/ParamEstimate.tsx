@@ -29,7 +29,7 @@ export const ParamEstimate = defineComponent({
       if (year.value === null) {
         return undefined;
       }
-      return props.conditions.years.length > 1 ? `全省 · 最新年度 ${year.value} 年` : `全省 · ${year.value} 年`;
+      return `全省 · ${year.value} 年`;
     });
 
     const rows = computed(() => {
@@ -52,13 +52,13 @@ export const ParamEstimate = defineComponent({
     const renderRows = () => {
       const { model, conditions } = props;
       if (model.status === 'loading') {
-        return <p class={styles.status}>区县数据加载中，稍后显示预估</p>;
+        return <p class={styles.status}>数据加载中…</p>;
       }
       if (model.status === 'failed') {
-        return <p class={styles.status}>区县数据加载失败，无法预估</p>;
+        return <p class={styles.status}>数据加载失败</p>;
       }
       if (year.value === null) {
-        return <p class={styles.status}>选择监测年份后显示预估</p>;
+        return <p class={styles.status}>请选择监测年份</p>;
       }
       const more = conditions.indicatorIds.length - ROWS;
       return (
@@ -79,7 +79,7 @@ export const ParamEstimate = defineComponent({
               </div>
             );
           })}
-          {more > 0 && <p class={styles.note}>另有 {more} 项指标同步预估</p>}
+          {more > 0 && <p class={styles.note}>另有 {more} 项指标</p>}
         </>
       );
     };
