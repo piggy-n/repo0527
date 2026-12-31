@@ -117,10 +117,10 @@ export const ConditionForm = defineComponent({
     const element = ref<HTMLElement>();
     const scrollEl = ref<HTMLElement>();
     const formEl = ref<HTMLElement>();
-    // 筛选条件与条件关系默认展开、条件表达式默认收起，三者各自独立折叠（用户 2026-12-10）
+    // 筛选条件、条件关系与条件表达式默认展开，三者各自独立折叠
     const listOpen = ref(true);
     const matchOpen = ref(true);
-    const expressionOpen = ref(false);
+    const expressionOpen = ref(true);
     const expressionView = ref<'text' | 'sql'>('text');
     const flashing = ref<string | null>(null);
     const canScrollTop = ref(false);
@@ -302,7 +302,7 @@ export const ConditionForm = defineComponent({
       </div>
     );
 
-    // 条件表达式（纯只读预览区）：默认收起只留标题与展开按钮，展开后显示表达式 / SQL 切换及对应语句内容
+    // 条件表达式（纯只读预览区）：默认展开显示表达式 / SQL 切换及对应语句内容，收起时只留标题与展开按钮
     const renderExpression = (fields: readonly AttributeField[]) => {
       const clauses = conditionClauses(fields, props.conditions);
       const open = expressionOpen.value;

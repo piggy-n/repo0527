@@ -334,7 +334,7 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     }
   });
 
-  it('条件较少且"条件表达式"收起时：底部紧凑，不出现大块空白；展开再收起后恢复紧凑', async () => {
+  it('条件较少且"条件表达式"默认展开时：底部紧凑，不出现大块空白；收起再展开后高度变化并保持紧凑', async () => {
     using ctx = await setup(860);
     ctx.query.layers.toggleYear('bgdc_dltb', 2022);
     await nextTick();
@@ -349,21 +349,23 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
       expect(scroll.getBoundingClientRect().height).toBeLessThan(110);
     });
 
-    // 展开条件表达式后高度增长，再收起后重新恢复紧凑无空白
+    // 收起条件表达式后高度收缩且底部紧凑，再展开后恢复原有高度
     const panel = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '面板');
-    const collapsedPanelHeight = panel.getBoundingClientRect().height;
-    const toggle = required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮');
+    const expandedPanelHeight = panel.getBoundingClientRect().height;
+    const toggle = required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '收起按钮');
     toggle.click();
     await nextTick();
-    expect(panel.getBoundingClientRect().height).toBeGreaterThan(collapsedPanelHeight + 40);
-
-    toggle.click();
-    await nextTick();
+    expect(panel.getBoundingClientRect().height).toBeLessThan(expandedPanelHeight - 40);
     await vi.waitFor(() => {
       const gap = footer.getBoundingClientRect().top - expression.getBoundingClientRect().bottom;
       expect(gap).toBeLessThanOrEqual(16);
       expect(scroll.getBoundingClientRect().height).toBeLessThan(110);
-      expect(Math.abs(panel.getBoundingClientRect().height - collapsedPanelHeight)).toBeLessThanOrEqual(1);
+    });
+
+    toggle.click();
+    await nextTick();
+    await vi.waitFor(() => {
+      expect(Math.abs(panel.getBoundingClientRect().height - expandedPanelHeight)).toBeLessThanOrEqual(1);
     });
   });
 
@@ -386,8 +388,6 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     await nextTick();
 
     const expression = required(ctx.host.querySelector<HTMLElement>('[data-condition-expression]'), '条件表达式');
-    required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮').click();
-    await nextTick();
 
     const listHead = required(ctx.host.querySelector<HTMLElement>('[data-condition-list-head]'), '筛选条件标题');
     const scroll = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
@@ -492,15 +492,15 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(matchTitle.textContent).toBe('条件关系');
     expect(matchGroup.getBoundingClientRect().top).toBeGreaterThanOrEqual(matchTitle.getBoundingClientRect().bottom);
     expect(matchSection.getBoundingClientRect().bottom).toBeLessThanOrEqual(expression.getBoundingClientRect().top);
-    // 条件表达式收起态仅标题一行，下方不残留控件
-    expect(expression.querySelector('[role="radiogroup"]')).toBeNull();
-    expect(expression.getBoundingClientRect().height).toBeLessThanOrEqual(30);
-
-    // 展开态下才显示表达式 / SQL 切换及语句预览
-    required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '展开按钮').click();
-    await nextTick();
+    // 条件表达式默认展开，显示表达式 / SQL 切换及语句预览
     expect(expression.querySelector('[role="radiogroup"]')).not.toBeNull();
     expect(expression.getBoundingClientRect().height).toBeGreaterThan(80);
+
+    // 收起态仅标题一行，下方不残留控件
+    required(expression.querySelector<HTMLButtonElement>('button[aria-expanded]'), '收起按钮').click();
+    await nextTick();
+    expect(expression.querySelector('[role="radiogroup"]')).toBeNull();
+    expect(expression.getBoundingClientRect().height).toBeLessThanOrEqual(30);
   });
 
   it('筛选条件字段显示顺次序号并与重要字段星标垂直居中对齐，筛选条件与条件关系右侧收起/展开按钮与条件表达式右缘对齐且独立折叠', async () => {

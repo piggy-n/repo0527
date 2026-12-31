@@ -24,9 +24,6 @@ const lastUpdate = (wrapper: ReturnType<typeof mountForm>) => {
 
 const panel = () => required(document.querySelector('[data-condition-add]'), '添加条件的展开卡片');
 
-const expandExpression = (wrapper: ReturnType<typeof mountForm>) =>
-  wrapper.get('[data-condition-expression] button[aria-expanded]').trigger('click');
-
 describe('ConditionForm', () => {
   // jsdom 没有 scrollIntoView：展开添加条件、闪一下时会调用
   beforeEach(() => {
@@ -43,7 +40,6 @@ describe('ConditionForm', () => {
     });
     expect(wrapper.text()).toContain('暂无筛选字段');
     expect(wrapper.findAll('button').some(button => button.text() === '+ 添加条件')).toBe(false);
-    await expandExpression(wrapper);
     expect(wrapper.get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据');
     await wrapper.findAll('[role="radio"]').find(radio => radio.text() === 'SQL')?.trigger('click');
     expect(wrapper.get('[data-condition-sql]').text()).toBe('SELECT * FROM bgdc_dltb_2022');
@@ -89,10 +85,9 @@ describe('ConditionForm', () => {
     expect(lastUpdate(wrapper)).toMatchObject({ values: { MC: { items: { length: 3 } } } });
   });
 
-  it('没有填值的条件时表达式是全量查询', async () => {
+  it('没有填值的条件时表达式是全量查询', () => {
     const wrapper = mountForm(withField(EMPTY_CONDITIONS, 'MC'));
     expect(wrapper.find('[data-condition-field="MC"]').exists()).toBe(true);
-    await expandExpression(wrapper);
     expect(wrapper.get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据');
   });
 
@@ -124,7 +119,7 @@ describe('ConditionForm', () => {
     await vi.waitFor(() => expect(document.querySelector('[data-condition-add]')).toBeNull());
   });
 
-  it('条件表达式为纯预览区：收起时仅留标题与展开，展开后切换表达式与 SQL；条件关系在已添加 ≥ 2 条条件时独立于滚动区外、位于条件表达式正上方', async () => {
+  it('条件表达式为纯预览区：默认展开并可切换表达式与 SQL，收起时仅留标题与展开；条件关系在已添加 ≥ 2 条条件时独立于滚动区外、位于条件表达式正上方', async () => {
     const one = withValue(withField(EMPTY_CONDITIONS, 'MC'), 'MC', {
       control: 'INPUT',
       items: [{ operator: 'EQ', text: '甲' }],
@@ -133,19 +128,17 @@ describe('ConditionForm', () => {
     const wrapper = mountForm(one);
     const expression = () => wrapper.get('[data-condition-expression]');
     expect(expression().find('h3').text()).toBe('条件表达式');
-    expect(expression().find('[data-condition-sentence]').exists()).toBe(false);
-    expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
     expect(wrapper.find('[data-condition-match]').exists()).toBe(false);
 
     const toggle = expression().get('button[aria-expanded]');
-    expect(toggle.text()).toBe('展开');
-    await toggle.trigger('click');
+    expect(toggle.text()).toBe('收起');
     // 段与段之间的空隙是样式的间距，文字里没有空格
     expect(expression().get('[data-condition-sentence]').text()).toBe('查询江苏省范围内2022年 地类图斑数据，且满足：名称等于"甲"');
     const sql = expression().findAll('[role="radio"]').find(radio => radio.text() === 'SQL');
     await sql?.trigger('click');
     expect(expression().get('[data-condition-sql]').text()).toBe("SELECT * FROM bgdc_dltb_2022\nWHERE MC = '甲'");
-    await expression().get('button[aria-expanded]').trigger('click');
+    await toggle.trigger('click');
+    expect(expression().get('button[aria-expanded]').text()).toBe('展开');
     expect(expression().find('[data-condition-sql]').exists()).toBe(false);
     expect(expression().find('[role="radiogroup"]').exists()).toBe(false);
 
