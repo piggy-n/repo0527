@@ -29,7 +29,7 @@ export function setupSessionSync(router: Router, reloadPage = () => location.rel
     // 在公开页面上也要清掉查询缓存，之后在本标签页登录的账号不能看到上一个账号的数据
     endSession();
     if (!router.currentRoute.value.meta.public) {
-      ElMessage.warning({ message: '已在其他标签页退出登录，请重新登录', grouping: true });
+      ElMessage.warning({ message: '已在其他标签页退出，请重新登录', grouping: true });
       void navigate(router, { name: RouteName.login, replace: true });
     }
   });

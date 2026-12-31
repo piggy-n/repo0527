@@ -6,5 +6,5 @@ export function validateExcelFile(file: Pick<File, 'name' | 'size'>): string {
   if (!/\.(xlsx|xls)$/i.test(file.name)) {
     return '请选择 .xlsx 或 .xls 文件';
   }
-  return file.size > 0 ? '' : '文件为空，请重新选择';
+  return file.size > 0 ? '' : '文件为空';
 }

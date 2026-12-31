@@ -75,7 +75,7 @@ export function useRowDownloads<Target>(identify: (target: Target) => string, re
       if (controller.signal.aborted) {
         return null;
       }
-      return { kind: 'error', message: error instanceof ApiError ? error.message : '下载未完成，请重试' };
+      return { kind: 'error', message: error instanceof ApiError ? error.message : '下载失败' };
     } finally {
       // 中止后同一行可能已经重新下载，旧读取的收尾不能移除新的记录
       if (controllers.get(id) === controller) {

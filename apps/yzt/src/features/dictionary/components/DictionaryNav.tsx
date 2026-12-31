@@ -320,7 +320,7 @@ export const DictionaryNav = defineComponent({
         return;
       }
       const token = sessionGuard.capture();
-      const message = `确定删除分类「${category.name}」吗？删除后不能恢复。`;
+      const message = `删除「${category.name}」？删除后不可恢复。`;
       if (!(await confirmRemoval('删除分类', message)) || !sessionGuard.isCurrent(token)) {
         return;
       }
@@ -333,13 +333,13 @@ export const DictionaryNav = defineComponent({
           return;
         }
         opened.delete(id);
-        ElMessage.success('分类已删除');
+        ElMessage.success('已删除');
         if (next) {
           void focusRow(next.id);
         }
       } catch (cause) {
         if (!unmounted && sessionGuard.isCurrent(token)) {
-          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败');
         }
       } finally {
         if (sessionGuard.isCurrent(token)) {
@@ -355,7 +355,7 @@ export const DictionaryNav = defineComponent({
       }
       const token = sessionGuard.capture();
       // 后端删除字典不级联：若下有字典项会返回「该分类下存在字典项，无法删除」，在下方错误提示展示
-      const message = `确定删除字典「${before.dictionary.name}」吗？删除后不能恢复。`;
+      const message = `删除「${before.dictionary.name}」？删除后不可恢复。`;
       if (!(await confirmRemoval('删除字典', message)) || !sessionGuard.isCurrent(token)) {
         return;
       }
@@ -378,14 +378,14 @@ export const DictionaryNav = defineComponent({
         if (unmounted || !sessionGuard.isCurrent(token)) {
           return;
         }
-        ElMessage.success('字典已删除');
+        ElMessage.success('已删除');
         const focus = neighbor && visible(neighbor.id) ? neighbor.id : location?.category.id;
         if (focus) {
           void focusRow(focus);
         }
       } catch (cause) {
         if (!unmounted && sessionGuard.isCurrent(token)) {
-          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败');
         }
       } finally {
         if (sessionGuard.isCurrent(token)) {

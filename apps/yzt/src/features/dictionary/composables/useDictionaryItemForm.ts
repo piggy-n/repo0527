@@ -143,7 +143,7 @@ export function useDictionaryItemForm(items: MaybeRefOrGetter<readonly Dictionar
       return true;
     } catch (cause) {
       if (!disposed && sessionGuard.isCurrent(token)) {
-        error.value = cause instanceof ApiError ? cause.message : '保存失败，请重试';
+        error.value = cause instanceof ApiError ? cause.message : '保存失败';
       }
       return false;
     } finally {

@@ -118,7 +118,7 @@ describe('useAiChat', () => {
     await chat.send('分类统计');
 
     expect(posted).toEqual([]);
-    expect(chat.messages.value[1]).toMatchObject({ pending: false, error: '服务返回的数据格式不正确' });
+    expect(chat.messages.value[1]).toMatchObject({ pending: false, error: '返回数据格式异常' });
     // 回答结束时进行中的步骤按完成处理
     expect(chat.messages.value[1]?.steps[0]?.status).toBe('succeeded');
   });

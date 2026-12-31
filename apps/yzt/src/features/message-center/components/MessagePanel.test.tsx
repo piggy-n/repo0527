@@ -130,7 +130,7 @@ describe('MessagePanel', () => {
     expect(rows(wrapper).map(item => item.attributes('aria-label'))).toEqual(['未读，数据申请待审核']);
 
     await row(wrapper, '数据申请待审核').trigger('click');
-    await vi.waitFor(() => expect(wrapper.text()).toContain('没有未读消息'));
+    await vi.waitFor(() => expect(wrapper.text()).toContain('暂无未读消息'));
   });
 
   it('加载失败时可以重试', async () => {

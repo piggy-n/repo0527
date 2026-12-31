@@ -200,7 +200,7 @@ export const DictionarySection = defineComponent({
         return null;
       }
       if (treeQuery.isLoading.value) {
-        return <div key="loading" class={styles.state}>{showLoading.value ? '正在加载字典…' : ''}</div>;
+        return <div key="loading" class={styles.state}>{showLoading.value ? '加载中…' : ''}</div>;
       }
       return renderNoCategories();
     }
@@ -213,7 +213,7 @@ export const DictionarySection = defineComponent({
               {treeQuery.isError.value && (
                 <div class={styles.notice}>
                   <ElAlert type="error" closable={false}>
-                    字典分类加载失败{categories.value.length > 0 ? '，当前显示上次结果' : ''}
+                    分类加载失败
                     <ElButton link type="primary" onClick={() => void treeQuery.refetch()}>
                       重试
                     </ElButton>

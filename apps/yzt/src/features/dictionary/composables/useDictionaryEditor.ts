@@ -144,7 +144,7 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       return { saved: false };
     }
     if (trimmed.length > DICTIONARY_NAME_MAX_LENGTH) {
-      error.value = `名称不能超过 ${DICTIONARY_NAME_MAX_LENGTH} 个字符`;
+      error.value = `最多 ${DICTIONARY_NAME_MAX_LENGTH} 个字符`;
       return { saved: false };
     }
     if (nameTaken(current)) {
@@ -198,7 +198,7 @@ export function useDictionaryEditor(categories: MaybeRefOrGetter<readonly Dictio
       return { saved: true, id };
     } catch (cause) {
       if (!disposed && sessionGuard.isCurrent(token)) {
-        error.value = cause instanceof ApiError ? cause.message : '操作失败，请重试';
+        error.value = cause instanceof ApiError ? cause.message : '保存失败';
       }
       return { saved: false };
     } finally {

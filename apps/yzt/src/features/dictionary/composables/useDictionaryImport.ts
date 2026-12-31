@@ -18,7 +18,7 @@ const UNCERTAIN_FAILURES: ReadonlySet<ApiError['kind']> = new Set([
 
 function failureMessage(cause: unknown): string {
   if (!(cause instanceof ApiError)) {
-    return '导入失败，请重试';
+    return '导入失败';
   }
   return UNCERTAIN_FAILURES.has(cause.kind) ? '导入结果未确认，请刷新后核对' : cause.message;
 }

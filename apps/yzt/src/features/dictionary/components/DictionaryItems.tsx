@@ -170,7 +170,7 @@ export const DictionaryItems = defineComponent({
 
     const codeRule: FormItemRule = {
       validator: (_rule, value: string, callback) => {
-        callback(owner.codeTaken(value) ? new Error('代码已被其他字典项使用') : undefined);
+        callback(owner.codeTaken(value) ? new Error('代码已存在') : undefined);
       },
       trigger: 'blur'
     };
@@ -200,7 +200,7 @@ export const DictionaryItems = defineComponent({
       try {
         await ElMessageBox.confirm(
           <p class={styles.confirmText}>
-            确定删除字典项「{item.name}」吗？删除后不能恢复。
+            删除「{item.name}」？删除后不可恢复。
           </p>,
           '删除字典项',
           { type: 'warning', confirmButtonText: '删除' }
@@ -218,11 +218,11 @@ export const DictionaryItems = defineComponent({
       try {
         await deleteMutation.mutateAsync({ id: item.id, categoryId, token });
         if (!unmounted && sessionGuard.isCurrent(token)) {
-          ElMessage.success('字典项已删除');
+          ElMessage.success('已删除');
         }
       } catch (cause) {
         if (!unmounted && sessionGuard.isCurrent(token)) {
-          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败，请重试');
+          ElMessage.error(cause instanceof ApiError ? cause.message : '删除失败');
         }
       } finally {
         removingIds.delete(item.id);
@@ -248,7 +248,7 @@ export const DictionaryItems = defineComponent({
         if (current?.kind === 'add') {
           clearFilter();
         }
-        ElMessage.success('字典项已保存');
+        ElMessage.success('已保存');
       }
     }
 
@@ -325,7 +325,6 @@ export const DictionaryItems = defineComponent({
                       onUpdate:modelValue={(value: string) => {
                         form.name = value;
                       }}
-                      placeholder="请输入名称"
                       maxlength={DICTIONARY_NAME_MAX_LENGTH}
                       showWordLimit
                       disabled={pending}
@@ -337,7 +336,6 @@ export const DictionaryItems = defineComponent({
                       onUpdate:modelValue={(value: string) => {
                         form.code = value;
                       }}
-                      placeholder="请输入代码"
                       maxlength={DICTIONARY_CODE_MAX_LENGTH}
                       showWordLimit
                       disabled={pending}
@@ -462,7 +460,7 @@ export const DictionaryItems = defineComponent({
         <>
           {itemsQuery.isError.value && (
             <ElAlert class={styles.notice} type="error" closable={false}>
-              字典项加载失败{loaded ? '，当前显示上次结果' : ''}
+              加载失败
               <ElButton link type="primary" onClick={() => void itemsQuery.refetch()}>
                 重试
               </ElButton>
@@ -479,7 +477,7 @@ export const DictionaryItems = defineComponent({
               indent={24}
               expandRowKeys={expandedKeys.value}
               height="100%"
-              emptyText={filtering.value ? '没有匹配的字典项' : '暂无字典项'}
+              emptyText={filtering.value ? '无匹配项' : '暂无字典项'}
               onExpand-change={(row: DictionaryItemNode, expanded: boolean) => {
                 if (!filtering.value) {
                   setCollapsed(row.id, !expanded);
@@ -490,10 +488,10 @@ export const DictionaryItems = defineComponent({
               <ElTableColumn type="index" label="层级" width="80">
                 {{ default: renderLevel }}
               </ElTableColumn>
-              <ElTableColumn prop="name" label="字典项名称" minWidth="180" showOverflowTooltip>
+              <ElTableColumn prop="name" label="名称" minWidth="180" showOverflowTooltip>
                 {{ default: renderName }}
               </ElTableColumn>
-              <ElTableColumn prop="code" label="字典项代码" minWidth="112" showOverflowTooltip />
+              <ElTableColumn prop="code" label="代码" minWidth="112" showOverflowTooltip />
               <ElTableColumn prop="sort" label="排序" width="72" align="center" />
               <ElTableColumn prop="remark" label="备注" minWidth="140" showOverflowTooltip />
               <ElTableColumn label="操作" width="192" align="center" fixed="right">

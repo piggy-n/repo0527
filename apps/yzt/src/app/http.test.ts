@@ -110,7 +110,7 @@ describe('setupHttp', () => {
 
     expect(requests).toEqual([]);
     expect(useSessionStore().session).toBeNull();
-    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ message: '登录状态已过期，请重新登录' }));
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ message: '登录已过期，请重新登录' }));
   });
 
   it('未登录时照常发出请求（例如登录接口），不当作登录过期', async () => {

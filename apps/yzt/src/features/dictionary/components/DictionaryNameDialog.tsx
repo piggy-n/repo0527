@@ -36,7 +36,7 @@ export const DictionaryNameDialog = defineComponent({
       if (!current || !result.saved) {
         return;
       }
-      ElMessage.success(current.endsWith('category') ? '分类已保存' : '字典已保存');
+      ElMessage.success('已保存');
       emit('saved', current, result.id);
     }
 
@@ -50,7 +50,6 @@ export const DictionaryNameDialog = defineComponent({
               <ElSelect
                 class={styles.categorySelect}
                 modelValue={owner.categoryId.value ?? undefined}
-                placeholder="请选择所属分类"
                 disabled={pending}
                 onUpdate:modelValue={owner.setCategory}
               >
@@ -64,7 +63,6 @@ export const DictionaryNameDialog = defineComponent({
             <ElInput
               modelValue={owner.name.value}
               onUpdate:modelValue={owner.setName}
-              placeholder={`请输入${nameLabel.value}`}
               maxlength={DICTIONARY_NAME_MAX_LENGTH}
               showWordLimit
               disabled={pending}

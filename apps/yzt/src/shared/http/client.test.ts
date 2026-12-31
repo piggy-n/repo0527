@@ -103,7 +103,7 @@ describe('http 失败', () => {
 
     const error = await catchApiError(http.get('/user', { schema: userSchema }));
 
-    expect(error).toMatchObject({ kind: 'unauthorized', message: '登录状态已过期，请重新登录' });
+    expect(error).toMatchObject({ kind: 'unauthorized', message: '登录已过期，请重新登录' });
     expect(hooks.onUnauthorized).toHaveBeenCalledWith(error, { headers: {} });
     expect(hooks.onError).not.toHaveBeenCalled();
   });
@@ -159,7 +159,7 @@ describe('http 失败', () => {
     const error = await catchApiError(http.get('/user', { schema: userSchema, silent: true }));
 
     expect(requests).toEqual([]);
-    expect(error).toMatchObject({ kind: 'unauthorized', message: '登录状态已过期，请重新登录', url: '/user' });
+    expect(error).toMatchObject({ kind: 'unauthorized', message: '登录已过期，请重新登录', url: '/user' });
     expect(hooks.onUnauthorized).toHaveBeenCalledWith(error, { headers: { token: 'expired' } });
     expect(hooks.onError).not.toHaveBeenCalled();
   });
@@ -170,7 +170,7 @@ describe('http 失败', () => {
 
     const error = await catchApiError(http.get('/user', { schema: userSchema }));
 
-    expect(error).toMatchObject({ kind: 'http', status: 404, message: '请求错误，未找到该资源' });
+    expect(error).toMatchObject({ kind: 'http', status: 404, message: '未找到请求的资源' });
   });
 
   it('HTTP 状态码错误：响应体有 msg 时优先使用', async () => {
@@ -202,7 +202,7 @@ describe('http 失败', () => {
 
     const error = await catchApiError(http.get('/user', { schema: userSchema }));
 
-    expect(error).toMatchObject({ kind: 'network', message: '网络出现问题，请稍后再试' });
+    expect(error).toMatchObject({ kind: 'network', message: '网络异常，请稍后重试' });
   });
 
   it('超时：timeout', async () => {

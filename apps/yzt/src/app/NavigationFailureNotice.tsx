@@ -19,7 +19,7 @@ export const NavigationFailureNotice = defineComponent({
         closeOnPressEscape={false}
       >
         {{
-          default: () => '页面暂时无法打开，请检查网络后重试。如果仍然失败，请刷新页面。',
+          default: () => '页面加载异常，请重试或刷新。',
           footer: () => (
             <>
               <ElButton onClick={props.recovery.reload}>刷新页面</ElButton>

@@ -96,7 +96,7 @@ describe('已登录', () => {
     expect(useSessionStore().session).toBeNull();
     expect(localStorage.length).toBe(0);
     expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ message: '登录状态已过期，请重新登录' }));
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ message: '登录已过期，请重新登录' }));
   });
 
   it('token 的载荷不是对象时不抛错，无法得知过期时间，按未过期放行', async () => {

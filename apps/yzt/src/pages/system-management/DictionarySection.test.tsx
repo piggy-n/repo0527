@@ -615,7 +615,7 @@ describe('字典项管理', () => {
     });
 
     const alert = required(document.querySelector<HTMLElement>('.el-alert'), '错误提示');
-    expect(alert.textContent).toContain('字典分类加载失败');
+    expect(alert.textContent).toContain('分类加载失败');
     expect(alert.closest('[class*="_state_"]')).toBeNull();
     const notice = required(alert.closest<HTMLElement>('[class*="_notice_"]'), '顶部错误区');
     expect(notice.parentElement?.className).toMatch(/_panelBody_/);
@@ -714,7 +714,7 @@ describe('字典项管理', () => {
     type(openDialog(), '代码', '01');
     await click(openDialog(), '保存');
     await vi.waitFor(() =>
-      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码已被其他字典项使用')
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码已存在')
     );
     type(openDialog(), '代码', '0101');
     type(openDialog(), '备注', '一级类下的二级类');
@@ -794,7 +794,7 @@ describe('字典项管理', () => {
     type(openDialog(), '代码', '01');
     await click(openDialog(), '保存');
     await vi.waitFor(() =>
-      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码已被其他字典项使用')
+      expect(openDialog()?.querySelector('.el-form-item__error')?.textContent?.trim()).toBe('代码已存在')
     );
     type(openDialog(), '代码', 'PD_CODE');
     await click(openDialog(), '保存');
@@ -908,7 +908,7 @@ describe('字典项管理', () => {
     expect(['耕地', '园地'].map(name => button(tableRow(name), '删除')?.disabled)).toEqual([true, false]);
     await searchItems('旱地');
     expect(itemNames()).toEqual([]);
-    expect(document.body.textContent).toContain('没有匹配的字典项');
+    expect(document.body.textContent).toContain('无匹配项');
 
     await click(document, '新增字典项');
     type(openDialog(), '名称', '林地');
@@ -993,7 +993,7 @@ describe('字典项管理', () => {
     const [message] = required(confirm.mock.calls[0], '确认框');
     const container = document.createElement('div');
     render(message as VNode, container);
-    expect(container.textContent?.trim()).toBe('确定删除字典项「渠灌地」吗？删除后不能恢复。');
+    expect(container.textContent?.trim()).toBe('删除「渠灌地」？删除后不可恢复。');
     expect(removeButton('水浇地').disabled).toBe(false);
 
     await click(tableRow('水浇地'), '删除');

@@ -162,14 +162,14 @@ export const MessagePanel = defineComponent({
         );
       }
       if (center.filteredCount.value === 0) {
-        const text = center.readFilter.value === 'unread' ? '没有未读消息' : '暂无消息';
+        const text = center.readFilter.value === 'unread' ? '暂无未读消息' : '暂无消息';
         return <div class={[styles.state, styles.notice]}>{text}</div>;
       }
       // 时间按渲染时的"今天"显示；弹框每次打开都会取一次列表、重新渲染
       const now = new Date();
       return [
         ...center.visible.value.map(message => renderMessage(message, now)),
-        <p class={styles.end}>{center.hasMore.value ? '继续滚动显示更多' : `共 ${center.filteredCount.value} 条`}</p>
+        !center.hasMore.value && <p class={styles.end}>共 {center.filteredCount.value} 条</p>
       ];
     }
 

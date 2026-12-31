@@ -37,7 +37,7 @@ export const UserMenu = defineComponent({
       const token = session.token;
       confirmOpen = true;
       try {
-        await ElMessageBox.confirm('确定要退出登录吗？', '提示', { type: 'warning' });
+        await ElMessageBox.confirm('确定退出登录？', '退出登录', { type: 'warning' });
       } catch {
         // 点了取消或关闭，或组件卸载时被关闭
         return;

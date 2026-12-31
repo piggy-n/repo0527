@@ -199,7 +199,7 @@ describe('SystemManagementPage', () => {
     expect(downloadButtons.map(item => item.disabled)).toEqual([true, false, true]);
 
     downloadButtons[1]?.click();
-    await vi.waitFor(() => expect(success).toHaveBeenCalledWith('已交给浏览器下载'));
+    await vi.waitFor(() => expect(success).toHaveBeenCalledWith('开始下载'));
     expect(backend.downloads).toEqual(['POST apply-ready']);
     expect(saved).toEqual(['医疗机构面层.zip']);
   });

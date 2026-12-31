@@ -109,7 +109,7 @@ describe('二进制响应', () => {
 
     const pending = http.getBlob('/file', { silent: true });
     token = 'new';
-    await expect(pending).rejects.toMatchObject({ kind: 'unauthorized', message: '登录状态已过期，请重新登录' });
+    await expect(pending).rejects.toMatchObject({ kind: 'unauthorized', message: '登录已过期，请重新登录' });
     expect(onUnauthorized).toHaveBeenCalledWith(expect.objectContaining({ kind: 'unauthorized' }), { headers: { token: 'old' } });
     expect(onError).not.toHaveBeenCalled();
   });
