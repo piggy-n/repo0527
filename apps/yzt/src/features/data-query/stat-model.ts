@@ -347,12 +347,13 @@ export function filterLanduseByPrimary(
 /** 将多类目明细直接转为全量展示项（不合并其余项，供「显示全部」与筛选聚焦使用） */
 export function toAllDisplayItems(
   items: readonly StatAggregateItem[],
-  totalCount: number
+  totalCount: number,
+  colorOf?: (code: string, index: number) => string
 ): StatDisplayItem[] {
   const palette = GENERIC_CHART_PALETTE;
   return items.map((item, index): StatDisplayItem => ({
     ...item,
-    color: palette[index % palette.length] ?? '#597EF7',
+    color: colorOf ? colorOf(item.code, index) : (palette[index % palette.length] ?? '#597EF7'),
     countRatio: totalCount > 0 ? Number(((item.count / totalCount) * 100).toFixed(2)) : 0
   }));
 }

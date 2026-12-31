@@ -226,8 +226,44 @@ describe('runProgressiveTraversal（渐进单块即显）', () => {
 
     expect(parent.traversal.isLeaf).toBe(true);
     expect(child.traversal.visible).toBe(true);
+    expect(child.traversal.isHoldover).toBe(true);
     expect(used.has(child)).toBe(false);
     expect(used.has(parent)).toBe(true);
+  });
+
+  it('高缓存压力下仍保留正常在用的非叶子 ADD 瓦片，不误判为待替代旧子块', () => {
+    const child = makeTile({
+      refine: 'ADD',
+      geometricError: 2,
+      depth: 1,
+      depthFromRenderedParent: 2,
+      loadingState: TILE_LOADED
+    });
+    const addParent = makeTile({
+      refine: 'ADD',
+      geometricError: 30,
+      depth: 0,
+      depthFromRenderedParent: 1,
+      loadingState: TILE_LOADED,
+      children: [child]
+    });
+    const view = new WeakMap([
+      [addParent, { inView: true, error: 40, distanceFromCamera: 200 }],
+      [child, { inView: true, error: 4, distanceFromCamera: 180 }]
+    ]);
+    const { host, used } = createHost(view, { cachePressureHigh: true });
+
+    // 连跑两帧（第二帧 wasSetActive 为 true）：非叶子 ADD 瓦片始终不是 holdover，高压下仍标记在用
+    host.nextFrame();
+    runProgressiveTraversal(addParent, host);
+    host.nextFrame();
+    runProgressiveTraversal(addParent, host);
+
+    expect(addParent.traversal.isLeaf).toBe(false);
+    expect(addParent.traversal.active).toBe(true);
+    expect(addParent.traversal.isHoldover).toBe(false);
+    expect(used.has(addParent)).toBe(true);
+    expect(used.has(child)).toBe(true);
   });
 });
 

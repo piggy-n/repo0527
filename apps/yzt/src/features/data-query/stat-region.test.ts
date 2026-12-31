@@ -162,6 +162,17 @@ describe('stat-region 自定义统计行政区划快照推导与同级多选', (
     expect(withGusu).toContain('320508');
     const afterUncheckNanjing = toggleAllCustomDistricts(scope, withGusu, '320100');
     expect(afterUncheckNanjing).toStrictEqual(['320508']);
+
+    // 传入搜索过滤子集 targetCodes 时，全选/取消全选仅作用于可见子集，保留筛选外已选项
+    const afterFilteredCities = toggleAllCustomCities(scope, ['320100'], ['320500']);
+    expect(afterFilteredCities).toStrictEqual(['320100', '320500']);
+    expect(toggleAllCustomCities(scope, afterFilteredCities, ['320500'])).toStrictEqual(['320100']);
+    expect(toggleAllCustomCities(scope, ['320100'], [])).toStrictEqual(['320100']);
+
+    const afterFilteredDistricts = toggleAllCustomDistricts(scope, ['320102'], '320100', ['320104']);
+    expect(afterFilteredDistricts).toStrictEqual(['320102', '320104']);
+    expect(toggleAllCustomDistricts(scope, afterFilteredDistricts, '320100', ['320104'])).toStrictEqual(['320102']);
+    expect(toggleAllCustomDistricts(scope, ['320102'], '320100', [])).toStrictEqual(['320102']);
   });
 
   it('市级快照下过滤越界区县码并支持单列全选/取消全选；空选回落市级基准码', () => {

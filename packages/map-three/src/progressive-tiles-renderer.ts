@@ -99,9 +99,14 @@ export class ProgressiveTilesRenderer extends TilesRenderer {
     target.error = computeDynamicSseError(target.error, target.distanceFromCamera, this.#getDynamicSseFactor());
     const camera = this.cameras[0] as PerspectiveCamera | undefined;
     if (camera && target.inView) {
-      tile.engineData.boundingVolume.getSphere(this.#tmpSphere);
-      this.#tmpCenter.copy(this.#tmpSphere.center).applyMatrix4(this.group.matrixWorld).project(camera);
-      tile.traversal.ndcDist = Math.min(2, Math.hypot(this.#tmpCenter.x, this.#tmpCenter.y));
+      if (target.distanceFromCamera <= 0) {
+        tile.traversal.ndcDist = 0;
+      } else {
+        tile.engineData.boundingVolume.getSphere(this.#tmpSphere);
+        this.#tmpCenter.copy(this.#tmpSphere.center).applyMatrix4(this.group.matrixWorld).project(camera);
+        const dist = Math.hypot(this.#tmpCenter.x, this.#tmpCenter.y);
+        tile.traversal.ndcDist = Number.isFinite(dist) ? Math.min(2, dist) : 2;
+      }
     } else {
       tile.traversal.ndcDist = 2;
     }

@@ -130,6 +130,7 @@ function createFakeResults(): QueryResults {
     isError: ref(false),
     drawn: shallowRef(null),
     revision: ref(0),
+    cancelRevision: ref(0),
     submit: ignore,
     cancel: () => false,
     clear: ignore,

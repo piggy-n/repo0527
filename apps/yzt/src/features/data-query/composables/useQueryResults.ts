@@ -32,6 +32,7 @@ import type { RegionBoundaryLoader } from '@/shared/map/region/region-geometry';
 import { usePagedList } from '@/shared/table/usePagedList';
 import type { QueryRequest, ResultPage, TableFieldMeta } from '../api';
 import { dataQueryKeys, useResultFeaturesQueries, useResultFeaturesRefetch, useResultPageQuery } from '../queries';
+import { dataQueryStatKeys } from '../stat-queries';
 import { buildResultColumns, type ResultColumn } from '../resource-fields';
 import { featureCollection, type LayerShape, PROVINCE_CODE, queryTileBase, resultGroup } from '../result-layers';
 import type { Clause, Join } from '../conditions';
@@ -107,6 +108,8 @@ export interface QueryResults {
   readonly drawn: Readonly<ShallowRef<DrawOutcome | null>>;
   /** 每次提交查询递增，页面据此区分新提交与结果列表的重排/移除（ADR 0039） */
   readonly revision: Readonly<Ref<number>>;
+  /** 每次取消在途查询递增，结果面板据此立即中止 Loading 过渡避免误播完成动画 */
+  readonly cancelRevision: Readonly<Ref<number>>;
   /** 提交一次查询：第 1 页，同一个查询再提交时重新请求；定位到查询的范围；initialKey 指定初始显示的对象 */
   readonly submit: (runs: readonly LayerRun[], target: ScopeTarget, initialKey?: string | null) => void;
   /** 取消在途的主动查询并回退至提交前状态（无在途提交时返回 false） */
@@ -185,6 +188,7 @@ export function useQueryResults({
   const runs = shallowRef<readonly LayerRun[]>([]);
   const activeKey = shallowRef<string | null>(null);
   const revision = ref(0);
+  const cancelRevision = ref(0);
   const activeSubmit = ref(false);
   let pendingRollback: ResultsRollback | null = null;
   // 各对象上次看的页
@@ -324,16 +328,21 @@ export function useQueryResults({
     if (!queryClient) {
       return;
     }
-    const current = active.value;
-    if (current) {
+    const requestKeys = new Set(runs.value.map(run => hashKey([run.request])));
+    const layerCodes = new Set(runs.value.map(run => run.request.layerCode));
+    if (requestKeys.size > 0) {
+      // 取消本次查询全部对象正在进行的分页查询（含切页签后滞留在后台的非当前页签请求）
       void queryClient.cancelQueries(
         {
-          queryKey: dataQueryKeys.page({
-            request: current.request,
-            pageNum: list.pageNum.value,
-            pageSize: RESULT_PAGE_SIZE
-          }),
-          exact: true
+          queryKey: [...dataQueryKeys.all, 'page'],
+          predicate: query => {
+            const params = query.queryKey[2] as { readonly request?: QueryRequest | null } | undefined;
+            return (
+              params?.request !== undefined &&
+              params.request !== null &&
+              requestKeys.has(hashKey([params.request]))
+            );
+          }
         },
         { revert: true }
       );
@@ -346,12 +355,26 @@ export function useQueryResults({
         );
       }
     }
+    if (layerCodes.size > 0) {
+      // 同步取消关联本次查询图层的在途统计聚合请求，避免取消查询后统计接口仍在后台跑完
+      void queryClient.cancelQueries(
+        {
+          queryKey: [...dataQueryStatKeys.all, 'aggregate'],
+          predicate: query => {
+            const params = query.queryKey[2] as { readonly layerCode?: string } | undefined;
+            return typeof params?.layerCode === 'string' && layerCodes.has(params.layerCode);
+          }
+        },
+        { revert: true }
+      );
+    }
   };
 
   const cancel = (): boolean => {
     if (!activeSubmit.value) {
       return false;
     }
+    cancelRevision.value += 1;
     cancelInFlightQueries();
     awaitingDraw.value = false;
     pendingShp = null;
@@ -403,6 +426,7 @@ export function useQueryResults({
     isError: list.isError,
     drawn: shallowReadonly(drawn),
     revision: readonly(revision),
+    cancelRevision: readonly(cancelRevision),
     submit: (next, target, initialKey) => {
       if (!activeSubmit.value) {
         pendingRollback = {

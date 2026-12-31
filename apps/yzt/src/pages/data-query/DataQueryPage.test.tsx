@@ -180,8 +180,10 @@ describe('DataQueryPage 的行政区边界', () => {
       .findAll('button')
       .find(btn => btn.text().trim() === '查询')
       ?.trigger('click');
-    await vi.waitFor(() =>
-      expect(wrapper.findAll('button').some(btn => btn.text().trim() === '定位')).toBe(true)
+    // 表格查询含 4 阶段 Loading 过渡（约 1040ms），放宽等待超时以待表格显现
+    await vi.waitFor(
+      () => expect(wrapper.findAll('button').some(btn => btn.text().trim() === '定位')).toBe(true),
+      { timeout: 2500 }
     );
 
     // 点结果表行「定位」打开资源详情（此时处于浏览态 browse）

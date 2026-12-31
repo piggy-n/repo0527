@@ -84,6 +84,7 @@ function mountPanel(
     isError: ref(false),
     drawn: shallowRef(null),
     revision: ref(1),
+    cancelRevision: ref(0),
     submit: () => undefined,
     cancel: () => false,
     clear: () => undefined,
@@ -365,6 +366,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
+      cancelRevision: ref(0),
       submit: () => undefined,
       cancel: () => false,
       clear: () => undefined,
@@ -503,6 +505,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
+      cancelRevision: ref(0),
       submit: () => undefined,
       cancel: () => false,
       clear: () => undefined,
@@ -634,6 +637,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       isError: ref(false),
       drawn: shallowRef(null),
       revision,
+      cancelRevision: ref(0),
       submit: () => undefined,
       cancel: () => false,
       clear: () => undefined,
@@ -710,6 +714,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       isError: ref(false),
       drawn: shallowRef(null),
       revision,
+      cancelRevision: ref(0),
       submit: () => undefined,
       cancel: () => false,
       clear: () => undefined,
@@ -850,6 +855,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         isError: ref(false),
         drawn: shallowRef(null),
         revision: ref(1),
+        cancelRevision: ref(0),
         submit: () => undefined,
         cancel: () => true,
         clear: () => undefined,
@@ -933,6 +939,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       expect(wrapper.find('.el-skeleton').exists()).toBe(false);
       expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('starting');
       expect(wrapper.get('[data-loading-title]').text()).toBe('开始查询');
+      expect(wrapper.get('[role="list"]').attributes('aria-label')).toBe('查询进度');
       expect(wrapper.get('[data-timeline-step="1"]').text()).toContain('解析条件');
       expect(wrapper.get('[data-timeline-step="2"]').text()).toContain('检索数据');
       expect(wrapper.get('[data-timeline-step="3"]').text()).toContain('加载表格');
@@ -978,6 +985,100 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       const exportPngBtn = wrapper.get('[data-stat-overview-export-png]');
       expect(exportPngBtn.text().trim()).toBe('');
       expect(exportPngBtn.attributes('aria-label')).toBe('下载 PNG');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('左侧面板触发 cancelRevision 取消重查时同步中止 Loading 过渡不误播完成动画；完成态内递增 revision 立即重开加载', async () => {
+    vi.useFakeTimers();
+    try {
+      const run = makeRun('query');
+      const initialLoading = ref(false);
+      const submitting = ref(false);
+      const revision = ref(1);
+      const cancelRevision = ref(0);
+      const pageData = shallowRef<{
+        total: number;
+        pageNum: number;
+        pages: number;
+        list: ResultRecord[];
+      }>({ total: 1, pageNum: 1, pages: 1, list: [{ guid: VALID_GUID, dlmc: '水田' }] });
+      const result: QueryResults = {
+        runs: shallowRef([run]),
+        active: computed(() => run),
+        columns: computed(() => [{ prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true }]),
+        page: computed(() => pageData.value),
+        total: computed(() => pageData.value.total),
+        pageNum: ref(1),
+        initialLoading: computed(() => initialLoading.value),
+        refreshing: computed(() => false),
+        spatialLoading: computed(() => false),
+        submitting: computed(() => submitting.value),
+        isError: ref(false),
+        drawn: shallowRef(null),
+        revision,
+        cancelRevision,
+        submit: () => undefined,
+        cancel: () => true,
+        clear: () => undefined,
+        drop: () => undefined,
+        reorder: () => undefined,
+        setActive: () => undefined,
+        setPage: () => undefined,
+        refresh: async () => undefined,
+        deriveGroup: () => ({ sources: {}, layers: [] })
+      };
+      const exporter: QueryExport = {
+        exporting: ref(false),
+        blocked: computed(() => null),
+        formats: shallowRef(['excel']),
+        run: async () => false
+      };
+      const Host = defineComponent({
+        setup() {
+          provideMap({ groups: [], camera: CAMERA });
+          return () => <QueryResultPanel result={result} exporter={exporter} view="expanded" />;
+        }
+      });
+      const wrapper = mount(Host, { attachTo: document.body });
+      await Promise.resolve();
+
+      // 已有结果后重查进入 loading，模拟左侧面板「取消查询」：先递增 cancelRevision 再回滚 submitting
+      submitting.value = true;
+      revision.value += 1;
+      await Promise.resolve();
+      vi.advanceTimersByTime(220);
+      await Promise.resolve();
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('loading');
+
+      cancelRevision.value += 1;
+      submitting.value = false;
+      await Promise.resolve();
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+      expect(wrapper.find('[data-stat-loading]').exists()).toBe(false);
+      expect(wrapper.find('.el-table').exists()).toBe(true);
+
+      // 正常完成进入 completing 阶段后，在淡出窗口内再次提交（revision 递增）：立刻切回 starting，不闪回旧表格
+      submitting.value = true;
+      revision.value += 1;
+      await Promise.resolve();
+      vi.advanceTimersByTime(420);
+      submitting.value = false;
+      await Promise.resolve();
+      vi.advanceTimersByTime(20);
+      await Promise.resolve();
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('completing');
+
+      submitting.value = true;
+      revision.value += 1;
+      await Promise.resolve();
+      expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('starting');
+      // 旧完成淡出定时已清理：推进 200ms 仍在加载态，不会中途闪回表格
+      vi.advanceTimersByTime(200);
+      await Promise.resolve();
+      expect(wrapper.find('[data-stat-loading]').exists()).toBe(true);
     } finally {
       vi.useRealTimers();
     }

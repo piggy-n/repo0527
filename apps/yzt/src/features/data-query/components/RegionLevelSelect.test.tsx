@@ -143,4 +143,63 @@ describe('RegionLevelSelect 行政区划同级多选器', () => {
     await nextTick();
     expect(selected.value).toStrictEqual([]);
   });
+
+  it('搜索过滤时全选仅作用于当前可见结果；无匹配项时同步清空右列并禁用全选；触发框清空按钮不嵌套在触发 button 内', async () => {
+    const scope = makeScope('320000');
+    const selected = ref<readonly string[]>(['320100']);
+    const wrapper = mount(
+      () => (
+        <RegionLevelSelect
+          scope={scope}
+          modelValue={selected.value}
+          onUpdate:modelValue={next => {
+            selected.value = next;
+          }}
+        />
+      ),
+      { attachTo: document.body }
+    );
+    await nextTick();
+
+    // 清空按钮是原生 button 且与触发 button 平级，不构成交互元素嵌套
+    const triggerBtn = wrapper.get<HTMLButtonElement>('[data-custom-region-trigger]').element;
+    const clearBtn = wrapper.get<HTMLButtonElement>('[data-region-trigger-clear]').element;
+    expect(clearBtn.tagName).toBe('BUTTON');
+    expect(triggerBtn.contains(clearBtn)).toBe(false);
+
+    // 打开浮层并搜索「苏州」：仅显示苏州市，点市级全选只追加苏州市并保留已选南京市，不勾选全省其余 11 市
+    await wrapper.get('[data-custom-region-trigger]').trigger('click');
+    await nextTick();
+    const pop = required(document.body.querySelector<HTMLElement>('[data-region-level-popover]'), '区划浮层');
+    const searchInput = required(pop.querySelector<HTMLInputElement>('input[aria-label="搜索行政区划"]'), '搜索框');
+    searchInput.value = '苏州';
+    searchInput.dispatchEvent(new Event('input'));
+    await nextTick();
+
+    const citySelectAll = required(
+      pop.querySelector<HTMLInputElement>('[data-region-select-all="city"] input'),
+      '设区市全选'
+    );
+    citySelectAll.click();
+    await nextTick();
+    expect(selected.value).toStrictEqual(['320100', '320500']);
+
+    // 搜索无匹配关键字：左右两列均置空，两个全选框均禁用
+    searchInput.value = '不存在的区划';
+    searchInput.dispatchEvent(new Event('input'));
+    await nextTick();
+    expect(pop.querySelectorAll('[data-region-city]')).toHaveLength(0);
+    expect(pop.querySelectorAll('[data-region-district]')).toHaveLength(0);
+    expect(citySelectAll.disabled).toBe(true);
+    const distSelectAll = required(
+      pop.querySelector<HTMLInputElement>('[data-region-select-all="district"] input'),
+      '区县全选'
+    );
+    expect(distSelectAll.disabled).toBe(true);
+
+    // 点击触发框上的平级清空按钮直接清空选中项
+    clearBtn.click();
+    await nextTick();
+    expect(selected.value).toStrictEqual([]);
+  });
 });

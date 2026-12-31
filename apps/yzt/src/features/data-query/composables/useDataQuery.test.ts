@@ -1153,4 +1153,76 @@ describe('重复提交、定位与摘要跳转', () => {
       abortSpy.mockRestore();
     }
   });
+
+  it('多对象查询取消时，同时中止当前与非当前页签的在途分页查询以及关联图层的统计聚合查询', async () => {
+    const abortSpy = vi.spyOn(XMLHttpRequest.prototype, 'abort');
+    const { query, queryClient } = await setup();
+    const pendingReleases: (() => void)[] = [];
+    let otherPageAborted = false;
+    let statAborted = false;
+
+    server.use(
+      mock.get('/backend/api/query/attr/page', async () => {
+        await new Promise<void>(resolve => {
+          pendingReleases.push(resolve);
+        });
+        return HttpResponse.json(PAGE);
+      })
+    );
+
+    try {
+      query.layers.toggleYear('csxhjctb_hydl', 2025);
+      query.layers.toggleYear('bgdc_dltb', 2022);
+      expect(query.submit()).toStrictEqual({ kind: 'submitted' });
+      await vi.waitFor(() => expect(pendingReleases).toHaveLength(1));
+
+      // 切到第二个对象，并同时模拟非当前对象（bgdc_dltb_2022）的分页查询与统计聚合查询仍在途
+      query.showResult('csxhjctb_hydl_2025');
+      await vi.waitFor(() => expect(pendingReleases).toHaveLength(2));
+      const inactiveRun = required(
+        query.results.runs.value.find(run => run.key === 'bgdc_dltb_2022'),
+        '非当前页签对象'
+      );
+      const otherPageFetch = queryClient
+        .query({
+          queryKey: ['data-query', 'page', { request: inactiveRun.request, pageNum: 2, pageSize: 100 }],
+          queryFn: ({ signal }) =>
+            new Promise<never>((_, reject) => {
+              signal.addEventListener('abort', () => {
+                otherPageAborted = true;
+                reject(new DOMException('已取消', 'AbortError'));
+              });
+            })
+        })
+        .catch(() => undefined);
+      const statFetch = queryClient
+        .query({
+          queryKey: ['data-query-stat', 'aggregate', { layerCode: 'bgdc_dltb_2022', property: 'BGDC_DLTB' }],
+          queryFn: ({ signal }) =>
+            new Promise<never>((_, reject) => {
+              signal.addEventListener('abort', () => {
+                statAborted = true;
+                reject(new DOMException('已取消', 'AbortError'));
+              });
+            })
+        })
+        .catch(() => undefined);
+
+      const abortsBefore = abortSpy.mock.calls.length;
+      query.cancelSubmit();
+      await Promise.all([otherPageFetch, statFetch]);
+      await flushPromises();
+
+      // 当前页签 XHR、非当前页签在途分页查询与关联图层统计聚合查询全部中止
+      expect(abortSpy.mock.calls.length - abortsBefore).toBeGreaterThanOrEqual(1);
+      expect(otherPageAborted).toBe(true);
+      expect(statAborted).toBe(true);
+      expect(queryClient.isFetching({ queryKey: ['data-query', 'page'] })).toBe(0);
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+      abortSpy.mockRestore();
+    }
+  });
 });

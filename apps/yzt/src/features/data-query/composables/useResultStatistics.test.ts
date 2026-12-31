@@ -1402,4 +1402,108 @@ describe('useResultStatistics 统计状态拥有者', () => {
       abortSpy.mockRestore();
     }
   });
+
+  it('自定义统计：失败快照不污染取消回滚点，且同帧立即取消不向旧快照误发 refetch', async () => {
+    let aggregateCalls = 0;
+    let failDimension: string | null = null;
+    const pendingReleases: (() => void)[] = [];
+    let holdDimension: string | null = null;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([{ code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([
+            { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+            { name: '坡度级别', code: 'PDJB', fieldType: 'Char', selectable: true, dict: 'd_pdjb' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { dimension: string };
+        aggregateCalls += 1;
+        if (holdDimension === body.dimension) {
+          await new Promise<void>(resolve => {
+            pendingReleases.push(resolve);
+          });
+        }
+        if (failDimension === body.dimension) {
+          return HttpResponse.json({ success: false, code: 500, data: null, msg: '服务端临时失败' });
+        }
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: '320000',
+            dimension: body.dimension,
+            dimensionName: body.dimension,
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 50,
+            totalSum: 200,
+            avgPerCategory: 200,
+            maxName: '水田',
+            maxSum: 200,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 200,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '0101', name: '水田', count: 50, sum: 200, avg: 4, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    try {
+      const { owner } = mountOwner(makeRun(), 'custom');
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+
+      // S1（DLBM）成功
+      owner.startCustomStat();
+      await vi.waitFor(() =>
+        expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+
+      // S2（QSXZ）失败：保留 S1 作为有效回滚点
+      failDimension = 'QSXZ';
+      owner.setDimension('QSXZ');
+      owner.startCustomStat();
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('error'));
+
+      // S3（PDJB）挂起并中途取消：回滚到最近成功态 S1（DLBM），而非失败的 S2
+      failDimension = null;
+      holdDimension = 'PDJB';
+      owner.setDimension('PDJB');
+      owner.startCustomStat();
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('loading'));
+
+      owner.cancelCustomStat();
+      await vi.waitFor(() =>
+        expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+
+      // 同帧立即发起 S4 并在 nextTick 前取消回滚到已缓存的 S1：不应向 S1 补发多余 refetch
+      const callsBeforeSameTick = aggregateCalls;
+      owner.setDimension('QSXZ');
+      owner.startCustomStat();
+      owner.cancelCustomStat();
+      await nextTick();
+      await nextTick();
+      expect(aggregateCalls).toBe(callsBeforeSameTick);
+      expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } });
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+    }
+  });
 });

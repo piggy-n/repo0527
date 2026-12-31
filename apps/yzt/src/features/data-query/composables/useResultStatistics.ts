@@ -709,6 +709,7 @@ export function useResultStatistics({
     }
   }
 
+  let nextCustomRunId = 0;
   const previousByLayer = new Map<
     string,
     {
@@ -762,13 +763,32 @@ export function useResultStatistics({
       return;
     }
     const prev = currentPrefs.value;
-    const validPrevSubmitted = prev.submitted?.scopeKey === scopeKey ? prev.submitted : null;
-    previousByLayer.set(run.key, {
-      submitted: validPrevSubmitted,
-      topN: prev.topN,
-      selectedSeries: prev.selectedSeries
-    });
-    const nextRunId = (prev.submitted?.runId ?? 0) + 1;
+    const prevKind = customState.value.kind;
+    if (prevKind === 'ready' || prevKind === 'empty') {
+      const validPrevSubmitted = prev.submitted?.scopeKey === scopeKey ? prev.submitted : null;
+      previousByLayer.set(run.key, {
+        submitted: validPrevSubmitted,
+        topN: prev.topN,
+        selectedSeries: prev.selectedSeries
+      });
+    } else if (prevKind === 'idle') {
+      previousByLayer.set(run.key, {
+        submitted: null,
+        topN: prev.topN,
+        selectedSeries: prev.selectedSeries
+      });
+    } else {
+      // 上一次提交失败或仍在途：保留先前同作用域的成功回滚点，避免失败快照污染取消回滚目标
+      const existing = previousByLayer.get(run.key);
+      if (!existing || (existing.submitted !== null && existing.submitted.scopeKey !== scopeKey)) {
+        previousByLayer.set(run.key, {
+          submitted: null,
+          topN: prev.topN,
+          selectedSeries: prev.selectedSeries
+        });
+      }
+    }
+    const nextRunId = ++nextCustomRunId;
     const dimensionChanged = prev.submitted !== null && prev.submitted.dimension !== dim;
     updatePrefs({
       submitted: {
@@ -781,9 +801,14 @@ export function useResultStatistics({
       },
       ...(dimensionChanged ? { topN: '15', selectedSeries: null } : {})
     });
-    // 等待 Vue Query observer 同步新 queryKey：未在拉取（同参数重算或命中缓存）时显式刷新一次
+    // 等待 Vue Query observer 同步新 queryKey：仅在本次提交仍激活且未在拉取时显式刷新，防止同帧取消误刷旧快照
     void nextTick(() => {
-      if (customParams.value !== null && !customQuery.isFetching.value) {
+      if (
+        activeRun.value?.key === run.key &&
+        activeSubmission.value?.runId === nextRunId &&
+        customParams.value !== null &&
+        !customQuery.isFetching.value
+      ) {
         void customQuery.refetch();
       }
     });

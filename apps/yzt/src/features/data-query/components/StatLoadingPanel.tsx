@@ -5,10 +5,12 @@ import styles from './StatLoadingPanel.module.scss';
 /** 统一统计过渡面板的三阶段状态：起始 → 加载中 → 完成打勾 */
 export type StatLoadingPhase = 'starting' | 'loading' | 'completing';
 
-/** 统一统计过渡面板的文案配置（供自定义统计与统计图表按场景微调描述） */
+/** 统一统计过渡面板的文案配置（供自定义统计、统计图表与属性表格按场景微调描述） */
 export interface StatLoadingCopy {
   readonly titles: Readonly<Record<StatLoadingPhase, string>>;
   readonly steps: readonly [string, string, string];
+  /** 步骤进度条的无障碍标签，默认「统计进度」 */
+  readonly progressLabel?: string;
 }
 
 export const CUSTOM_STAT_LOADING_COPY: StatLoadingCopy = {
@@ -17,7 +19,8 @@ export const CUSTOM_STAT_LOADING_COPY: StatLoadingCopy = {
     loading: '正在聚合统计数据',
     completing: '统计完成'
   },
-  steps: ['准备条件', '聚合计算', '生成图表']
+  steps: ['准备条件', '聚合计算', '生成图表'],
+  progressLabel: '统计进度'
 };
 
 export const OVERVIEW_STAT_LOADING_COPY: StatLoadingCopy = {
@@ -26,7 +29,8 @@ export const OVERVIEW_STAT_LOADING_COPY: StatLoadingCopy = {
     loading: '正在生成统计图表',
     completing: '图表已就绪'
   },
-  steps: ['读取结果', '汇总指标', '绘制图表']
+  steps: ['读取结果', '汇总指标', '绘制图表'],
+  progressLabel: '统计进度'
 };
 
 export const TABLE_QUERY_LOADING_COPY: StatLoadingCopy = {
@@ -35,7 +39,8 @@ export const TABLE_QUERY_LOADING_COPY: StatLoadingCopy = {
     loading: '正在加载属性数据',
     completing: '查询完成'
   },
-  steps: ['解析条件', '检索数据', '加载表格']
+  steps: ['解析条件', '检索数据', '加载表格'],
+  progressLabel: '查询进度'
 };
 
 type StepStatus = 'pending' | 'active' | 'done';
@@ -140,7 +145,7 @@ export const StatLoadingPanel = defineComponent({
               </div>
             </div>
 
-            <div class={styles.timeline} role="list" aria-label="统计进度">
+            <div class={styles.timeline} role="list" aria-label={copy.progressLabel ?? '统计进度'}>
               {copy.steps.map((label, index) => [
                 <div
                   key={`step-${index}`}

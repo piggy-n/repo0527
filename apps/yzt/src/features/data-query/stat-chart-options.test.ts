@@ -369,5 +369,47 @@ describe('stat-chart-options 图表配置', () => {
     expect(avgAxes[0]).toMatchObject({ name: '公顷/个', position: 'left' });
     const avgSeries = avgOpt.series as readonly { yAxisIndex?: number; name?: string }[];
     expect(avgSeries[0]).toMatchObject({ name: '区划均面积', yAxisIndex: 0 });
+
+    // 重名分类（不同编码同名称）附加编码消歧，Tooltip 按 seriesIndex 各自独立展示
+    const dupSeries = [
+      {
+        item: {
+          code: '98',
+          name: '其他',
+          totalCount: 100,
+          totalSum: 500,
+          values: [
+            { code: '320100', name: '南京市', count: 60, sum: 300, avg: 5, ratio: 10 },
+            { code: '320200', name: '无锡市', count: 40, sum: 200, avg: 5, ratio: 8 }
+          ]
+        },
+        color: '#1D39C4'
+      },
+      {
+        item: {
+          code: '99',
+          name: '其他',
+          totalCount: 80,
+          totalSum: 400,
+          values: [
+            { code: '320100', name: '南京市', count: 50, sum: 250, avg: 5, ratio: 7 },
+            { code: '320200', name: '无锡市', count: 30, sum: 150, avg: 5, ratio: 6 }
+          ]
+        },
+        color: '#1F9D57'
+      }
+    ];
+    const dupOpt = buildMultiRegionComboChartOption(multiData, dupSeries, 'sum', 6, slotW);
+    const dupLineSeries = (dupOpt.series as readonly { name?: string }[]).slice(1);
+    expect(dupLineSeries.map(item => item.name)).toStrictEqual(['其他 (98)', '其他 (99)']);
+    const dupFormatter = (dupOpt.tooltip as { formatter?: (params: unknown) => string }).formatter;
+    const dupHtml = dupFormatter?.([
+      { dataIndex: 0, seriesIndex: 1, seriesType: 'line', seriesName: '其他 (98)' },
+      { dataIndex: 0, seriesIndex: 2, seriesType: 'line', seriesName: '其他 (99)' }
+    ]);
+    expect(dupHtml).toContain('其他 (98)');
+    expect(dupHtml).toContain('其他 (99)');
+    expect(dupHtml).toContain('10%');
+    expect(dupHtml).toContain('7%');
   });
 });

@@ -109,6 +109,35 @@ describe('TileLoadPlugin', () => {
     expect(leaf.geometricError).toBe(0);
   });
 
+  it('单调误差约束向上越过无内容空壳容器（geometricError=Infinity），仍对齐到最近真实几何祖先', () => {
+    const { plugin } = createPlugin();
+    const realParent = makeTile({ uri: 'https://models.test/wx/top/0.glb', geometricError: 80 });
+    const extWrapper = makeTile({
+      uri: 'https://models.test/wx/top/sub.json',
+      hasUnrenderableContent: true,
+      geometricError: 400,
+      parent: realParent
+    });
+    const leaf = makeTile({ uri: 'https://models.test/wx/top/sub/leaf.glb', geometricError: 5 });
+    const child = makeTile({
+      uri: 'https://models.test/wx/top/sub/0.glb',
+      geometricError: 200,
+      children: [leaf]
+    });
+    const emptyContainer = makeTile({
+      geometricError: 300,
+      parent: extWrapper,
+      children: [child]
+    });
+    child.parent = emptyContainer;
+    leaf.parent = child;
+
+    plugin.preprocessNode(emptyContainer, undefined, extWrapper);
+    expect(emptyContainer.geometricError).toBe(Number.POSITIVE_INFINITY);
+    plugin.preprocessNode(child, undefined, emptyContainer);
+    expect(child.geometricError).toBe(80);
+  });
+
   it('按需拉取时拦截超出 baseDirectory 的越界地址，放行同目录和根 blob 地址', async () => {
     const { plugin } = createPlugin('https://models.test/wx/');
     await expect(plugin.fetchData('https://models.test/secret/a.json', {})).rejects.toThrow('超出数据目录');

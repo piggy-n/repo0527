@@ -738,4 +738,78 @@ describe('CustomStatView', () => {
     expect(drawnTexts).toStrictEqual(['玄武区 · 地类图斑 2022 · 地类名称图斑面积']);
     expect(createObjectUrl).toHaveBeenCalledTimes(1);
   });
+
+  it('多区划对比：旧 selectedSeries 与新地区集合零交集时回落默认前 5 条，主动清空（[]）保持仅展示底柱', async () => {
+    const series = Array.from({ length: 6 }, (_, index) => ({
+      code: `new_${index}`,
+      name: `新分类${index}`,
+      totalCount: 600 - index * 50,
+      totalSum: 6000 - index * 500,
+      values: [
+        { code: '320100', name: '南京市', count: 300 - index * 20, sum: 3000 - index * 200, avg: 10, ratio: 20 },
+        { code: '320200', name: '无锡市', count: 300 - index * 30, sum: 3000 - index * 300, avg: 10, ratio: 20 }
+      ]
+    }));
+    const multiData: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320100,320200',
+      dimension: 'QSXZ',
+      dimensionName: '权属性质',
+      indicator: 'TBMJ',
+      indicatorName: '图斑面积',
+      unit: '公顷',
+      categoryCount: 6,
+      totalCount: 2850,
+      totalSum: 28_500,
+      avgPerCategory: 4750,
+      maxName: '新分类0',
+      maxSum: 6000,
+      maxRatio: 21.05,
+      minName: '新分类5',
+      minSum: 3500,
+      minRatio: 12.28,
+      overview: '概况',
+      groupedByRegion: true,
+      xaxisType: 'REGION',
+      xaxis: [
+        { code: '320100', name: '南京市' },
+        { code: '320200', name: '无锡市' }
+      ],
+      regions: [
+        { xzqdm: '320100', xzqmc: '南京市', totalCount: 1500, totalSum: 15_000, avgPerCategory: 2500, items: [] },
+        { xzqdm: '320200', xzqmc: '无锡市', totalCount: 1350, totalSum: 13_500, avgPerCategory: 2250, items: [] }
+      ],
+      series,
+      items: series.map(item => ({
+        code: item.code,
+        name: item.name,
+        count: item.totalCount,
+        sum: item.totalSum,
+        avg: 10,
+        ratio: Number(((item.totalSum / 28_500) * 100).toFixed(2))
+      }))
+    };
+
+    const { stats: staleStats } = makeStats(multiData, ['sum'], '15', {
+      customRegions: ['320100', '320200'],
+      selectedSeries: ['obsolete_a', 'obsolete_b']
+    });
+    const staleWrapper = mount(CustomStatView, { props: { stats: staleStats } });
+    await nextTick();
+    expect(staleWrapper.get('[data-stat-category-count]').text().trim()).toBe('5/6');
+    const staleOpt = charts.at(-1)?.options.at(-1) as { series?: readonly { type?: string }[] };
+    expect(staleOpt.series).toHaveLength(6);
+
+    const { stats: clearedStats } = makeStats(multiData, ['sum'], '15', {
+      customRegions: ['320100', '320200'],
+      selectedSeries: []
+    });
+    const clearedWrapper = mount(CustomStatView, { props: { stats: clearedStats } });
+    await nextTick();
+    expect(clearedWrapper.get('[data-stat-category-count]').text().trim()).toBe('0/6');
+    const clearedOpt = charts.at(-1)?.options.at(-1) as { series?: readonly { type?: string }[] };
+    expect(clearedOpt.series).toHaveLength(1);
+  });
 });

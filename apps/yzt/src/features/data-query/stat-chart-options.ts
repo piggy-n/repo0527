@@ -582,8 +582,19 @@ export function buildMultiRegionComboChartOption(
     data: regBarRawVals.map(value => Number((value / barMeasure.scale).toFixed(6)))
   };
 
-  const lineSeries: LineSeriesOption[] = selectedSeries.map(({ item, color }) => ({
-    name: item.name,
+  // 重名分类附加编码区分，防止 ECharts 按同名覆盖折线并在 Tooltip 中错位
+  const nameCounts = new Map<string, number>();
+  for (const { item } of selectedSeries) {
+    nameCounts.set(item.name, (nameCounts.get(item.name) ?? 0) + 1);
+  }
+  const resolvedSeries = selectedSeries.map((entry, index) => {
+    const duplicate = (nameCounts.get(entry.item.name) ?? 0) > 1;
+    const displayName = duplicate ? `${entry.item.name} (${entry.item.code || index + 1})` : entry.item.name;
+    return { ...entry, displayName };
+  });
+
+  const lineSeries: LineSeriesOption[] = resolvedSeries.map(({ item, color, displayName }) => ({
+    name: displayName,
     type: 'line',
     yAxisIndex: 0,
     z: 3,
@@ -604,7 +615,7 @@ export function buildMultiRegionComboChartOption(
     })
   }));
 
-  const seriesByName = new Map(selectedSeries.map(entry => [entry.item.name, entry]));
+  const seriesByDisplayName = new Map(resolvedSeries.map(entry => [entry.displayName, entry]));
 
   return {
     animationDuration: 320,
@@ -665,13 +676,20 @@ export function buildMultiRegionComboChartOption(
         }
 
         const lineEntries = list
-          .filter(item => item.seriesType === 'line' && typeof item.seriesName === 'string')
+          .filter(item => item.seriesType === 'line')
           .map(item => {
-            const entry = item.seriesName ? seriesByName.get(item.seriesName) : undefined;
+            // series[0] 为区域背景柱，折线从 seriesIndex = 1 起与 resolvedSeries 一一对应
+            const byIndex =
+              typeof item.seriesIndex === 'number' ? resolvedSeries[item.seriesIndex - 1] : undefined;
+            const entry =
+              byIndex ?? (typeof item.seriesName === 'string' ? seriesByDisplayName.get(item.seriesName) : undefined);
             const point = entry?.item.values[regionIndex];
             return entry && point ? { entry, point } : null;
           })
-          .filter((item): item is { readonly entry: ColoredStatSeries; readonly point: StatAggregateItem } => item !== null)
+          .filter(
+            (item): item is { readonly entry: (typeof resolvedSeries)[number]; readonly point: StatAggregateItem } =>
+              item !== null
+          )
           .toSorted((a, b) => b.point[method] - a.point[method]);
 
         for (const { entry, point } of lineEntries) {
@@ -687,7 +705,7 @@ export function buildMultiRegionComboChartOption(
               : ` <span style="color:#8A94A6">(${formatStatRatio(point.ratio)})</span>`;
           rows.push(
             `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:2px">` +
-              `<span style="color:#4B5563"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${entry.color};margin-right:6px"></span>${escapeHtml(entry.item.name)}</span>` +
+              `<span style="color:#4B5563"><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${entry.color};margin-right:6px"></span>${escapeHtml(entry.displayName)}</span>` +
               `<span style="color:#1F2937"><b>${valText}</b>${shareSub}</span>` +
               `</div>`
           );

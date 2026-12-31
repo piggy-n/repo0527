@@ -78,10 +78,10 @@ function isEmptyPlaceholder(tile: TileInternals): boolean {
   );
 }
 
-// 向上跳过外部索引包装节点，找到最近一个真正承载几何的祖先，用于约束按需外部索引的单调几何误差（ADR 0148）
+// 向上跳过外部索引包装节点与无内容空壳容器，找到最近一个真正承载几何且误差有限的祖先，用于约束单调几何误差（ADR 0148）
 function nearestRealAncestor(parent: TileInternals | null): TileInternals | null {
   let current: TileInternals | null = parent;
-  while (current && current.internal.hasUnrenderableContent) {
+  while (current && (!current.internal.hasRenderableContent || !Number.isFinite(current.geometricError))) {
     current = current.parent;
   }
   return current;

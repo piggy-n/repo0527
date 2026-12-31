@@ -213,10 +213,11 @@ export function toggleCustomRegionCode(
   return [...current, code];
 }
 
-/** 设区市列「全选 / 取消全选」：仅在未选或已选市级时生效，不联动下属区县 */
+/** 设区市列「全选 / 取消全选」：仅在未选或已选市级时生效，传入 targetCodes 时仅操作当前可见子集并保留其余已选项 */
 export function toggleAllCustomCities(
   scope: SelectableCustomRegionScope,
-  current: readonly string[]
+  current: readonly string[],
+  targetCodes?: readonly string[]
 ): readonly string[] {
   if (scope.levelMode !== 'two-level') {
     return current;
@@ -226,25 +227,43 @@ export function toggleAllCustomCities(
     return current;
   }
   const allCities = scope.options.map(option => option.value);
+  const targets =
+    targetCodes === undefined ? allCities : allCities.filter(code => targetCodes.includes(code));
+  if (targets.length === 0) {
+    return current;
+  }
   const selectedSet = new Set(current);
-  const allSelected = allCities.length > 0 && allCities.every(code => selectedSet.has(code));
-  return allSelected ? [] : allCities;
+  const allSelected = targets.every(code => selectedSet.has(code));
+  if (allSelected) {
+    const removeSet = new Set(targets);
+    return current.filter(code => !removeSet.has(code));
+  }
+  const next = [...current];
+  for (const code of targets) {
+    if (!selectedSet.has(code)) {
+      next.push(code);
+    }
+  }
+  return next;
 }
 
-/** 指定设区市下区县列（或市级快照单列）「全选 / 取消全选」：保留跨市已选的其他区县 */
+/** 指定设区市下区县列（或市级快照单列）「全选 / 取消全选」：保留跨市或筛选外已选的其他区县 */
 export function toggleAllCustomDistricts(
   scope: SelectableCustomRegionScope,
   current: readonly string[],
-  cityCode?: string
+  cityCode?: string,
+  targetCodes?: readonly string[]
 ): readonly string[] {
   const lockedLevel = regionSelectionLevelOf(scope, current);
   if (lockedLevel === 'city') {
     return current;
   }
-  const targetDistricts =
+  const baseDistricts =
     scope.levelMode === 'district-only'
       ? scope.options.map(option => option.value)
       : (scope.options.find(option => option.value === cityCode)?.children?.map(child => child.value) ?? []);
+  const targetDistricts =
+    targetCodes === undefined ? baseDistricts : baseDistricts.filter(code => targetCodes.includes(code));
   if (targetDistricts.length === 0) {
     return current;
   }

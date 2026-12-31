@@ -7,6 +7,7 @@ import { type BudgetPose, movedAway } from './error-scale';
 export interface DistancePressure {
   readonly refused: number;
   readonly cachedBytes: number;
+  readonly pinnedBytes: number;
   readonly loading: number;
   readonly culled: number;
 }
@@ -17,7 +18,7 @@ const MAX_ELAPSED_MS = 100;
 const MAX_EXTRA_FACTOR = 4;
 // 仍在加载且缓存越过 82% 时提前收紧远景，早于 88% 全局软水位触发
 const HIGH_WATER_RATIO = 0.82;
-// 离开锁定姿态且缓存回落到 65% 以下后平缓恢复远景精细度
+// 离开锁定姿态且视锥在用字节回落到 65% 以下后平缓恢复远景精细度
 const LOW_WATER_RATIO = 0.65;
 const RAISE_STEP_PER_FRAME = 0.3;
 const LOWER_STEP_RATIO = 0.35;
@@ -83,6 +84,7 @@ export class DistanceBudget {
       this.#floor = 0;
     }
     const cacheRatio = this.#hardBytes > 0 ? pressure.cachedBytes / this.#hardBytes : 0;
+    const pinnedRatio = this.#hardBytes > 0 ? pressure.pinnedBytes / this.#hardBytes : 0;
     const step = RAISE_STEP_PER_FRAME * (Math.min(elapsedMs, MAX_ELAPSED_MS) / FRAME_MS);
     const underLoad =
       pressure.refused > 0 || (cacheRatio > HIGH_WATER_RATIO && (pressure.loading > 0 || pressure.culled > 0));
@@ -96,7 +98,7 @@ export class DistanceBudget {
       this.#floor = MAX_EXTRA_FACTOR;
       return false;
     }
-    if (this.#extra > this.#floor && cacheRatio < LOW_WATER_RATIO && pressure.refused === 0) {
+    if (this.#extra > this.#floor && pinnedRatio < LOW_WATER_RATIO && pressure.refused === 0) {
       this.#extra = Math.max(this.#floor, this.#extra - step * LOWER_STEP_RATIO);
       return true;
     }

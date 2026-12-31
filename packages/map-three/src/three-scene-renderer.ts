@@ -398,23 +398,26 @@ export class ThreeSceneRenderer implements SceneRenderer {
     const hasAnyFallback = drawn.some(entry => entry.hasFallback);
     if (hasAnyFallback) {
       const { gl } = surface;
-      gl.depthRange(0, 0.5);
-      for (const entry of drawn) {
-        entry.setRenderPass('primary');
-        if (entry.hasPrimary) {
-          webgl.render(entry.scene, entry.camera);
+      try {
+        gl.depthRange(0, 0.5);
+        for (const entry of drawn) {
+          entry.setRenderPass('primary');
+          if (entry.hasPrimary) {
+            webgl.render(entry.scene, entry.camera);
+          }
         }
-      }
-      gl.depthRange(0.5, 1);
-      for (const entry of drawn) {
-        entry.setRenderPass('fallback');
-        if (entry.hasFallback) {
-          webgl.render(entry.scene, entry.camera);
+        gl.depthRange(0.5, 1);
+        for (const entry of drawn) {
+          entry.setRenderPass('fallback');
+          if (entry.hasFallback) {
+            webgl.render(entry.scene, entry.camera);
+          }
         }
-      }
-      gl.depthRange(0, 1);
-      for (const entry of drawn) {
-        entry.setRenderPass('all');
+      } finally {
+        gl.depthRange(0, 1);
+        for (const entry of drawn) {
+          entry.setRenderPass('all');
+        }
       }
     } else {
       for (const entry of drawn) {
@@ -846,7 +849,7 @@ export class ThreeSceneRenderer implements SceneRenderer {
     }
     const { cachedBytes } = this.#cache as unknown as { readonly cachedBytes: number };
     const distanceChanging = this.#distanceBudget.update(
-      { refused, cachedBytes, loading, culled: culledCount },
+      { refused, cachedBytes, pinnedBytes, loading, culled: culledCount },
       pose,
       elapsedMs
     );

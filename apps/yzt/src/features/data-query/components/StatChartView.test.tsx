@@ -643,4 +643,135 @@ describe('StatChartView', () => {
     expect(wrapper.findAll('[data-stat-legend-item]')).toHaveLength(15);
     expect(wrapper.get('[data-overview-category-count]').text().trim()).toBe('全部 15');
   });
+
+  it('自定义勾选分类保留与筛选浮层一致的原色；overviewState 外壳重建但 data 引用不变时不重置下钻与筛选态；无面积地类按数量构成显示和导出', async () => {
+    const landuseLevel = ref<'primary' | 'secondary'>('secondary');
+    const secondaryItems = Array.from({ length: 14 }, (_, idx) => ({
+      code: idx === 0 ? '0101' : `12${String(idx).padStart(2, '0')}`,
+      name: idx === 0 ? '水田' : `分类${idx}`,
+      count: 200 - idx * 5,
+      sum: 200 - idx * 5,
+      avg: 1,
+      ratio: Number((100 / 14).toFixed(2))
+    }));
+    const countOnlyLanduse: StatAggregateResult = {
+      layerCode: 'bgdc_dltb_2025',
+      property: 'BGDC_DLTB',
+      year: 2025,
+      xzqdm: '320000',
+      dimension: 'DLBM',
+      dimensionName: '地类编码',
+      indicator: 'COUNT',
+      indicatorName: '图斑数量',
+      unit: '个',
+      categoryCount: secondaryItems.length,
+      totalCount: secondaryItems.reduce((acc, item) => acc + item.count, 0),
+      totalSum: secondaryItems.reduce((acc, item) => acc + item.count, 0),
+      avgPerCategory: 100,
+      maxName: '水田',
+      maxSum: 200,
+      maxRatio: 10,
+      minName: '分类13',
+      minSum: 135,
+      minRatio: 6,
+      overview: '概况',
+      items: secondaryItems
+    };
+    const overviewState = shallowRef<StatViewState>({ kind: 'ready', data: countOnlyLanduse });
+    const stats: ResultStatistics = {
+      ...makeStats(countOnlyLanduse, true),
+      supportsArea: computed(() => false),
+      landuseLevel: computed(() => landuseLevel.value),
+      setLanduseLevel: next => {
+        landuseLevel.value = next;
+      },
+      overviewState: computed(() => overviewState.value)
+    };
+
+    const wrapper = mount(StatChartView, {
+      props: { stats, targetKey: 'bgdc_dltb_2025', targetLabel: '地类图斑 2025', scopeLabel: '江苏省' },
+      attachTo: document.body
+    });
+    await nextTick();
+    await nextTick();
+
+    // 无面积地类卡片标题显示「地类数量构成」而非「地类面积构成」
+    expect(wrapper.get('[data-stat-donut-card]').text()).toContain('地类数量构成');
+
+    // 打开筛选浮层仅勾选第 14 项（code = 1213）：图例圆点色应与浮层内色点严格一致（而非重置为调色板第 0 色）
+    await wrapper.get('[data-overview-category-trigger]').trigger('click');
+    await nextTick();
+    const pop = required(
+      document.body.querySelector<HTMLElement>('[data-overview-category-popover]'),
+      '分类筛选浮层'
+    );
+    required(pop.querySelector<HTMLButtonElement>('[data-overview-cat-clear]'), '清空').click();
+    await nextTick();
+    const item13Row = required(pop.querySelector<HTMLElement>('[data-overview-cat-item="1213"]'), '第 14 项');
+    required(item13Row.querySelector<HTMLInputElement>('input'), '第 14 项复选框').click();
+    await nextTick();
+    await nextTick();
+    const popDotBg = required(item13Row.querySelector<HTMLElement>('span[style*="background"]'), '浮层色点').style
+      .backgroundColor;
+
+    const legendRow = wrapper.get('[data-stat-legend-item="1213"]');
+    const legendDotBg = required(legendRow.element.querySelector<HTMLElement>('span[style*="background"]'), '图例色点')
+      .style.backgroundColor;
+    expect(legendDotBg).toBe(popDotBg);
+    expect(legendDotBg).not.toBe('');
+
+    // 仅重建 overviewState 外壳对象（data 引用不变）：不误清空当前自定义筛选态
+    overviewState.value = { kind: 'ready', data: countOnlyLanduse };
+    await nextTick();
+    expect(wrapper.findAll('[data-stat-legend-item]')).toHaveLength(1);
+    expect(wrapper.find('[data-stat-legend-item="1213"]').exists()).toBe(true);
+
+    // 切到一级类并下钻「耕地」后导出 PNG：无面积图层导出图标题为「耕地二级类数量构成」
+    landuseLevel.value = 'primary';
+    await nextTick();
+    await nextTick();
+    await wrapper.get('[data-stat-legend-item="01"]').trigger('click');
+    await nextTick();
+    await nextTick();
+
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:count-png');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const drawnTexts: string[] = [];
+    class FakeImage extends EventTarget {
+      width = 400;
+      height = 300;
+      set src(_value: string) {
+        queueMicrotask(() => this.dispatchEvent(new Event('load')));
+      }
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'middle',
+      scale: () => undefined,
+      fillRect: () => undefined,
+      beginPath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      closePath: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      measureText: (text: string) => ({ width: text.length * 10 }),
+      fillText: (text: string) => drawnTexts.push(text),
+      drawImage: () => undefined
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(cb =>
+      cb(new Blob(['count'], { type: 'image/png' }))
+    );
+
+    const exposed = wrapper.vm as unknown as { downloadPng: () => Promise<void> };
+    await exposed.downloadPng();
+    expect(drawnTexts).toContain('耕地二级类数量构成');
+  });
 });

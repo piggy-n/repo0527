@@ -205,6 +205,12 @@
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .tableReveal {
+    animation: none;
+  }
+}
+
 .numericCell {
   font-variant-numeric: tabular-nums;
 }

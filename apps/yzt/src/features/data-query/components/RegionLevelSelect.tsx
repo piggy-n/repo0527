@@ -72,15 +72,6 @@ export const RegionLevelSelect = defineComponent({
       return firstSelectedCity?.value ?? props.scope.options[0]?.value ?? '';
     }
 
-    const activeCity = computed(() => {
-      if (props.scope.levelMode !== 'two-level') {
-        return null;
-      }
-      return (
-        props.scope.options.find(option => option.value === expandedCityCode.value) ?? props.scope.options[0] ?? null
-      );
-    });
-
     const trimmedKeyword = computed(() => keyword.value.trim().toLowerCase());
 
     const filteredCities = computed(() => {
@@ -96,6 +87,18 @@ export const RegionLevelSelect = defineComponent({
           city.label.toLowerCase().includes(word) ||
           (city.children ?? []).some(district => district.label.toLowerCase().includes(word))
       );
+    });
+
+    const activeCity = computed(() => {
+      if (props.scope.levelMode !== 'two-level') {
+        return null;
+      }
+      // 存在搜索词且设区市无匹配项时，右列区县一并置空，避免回退展示未命中的首市
+      if (trimmedKeyword.value !== '' && filteredCities.value.length === 0) {
+        return null;
+      }
+      const candidates = trimmedKeyword.value === '' ? props.scope.options : filteredCities.value;
+      return candidates.find(option => option.value === expandedCityCode.value) ?? candidates[0] ?? null;
     });
 
     const filteredDistricts = computed(() => {
@@ -131,21 +134,17 @@ export const RegionLevelSelect = defineComponent({
 
     const summaryTooltip = computed(() => selectedNames.value.join('、'));
 
-    const cityCheckedCount = computed(() => {
+    const visibleCityCheckedCount = computed(() => {
       if (props.scope.levelMode !== 'two-level') {
         return 0;
       }
       const selected = selectedSet.value;
-      return props.scope.options.filter(city => selected.has(city.value)).length;
+      return filteredCities.value.filter(city => selected.has(city.value)).length;
     });
 
-    const currentDistrictList = computed(() =>
-      props.scope.levelMode === 'district-only' ? props.scope.options : (activeCity.value?.children ?? [])
-    );
-
-    const currentDistrictCheckedCount = computed(() => {
+    const visibleDistrictCheckedCount = computed(() => {
       const selected = selectedSet.value;
-      return currentDistrictList.value.filter(district => selected.has(district.value)).length;
+      return filteredDistricts.value.filter(district => selected.has(district.value)).length;
     });
 
     const handleClear = (event: MouseEvent) => {
@@ -167,34 +166,45 @@ export const RegionLevelSelect = defineComponent({
     };
 
     const handleToggleAllCities = () => {
-      if (props.disabled || cityDisabled.value) {
+      const visibleCodes = filteredCities.value.map(city => city.value);
+      if (props.disabled || cityDisabled.value || visibleCodes.length === 0) {
         return;
       }
-      const next = toggleAllCustomCities(props.scope, props.modelValue);
+      const next = toggleAllCustomCities(
+        props.scope,
+        props.modelValue,
+        trimmedKeyword.value === '' ? undefined : visibleCodes
+      );
       if (next !== props.modelValue) {
         emit('update:modelValue', next);
       }
     };
 
     const handleToggleAllDistricts = () => {
-      if (props.disabled || districtDisabled.value) {
+      const visibleCodes = filteredDistricts.value.map(district => district.value);
+      if (props.disabled || districtDisabled.value || visibleCodes.length === 0) {
         return;
       }
       const cityCode = props.scope.levelMode === 'two-level' ? activeCity.value?.value : undefined;
-      const next = toggleAllCustomDistricts(props.scope, props.modelValue, cityCode);
+      const next = toggleAllCustomDistricts(
+        props.scope,
+        props.modelValue,
+        cityCode,
+        trimmedKeyword.value === '' ? undefined : visibleCodes
+      );
       if (next !== props.modelValue) {
         emit('update:modelValue', next);
       }
     };
 
     const renderTwoLevelColumns = () => {
-      const totalCities = props.scope.options.length;
-      const allCitiesChecked = totalCities > 0 && cityCheckedCount.value === totalCities;
-      const citiesIndeterminate = cityCheckedCount.value > 0 && !allCitiesChecked;
+      const totalCities = filteredCities.value.length;
+      const allCitiesChecked = totalCities > 0 && visibleCityCheckedCount.value === totalCities;
+      const citiesIndeterminate = visibleCityCheckedCount.value > 0 && !allCitiesChecked;
 
-      const totalDistricts = currentDistrictList.value.length;
-      const allDistrictsChecked = totalDistricts > 0 && currentDistrictCheckedCount.value === totalDistricts;
-      const districtsIndeterminate = currentDistrictCheckedCount.value > 0 && !allDistrictsChecked;
+      const totalDistricts = filteredDistricts.value.length;
+      const allDistrictsChecked = totalDistricts > 0 && visibleDistrictCheckedCount.value === totalDistricts;
+      const districtsIndeterminate = visibleDistrictCheckedCount.value > 0 && !allDistrictsChecked;
 
       const selected = selectedSet.value;
       const activeCode = activeCity.value?.value ?? '';
@@ -207,7 +217,7 @@ export const RegionLevelSelect = defineComponent({
                 class={styles.checkAll}
                 modelValue={allCitiesChecked}
                 indeterminate={citiesIndeterminate}
-                disabled={cityDisabled.value}
+                disabled={cityDisabled.value || totalCities === 0}
                 data-region-select-all="city"
                 onUpdate:modelValue={handleToggleAllCities}
               >
@@ -221,7 +231,7 @@ export const RegionLevelSelect = defineComponent({
                 </ElTooltip>
               ) : (
                 <span class={styles.colTag}>
-                  {cityCheckedCount.value}/{totalCities}
+                  {visibleCityCheckedCount.value}/{totalCities}
                 </span>
               )}
             </div>
@@ -287,7 +297,7 @@ export const RegionLevelSelect = defineComponent({
                 </ElTooltip>
               ) : (
                 <span class={styles.colTag}>
-                  {currentDistrictCheckedCount.value}/{totalDistricts}
+                  {visibleDistrictCheckedCount.value}/{totalDistricts}
                 </span>
               )}
             </div>
@@ -329,9 +339,9 @@ export const RegionLevelSelect = defineComponent({
     };
 
     const renderDistrictOnlyColumn = () => {
-      const totalDistricts = currentDistrictList.value.length;
-      const allDistrictsChecked = totalDistricts > 0 && currentDistrictCheckedCount.value === totalDistricts;
-      const districtsIndeterminate = currentDistrictCheckedCount.value > 0 && !allDistrictsChecked;
+      const totalDistricts = filteredDistricts.value.length;
+      const allDistrictsChecked = totalDistricts > 0 && visibleDistrictCheckedCount.value === totalDistricts;
+      const districtsIndeterminate = visibleDistrictCheckedCount.value > 0 && !allDistrictsChecked;
       const selected = selectedSet.value;
 
       return (
@@ -349,7 +359,7 @@ export const RegionLevelSelect = defineComponent({
                 全选
               </ElCheckbox>
               <span class={styles.colTag}>
-                {currentDistrictCheckedCount.value}/{totalDistricts}
+                {visibleDistrictCheckedCount.value}/{totalDistricts}
               </span>
             </div>
             <ul class={styles.list} role="listbox" aria-label="区县">
@@ -417,35 +427,37 @@ export const RegionLevelSelect = defineComponent({
       const width = props.scope.levelMode === 'two-level' ? 352 : 224;
 
       const trigger = (
-        <button
-          ref={triggerRef}
-          type="button"
-          class={[styles.trigger, open.value && styles.triggerOpen, props.disabled && styles.triggerDisabled]}
-          disabled={props.disabled}
-          aria-label="行政区划"
-          aria-expanded={open.value}
-          data-custom-region-trigger
-        >
-          <span class={styles.tags}>
-            {firstName === undefined ? (
-              <span class={styles.placeholder}>{props.scope.placeholder}</span>
-            ) : (
-              <>
-                <span class={styles.tag} data-region-tag-first>
-                  {firstName}
-                </span>
-                {extraCount > 0 && (
-                  <span class={styles.countTag} data-region-tag-extra>
-                    +{extraCount}
+        <div class={[styles.triggerBox, open.value && styles.triggerOpen, props.disabled && styles.triggerDisabled]}>
+          <button
+            ref={triggerRef}
+            type="button"
+            class={styles.trigger}
+            disabled={props.disabled}
+            aria-label="行政区划"
+            aria-expanded={open.value}
+            data-custom-region-trigger
+          >
+            <span class={styles.tags}>
+              {firstName === undefined ? (
+                <span class={styles.placeholder}>{props.scope.placeholder}</span>
+              ) : (
+                <>
+                  <span class={styles.tag} data-region-tag-first>
+                    {firstName}
                   </span>
-                )}
-              </>
-            )}
-          </span>
+                  {extraCount > 0 && (
+                    <span class={styles.countTag} data-region-tag-extra>
+                      +{extraCount}
+                    </span>
+                  )}
+                </>
+              )}
+            </span>
+          </button>
           {names.length > 0 && !props.disabled && (
-            <span
+            <button
+              type="button"
               class={styles.clearIcon}
-              role="button"
               aria-label="清空已选行政区划"
               data-region-trigger-clear
               onClick={handleClear}
@@ -453,12 +465,12 @@ export const RegionLevelSelect = defineComponent({
               <ElIcon>
                 <CircleClose />
               </ElIcon>
-            </span>
+            </button>
           )}
-          <ElIcon class={[styles.chevron, open.value && styles.chevronOpen]}>
+          <ElIcon class={[styles.chevron, open.value && styles.chevronOpen]} aria-hidden="true">
             <ArrowDown />
           </ElIcon>
-        </button>
+        </div>
       );
 
       return (

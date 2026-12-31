@@ -195,6 +195,7 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       isError: ref(false),
       drawn: shallowRef(null),
       revision: ref(1),
+      cancelRevision: ref(0),
       submit: ignore,
       cancel: () => false,
       clear: ignore,

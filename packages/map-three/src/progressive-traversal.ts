@@ -44,11 +44,12 @@ export interface ProgressiveTile {
     kicked: boolean;
     allUsedChildrenProcessed: boolean;
     unconditionallyRefine: boolean;
-    /** 渐进模式扩展：当前是否画在粗模兜底通道、上一帧是否在兜底通道、屏幕中心 NDC 距离、是否冷启动粗底托 */
+    /** 渐进模式扩展：兜底通道、上一帧兜底、屏幕中心 NDC 距离、冷启动粗底托、被更粗父级替代的临时旧子块 */
     isFallback?: boolean;
     wasFallback?: boolean;
     ndcDist?: number;
     wantCoarseBase?: boolean;
+    isHoldover?: boolean;
   };
   readonly engineData: {
     readonly scene: Object3D | null;
@@ -128,6 +129,7 @@ function resetFrameState(tile: ProgressiveTile, host: ProgressiveTraversalHost, 
   tile.traversal.active = false;
   tile.traversal.isFallback = false;
   tile.traversal.wantCoarseBase = false;
+  tile.traversal.isHoldover = false;
   tile.traversal.error = Number.POSITIVE_INFINITY;
   tile.traversal.distanceFromCamera = Number.POSITIVE_INFINITY;
   tile.traversal.allChildrenReady = false;
@@ -178,6 +180,7 @@ function recursivelyMarkPreviouslyUsed(tile: ProgressiveTile, host: ProgressiveT
   if (tile.traversal.wasSetActive) {
     tile.traversal.active = true;
     tile.traversal.isFallback = false;
+    tile.traversal.isHoldover = true;
   }
   if ((!tile.traversal.active || canUnconditionallyRefine(tile)) && areChildrenProcessed(tile)) {
     for (const child of tile.children) {
@@ -342,9 +345,7 @@ function toggleProgressiveTiles(tile: ProgressiveTile, host: ProgressiveTraversa
 
     if ((tile.traversal.active || tile.traversal.kicked || tile.traversal.wantCoarseBase) && tile.internal.hasContent) {
       // 缓存压力高时不再强锁将被替代的旧子块，让 LRU 腾出空位接纳更粗的父节点，避免 loadAncestors=false 死锁
-      const isHoldoverChild =
-        !tile.traversal.isLeaf && tile.traversal.active && !tile.traversal.isFallback && tile.traversal.wasSetActive;
-      if (!(host.cachePressureHigh && isHoldoverChild)) {
+      if (!(host.cachePressureHigh && tile.traversal.isHoldover)) {
         host.markTileUsed(tile);
       }
       if (tile.traversal.allUsedChildrenProcessed || tile.traversal.wantCoarseBase) {

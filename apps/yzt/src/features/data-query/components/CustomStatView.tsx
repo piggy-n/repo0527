@@ -143,8 +143,13 @@ export const CustomStatView = defineComponent({
       if (saved === null) {
         return defaultSelectedSeriesCodes(all);
       }
+      // 空数组表示用户主动清空折线；非空数组在新地区集合下无交集时回落默认前 5 条，避免画布无端变空
+      if (saved.length === 0) {
+        return [];
+      }
       const valid = new Set(all.map(item => item.code));
-      return saved.filter(code => valid.has(code));
+      const matched = saved.filter(code => valid.has(code));
+      return matched.length > 0 ? matched : defaultSelectedSeriesCodes(all);
     });
 
     const selectedColoredSeries = computed((): readonly ColoredStatSeries[] => {

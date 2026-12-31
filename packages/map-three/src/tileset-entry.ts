@@ -17,6 +17,7 @@ import {
   type Material,
   Matrix4,
   type Mesh,
+  type Object3D,
   PerspectiveCamera,
   Plane,
   type Raycaster,
@@ -198,6 +199,32 @@ function hitMaterial({ object, face }: Intersection): Material | undefined {
 
 // 半透明的表面不算：隔着玻璃点到的是后面
 const opaque = (hit: Intersection) => hitMaterial(hit)?.transparent !== true;
+
+// 判断射线命中是否来自兜底粗模通道（TilesRenderer 会将所属瓦片写在每个对象的 userData.tile 上）
+function isFallbackHit(object: Object3D, fallbackGroup: Object3D): boolean {
+  let current: Object3D | null = object;
+  while (current) {
+    const tile = (current.userData as { readonly tile?: ProgressiveTile }).tile;
+    if (tile) {
+      return Boolean(tile.traversal.isFallback);
+    }
+    if (current === fallbackGroup) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
+/** 按单次包围体拾取结果筛除透明与裁剪面，优先取主通道精块，未命中时回退粗模底托 */
+export function selectTilesetHit(
+  hits: readonly Intersection[],
+  fallbackGroup: Object3D,
+  isClipped: (point: Vector3) => boolean
+): Intersection | undefined {
+  const validHits = hits.filter(item => opaque(item) && !isClipped(item.point));
+  return validHits.find(item => !isFallbackHit(item.object, fallbackGroup)) ?? validHits[0];
+}
 
 // 去掉仅给渲染器做目录安全校验用的 baseDirectory，确保序列化给 3d-tiles-renderer 的根 JSON 符合规范
 function serializePrepared(prepared: PreparedTileset): string {
@@ -499,7 +526,7 @@ export class TilesetEntry implements Disposable {
     let pinnedBytes = 0;
     for (const tile of usedSet) {
       // 跳过因更粗父节点尚未加载而临时保底的旧子块，避免与正在加载的父节点重复记账
-      if (tile.traversal.isLeaf || tile.traversal.isFallback) {
+      if (!tile.traversal.isHoldover) {
         pinnedBytes += this.#cache.getMemoryUsage(tile);
       }
     }
@@ -640,17 +667,13 @@ export class TilesetEntry implements Disposable {
     const { origin, direction } = raycaster.ray;
     origin.set(ndc[0], ndc[1], -1).unproject(this.camera);
     direction.set(ndc[0], ndc[1], 1).unproject(this.camera).sub(origin).normalize();
-    // 裁掉的部分画不出来，也不该拾取到；优先命中已清晰的主通道瓦片，未命中再回退到粗模底托
-    const primaryHit = raycaster
-      .intersectObject(this.tiles.group, true)
-      .find(item => opaque(item) && !this.#isClipped(item.point));
-    const hit =
-      primaryHit ??
-      (this.tiles.hasFallback
-        ? raycaster
-            .intersectObject(this.tiles.fallbackGroup, true)
-            .find(item => opaque(item) && !this.#isClipped(item.point))
-        : undefined);
+    // 裁掉的部分画不出来，也不该拾取到；TilesGroup.raycast 一次包围体遍历同时覆盖主通道与兜底通道的活跃瓦片，
+    // 按所属瓦片归属优先取主通道精块，未命中时再回退到粗模底托
+    const hit = selectTilesetHit(
+      raycaster.intersectObject(this.tiles.group, true),
+      this.tiles.fallbackGroup,
+      point => this.#isClipped(point)
+    );
     if (!hit) {
       return null;
     }

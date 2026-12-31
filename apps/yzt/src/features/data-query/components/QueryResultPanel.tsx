@@ -268,9 +268,17 @@ export const QueryResultPanel = defineComponent({
       state: tableLoadingState,
       fetching: computed(() => props.result.initialLoading.value || props.result.submitting.value),
       enabled: computed(() => displayMode.value === 'table' && props.view !== 'collapsed' && props.result.active.value !== null),
-      triggerId: computed(() => 0),
+      triggerId: computed(() => props.result.revision.value),
       targetKey: computed(() => props.result.active.value?.key ?? null)
     });
+    // 左侧面板或快捷键取消查询时同步中止过渡动画，避免回滚旧结果误播完成打勾动画
+    watch(
+      () => props.result.cancelRevision.value,
+      () => {
+        tableLoading.cancel();
+      },
+      { flush: 'sync' }
+    );
     // 整个加载周期内锁定取消按钮占位，避免完成态 submitting 变 false 时卸载按钮导致卡片上下跳动
     const tableCanCancel = ref(props.result.submitting.value);
     watch(

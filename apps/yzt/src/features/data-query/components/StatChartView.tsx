@@ -113,9 +113,12 @@ export const StatChartView = defineComponent({
       return state.kind === 'ready' && props.stats.isLanduse.value && state.data.dimension.toUpperCase() === 'DLBM';
     });
 
-    // 切对象、刷新数据或切地类层级时自动复位下钻态与分类筛选态
+    // 切对象、聚合数据变化或切地类层级时自动复位下钻态与分类筛选态
     watch(
-      [() => props.targetKey, () => props.stats.overviewState.value],
+      [
+        () => props.targetKey,
+        () => (props.stats.overviewState.value.kind === 'ready' ? props.stats.overviewState.value.data : null)
+      ],
       () => {
         drilledPrimary.value = null;
         categoryFilter.value = { mode: 'top11' };
@@ -214,7 +217,8 @@ export const StatChartView = defineComponent({
           const chosen = new Set(filter.codes);
           return toAllDisplayItems(
             raw.filter(item => chosen.has(item.code)),
-            data.totalCount
+            data.totalCount,
+            colorOfRawCategory
           );
         }
       }
@@ -544,13 +548,12 @@ export const StatChartView = defineComponent({
       const thirdTitle = landuseCode ? '地类层级数量' : '分类数量';
       const thirdUnit = '个';
       const drilled = drilledInfo.value;
+      const measureWord = area ? '面积' : '数量';
       const donutTitle = drilled
-        ? `${drilled.name}二级类面积构成`
+        ? `${drilled.name}二级类${measureWord}构成`
         : landuseCode
-          ? '地类面积构成'
-          : area
-            ? '分类面积构成'
-            : '分类数量构成';
+          ? `地类${measureWord}构成`
+          : `分类${measureWord}构成`;
       const barTitle = drilled
         ? `${drilled.name}图斑数量`
         : landuseCode
@@ -710,7 +713,8 @@ export const StatChartView = defineComponent({
       const thirdTitle = landuseCode ? '地类层级数量' : '分类数量';
       const thirdValue = formatStatInt(summary.categoryCount);
       const thirdUnit = '个';
-      const donutTitle = landuseCode ? '地类面积构成' : area ? '分类面积构成' : '分类数量构成';
+      const measureWord = area ? '面积' : '数量';
+      const donutTitle = landuseCode ? `地类${measureWord}构成` : `分类${measureWord}构成`;
       const barTitle = drilled
         ? `${drilled.name}图斑数量`
         : landuseCode
