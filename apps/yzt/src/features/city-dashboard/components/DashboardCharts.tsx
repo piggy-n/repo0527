@@ -140,7 +140,7 @@ export const DashboardCharts = defineComponent({
           preference={preference}
           averageDrawable={!stacked}
           averageDisabled={stacked || !plotted}
-          averageTitle={stacked ? '堆叠模式只在提示表格显示逐年均值' : '显示或隐藏均值线'}
+          averageTitle={stacked ? '堆叠模式不支持均值线' : '均值线'}
           downloadDisabled={!plotted || downloads.pending(indicator.id, expanded)}
           expandLabel={expanded ? undefined : `放大${indicator.name}图表`}
           downloadLabel={`下载${expanded ? '详情' : indicator.name}图表`}
@@ -222,9 +222,9 @@ export const DashboardCharts = defineComponent({
               const title = withUnit(indicator.name, indicator.unit);
               let emptyText: string | undefined;
               if (!comparison.length) {
-                emptyText = '请选择年份后查看比较数据';
+                emptyText = '请选择年份';
               } else if (!model.cities.value.length) {
-                emptyText = '请选择城市后查看比较数据';
+                emptyText = '请选择城市';
               }
               return (
                 <ChartCard

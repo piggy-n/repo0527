@@ -39,7 +39,7 @@ export function useChartDetail<T>(options: ChartDetailOptions<T>) {
       return '';
     }
     const included = options.cities().some(item => item.code === city.code);
-    return included ? `${city.name} · 当前查看城市` : `${city.name} · 未纳入当前城市筛选`;
+    return included ? city.name : `${city.name} · 未纳入当前筛选`;
   });
 
   function open(target: T, focusedCityCode: string | null = null): void {

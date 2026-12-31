@@ -107,7 +107,7 @@ export const LandSpaceCharts = defineComponent({
       }
       const count = model.cities.value.length;
       if (count === 0) {
-        return '请选择城市后查看比较数据';
+        return '请选择城市';
       }
       if (preferences[card].value.type === 'radar' && count < 3) {
         return '雷达图至少需要 3 个城市';

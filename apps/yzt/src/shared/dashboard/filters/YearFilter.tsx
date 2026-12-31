@@ -30,7 +30,7 @@ export const YearFilter = defineComponent({
           modelValue={[...props.selected]}
           multiple
           clearable={props.clearable}
-          placeholder="请选择比较年份"
+          placeholder="请选择年份"
           aria-label="选择比较年份"
           onUpdate:modelValue={(value: number[]) => emit('change', value)}
         >

@@ -39,14 +39,14 @@ export const ChartCard = defineComponent({
           {slots.actions?.()}
         </div>
         {slots.toolbar?.()}
-        <div class={styles.average}>
-          {props.average ? (
+        {props.average && (
+          <div class={styles.average}>
             <span aria-label="最新所选年份的城市平均值">
               <i aria-hidden="true" />
               {props.average.year}均值 <b>{props.average.text}</b>
             </span>
-          ) : '未选择比较年份'}
-        </div>
+          </div>
+        )}
         <div class={styles.body}>
           {props.emptyText ? <div class={styles.empty}>{props.emptyText}</div> : slots.default?.()}
         </div>

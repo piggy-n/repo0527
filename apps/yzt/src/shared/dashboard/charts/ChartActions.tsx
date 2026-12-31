@@ -25,7 +25,7 @@ export const ChartActions = defineComponent({
     /** 均值线画得出来（如不是堆叠）时，按钮才显示按下 */
     averageDrawable: { type: Boolean, default: true },
     averageDisabled: { type: Boolean, default: false },
-    averageTitle: { type: String, default: '显示或隐藏均值线' },
+    averageTitle: { type: String, default: '均值线' },
     downloadDisabled: { type: Boolean, default: false },
     /** 有它才显示放大按钮 */
     expandLabel: { type: String, default: undefined },

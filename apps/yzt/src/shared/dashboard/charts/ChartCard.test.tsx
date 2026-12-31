@@ -40,7 +40,7 @@ describe('ChartCard', () => {
     expect(card.attributes('aria-current')).toBe('true');
     expect(wrapper.find('h3').exists()).toBe(false);
     expect(wrapper.get('button').text()).toBe('可点击的标题');
-    expect(wrapper.text()).toContain('未选择比较年份');
+    expect(wrapper.text()).not.toContain('未选择比较年份');
     expect(wrapper.text()).toContain('请选择城市后查看比较数据');
     expect(wrapper.find('[data-test="plot"]').exists()).toBe(false);
   });

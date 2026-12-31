@@ -32,7 +32,7 @@ describe('ChartDetailDialog', () => {
     expect(element.querySelector('.el-dialog__body h2')?.textContent).toBe('教育便利性指数');
     expect(element.textContent).toContain('南京市 · 当前查看城市');
     expect(element.textContent).toContain('操作');
-    expect(element.textContent).toContain('暂无比较数据');
+    expect(element.textContent).toContain('暂无数据');
     const close = [...element.querySelectorAll('button')].find(button => button.textContent === '关闭');
     required(close, '关闭按钮').click();
     expect(wrapper.emitted('close')).toHaveLength(1);
@@ -72,6 +72,6 @@ describe('ChartDetailDialog', () => {
     await wrapper.setProps({ visible: true });
     await nextTick();
     expect(option).toHaveBeenCalled();
-    expect(dialog().textContent).toContain('暂无比较数据');
+    expect(dialog().textContent).toContain('暂无数据');
   });
 });

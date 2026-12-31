@@ -13,7 +13,7 @@ export async function waitForExportFonts(signal: AbortSignal): Promise<void> {
     };
     const timeout = setTimeout(() => {
       cleanup();
-      reject(new Error('字体加载超时，请稍后重试导出'));
+      reject(new Error('字体加载超时，请重试'));
     }, 15000);
 
     function cleanup(): void {

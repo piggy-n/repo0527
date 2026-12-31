@@ -115,7 +115,7 @@ describe('综合分析驾驶舱', () => {
     await wrapper.get('button[aria-label="南京市，查看详情"]').trigger('click');
     const dialog = await vi.waitFor(() => required(document.querySelector('.el-dialog'), '详情弹窗'));
     expect(dialog.querySelector('.el-dialog__body h2')?.textContent).toBe('网络便捷度');
-    expect(dialog.textContent).toContain('南京市 · 当前查看城市');
+    expect(dialog.textContent).toContain('南京市');
     wrapper.unmount();
   }, 60000);
 

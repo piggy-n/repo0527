@@ -26,9 +26,9 @@ export const TooltipTable = defineComponent({
       const averagePrecision = Math.max(1, props.indicator.precision);
       let emptyMessage = '';
       if (index < 0) {
-        emptyMessage = '该城市未纳入当前筛选';
+        emptyMessage = '未纳入当前筛选';
       } else if (!rows.length) {
-        emptyMessage = '暂无可见年份，请检查年份选择与图例';
+        emptyMessage = '暂无可见年份';
       }
       return (
         <div class={styles.tooltip} role="status">

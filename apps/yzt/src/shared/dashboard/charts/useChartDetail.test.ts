@@ -39,11 +39,11 @@ describe('useChartDetail', () => {
     expect(detail.target.value).toBe('sub');
     expect(detail.cityCode.value).toBe('320100');
     expect(detail.focusedCity.value?.name).toBe('南京市');
-    expect(detail.focusText.value).toBe('南京市 · 当前查看城市');
+    expect(detail.focusText.value).toBe('南京市');
     expect(detail.legend.value).toEqual({ 2025: false });
     expect(detail.legend.value).not.toBe(legends.value.sub);
     cities.value = DASHBOARD_CITIES.slice(1);
-    expect(detail.focusText.value).toBe('南京市 · 未纳入当前城市筛选');
+    expect(detail.focusText.value).toBe('南京市 · 未纳入当前筛选');
     detail.open('domain');
     expect(detail.cityCode.value).toBeNull();
     expect(detail.focusText.value).toBe('');

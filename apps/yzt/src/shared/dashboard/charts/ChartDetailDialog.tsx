@@ -27,7 +27,7 @@ export const ChartDetailDialog = defineComponent({
     option: { type: Function as PropType<() => DashboardChartOption | null>, required: true },
     cities: { type: Array as PropType<readonly City[]>, required: true },
     hoverMode: { type: String as PropType<'axis' | 'none'>, default: 'axis' },
-    emptyText: { type: String, default: '暂无比较数据' }
+    emptyText: { type: String, default: '暂无数据' }
   },
   emits: {
     close: () => true,

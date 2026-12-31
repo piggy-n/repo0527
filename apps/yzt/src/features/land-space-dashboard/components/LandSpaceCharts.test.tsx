@@ -116,7 +116,7 @@ describe('LandSpaceCharts', () => {
     expect(card(wrapper, 'domain').find('[role="img"]').exists()).toBe(true);
     model.setCities([]);
     await nextTick();
-    expect(card(wrapper, 'domain').text()).toContain('请选择城市后查看比较数据');
+    expect(card(wrapper, 'domain').text()).toContain('请选择城市');
     expect(button(document.body, '下载生活宜居便利性图表').disabled).toBe(true);
   });
 
@@ -126,7 +126,7 @@ describe('LandSpaceCharts', () => {
     await flushPromises();
     const dialog = required(document.querySelector('.el-dialog'), '详情弹窗');
     expect(dialog.querySelector('.el-dialog__body h2')?.textContent).toBe('教育便利性');
-    expect(dialog.textContent).toContain('南京市 · 当前查看城市');
+    expect(dialog.textContent).toContain('南京市');
     expect(dialog.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('教育便利性详情');
     expect(button(dialog, '详情图显示为雷达图').getAttribute('aria-pressed')).toBe('true');
   });
