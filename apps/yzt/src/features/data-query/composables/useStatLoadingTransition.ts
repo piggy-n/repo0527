@@ -157,19 +157,18 @@ export function useStatLoadingTransition({
     suppressedUntilIdle = fetching.value || state.value.kind === 'loading';
   }
 
-  // 切换查询对象时清理上一对象的过渡计时器；若新对象正在拉取则立即衔接 Loading 面板
-  watch(targetKey, () => {
-    suppressedUntilIdle = false;
-    resetTransition();
-    revealAnimated.value = false;
-    if (enabled.value && (state.value.kind === 'loading' || fetching.value)) {
-      beginLoadingTransition();
+  // 切换查询对象时清理上一对象的过渡计时器；同一对象下主动触发序号递增时立即归零从 0.0s 重启 4 阶段过渡
+  watch([targetKey, triggerId], ([nextKey, nextTrigger], [prevKey, prevTrigger]) => {
+    if (nextKey !== prevKey) {
+      suppressedUntilIdle = false;
+      resetTransition();
+      revealAnimated.value = false;
+      if (enabled.value && (state.value.kind === 'loading' || fetching.value)) {
+        beginLoadingTransition();
+      }
+      return;
     }
-  });
-
-  // 同一对象下每次主动触发（如点击「开始统计」/ 重试 / 刷新）递增 triggerId 时启动 4 阶段过渡
-  watch(triggerId, (next, prev) => {
-    if (next > prev && next > 0 && enabled.value) {
+    if (nextTrigger > prevTrigger && nextTrigger > 0 && enabled.value) {
       beginLoadingTransition();
     }
   });
@@ -177,17 +176,28 @@ export function useStatLoadingTransition({
   watch(
     [state, fetching, enabled],
     ([current, isFetching, isEnabled]) => {
+      if (!isEnabled) {
+        suppressedUntilIdle = false;
+        if (phase.value !== null) {
+          resetTransition();
+        }
+        return;
+      }
       if (suppressedUntilIdle) {
         if (!isFetching && current.kind !== 'loading') {
           suppressedUntilIdle = false;
         }
         return;
       }
+      if (phase.value === 'completing' && (current.kind === 'loading' || isFetching)) {
+        beginLoadingTransition();
+        return;
+      }
       if (phase.value !== null) {
         maybeCompleteTransition();
         return;
       }
-      if (isEnabled && (current.kind === 'loading' || isFetching)) {
+      if (current.kind === 'loading' || isFetching) {
         beginLoadingTransition();
       }
     },

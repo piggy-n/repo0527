@@ -707,7 +707,6 @@ describe('useResultStatistics 统计状态拥有者', () => {
             join: '',
             field: 'QSXZ',
             control: 'SELECT',
-            valueText: '集体土地所有权',
             tokens: [
               { kind: 'field', text: '权属性质', field: 'QSXZ' },
               { kind: 'operator', text: '属于' },
@@ -718,7 +717,6 @@ describe('useResultStatistics 统计状态拥有者', () => {
             join: '且',
             field: 'DLBM',
             control: 'SELECT',
-            valueText: '水田',
             tokens: [
               { kind: 'field', text: '地类编码', field: 'DLBM' },
               { kind: 'operator', text: '属于' },
@@ -1599,6 +1597,150 @@ describe('useResultStatistics 统计状态拥有者', () => {
       await nextTick();
       expect(aggregateCalls).toBe(callsBeforeSameTick);
       expect(owner.customState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } });
+    } finally {
+      for (const release of pendingReleases) {
+        release();
+      }
+    }
+  });
+
+  it('连续查询且前一次统计尚未返回时：统计图表与自定义统计均递增运行序号驱动计时归零，且自定义统计序号严格单调不回退', async () => {
+    const pendingReleases: (() => void)[] = [];
+    let holdAggregate = true;
+    server.use(
+      mock.get('/backend/api/query-stat/layers', () => HttpResponse.json(envelope([DLTB_LAYER]))),
+      mock.post('/backend/api/query-stat/indicators', () =>
+        HttpResponse.json(
+          envelope([{ code: 'TBMJ', name: '图斑面积', fieldType: 'Float', unit: '公顷', label: '图斑面积' }])
+        )
+      ),
+      mock.post('/backend/api/query-stat/fields', () =>
+        HttpResponse.json(
+          envelope([
+            { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
+          ])
+        )
+      ),
+      mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
+        const body = (await request.json()) as { dimension: string };
+        if (holdAggregate) {
+          await new Promise<void>(resolve => {
+            pendingReleases.push(resolve);
+          });
+        }
+        return HttpResponse.json(
+          envelope({
+            layerCode: 'bgdc_dltb_2025',
+            property: 'BGDC_DLTB',
+            year: 2025,
+            xzqdm: '320000',
+            dimension: body.dimension,
+            dimensionName: body.dimension === 'QSXZ' ? '权属性质' : '地类编码',
+            indicator: 'TBMJ',
+            indicatorName: '图斑面积',
+            unit: '公顷',
+            categoryCount: 1,
+            totalCount: 50,
+            totalSum: 200,
+            avgPerCategory: 200,
+            maxName: '水田',
+            maxSum: 200,
+            maxRatio: 100,
+            minName: '水田',
+            minSum: 200,
+            minRatio: 100,
+            overview: '概况',
+            items: [{ code: '0101', name: '水田', count: 50, sum: 200, avg: 4, ratio: 100 }]
+          })
+        );
+      })
+    );
+
+    try {
+      const { owner, mode, run, revision } = mountOwner(
+        makeRun({
+          request: {
+            kind: 'attribute',
+            layerCode: 'bgdc_dltb_2025',
+            xzqdm: '320000',
+            conditions: "DLBM IN ('0101')"
+          }
+        }),
+        'chart'
+      );
+      await vi.waitFor(() => expect(owner.overviewFetching.value).toBe(true));
+      const seq1 = owner.overviewRunId.value;
+
+      // 场景 1：统计图表前一次聚合尚未返回，修改条件后再次查询 -> overviewRunId 立即递增驱动计时归零
+      run.value = makeRun({
+        request: {
+          kind: 'attribute',
+          layerCode: 'bgdc_dltb_2025',
+          xzqdm: '320000',
+          conditions: "DLBM IN ('0101','0103') AND QSXZ IN ('30')"
+        }
+      });
+      revision.value += 1;
+      await vi.waitFor(() => expect(owner.overviewRunId.value).toBeGreaterThan(seq1));
+      const seq2 = owner.overviewRunId.value;
+
+      // 场景 2：同条件仍在途时再次重查 -> overviewRunId 同样立即递增
+      revision.value += 1;
+      await vi.waitFor(() => expect(owner.overviewRunId.value).toBeGreaterThan(seq2));
+      const seq3 = owner.overviewRunId.value;
+
+      // 放行并落定 DLBM，随后切到未缓存的 QSXZ -> overviewRunId 递增；再切回已缓存 DLBM -> 不递增
+      holdAggregate = false;
+      for (const release of pendingReleases.splice(0)) {
+        release();
+      }
+      await vi.waitFor(() =>
+        expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+      holdAggregate = true;
+      owner.setOverviewDimension('QSXZ');
+      expect(owner.overviewRunId.value).toBeGreaterThan(seq3);
+      const seq4 = owner.overviewRunId.value;
+      holdAggregate = false;
+      for (const release of pendingReleases.splice(0)) {
+        release();
+      }
+      await vi.waitFor(() =>
+        expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'QSXZ' } })
+      );
+      owner.setOverviewDimension('DLBM');
+      expect(owner.overviewRunId.value).toBe(seq4);
+
+      // 场景 3：自定义统计聚合尚未返回时修改左侧属性条件重查 -> customRunId 立即递增；之后再手动开始统计仍严格递增
+      mode.value = 'custom';
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
+      holdAggregate = true;
+      owner.startCustomStat();
+      await vi.waitFor(() => expect(owner.customFetching.value).toBe(true));
+      const customSeq1 = owner.customRunId.value;
+
+      run.value = makeRun({
+        request: {
+          kind: 'attribute',
+          layerCode: 'bgdc_dltb_2025',
+          xzqdm: '320000',
+          conditions: "DLBM IN ('0103')"
+        }
+      });
+      revision.value += 1;
+      await vi.waitFor(() => expect(owner.customRunId.value).toBeGreaterThan(customSeq1));
+      const customSeq2 = owner.customRunId.value;
+
+      holdAggregate = false;
+      for (const release of pendingReleases.splice(0)) {
+        release();
+      }
+      await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
+
+      // 再次点击开始统计：序号严格大于 customSeq2（不因 nextCustomRunId 未同步而回退）
+      owner.startCustomStat();
+      expect(owner.customRunId.value).toBeGreaterThan(customSeq2);
     } finally {
       for (const release of pendingReleases) {
         release();

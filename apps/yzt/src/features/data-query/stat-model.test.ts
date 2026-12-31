@@ -387,14 +387,13 @@ describe('stat-model 纯函数逻辑', () => {
   });
 
   it('analyzeRunConditions 准确区分无属性条件、纯非分类条件禁用原因及混合条件维度提取', () => {
-    expect(analyzeRunConditions('', [])).toMatchObject({
+    expect(analyzeRunConditions('', [])).toStrictEqual({
       availability: {
         enabled: false,
         kind: 'no-conditions',
         reason: '请先添加至少一项属性条件后查看统计图表'
       },
-      groupableCodes: [],
-      nonGroupable: []
+      groupableCodes: []
     });
 
     // 仅含文本 / 数值区间 / 日期区间等非分类条件：统一禁用并提示不含可分组维度
@@ -403,7 +402,6 @@ describe('stat-model 纯函数逻辑', () => {
         join: '',
         field: 'BZ',
         control: 'INPUT',
-        valueText: '包含"农田"',
         tokens: [
           { kind: 'field', text: '备注', field: 'BZ' },
           { kind: 'operator', text: '包含' },
@@ -414,7 +412,6 @@ describe('stat-model 纯函数逻辑', () => {
         join: '且',
         field: 'TBMJ',
         control: 'AREA',
-        valueText: '不小于 10',
         tokens: [
           { kind: 'field', text: '图斑面积', field: 'TBMJ' },
           { kind: 'operator', text: '不小于' },
@@ -425,7 +422,6 @@ describe('stat-model 纯函数逻辑', () => {
         join: '且',
         field: 'GXSJ',
         control: 'DATE',
-        valueText: '介于 2024-01-01 ~ 2024-12-31',
         tokens: [
           { kind: 'field', text: '更新日期', field: 'GXSJ' },
           { kind: 'operator', text: '介于' },
@@ -438,19 +434,14 @@ describe('stat-model 纯函数逻辑', () => {
       kind: 'no-groupable-conditions',
       reason: '当前属性条件不含可分组维度'
     });
-    expect(nonGroupableOnly.nonGroupable).toStrictEqual([
-      { code: 'BZ', name: '备注', controlLabel: '文本' },
-      { code: 'TBMJ', name: '图斑面积', controlLabel: '数值区间' },
-      { code: 'GXSJ', name: '更新日期', controlLabel: '日期区间' }
-    ]);
+    expect(nonGroupableOnly.groupableCodes).toStrictEqual([]);
 
-    // 混合条件：分类选择型解锁，保留添加先后顺序与条件摘要，并分离非分类筛选条件
+    // 混合条件：分类选择型解锁，保留添加先后顺序并忽略非分类筛选条件
     const mixed = analyzeRunConditions("QSXZ IN ('30') AND DLBM IN ('0101','0103') AND TBMJ >= 10", [
       {
         join: '',
         field: 'QSXZ',
         control: 'SELECT',
-        valueText: '集体土地所有权',
         tokens: [
           { kind: 'field', text: '权属性质', field: 'QSXZ' },
           { kind: 'operator', text: '属于' },
@@ -461,7 +452,6 @@ describe('stat-model 纯函数逻辑', () => {
         join: '且',
         field: 'DLBM',
         control: 'SELECT',
-        valueText: '水田、旱地',
         tokens: [
           { kind: 'field', text: '地类编码', field: 'DLBM' },
           { kind: 'operator', text: '属于' },
@@ -472,7 +462,6 @@ describe('stat-model 纯函数逻辑', () => {
         join: '且',
         field: 'TBMJ',
         control: 'AREA',
-        valueText: '不小于 10',
         tokens: [
           { kind: 'field', text: '图斑面积', field: 'TBMJ' },
           { kind: 'operator', text: '不小于' },
@@ -482,8 +471,6 @@ describe('stat-model 纯函数逻辑', () => {
     ]);
     expect(mixed.availability).toStrictEqual({ enabled: true });
     expect(mixed.groupableCodes).toStrictEqual(['QSXZ', 'DLBM']);
-    expect(mixed.valueSummaryByCode.get('DLBM')).toBe('水田、旱地');
-    expect(mixed.nonGroupable).toStrictEqual([{ code: 'TBMJ', name: '图斑面积', controlLabel: '数值区间' }]);
 
     // 仅传 SQL 兜底：IN (...) 解锁，其余禁用
     expect(analyzeRunConditions("DLBM IN ('0101')", []).availability).toStrictEqual({ enabled: true });

@@ -685,8 +685,6 @@ export const QueryResultPanel = defineComponent({
                           <OverviewDimensionSelect
                             fields={overviewDim.value.fields}
                             current={overviewDim.value.current}
-                            valueSummaryByCode={activeConditionSummary.value?.valueSummaryByCode ?? new Map()}
-                            nonGroupable={activeConditionSummary.value?.nonGroupable ?? []}
                             maximized={view === 'maximized'}
                             disabled={overviewDim.value.busy}
                             onSelect={(code: string) => statHostRef.value?.setOverviewDimension(code)}

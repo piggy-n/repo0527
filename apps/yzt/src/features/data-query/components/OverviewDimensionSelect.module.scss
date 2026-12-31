@@ -108,7 +108,6 @@
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--color-border);
@@ -121,20 +120,11 @@
 }
 
 .singleName {
-  max-width: 112px;
+  max-width: 120px;
   overflow: hidden;
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.singleBadge {
-  padding: 0 5px;
-  border-radius: 999px;
-  background-color: var(--color-neutral-bg);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-tag);
 }
 
 :global(.el-popover.el-popper).popper {
@@ -150,8 +140,6 @@
 .head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--color-border-light);
   background-color: var(--color-neutral-bg-light);
@@ -160,13 +148,6 @@
     flex: none;
     line-height: var(--line-height-compact);
   }
-}
-
-.headCount {
-  flex: none;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 .list {
@@ -181,8 +162,6 @@
 .option {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
   width: 100%;
   padding: 7px 10px;
   border: 0;
@@ -206,75 +185,16 @@
 
   .optionTitle {
     color: var(--color-primary);
+    font-weight: var(--font-weight-semibold);
   }
-}
-
-.optionMain {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
 }
 
 .optionTitle {
   overflow: hidden;
   color: var(--color-text-title);
   font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-regular);
   line-height: var(--line-height-compact);
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.optionSub {
-  overflow: hidden;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-tag);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.optionCheck {
-  flex: none;
-  color: var(--color-primary);
-  font-size: var(--font-size-base);
-}
-
-.disabledSection {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 6px 10px 8px;
-  border-top: 1px dashed var(--color-border-dashed);
-  background-color: var(--color-bg-page);
-}
-
-.disabledTitle {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-tag);
-}
-
-.disabledRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-sm);
-  color: var(--color-text-placeholder);
-  font-size: var(--font-size-xs);
-  line-height: var(--line-height-compact);
-}
-
-.disabledName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.disabledType {
-  flex: none;
   white-space: nowrap;
 }

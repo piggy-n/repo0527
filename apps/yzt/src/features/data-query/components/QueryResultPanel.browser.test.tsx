@@ -566,7 +566,6 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
             join: '',
             field: 'DLBM',
             control: 'SELECT',
-            valueText: '水田、河流水面 等4项',
             tokens: [
               { kind: 'field', text: '地类编码', field: 'DLBM' },
               { kind: 'operator', text: '属于' },
@@ -577,7 +576,6 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
             join: '且',
             field: 'QSXZ',
             control: 'SELECT',
-            valueText: '集体土地所有权、国有土地所有权',
             tokens: [
               { kind: 'field', text: '权属性质', field: 'QSXZ' },
               { kind: 'operator', text: '属于' },
@@ -588,7 +586,6 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
             join: '且',
             field: 'TBMJ',
             control: 'AREA',
-            valueText: '不小于 10',
             tokens: [
               { kind: 'field', text: '图斑面积', field: 'TBMJ' },
               { kind: 'operator', text: '不小于' },
@@ -851,8 +848,16 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         required(document.querySelector<HTMLElement>('[data-overview-dim-popover]'), '统计维度下拉浮层')
       );
       expect(dimPop.getBoundingClientRect().bottom).toBeLessThanOrEqual(dimTrigger.getBoundingClientRect().top + 2);
-      expect(dimPop.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('图斑面积');
-      expect(dimPop.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('数值区间');
+      // 极简下拉：标题为「切换维度」，列表项含字段代码，选中项以浅蓝底 + 蓝字区分、无勾号图标与多余灰字
+      expect(dimPop.textContent).toContain('切换维度');
+      expect(dimPop.querySelectorAll('[role="option"] svg')).toHaveLength(0);
+      const activeDimOpt = required(
+        dimPop.querySelector<HTMLElement>('[data-overview-dim-option="DLBM"]'),
+        '当前选中维度项'
+      );
+      expect(activeDimOpt.textContent?.trim()).toBe('地类编码 (DLBM)');
+      expect(getComputedStyle(activeDimOpt).backgroundColor).toBe('rgb(238, 243, 255)');
+      expect(getComputedStyle(required(activeDimOpt.querySelector('span'), '维度标题')).color).toBe('rgb(89, 126, 247)');
       required(dimPop.querySelector<HTMLButtonElement>('[data-overview-dim-option="QSXZ"]'), '权属性质维度选项').click();
       await vi.waitFor(() => {
         expect(resultPanel.querySelector('[data-overview-dim-current]')?.textContent).toBe('权属性质');

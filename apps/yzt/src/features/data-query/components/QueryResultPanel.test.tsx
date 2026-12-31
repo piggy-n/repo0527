@@ -733,7 +733,6 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
             join: '',
             field: 'DLBM',
             control: 'SELECT',
-            valueText: '水田、旱地',
             tokens: [
               { kind: 'field', text: '地类编码', field: 'DLBM' },
               { kind: 'operator', text: '属于' },
@@ -744,7 +743,6 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
             join: '且',
             field: 'QSXZ',
             control: 'SELECT',
-            valueText: '国有土地所有权、集体土地所有权',
             tokens: [
               { kind: 'field', text: '权属性质', field: 'QSXZ' },
               { kind: 'operator', text: '属于' },
@@ -755,7 +753,6 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
             join: '且',
             field: 'TBMJ',
             control: 'AREA',
-            valueText: '不小于 10',
             tokens: [
               { kind: 'field', text: '图斑面积', field: 'TBMJ' },
               { kind: 'operator', text: '不小于' },
@@ -788,7 +785,6 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
             join: '',
             field: 'TBMJ',
             control: 'AREA',
-            valueText: '不小于 10',
             tokens: [
               { kind: 'field', text: '图斑面积', field: 'TBMJ' },
               { kind: 'operator', text: '不小于' },
@@ -964,14 +960,19 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(wrapper.get('[data-overview-dim-current]').text()).toBe('地类编码');
     expect(wrapper.get('[data-overview-dim-pill]').text()).toBe('1/2');
 
-    // 展开副栏维度下拉：列出 2 个分类维度及其取值摘要，并在底部列出不支持分组的「图斑面积 · 数值区间」
+    // 展开副栏维度下拉：极简标题「切换维度」，列表项展示「中文名 (字段代码)」，无多余灰字/勾号/底部说明区
     await wrapper.get('[data-overview-dim-trigger]').trigger('click');
     await vi.waitFor(() => expect(document.querySelector('[data-overview-dim-popover]')).not.toBeNull());
     const popover = document.querySelector<HTMLElement>('[data-overview-dim-popover]');
-    expect(popover?.textContent).toContain('水田、旱地');
-    expect(popover?.textContent).toContain('国有土地所有权、集体土地所有权');
-    expect(popover?.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('图斑面积');
-    expect(popover?.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('数值区间');
+    expect(popover?.textContent).toContain('切换维度');
+    expect(popover?.textContent).not.toContain('个可选');
+    expect(popover?.textContent).not.toContain('水田、旱地');
+    expect(popover?.textContent).not.toContain('国有土地所有权');
+    expect(popover?.textContent).not.toContain('不支持分组统计');
+    expect(popover?.querySelectorAll('[role="option"] svg')).toHaveLength(0);
+    expect(popover?.querySelector('[data-overview-dim-option="DLBM"]')?.textContent?.trim()).toBe('地类编码 (DLBM)');
+    expect(popover?.querySelector('[data-overview-dim-option="QSXZ"]')?.textContent?.trim()).toBe('权属性质 (QSXZ)');
+    expect(popover?.querySelector('[data-overview-dim-option="DLBM"]')?.getAttribute('aria-selected')).toBe('true');
 
     // 点击切到「权属性质」维度
     popover?.querySelector<HTMLButtonElement>('[data-overview-dim-option="QSXZ"]')?.click();
@@ -987,14 +988,14 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     expect(chartRadio()?.classes()).toContain('is-disabled');
     expect(wrapper.find('[data-overview-dim-select]').exists()).toBe(false);
 
-    // 单维度场景：渲染只读芯片而非下拉按钮
+    // 单维度场景：渲染极简只读芯片（仅显示维度名，不含“单维度”灰标签）
     overviewFields.value = [{ code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd1' }];
     activeKey.value = withMultiDimsRun.key;
     await Promise.resolve();
     await chartRadio()?.trigger('click');
     expect(wrapper.find('[data-overview-dim-single]').exists()).toBe(true);
     expect(wrapper.find('[data-overview-dim-trigger]').exists()).toBe(false);
-    expect(wrapper.get('[data-overview-dim-single]').text()).toContain('单维度');
+    expect(wrapper.get('[data-overview-dim-single]').text().trim()).toBe('地类编码');
   });
 
   it('表格列头自定义排序同步重排渲染行并通过 orderedRows 通知外部详情翻页顺序，收起展开后保留排序箭头，翻页或重查时自动重置排序', async () => {

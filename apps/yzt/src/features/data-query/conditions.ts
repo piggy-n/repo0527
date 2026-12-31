@@ -225,8 +225,6 @@ export interface Clause {
   readonly field?: string;
   /** 条件控件类型（区分可分组的 SELECT 与仅作筛选的 INPUT / AREA / DATE） */
   readonly control?: FieldControl;
-  /** 条件取值摘要文本（供统计维度下拉副标题展示） */
-  readonly valueText?: string;
 }
 
 const operator = (text: string): Token => ({ kind: 'operator', text });
@@ -281,21 +279,12 @@ export function fieldTokens(field: AttributeField, value: FieldValue): Token[] {
 
 /** 填了值的字段写成的条件，字段之间按 match 用"且 / 或"连接 */
 export function conditionClauses(fields: readonly AttributeField[], conditions: ObjectConditions): Clause[] {
-  return activeFields(fields, conditions).map((field, index) => {
-    const value = valueOf(conditions, field);
-    const tokens = fieldTokens(field, value);
-    const valueText =
-      value.control === 'SELECT'
-        ? selectText(field, value.values)
-        : tokensText(tokens.slice(1));
-    return {
-      join: index === 0 ? '' : JOIN_LABELS[conditions.match],
-      tokens,
-      field: field.code,
-      control: field.control,
-      valueText
-    };
-  });
+  return activeFields(fields, conditions).map((field, index) => ({
+    join: index === 0 ? '' : JOIN_LABELS[conditions.match],
+    tokens: fieldTokens(field, valueOf(conditions, field)),
+    field: field.code,
+    control: field.control
+  }));
 }
 
 /** 语句的对象：资源名和年份 */

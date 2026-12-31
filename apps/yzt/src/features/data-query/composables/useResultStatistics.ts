@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/vue-query';
+import { hashKey, useQueryClient } from '@tanstack/vue-query';
 import { LatestController } from '@mx/utils';
 import {
   computed,
@@ -608,20 +608,74 @@ export function useResultStatistics({
   const overviewQuery = useStatAggregateQuery(overviewParams);
   const customQuery = useStatAggregateQuery(customParams);
   const overviewRunSeq = ref(0);
+  let nextCustomRunId = 0;
+  const nextCustomRunSeq = (): number => ++nextCustomRunId;
 
-  // 同条件再次提交查询时，在 queryKey 同步后再按需刷新当前激活的统计缓存；新参数已在途拉取的不重复触发
-  if (revision) {
-    watch(
-      revision,
-      () => {
-        if (!statActive.value || activeRun.value === null) {
-          return;
+  const activeRunKey = computed(() => activeRun.value?.key ?? null);
+  const activeRequestKey = computed(() => (activeRun.value ? hashKey([activeRun.value.request]) : null));
+  let prevOverviewParams: StatAggregateQueryParams | null = null;
+  let prevCustomParams: StatAggregateQueryParams | null = null;
+  watch(
+    overviewParams,
+    (next, prev) => {
+      if (prev && (!next || hashKey([next]) !== hashKey([prev]))) {
+        prevOverviewParams = prev;
+      }
+    },
+    { flush: 'sync' }
+  );
+  watch(
+    customParams,
+    (next, prev) => {
+      if (prev && (!next || hashKey([next]) !== hashKey([prev]))) {
+        prevCustomParams = prev;
+      }
+    },
+    { flush: 'sync' }
+  );
+
+  // 每次提交查询或同一对象请求变更时重置计时序号并按需刷新/取消已过期在途请求（ADR 0039）
+  watch(
+    [() => revision?.value ?? 0, activeRunKey, activeRequestKey],
+    ([nextRev, nextKey, nextReq], [prevRev, prevKey, prevReq]) => {
+      const submitted = nextRev > prevRev;
+      const sameLayerRequestChanged = nextKey !== null && nextKey === prevKey && nextReq !== prevReq;
+      if (!submitted && !sameLayerRequestChanged) {
+        return;
+      }
+      if (!statActive.value || activeRun.value === null) {
+        return;
+      }
+      if (displayMode.value === 'chart' && prevOverviewParams !== null) {
+        const currentKey = overviewParams.value ? hashKey([overviewParams.value]) : null;
+        if (currentKey !== hashKey([prevOverviewParams])) {
+          void queryClient.cancelQueries(
+            { queryKey: dataQueryStatKeys.aggregate(prevOverviewParams), exact: true },
+            { revert: true }
+          );
         }
+        prevOverviewParams = null;
+      }
+      if (displayMode.value === 'custom' && prevCustomParams !== null) {
+        const currentKey = customParams.value ? hashKey([customParams.value]) : null;
+        if (currentKey !== hashKey([prevCustomParams])) {
+          void queryClient.cancelQueries(
+            { queryKey: dataQueryStatKeys.aggregate(prevCustomParams), exact: true },
+            { revert: true }
+          );
+        }
+        prevCustomParams = null;
+      }
+      if (submitted) {
         if (layersQuery.isError.value && !layersQuery.isFetching.value) {
+          if (displayMode.value === 'chart' && activeRun.value.request.conditions.trim() !== '') {
+            overviewRunSeq.value += 1;
+          }
           void layersQuery.refetch();
           return;
         }
         if (displayMode.value === 'chart' && overviewFieldsQuery.isError.value && !overviewFieldsQuery.isFetching.value) {
+          overviewRunSeq.value += 1;
           void overviewFieldsQuery.refetch();
           return;
         }
@@ -630,27 +684,47 @@ export function useResultStatistics({
           return;
         }
         if (indicatorsQuery.isError.value && !indicatorsQuery.isFetching.value) {
+          if (displayMode.value === 'chart' && activeRun.value.request.conditions.trim() !== '') {
+            overviewRunSeq.value += 1;
+          }
           void indicatorsQuery.refetch();
           return;
         }
         if (displayMode.value === 'chart') {
-          if (overviewParams.value !== null && !overviewQuery.isFetching.value) {
-            overviewRunSeq.value += 1;
+          if (activeRun.value.request.conditions.trim() === '' || layerSupported.value === 'unsupported') {
+            return;
+          }
+          overviewRunSeq.value += 1;
+          if (overviewParams.value !== null && (nextReq === prevReq || !overviewQuery.isFetching.value)) {
             void overviewQuery.refetch();
           }
         } else if (displayMode.value === 'custom') {
-          if (customParams.value !== null && !customQuery.isFetching.value) {
-            const sub = activeSubmission.value;
-            if (sub) {
-              updatePrefs({ submitted: { ...sub, runId: sub.runId + 1 } });
+          if (layerSupported.value === 'unsupported') {
+            return;
+          }
+          const sub = activeSubmission.value;
+          if (sub) {
+            updatePrefs({ submitted: { ...sub, runId: nextCustomRunSeq() } });
+            if (customParams.value !== null && (nextReq === prevReq || !customQuery.isFetching.value)) {
+              void customQuery.refetch();
             }
-            void customQuery.refetch();
           }
         }
-      },
-      { flush: 'post' }
-    );
-  }
+        return;
+      }
+      // 同一对象未递增 revision 但请求已变更且正在拉取（如条件直切）：同样递增序号使耗时归零
+      if (displayMode.value === 'chart' && (overviewFetching.value || overviewState.value.kind === 'loading')) {
+        overviewRunSeq.value += 1;
+      } else if (
+        displayMode.value === 'custom' &&
+        activeSubmission.value !== null &&
+        (customFetching.value || customState.value.kind === 'loading')
+      ) {
+        updatePrefs({ submitted: { ...activeSubmission.value, runId: nextCustomRunSeq() } });
+      }
+    },
+    { flush: 'post' }
+  );
 
   // 无面积字段的图层首次按面积指标请求返回 40000 时，记住该图层不支持面积并无缝降级为 COUNT
   watch(
@@ -791,7 +865,6 @@ export function useResultStatistics({
     }
   }
 
-  let nextCustomRunId = 0;
   const previousByLayer = new Map<
     string,
     {
@@ -876,7 +949,7 @@ export function useResultStatistics({
         });
       }
     }
-    const nextRunId = ++nextCustomRunId;
+    const nextRunId = nextCustomRunSeq();
     const dimensionChanged = prev.submitted !== null && prev.submitted.dimension !== dim;
     updatePrefs({
       submitted: {
@@ -951,6 +1024,10 @@ export function useResultStatistics({
       previousOverviewDimByLayer.set(run.key, overviewDimension.value);
     }
     updatePrefs({ overviewDimension: code });
+    const nextParams = overviewParams.value;
+    if (nextParams !== null && queryClient.getQueryData(dataQueryStatKeys.aggregate(nextParams)) === undefined) {
+      overviewRunSeq.value += 1;
+    }
   }
 
   function cancelOverviewStat(): boolean {
@@ -995,7 +1072,7 @@ export function useResultStatistics({
     } else if (displayMode.value === 'custom') {
       const sub = activeSubmission.value;
       if (sub) {
-        updatePrefs({ submitted: { ...sub, runId: sub.runId + 1 } });
+        updatePrefs({ submitted: { ...sub, runId: nextCustomRunSeq() } });
       }
       void customQuery.refetch();
     }

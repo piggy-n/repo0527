@@ -407,10 +407,12 @@ describe('StatChartView', () => {
 
     const overviewState = shallowRef<StatViewState>({ kind: 'loading' });
     const overviewFetching = ref(true);
+    const overviewRunId = ref(0);
     const stats: ResultStatistics = {
       ...makeStats(data, true),
       overviewState: computed(() => overviewState.value),
-      overviewFetching: computed(() => overviewFetching.value)
+      overviewFetching: computed(() => overviewFetching.value),
+      overviewRunId: computed(() => overviewRunId.value)
     };
     const wrapper = mount(StatChartView, { props: { stats, targetKey: 'bgdc_dltb_2025' } });
     await nextTick();
@@ -430,7 +432,22 @@ describe('StatChartView', () => {
     expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('loading');
     expect(wrapper.get('[data-loading-title]').text()).toBe('正在生成统计图表');
 
-    vi.advanceTimersByTime(400);
+    // 前一次查询尚未返回（已耗时 1.4s）时再次发起新查询（overviewRunId 递增）：耗时立即归零为 0.0s 并重新计时
+    vi.advanceTimersByTime(1200);
+    await nextTick();
+    expect(Number.parseFloat(wrapper.get('[data-loading-elapsed]').text())).toBeGreaterThanOrEqual(1.3);
+    overviewRunId.value += 1;
+    await nextTick();
+    expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('starting');
+    expect(wrapper.get('[data-loading-elapsed]').text()).toBe('0.0s');
+
+    vi.advanceTimersByTime(520);
+    await nextTick();
+    expect(wrapper.get('[data-stat-loading]').attributes('data-phase')).toBe('loading');
+    const restartedSec = Number.parseFloat(wrapper.get('[data-loading-elapsed]').text());
+    expect(restartedSec).toBeGreaterThanOrEqual(0.4);
+    expect(restartedSec).toBeLessThan(0.8);
+
     overviewFetching.value = false;
     overviewState.value = { kind: 'ready', data };
     await nextTick();

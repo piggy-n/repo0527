@@ -1,5 +1,4 @@
 import { ApiError } from '@/shared/http/errors';
-import type { FieldControl } from './api';
 import type { Clause } from './conditions';
 import type {
   StatAggregateItem,
@@ -439,54 +438,14 @@ export type OverviewAvailability =
       readonly reason: string;
     };
 
-/** 仅作数据筛选、不作为统计图表的分组维度的属性条件摘要 */
-export interface NonGroupableCondition {
-  readonly code: string;
-  readonly name: string;
-  readonly controlLabel: string;
-}
-
-/** 当前查询快照的属性条件分类推导结果（驱动统计图表入口禁用态与副栏维度下拉展示） */
+/** 当前查询快照的属性条件分类推导结果（驱动统计图表入口禁用态与维度顺序对齐） */
 export interface RunConditionSummary {
   readonly availability: OverviewAvailability;
   /** 可作为统计维度的分类选择型条件字段代码（大写，按用户添加先后） */
   readonly groupableCodes: readonly string[];
-  /** 字段代码（大写）对应的条件取值摘要文本 */
-  readonly valueSummaryByCode: ReadonlyMap<string, string>;
-  /** 仅作数据筛选、不支持分组统计的非分类条件列表（文本 / 数值区间 / 日期区间） */
-  readonly nonGroupable: readonly NonGroupableCondition[];
 }
-
-const NON_GROUPABLE_CONTROL_LABELS: Readonly<Record<Exclude<FieldControl, 'SELECT'>, string>> = {
-  INPUT: '文本',
-  AREA: '数值区间',
-  DATE: '日期区间'
-};
 
 const IN_CONDITION_PATTERN = /\b([A-Za-z_][A-Za-z0-9_]*)\s+IN\s*\(/gi;
-
-function inferNonGroupableLabel(clause: Clause): string {
-  if (clause.control && clause.control !== 'SELECT') {
-    return NON_GROUPABLE_CONTROL_LABELS[clause.control];
-  }
-  const hasTextOp = clause.tokens.some(
-    token => token.kind === 'operator' && (token.text === '包含' || token.text === '不包含' || token.text === '等于')
-  );
-  if (hasTextOp) {
-    return '文本';
-  }
-  const valueStr = clause.tokens
-    .filter(token => token.kind === 'value')
-    .map(token => token.text)
-    .join(' ');
-  if (/\d{4}-\d{2}-\d{2}/.test(valueStr)) {
-    return '日期区间';
-  }
-  if (clause.tokens.some(token => token.kind === 'operator' && /介于|不小于|不大于/.test(token.text))) {
-    return '数值区间';
-  }
-  return '筛选条件';
-}
 
 /**
  * 分析当前查询快照的属性条件：
@@ -499,10 +458,8 @@ export function analyzeRunConditions(
   clauses: readonly Clause[]
 ): RunConditionSummary {
   const trimmedSql = conditionsSqlText.trim();
-  const valueSummaryByCode = new Map<string, string>();
   const groupableCodes: string[] = [];
   const seenGroupable = new Set<string>();
-  const nonGroupable: NonGroupableCondition[] = [];
 
   if (clauses.length === 0 && trimmedSql === '') {
     return {
@@ -511,9 +468,7 @@ export function analyzeRunConditions(
         kind: 'no-conditions',
         reason: '请先添加至少一项属性条件后查看统计图表'
       },
-      groupableCodes,
-      valueSummaryByCode,
-      nonGroupable
+      groupableCodes
     };
   }
 
@@ -522,31 +477,13 @@ export function analyzeRunConditions(
       const fieldToken = clause.tokens.find(token => token.kind === 'field');
       const rawCode = clause.field ?? fieldToken?.field ?? '';
       const code = rawCode.toUpperCase();
-      const name = fieldToken?.text ?? (rawCode || '属性条件');
       const isSelect =
         clause.control !== undefined
           ? clause.control === 'SELECT'
           : clause.tokens.some(token => token.kind === 'operator' && token.text === '属于');
-      if (isSelect) {
-        if (code && !seenGroupable.has(code)) {
-          seenGroupable.add(code);
-          groupableCodes.push(code);
-        }
-        const summary =
-          clause.valueText ??
-          clause.tokens
-            .filter(token => token.kind === 'value')
-            .map(token => token.text)
-            .join('、');
-        if (code && summary) {
-          valueSummaryByCode.set(code, summary);
-        }
-      } else {
-        nonGroupable.push({
-          code: rawCode || name,
-          name,
-          controlLabel: inferNonGroupableLabel(clause)
-        });
+      if (isSelect && code && !seenGroupable.has(code)) {
+        seenGroupable.add(code);
+        groupableCodes.push(code);
       }
     }
   } else {
@@ -567,17 +504,13 @@ export function analyzeRunConditions(
         kind: 'no-groupable-conditions',
         reason: '当前属性条件不含可分组维度'
       },
-      groupableCodes,
-      valueSummaryByCode,
-      nonGroupable
+      groupableCodes
     };
   }
 
   return {
     availability: { enabled: true },
-    groupableCodes,
-    valueSummaryByCode,
-    nonGroupable
+    groupableCodes
   };
 }
 
