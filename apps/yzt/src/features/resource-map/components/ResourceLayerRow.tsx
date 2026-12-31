@@ -14,7 +14,7 @@ import { ResourceStatusIcon } from './ResourceStatusIcon';
 import styles from './ResourceLayerRow.module.scss';
 
 // "盖住模型"（ADR 0161 的 S4）：图标的提示和读屏名称是同一句；提示在悬停和键盘聚焦时都显示
-const COVER_TIP = '盖住模型：调低透明度可以透出模型';
+const COVER_TIP = '遮挡模型，可调低透明度';
 const COVER_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
 // 年份框里只剩一年时那一项的提示
 const LAST_YEAR_TIP = '至少保留一个年份';

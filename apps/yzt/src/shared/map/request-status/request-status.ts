@@ -282,8 +282,8 @@ export function requestStatusText(summary: RequestSummary): string {
 /** 状态按钮的 Tooltip：说明加上点了做什么 */
 export function requestStatusTip(summary: RequestSummary): string {
   return summary.kind === 'idle' || summary.kind === 'hidden'
-    ? '查看数据加载的明细'
-    : `${requestStatusText(summary)}。点击查看明细`;
+    ? '查看加载明细'
+    : `${requestStatusText(summary)}（点击查看）`;
 }
 
 /**

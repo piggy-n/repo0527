@@ -29,7 +29,7 @@ describe('describeMapStatus', () => {
     expect(status).toEqual({
       kind: 'engine-failed',
       title: '三维无法显示',
-      detail: '三维模块加载失败，可以重试；切回二维照常可用。',
+      detail: '三维模块加载失败，可重试或切回二维',
       technical: 'Failed to fetch dynamically imported module'
     });
   });
@@ -43,7 +43,7 @@ describe('describeMapStatus', () => {
     expect(status).toEqual({
       kind: 'style-failed',
       title: '地图样式加载失败',
-      detail: '部分图层的样式有误，地图暂时显示不了。改动图层后会自动重新加载。',
+      detail: '部分图层样式异常，调整图层后将自动重载',
       technical: 'layers.regions.paint.line-width: number expected'
     });
   });

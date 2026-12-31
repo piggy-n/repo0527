@@ -100,7 +100,7 @@ export function useCoordinateInput(location: LocationPointOwner): CoordinateInpu
     const { lng, lat } = fields.value;
     const { text } = fields.value[axis];
     if (axis === 'lng' && splitCoordinatePair(text)) {
-      return { text: '识别为一对坐标，回车或离开输入框后分到两个框', error: false };
+      return { text: '识别为坐标对，回车自动拆分', error: false };
     }
     if (axis === 'lat' && looksSwapped(lng.text, lat.text)) {
       return { text: '纬度超出范围，经纬度可能填反了', error: true };

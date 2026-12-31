@@ -81,7 +81,7 @@ describe('MapStatusNotice 的三维降档提示（ADR 0155）', () => {
     await nextTick();
     const bar = wrapper.get('[data-map-status="scene-tier"]');
     expect(bar.get('strong').text()).toBe('三维画质已自动降低');
-    expect(bar.get('p').text()).toBe('上次进入三维模式时页面发生崩溃');
+    expect(bar.get('p').text()).toBe('上次三维模式发生崩溃');
     const buttons = bar.findAll('button');
     expect(buttons.map(button => button.text())).toStrictEqual(['恢复原来的画质', '知道了']);
 
@@ -98,7 +98,7 @@ describe('MapStatusNotice 的三维降档提示（ADR 0155）', () => {
 
     const bar = wrapper.get('[data-map-status="scene-tier"]');
     expect(bar.get('strong').text()).toBe('三维画质已自动降低');
-    expect(bar.get('p').text()).toBe('恢复后页面再次发生崩溃。如需恢复，请联系管理员调整配置');
+    expect(bar.get('p').text()).toBe('恢复后再次崩溃，如需恢复请联系管理员');
     expect(bar.findAll('button').map(button => button.text())).toStrictEqual(['知道了']);
     await bar.get('button').trigger('click');
     expect(dismissNotice).toHaveBeenCalledOnce();
@@ -112,7 +112,7 @@ describe('MapStatusNotice 的三维降档提示（ADR 0155）', () => {
 
     const bar = wrapper.get('[data-map-status="scene-tier"]');
     expect(bar.get('strong').text()).toBe('三维画质已自动降低');
-    expect(bar.get('p').text()).toBe('上次进入三维模式时页面发生崩溃，恢复后再次出现崩溃');
+    expect(bar.get('p').text()).toBe('恢复画质后三维模式再次崩溃');
     expect(bar.findAll('button')).toHaveLength(2);
   });
 });

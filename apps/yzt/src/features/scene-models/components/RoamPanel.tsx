@@ -23,12 +23,12 @@ const PLAY_LABELS: Readonly<Record<Exclude<RoutePhase, 'playing'>, string>> = {
 };
 
 const NOTICE_TEXT: Readonly<Record<WalkNotice, string>> = {
-  'not-standable': '请点击可以站立的地面',
-  hidden: '目标位置被遮挡，请点击看得见的地面',
+  'not-standable': '请点击可行走地面',
+  hidden: '目标被遮挡，请重新点击',
   blocked: '前方受阻，已停下',
-  open: '当前位置可以正常行走，无需脱困',
-  'no-open-ground': '附近没有开阔的地面，可以回到起始点',
-  'avatar-failed': '人物模型加载失败，第三人称看不到人'
+  open: '当前位置无需脱困',
+  'no-open-ground': '附近无开阔地面，请回到起始点',
+  'avatar-failed': '人物模型加载失败'
 };
 
 const VIEW_LABELS: Readonly<Record<WalkView, string>> = { first: '第一人称', third: '第三人称' };
@@ -55,7 +55,7 @@ const WALK_HINTS: Readonly<Record<WalkView, Hints>> = {
 
 const ROUTE_HINTS: Hints = [
   ['空格', '开始、暂停或继续'],
-  ['暂停时拖动', '查看四周，继续后回到路线视角'],
+  ['暂停时拖动', '环视四周'],
   ['Esc', '退出漫游']
 ];
 
@@ -239,7 +239,7 @@ export const RoamPanel = defineComponent({
               <ElButton size="small" type="primary" plain icon={RefreshLeft} onClick={models.respawnWalk}>
                 回到起始点
               </ElButton>
-              <ElTooltip {...MAP_TOOLTIP_PROPS} content="被卡住时挪到附近最近的开阔地面" placement="top">
+              <ElTooltip {...MAP_TOOLTIP_PROPS} content="卡住时移至附近开阔地面" placement="top">
                 <ElButton size="small" icon={Rank} onClick={models.unstuckWalk}>
                   脱困
                 </ElButton>

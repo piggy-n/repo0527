@@ -228,7 +228,7 @@ describe('漫游的入口和面板（ADR 0097）', () => {
     expect(panel().text()).toContain('53 m / 106 m · 剩余 0:14');
     await textButton(wrapper, '暂停')?.trigger('click');
     expect(textButton(wrapper, '继续')).toBeDefined();
-    expect(panel().text()).toContain('暂停时拖动查看四周，继续后回到路线视角');
+    expect(panel().text()).toContain('暂停时拖动环视四周');
 
     await panel().get('button[aria-label="加速"]').trigger('click');
     expect(owner.roam.value).toMatchObject({ speed: 6 });
@@ -321,7 +321,7 @@ describe('漫游面板里的步行（ADR 0086、0097）', () => {
 
     vi.useFakeTimers();
     await walk('walking', 'open', 1);
-    expect(panel().text()).toContain('当前位置可以正常行走，无需脱困');
+    expect(panel().text()).toContain('当前位置无需脱困');
     vi.advanceTimersByTime(3500);
     await nextTick();
     expect(panel().text()).not.toContain('无需脱困');

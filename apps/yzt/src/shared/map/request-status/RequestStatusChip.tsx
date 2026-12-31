@@ -24,7 +24,7 @@ import type { RequestStatus } from './useRequestStatus';
 import styles from './RequestStatusChip.module.scss';
 
 // 高斯泼溅那一行的说明：库只给比例（ADR 0162）
-const DETAIL_HINT = '高斯泼溅只能知道当前视角的细节加载了多少，和瓦片集的块数不是一种算法';
+const DETAIL_HINT = '当前视角细节加载比例';
 
 // 按钮上的图标和数字：加载中是转圈和百分比（上一轮有失败时转圈角上一个红点），失败是警告和项数，完成、空闲是勾
 function statusContent(summary: RequestSummary): VNode[] {
@@ -295,7 +295,7 @@ export const RequestStatusChip = defineComponent({
                   {renderGroup('已完成', done, requestRowText)}
                   {loading.length + failed.length + done.length === 0 && (
                     <p key="empty" class={styles.empty} data-request-empty>
-                      当前视野没有要加载的数据
+                      暂无加载任务
                     </p>
                   )}
                 </div>

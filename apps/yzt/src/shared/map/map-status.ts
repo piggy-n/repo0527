@@ -28,7 +28,7 @@ function describeFailure(failure: MapViewFailure | null): MapStatus {
     return {
       kind: 'style-failed',
       title: '地图样式加载失败',
-      detail: '部分图层的样式有误，地图暂时显示不了。改动图层后会自动重新加载。',
+      detail: '部分图层样式异常，调整图层后将自动重载',
       technical: messageOf(failure.error)
     };
   }
@@ -37,7 +37,7 @@ function describeFailure(failure: MapViewFailure | null): MapStatus {
     return {
       kind: 'engine-failed',
       title: '三维无法显示',
-      detail: '三维模块加载失败，可以重试；切回二维照常可用。',
+      detail: '三维模块加载失败，可重试或切回二维',
       technical: messageOf(failure.error)
     };
   }
@@ -45,14 +45,14 @@ function describeFailure(failure: MapViewFailure | null): MapStatus {
     return {
       kind: 'engine-failed',
       title: ENGINE_TITLE,
-      detail: '浏览器不支持 WebGL2，或者显卡加速不可用。请使用新版 Chrome、Edge 或 Firefox，并确认已开启硬件加速。'
+      detail: '浏览器不支持 WebGL2 或未开启硬件加速'
     };
   }
   // 原因未知，或者处于 failed 却没有原因（不应出现）：按引擎失败处理，允许重试
   return {
     kind: 'engine-failed',
     title: ENGINE_TITLE,
-    detail: '地图引擎出错，可以重试；仍然失败时请刷新页面。',
+    detail: '地图引擎异常，请重试或刷新页面',
     ...(failure ? { technical: messageOf(failure.error) } : {})
   };
 }

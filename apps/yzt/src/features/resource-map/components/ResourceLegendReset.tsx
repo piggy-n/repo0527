@@ -19,7 +19,7 @@ export const ResourceLegendReset = defineComponent({
     return () => (
       <div class={styles.actions} data-legend-reset>
         <ElPopconfirm
-          title="恢复所有图层的默认样式？此操作会清除已保存的样式修改，包括未勾选图层。"
+          title="恢复所有图层默认样式？将清除含未勾选图层在内的全部自定义样式。"
           width={256}
           hideIcon
           onConfirm={() => props.symbols.resetAll()}

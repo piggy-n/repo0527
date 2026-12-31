@@ -11,9 +11,9 @@ import { SCENE_TIER_NOTICE, type SceneTierNotice } from './scene-tier/scene-tier
 // 崩溃后降档的说明（ADR 0155 第 4 节，用户 2026-11-13 定的文字，见 docs/config/scene-tier.md"自动降档"）：恢复过的页面又崩时不能再恢复
 function tierDetail({ restorable, restoredBefore }: SceneTierNotice): string {
   if (!restorable) {
-    return '恢复后页面再次发生崩溃。如需恢复，请联系管理员调整配置';
+    return '恢复后再次崩溃，如需恢复请联系管理员';
   }
-  return restoredBefore ? '上次进入三维模式时页面发生崩溃，恢复后再次出现崩溃' : '上次进入三维模式时页面发生崩溃';
+  return restoredBefore ? '恢复画质后三维模式再次崩溃' : '上次三维模式发生崩溃';
 }
 
 /**

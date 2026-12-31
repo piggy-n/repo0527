@@ -74,7 +74,7 @@ describe('useCoordinateInput', () => {
     const { input } = setup();
 
     input.setText('lng', '118.79786, 32.04864');
-    expect(input.messages.value.lng).toStrictEqual({ text: '识别为一对坐标，回车或离开输入框后分到两个框', error: false });
+    expect(input.messages.value.lng).toStrictEqual({ text: '识别为坐标对，回车自动拆分', error: false });
     input.blur('lng');
 
     expect(input.fields.value).toStrictEqual({

@@ -27,7 +27,7 @@ import { errorMessage, PanelNotice, PanelState } from './PanelNotice';
 const CANDIDATE_HEIGHT = 34;
 
 // 接口查不到详情、用地图上的属性时：说明不常显，放进说明行后面图标的提示，悬停或键盘聚焦时显示，读屏名称是同一句
-const FALLBACK_TIP = '没有查到完整信息，下面是地图上的属性';
+const FALLBACK_TIP = '未查到详情，仅展示地图属性';
 const HINT_TRIGGERS: ('hover' | 'focus')[] = ['hover', 'focus'];
 
 const renderFallbackHint = () => (
@@ -183,7 +183,7 @@ export const FeatureDetailPanel = defineComponent({
           {renderTitle(mode === 'box' ? `框选 · ${name}` : name, `${target.year} · ${countOf(list)}`)}
           {mode === 'box' && pages && (
             // 低级别的瓦片可能不带 guid，批量高亮匹配不到（docs/archive/migration.md"框选的实测"）
-            <PanelNotice tone="info" text="低级别下地图上可能看不到高亮，放大到 14 级以上可以看到" />
+            <PanelNotice tone="info" text="放大至 14 级以上可查看高亮" />
           )}
           <div
             ref={containerProps.ref}
@@ -277,23 +277,22 @@ export const FeatureDetailPanel = defineComponent({
         case 'identifying':
           return identifying.value ? <PanelState text="正在识别…" loading /> : null;
         case 'empty':
-          return <PanelState text="这里没有可查询的要素" hint="点在勾选的资源上，或放大地图后再点" />;
+          return <PanelState text="未命中要素" hint="请点击已勾选资源，或放大后重试" />;
         case 'failed': {
           const text = `${state.target?.resource.name ?? ''}识别失败：${errorMessage(state.error)}`;
           return <PanelNotice tone="error" text={text} action="重试" onAction={props.pick.retry} />;
         }
         case 'too-many': {
           const { estimate, target } = state;
-          const text = `框里约 ${estimate} 个${target.resource.name}，超过 ${BOX_ESTIMATE_LIMIT} 个，没有查询。请缩小框选范围后再试`;
+          const text = `框选约 ${estimate} 个${target.resource.name}（上限 ${BOX_ESTIMATE_LIMIT}），请缩小范围`;
           return <PanelNotice tone="warning" text={text} />;
         }
         case 'too-complex': {
           // ADR 0051 第 4 节：单击是线、点的容差框和区划求交，放大后容差框变小
-          const { name } = state.target.resource;
           const text =
             state.mode === 'box'
-              ? `这里的区划边界太复杂，没法和框选范围一起查询${name}。请缩小框选范围，或者放大地图后再试`
-              : `这里的区划边界太复杂，没法和点击的位置一起查询${name}。请放大地图后再试`;
+              ? '区划边界过复杂，请缩小范围或放大后重试'
+              : '区划边界过复杂，请放大地图后重试';
           return <PanelNotice tone="warning" text={text} />;
         }
         case 'candidates':

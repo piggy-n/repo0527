@@ -367,7 +367,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(owner.state.value.displays.get('bgdc_cjdcq')?.added).toBe(true);
     expect(owner.state.value.displays.get('csxhjctb_hydl')?.added).toBe(true);
     expect(catalogTools()).toContainEqual(
-      expect.objectContaining({ key: 'add', tip: '选中的都已添加', disabled: true })
+      expect.objectContaining({ key: 'add', tip: '所选项均已添加', disabled: true })
     );
 
     await node(wrapper, 'csxhjctb_lrdl').trigger('contextmenu');
@@ -392,7 +392,7 @@ describe('CurrentMapLayerPanel', () => {
 
     await row(wrapper, 'bgdc_dltb').trigger('keydown', { key: 'Delete' });
     await row(wrapper, 'bgdc_cjdcq').trigger('keydown', { key: 'Delete' });
-    expect(wrapper.text()).toContain('当前地图还没有图层');
+    expect(wrapper.text()).toContain('暂无图层');
     expect(tool(wrapper, 'move-up').attributes('aria-disabled')).toBe('true');
     expect(tool(wrapper, 'opacity').attributes('aria-disabled')).toBe('true');
   });
@@ -852,7 +852,7 @@ describe('CurrentMapLayerPanel', () => {
   it('模型清单读不到时目录最后提示，可以重试', async () => {
     const { wrapper, onRetryModels } = await mountPanel({ modelsStatus: 'failed' });
     const failed = wrapper.get('[data-models-failed]');
-    expect(failed.text()).toContain('三维模型清单加载失败');
+    expect(failed.text()).toContain('模型清单加载失败');
     await failed.get('button').trigger('click');
     expect(onRetryModels).toHaveBeenCalledOnce();
   });
@@ -1027,7 +1027,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(bar.findComponent(ElSelect).exists()).toBe(false);
 
     await bar.get('button[aria-label="清空图层"]').trigger('click');
-    expect(wrapper.text()).toContain('当前地图还没有图层');
+    expect(wrapper.text()).toContain('暂无图层');
     expect(['bgdc_dltb', 'bgdc_cjdcq', 'csxhjctb_hydl'].map(code => owner.state.value.displays.get(code)?.added)).toStrictEqual([false, false, false]);
   });
 
@@ -1058,7 +1058,7 @@ describe('CurrentMapLayerPanel', () => {
     // 禁用态仍由 ElTooltip 包裹并说明原因，点击不触发切换
     const swipeTip = wrapper
       .findAllComponents(ElTooltip)
-      .find(tip => tip.props('content') === '三维开启地形时不能卷帘');
+      .find(tip => tip.props('content') === '开启地形时不支持卷帘');
     expect(swipeTip).toBeDefined();
     compare.setMode('overlay');
     await mode('swipe').trigger('click');
@@ -1134,7 +1134,7 @@ describe('CurrentMapLayerPanel', () => {
     // 筛掉了全部的行：说明这一类没有
     models.remove(['white']);
     await showLayers(wrapper, 'models');
-    expect(wrapper.get('[data-panel-section="current"]').text()).toContain('图层里没有三维模型');
+    expect(wrapper.get('[data-panel-section="current"]').text()).toContain('暂无三维模型');
 
     map.setDimension('2d');
     await nextTick();
@@ -1246,7 +1246,7 @@ describe('CurrentMapLayerPanel', () => {
     const cover = row(wrapper, 'bgdc_dltb').get('[data-row-cover]');
     expect(cover.text()).toBe('');
     expect(cover.attributes('role')).toBe('img');
-    expect(cover.attributes('aria-label')).toBe('盖住模型：调低透明度可以透出模型');
+    expect(cover.attributes('aria-label')).toBe('遮挡模型，可调低透明度');
     expect(coverOf(wrapper, 'csxhjctb_hydl')).toBe(false);
     expect(coverOf(wrapper, 'bgdc_cjdcq')).toBe(false);
 
@@ -1284,7 +1284,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(cover.attributes('tabindex')).toBe('0');
     await cover.trigger('focus');
 
-    await vi.waitFor(() => expect(document.body.textContent).toContain('盖住模型：调低透明度可以透出模型'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('遮挡模型，可调低透明度'));
   });
 
   // 行里能聚焦的图标只在 Tab 进来时得到焦点：鼠标点了以后这一行被选中、焦点在行上，行的键盘操作照常（按 Delete 移除）
@@ -1364,7 +1364,7 @@ describe('CurrentMapLayerPanel', () => {
     expect(wrapper.find('[data-list-note]').exists()).toBe(false);
     owner.remove(['bgdc_dltb']);
     await nextTick();
-    expect(wrapper.get('[data-list-note]').text()).toBe('三维模型切换到三维模式后显示');
+    expect(wrapper.get('[data-list-note]').text()).toBe('仅三维模式显示');
 
     map.setDimension('3d');
     await nextTick();
@@ -1918,14 +1918,14 @@ describe('CurrentMapLayerPanel', () => {
       // 二维资源里没有"苏州"：标签上看得到三维模型里有 2 项
       await wrapper.get('input[placeholder="搜索资源"]').setValue('苏州');
       expect(catalogKeys(wrapper)).toStrictEqual([]);
-      expect(wrapper.text()).toContain('没有找到资源');
+      expect(wrapper.text()).toContain('暂无匹配资源');
       expect(viewTabs(wrapper)).toStrictEqual(['全部 2 项', '二维资源 0 项', '三维模型 2 项']);
       expect(wrapper.text()).not.toContain('项匹配');
       await showView(wrapper, 'models');
       expect(catalogKeys(wrapper)).toStrictEqual(['model-city:320500', 'model:station', 'model:white']);
 
       await wrapper.get('input[placeholder="搜索模型或城市"]').setValue('地类');
-      expect(wrapper.text()).toContain('没有找到模型');
+      expect(wrapper.text()).toContain('暂无匹配模型');
       expect(viewTabs(wrapper)).toStrictEqual(['全部 1 项', '二维资源 1 项', '三维模型 0 项']);
       expect(wrapper.text()).not.toContain('项匹配');
 

@@ -315,7 +315,7 @@ describe('ResourceLegend', () => {
 
     scene.value = true;
     await nextTick();
-    expect(wrapper.get('[data-legend-scene-note]').text()).toBe('三维模式暂不显示资源图层，图例在切回二维后可用。');
+    expect(wrapper.get('[data-legend-scene-note]').text()).toBe('三维模式暂不显示资源图例');
     expect(wrapper.find('[data-symbol-editor]').exists()).toBe(false);
     expect(symbols.preview.value).toBeNull();
 
@@ -400,7 +400,7 @@ describe('ResourceLegend', () => {
     // 弹出层由定时器打开
     await new Promise(resolve => setTimeout(resolve, 0));
     await nextTick();
-    expect(document.body.textContent).toContain('包括未勾选图层');
+    expect(document.body.textContent).toContain('含未勾选图层');
     const confirm = document.body.querySelector<HTMLButtonElement>('.el-popconfirm__action .el-button--primary');
     expect(confirm).not.toBeNull();
     confirm?.click();

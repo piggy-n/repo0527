@@ -362,7 +362,7 @@ describe('FeatureDetailPanel', () => {
   });
 
   it('查不到详情时：说明不常显，放在说明行后面图标的提示里，键盘能聚焦，读屏名称是同一句', async () => {
-    const tip = '没有查到完整信息，下面是地图上的属性';
+    const tip = '未查到详情，仅展示地图属性';
     const pond = candidate(SZY, 3, { guid: '3'.repeat(32), name: '某坑塘', mj: 120 });
     const fallback = fakePick({ kind: 'detail', candidate: pond, back: null }, { kind: 'fallback' });
     const wrapper = mountPanel(fallback.pick);
@@ -458,7 +458,7 @@ describe('FeatureDetailPanel', () => {
     state.value = { kind: 'candidates', list: { ...box, pages }, more: { kind: 'idle' } };
     await nextTick();
     expect(wrapper.text()).toContain('2022 · 共 45 个，已列出 2 个');
-    expect(notice(wrapper, 'info').text()).toBe('低级别下地图上可能看不到高亮，放大到 14 级以上可以看到');
+    expect(notice(wrapper, 'info').text()).toBe('放大至 14 级以上可查看高亮');
   });
 
   it('框选的列表只渲染看得见的几行：几千个候选时也只有几十行', async () => {
@@ -507,7 +507,7 @@ describe('FeatureDetailPanel', () => {
     const wrapper = mountPanel(pick);
 
     expect(notice(wrapper, 'warning').text()).toBe(
-      '框里约 12000 个地类图斑，超过 5000 个，没有查询。请缩小框选范围后再试'
+      '框选约 12000 个地类图斑（上限 5000），请缩小范围'
     );
   });
 
@@ -516,20 +516,20 @@ describe('FeatureDetailPanel', () => {
     const wrapper = mountPanel(pick);
 
     expect(notice(wrapper, 'warning').text()).toBe(
-      '这里的区划边界太复杂，没法和框选范围一起查询地类图斑。请缩小框选范围，或者放大地图后再试'
+      '区划边界过复杂，请缩小范围或放大后重试'
     );
 
     state.value = { kind: 'too-complex', target: DLTB, mode: 'pick' };
     await nextTick();
     expect(notice(wrapper, 'warning').text()).toBe(
-      '这里的区划边界太复杂，没法和点击的位置一起查询地类图斑。请放大地图后再试'
+      '区划边界过复杂，请放大地图后重试'
     );
   });
 
   it('没有结果时说明怎么点；识别失败时显示原因，可以重试；规划出错（没有资源）时只写识别失败', async () => {
     const { pick, state } = fakePick({ kind: 'empty' });
     const wrapper = mountPanel(pick);
-    expect(wrapper.text()).toBe('这里没有可查询的要素点在勾选的资源上，或放大地图后再点');
+    expect(wrapper.text()).toBe('未命中要素请点击已勾选资源，或放大后重试');
 
     state.value = { kind: 'failed', target: DLTB, error: new Error('系统异常') };
     await nextTick();

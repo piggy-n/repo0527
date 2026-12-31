@@ -402,7 +402,7 @@ describe('ResourceLegend（真实布局）', () => {
     await userEvent.click(reset);
     const prompt = document.querySelector<HTMLElement>('.el-popconfirm');
     expect(prompt).not.toBeNull();
-    expect(prompt?.textContent).toContain('包括未勾选图层');
+    expect(prompt?.textContent).toContain('含未勾选图层');
     expect(prompt && getComputedStyle(prompt).fontSize).toBe('12px');
     const cancel = [...(prompt?.querySelectorAll('button') ?? [])].find(item => item.textContent === '取消');
     if (!cancel) {

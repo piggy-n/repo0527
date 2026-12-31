@@ -15,7 +15,7 @@ export interface FilterRowState {
 /** 不能过滤时的原因；能用时为 undefined */
 function unavailable({ model, filterable }: FilterRowState): string | undefined {
   if (model) {
-    return '三维模型没有属性过滤';
+    return '三维模型不支持过滤';
   }
   return filterable ? undefined : '没有可过滤的字段';
 }

@@ -320,7 +320,7 @@ describe('RequestStatusChip', () => {
     await nextTick();
     expect(wrapper.get('[data-request-chip]').attributes('data-request-chip')).toBe('idle');
     expect(lines(wrapper.get('[data-request-popover]'))).toStrictEqual([
-      '当前视野没有要加载的数据'
+      '暂无加载任务'
     ]);
   });
 

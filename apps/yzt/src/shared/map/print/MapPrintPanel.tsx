@@ -85,7 +85,7 @@ const viewerButton = (label: string, icon: VNode, onClick: () => void) => (
 
 // 右下角放不下、改到了右侧
 const movedText = (requested: LegendPlacement, result: PrintResult) =>
-  requested === 'corner' && result.placement === 'side' ? '，图例较长，放在了右侧' : '';
+  requested === 'corner' && result.placement === 'side' ? '，图例已移至右侧' : '';
 
 /**
  * 地图打印的浮层内容（ADR 0174，用户 2026-11-24 确认的做法二和第 8 批的调整）：浅灰标题栏右边是"导出"，下面是预览、
@@ -524,7 +524,7 @@ export const MapPrintPanel = defineComponent({
                 </div>
                 {!doubleUsable.value && (
                   <div class={styles.note}>
-                    {props.dimension === '3d' ? '三维只能同屏幕的清晰度' : '屏幕已经是 2 倍的清晰度'}
+                    {props.dimension === '3d' ? '三维仅支持同屏幕' : '当前屏幕已为 2 倍'}
                   </div>
                 )}
                 {renderViewer()}

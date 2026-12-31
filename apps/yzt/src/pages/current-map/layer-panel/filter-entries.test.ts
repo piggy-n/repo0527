@@ -15,7 +15,7 @@ describe('要素过滤的入口（ADR 0173）', () => {
       pressed: true
     });
     expect(filterToolItem(null, false)).toMatchObject({ disabled: true, tip: '过滤' });
-    expect(filterToolItem({ ...ROW, model: true }, false)).toMatchObject({ disabled: true, tip: '三维模型没有属性过滤' });
+    expect(filterToolItem({ ...ROW, model: true }, false)).toMatchObject({ disabled: true, tip: '三维模型不支持过滤' });
     expect(filterToolItem({ ...ROW, filterable: false }, false)).toMatchObject({
       disabled: true,
       tip: '没有可过滤的字段'

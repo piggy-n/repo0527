@@ -363,7 +363,7 @@ export const ResourceLegend = defineComponent({
         <div ref={element} class={styles.legend} data-resource-legend>
           {props.scene ? (
             <p class={styles.sceneNote} data-legend-scene-note>
-              三维模式暂不显示资源图层，图例在切回二维后可用。
+              三维模式暂不显示资源图例
             </p>
           ) : (
             renderBody()

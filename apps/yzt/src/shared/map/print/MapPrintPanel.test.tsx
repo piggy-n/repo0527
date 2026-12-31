@@ -258,7 +258,7 @@ describe('MapPrintPanel', () => {
     await flushPromises();
 
     expect(radio(wrapper, '2 倍')?.classes()).toContain('is-disabled');
-    expect(wrapper.text()).toContain('三维只能同屏幕的清晰度');
+    expect(wrapper.text()).toContain('三维仅支持同屏幕');
     await exportButton(wrapper).trigger('click');
     await flushPromises();
     expect(print.run).toHaveBeenCalledWith({ ...DEFAULT_PRINT_SETTINGS, double: false });
@@ -287,7 +287,7 @@ describe('MapPrintPanel', () => {
 
     await exportButton(wrapper).trigger('click');
     await flushPromises();
-    expect(document.querySelector('.el-message')?.textContent).toContain('图例较长，放在了右侧');
+    expect(document.querySelector('.el-message')?.textContent).toContain('图例已移至右侧');
 
     print.run.mockResolvedValueOnce(null);
     print.error.value = '图片编码失败';
@@ -368,7 +368,7 @@ describe('MapPrintPanel', () => {
     expect(viewerElement()?.querySelector('img')?.getAttribute('src')).toBe('blob:print');
     // 右下角放不下改到了右侧：大图下面就说明
     expect(viewerElement()?.querySelector('[data-print-viewer-info]')?.textContent).toBe(
-      '打印预览：1672 × 800 像素，图例较长，放在了右侧'
+      '打印预览：1672 × 800 像素，图例已移至右侧'
     );
     expect(viewer.mock.calls).toStrictEqual([[expect.any(Function)]]);
     expect(done).not.toHaveBeenCalled();
@@ -381,7 +381,7 @@ describe('MapPrintPanel', () => {
 
     expect(print.run).toHaveBeenCalledTimes(1);
     expect(names).toStrictEqual(['现状底图-20261124-014530.png']);
-    expect(document.querySelector('.el-message')?.textContent).toContain('图例较长，放在了右侧');
+    expect(document.querySelector('.el-message')?.textContent).toContain('图例已移至右侧');
     expect(revokeUrl).toHaveBeenCalledWith('blob:print');
     expect(viewer.mock.calls).toStrictEqual([[expect.any(Function)], [null]]);
     expect(viewerAtDone).toStrictEqual([false]);

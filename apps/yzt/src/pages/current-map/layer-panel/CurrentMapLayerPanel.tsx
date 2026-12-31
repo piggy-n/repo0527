@@ -684,14 +684,14 @@ export const CurrentMapLayerPanel = defineComponent({
           key: 'add',
           icon: 'layer-add',
           label: '添加到当前地图',
-          tip: adds > 0 ? `添加 ${adds} 项` : '选中的都已添加',
+          tip: adds > 0 ? `添加 ${adds} 项` : '所选项均已添加',
           disabled: adds === 0
         },
         {
           key: 'remove',
           icon: 'layer-remove',
           label: '从当前地图移除',
-          tip: removes > 0 ? `移除 ${removes} 项` : '选中的都还没有添加',
+          tip: removes > 0 ? `移除 ${removes} 项` : '所选项均未添加',
           disabled: removes === 0
         },
         'divider',
@@ -730,7 +730,7 @@ export const CurrentMapLayerPanel = defineComponent({
           key: 'opacity',
           icon: 'layer-opacity',
           label: '图层透明度',
-          tip: model ? '三维模型没有透明度' : '透明度',
+          tip: model ? '三维模型不支持透明度' : '透明度',
           disabled: key === null || model,
           pressed: popover.value?.kind === 'opacity'
         },
@@ -1057,7 +1057,7 @@ export const CurrentMapLayerPanel = defineComponent({
         <span class={styles.compareModes} role="radiogroup" aria-label="对比" data-compare-modes>
           {modes.map(({ mode, name, icon }) => {
             const disabled = mode === 'swipe' && compare.blocked.value;
-            const tip = disabled ? '三维开启地形时不能卷帘' : name;
+            const tip = disabled ? '开启地形时不支持卷帘' : name;
             return (
               <ElTooltip key={mode} {...MAP_TOOLTIP_PROPS} content={tip} placement="top">
                 <button
@@ -1114,10 +1114,10 @@ export const CurrentMapLayerPanel = defineComponent({
 
     const renderCurrent = (): VNode[] => {
       if (currentKeys.value.length === 0) {
-        return [<div class={styles.empty}>当前地图还没有图层</div>];
+        return [<div class={styles.empty}>暂无图层</div>];
       }
       if (shownKeys.value.length === 0) {
-        return [<div class={styles.empty}>{currentView.value === 'models' ? '图层里没有三维模型' : '图层里没有二维资源'}</div>];
+        return [<div class={styles.empty}>{currentView.value === 'models' ? '暂无三维模型' : '暂无二维资源'}</div>];
       }
       // 只有一行能用 Tab 进入：选中的，否则是第一行
       const tabbable =
@@ -1136,7 +1136,7 @@ export const CurrentMapLayerPanel = defineComponent({
           nameOf={nameOf}
           animationOf={animationOf}
           dimmedOf={(key: string) => !scene.value && modelIdOfKey(key) !== null}
-          note={!scene.value && onlyModels ? '三维模型切换到三维模式后显示' : undefined}
+          note={!scene.value && onlyModels ? '仅三维模式显示' : undefined}
           dragTip="拖动调整叠放顺序（上层优先显示）"
           {...listHandlers}
         >
@@ -1151,12 +1151,12 @@ export const CurrentMapLayerPanel = defineComponent({
     // 目录是空的：三维模型页按清单的状态说明（失败时由下面的提示说明），其余是没有找到
     const renderCatalogEmpty = (): VNode[] => {
       if (!modelsView.value) {
-        return [<div class={styles.empty}>没有找到资源</div>];
+        return [<div class={styles.empty}>暂无匹配资源</div>];
       }
       if (props.modelsStatus === 'failed') {
         return [];
       }
-      return [<div class={styles.empty}>{props.modelsStatus === 'loading' ? '三维模型清单加载中' : '没有找到模型'}</div>];
+      return [<div class={styles.empty}>{props.modelsStatus === 'loading' ? '加载中…' : '暂无匹配模型'}</div>];
     };
 
     // 资源目录还没到或读不到："全部"里在资源的位置说明、可以重试，模型照常列出；"二维资源"由外壳整段说明。
@@ -1212,7 +1212,7 @@ export const CurrentMapLayerPanel = defineComponent({
       props.modelsStatus === 'failed' && view.value !== 'resources'
         ? [
             <div class={styles.notice} data-models-failed>
-              <span>三维模型清单加载失败</span>
+              <span>模型清单加载失败</span>
               <ElButton class="button-inline" link type="primary" size="small" onClick={() => emit('retryModels')}>
                 重试
               </ElButton>

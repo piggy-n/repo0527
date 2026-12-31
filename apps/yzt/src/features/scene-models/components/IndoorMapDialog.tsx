@@ -46,9 +46,9 @@ const WHEEL_ZOOM = 0.0015;
 // 滚轮按行、按页滚动时换成像素
 const WHEEL_LINE = 33;
 const WHEEL_PAGE = 600;
-const HINT = '双击地图瞬移 · 拖动平移 · 滚轮缩放';
+const HINT = '双击地图瞬移';
 // 路线漫游时不能瞬移（ADR 0097 第 6 节）
-const ROUTE_HINT = '拖动平移 · 滚轮缩放';
+const ROUTE_HINT = '';
 // 提示显示这么久后换回操作说明（毫秒）
 const MESSAGE_DURATION = 2500;
 // 比例尺最长 160 像素

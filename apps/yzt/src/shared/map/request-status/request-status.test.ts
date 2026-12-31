@@ -123,9 +123,9 @@ describe('状态按钮的百分比和说明（ADR 0171）', () => {
     expect(requestStatusText({ kind: 'failed', count: 2 })).toBe('2 项加载失败');
     expect(requestStatusText({ kind: 'done' })).toBe('地图数据已加载完成');
     expect(requestStatusText({ kind: 'idle' })).toBe('数据加载');
-    expect(requestStatusTip(loading)).toBe('正在加载 3 项，已完成 62%。点击查看明细');
-    expect(requestStatusTip({ kind: 'done' })).toBe('地图数据已加载完成。点击查看明细');
-    expect(requestStatusTip({ kind: 'idle' })).toBe('查看数据加载的明细');
+    expect(requestStatusTip(loading)).toBe('正在加载 3 项，已完成 62%（点击查看）');
+    expect(requestStatusTip({ kind: 'done' })).toBe('地图数据已加载完成（点击查看）');
+    expect(requestStatusTip({ kind: 'idle' })).toBe('查看加载明细');
   });
 });
 
