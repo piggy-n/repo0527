@@ -518,6 +518,9 @@ export function useDataQuery({ map, loader, preferences }: DataQueryOptions): Da
           ? [
               {
                 join: '',
+                field: condition.field,
+                control: 'SELECT',
+                valueText: condition.values.join('、'),
                 tokens: [
                   { kind: 'field', text: condition.label, field: condition.field },
                   { kind: 'operator', text: '属于' },

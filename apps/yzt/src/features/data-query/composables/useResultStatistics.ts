@@ -26,9 +26,11 @@ import {
 } from '../stat-api';
 import type { CustomChartType } from '../stat-chart-options';
 import {
+  analyzeRunConditions,
   isLanduseLayer,
   isMissingAreaError,
   type LanduseStatLevel,
+  orderOverviewFields,
   pickDefaultDimension,
   pickDefaultIndicator,
   pickOverviewIndicator,
@@ -76,6 +78,8 @@ export interface CustomStatSubmission {
 /** 按查询对象（表名）独立记忆的统计视图交互状态 */
 export interface LayerStatPreferences {
   readonly landuseLevel: LanduseStatLevel;
+  /** 统计图表按当前属性条件手动切换的统计维度；null 表示沿用默认维度 */
+  readonly overviewDimension: string | null;
   readonly dimension: string | null;
   readonly indicator: StatIndicatorCode | null;
   readonly methods: readonly StatMethod[];
@@ -93,6 +97,7 @@ export interface LayerStatPreferences {
 
 const DEFAULT_PREFS: LayerStatPreferences = {
   landuseLevel: 'primary',
+  overviewDimension: null,
   dimension: null,
   indicator: null,
   methods: ['sum', 'avg'],
@@ -136,6 +141,11 @@ export function createStatPreferencesStore(): StatPreferencesStore {
 export interface ResultStatistics {
   readonly isLanduse: ComputedRef<boolean>;
   readonly supportsArea: ComputedRef<boolean>;
+  /** 统计图表按当前查询属性条件返回的可切换统计维度列表 */
+  readonly overviewFields: ComputedRef<readonly StatField[]>;
+  /** 统计图表当前生效的统计维度代码 */
+  readonly overviewDimension: ComputedRef<string | null>;
+  /** 自定义统计的图层全量可选维度列表 */
   readonly selectableFields: ComputedRef<readonly StatField[]>;
   readonly indicators: ComputedRef<readonly StatIndicator[]>;
   readonly landuseLevel: ComputedRef<LanduseStatLevel>;
@@ -169,6 +179,7 @@ export interface ResultStatistics {
   readonly customRunId: ComputedRef<number>;
   readonly exportingReport: Readonly<Ref<boolean>>;
   readonly setLanduseLevel: (level: LanduseStatLevel) => void;
+  readonly setOverviewDimension: (code: string) => void;
   readonly setDimension: (code: string) => void;
   readonly setIndicator: (code: StatIndicatorCode) => void;
   readonly toggleMethod: (method: StatMethod) => void;
@@ -215,9 +226,10 @@ function businessErrorMessage(error: unknown): string | undefined {
 
 /**
  * 查询结果的统计拥有者：管理图层支持校验、字段与指标加载、空间范围与行政区划快照多选筛选、
- * 无面积图层自动降级、统计图表与自定义统计聚合请求及 CSV 导出；作用域销毁时取消在途导出。
- * - 两个视图共享 /fields（conditions 传空）拉取图层全量可选维度，避免面积/数值/非字典筛选条件导致无可用维度；
- * - 统计图表与自定义统计的 /aggregate 及 /export 均透传本次查询快照的范围与 conditions；
+ * 无面积图层自动降级、统计图表与自定义统计聚合请求及报表导出；作用域销毁时取消在途导出。
+ * - 统计图表调 /fields 透传当前查询快照的 conditions，仅返回可分组的分类条件维度并支持动态切换；
+ * - 自定义统计调 /fields 传空 conditions 拉取图层全量可选维度；
+ * - 两个视图共享 /indicators 缓存，并在 /aggregate 与 /export 中均透传本次查询快照的范围与 conditions；
  * - 自定义统计的行政区划多选范围严格锁定于上次已执行查询快照
  */
 export function useResultStatistics({
@@ -290,8 +302,48 @@ export function useResultStatistics({
     return matched ? 'supported' : 'unsupported';
   });
 
-  // 统计图表与自定义统计共用全量可选维度（/fields 不传 conditions，避免面积/文本等非字典筛选导致 selectable 为空）
-  const fieldTarget = computed((): StatFieldTarget | null => {
+  const conditionSummary = computed(() => {
+    const run = activeRun.value;
+    return run ? analyzeRunConditions(run.request.conditions, run.summary.clauses) : null;
+  });
+
+  // 统计图表按当前查询快照的 conditions 拉取可分组分类维度（非分类条件由后端标记 selectable: false）
+  const overviewFieldTarget = computed((): StatFieldTarget | null => {
+    const run = activeRun.value;
+    if (
+      displayMode.value !== 'chart' ||
+      !run ||
+      layerSupported.value !== 'supported' ||
+      run.request.conditions.trim() === ''
+    ) {
+      return null;
+    }
+    return {
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: run.request.conditions
+    };
+  });
+  const overviewFieldsQuery = useStatFieldsQuery(overviewFieldTarget);
+
+  // 自定义统计沿用空 conditions 拉取图层全量可选维度
+  const customFieldTarget = computed((): StatFieldTarget | null => {
+    const run = activeRun.value;
+    if (displayMode.value !== 'custom' || !run || layerSupported.value !== 'supported') {
+      return null;
+    }
+    return {
+      layerCode: run.request.layerCode,
+      property: run.code.toUpperCase(),
+      year: run.year,
+      conditions: ''
+    };
+  });
+  const customFieldsQuery = useStatFieldsQuery(customFieldTarget);
+
+  // 统计图表与自定义统计共享按当前资源与年份动态获取的指标列表（不随属性筛选变化，conditions 传空）
+  const indicatorTarget = computed((): StatIndicatorTarget | null => {
     const run = activeRun.value;
     if (!statActive.value || !run || layerSupported.value !== 'supported') {
       return null;
@@ -303,14 +355,18 @@ export function useResultStatistics({
       conditions: ''
     };
   });
-  const fieldsQuery = useStatFieldsQuery(fieldTarget);
-
-  // 统计图表与自定义统计共享按当前资源与年份动态获取的指标列表（入参与 /fields 完全一致）
-  const indicatorTarget = computed((): StatIndicatorTarget | null => fieldTarget.value);
   const indicatorsQuery = useStatIndicatorsQuery(indicatorTarget);
 
+  const overviewFields = computed((): readonly StatField[] => {
+    const raw = overviewFieldsQuery.data.value;
+    if (!raw) {
+      return [];
+    }
+    return orderOverviewFields(raw, conditionSummary.value?.groupableCodes ?? []);
+  });
+
   const selectableFields = computed((): readonly StatField[] =>
-    fieldsQuery.data.value ? selectableFieldsOf(fieldsQuery.data.value) : []
+    customFieldsQuery.data.value ? selectableFieldsOf(customFieldsQuery.data.value) : []
   );
 
   const isLanduse = computed(() => {
@@ -362,18 +418,30 @@ export function useResultStatistics({
 
   const landuseLevel = computed(() => currentPrefs.value.landuseLevel);
 
-  const overviewDimension = computed(() => {
+  const defaultOverviewDimension = computed(() => {
     const run = activeRun.value;
-    const fields = fieldsQuery.data.value;
-    if (!run || !fields) {
+    const fields = overviewFields.value;
+    if (!run || fields.length === 0) {
       return null;
     }
     return pickDefaultDimension(run.code, fields, 'overview');
   });
 
+  const overviewDimension = computed((): string | null => {
+    const fields = overviewFields.value;
+    if (fields.length === 0) {
+      return null;
+    }
+    const saved = currentPrefs.value.overviewDimension;
+    if (saved && fields.some(field => field.code === saved)) {
+      return saved;
+    }
+    return defaultOverviewDimension.value;
+  });
+
   const defaultCustomDimension = computed(() => {
     const run = activeRun.value;
-    const fields = fieldsQuery.data.value;
+    const fields = customFieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -382,7 +450,7 @@ export function useResultStatistics({
 
   const dimension = computed((): string | null => {
     const run = activeRun.value;
-    const fields = fieldsQuery.data.value;
+    const fields = customFieldsQuery.data.value;
     if (!run || !fields) {
       return null;
     }
@@ -553,8 +621,12 @@ export function useResultStatistics({
           void layersQuery.refetch();
           return;
         }
-        if (fieldsQuery.isError.value && !fieldsQuery.isFetching.value) {
-          void fieldsQuery.refetch();
+        if (displayMode.value === 'chart' && overviewFieldsQuery.isError.value && !overviewFieldsQuery.isFetching.value) {
+          void overviewFieldsQuery.refetch();
+          return;
+        }
+        if (displayMode.value === 'custom' && customFieldsQuery.isError.value && !customFieldsQuery.isFetching.value) {
+          void customFieldsQuery.refetch();
           return;
         }
         if (indicatorsQuery.isError.value && !indicatorsQuery.isFetching.value) {
@@ -604,11 +676,15 @@ export function useResultStatistics({
     query: ReturnType<typeof useStatAggregateQuery>,
     reqParams: StatAggregateQueryParams | null,
     scope: ResolvedScope,
-    requireIndicators = false
+    mode: 'overview' | 'custom'
   ): StatViewState {
     const run = activeRun.value;
     if (!run) {
       return { kind: 'loading' };
+    }
+    const requireIndicators = mode === 'custom';
+    if (mode === 'overview' && run.request.conditions.trim() === '') {
+      return { kind: 'no-conditions' };
     }
     if (scope.kind === 'error') {
       return { kind: 'scope-error', message: scope.message };
@@ -622,13 +698,15 @@ export function useResultStatistics({
     if (layerSupported.value === 'unsupported') {
       return { kind: 'unsupported-layer' };
     }
-    if (fieldsQuery.isError.value) {
+    const activeFieldsQuery = mode === 'overview' ? overviewFieldsQuery : customFieldsQuery;
+    const activeSelectable = mode === 'overview' ? overviewFields.value : selectableFields.value;
+    if (activeFieldsQuery.isError.value) {
       return { kind: 'error' };
     }
-    if (!fieldsQuery.data.value) {
+    if (!activeFieldsQuery.data.value) {
       return { kind: 'loading' };
     }
-    if (selectableFields.value.length === 0) {
+    if (activeSelectable.length === 0) {
       return { kind: 'no-fields' };
     }
     if (indicatorsQuery.isError.value) {
@@ -668,16 +746,20 @@ export function useResultStatistics({
     return { kind: 'ready', data };
   }
 
-  const overviewState = computed(() => deriveViewState(overviewQuery, overviewParams.value, resolvedScope.value));
+  const overviewState = computed(() =>
+    deriveViewState(overviewQuery, overviewParams.value, resolvedScope.value, 'overview')
+  );
   const overviewFetching = computed(
     () =>
       overviewQuery.isFetching.value ||
       layersQuery.isFetching.value ||
-      fieldsQuery.isFetching.value ||
+      overviewFieldsQuery.isFetching.value ||
       indicatorsQuery.isFetching.value
   );
   const overviewRunId = computed(() => overviewRunSeq.value);
-  const customState = computed(() => deriveViewState(customQuery, customParams.value, customSubmittedScope.value, true));
+  const customState = computed(() =>
+    deriveViewState(customQuery, customParams.value, customSubmittedScope.value, 'custom')
+  );
   const customFetching = computed(() => customQuery.isFetching.value);
   const customRunId = computed(() => activeSubmission.value?.runId ?? 0);
 
@@ -740,9 +822,15 @@ export function useResultStatistics({
     if (layersQuery.isFetching.value) {
       void queryClient.cancelQueries({ queryKey: dataQueryStatKeys.layers(), exact: true }, { revert: true });
     }
-    if (fieldTarget.value && fieldsQuery.isFetching.value) {
+    if (overviewFieldTarget.value && overviewFieldsQuery.isFetching.value) {
       void queryClient.cancelQueries(
-        { queryKey: dataQueryStatKeys.fields(fieldTarget.value), exact: true },
+        { queryKey: dataQueryStatKeys.fields(overviewFieldTarget.value), exact: true },
+        { revert: true }
+      );
+    }
+    if (customFieldTarget.value && customFieldsQuery.isFetching.value) {
+      void queryClient.cancelQueries(
+        { queryKey: dataQueryStatKeys.fields(customFieldTarget.value), exact: true },
         { revert: true }
       );
     }
@@ -842,12 +930,44 @@ export function useResultStatistics({
     }
   }
 
+  // 记录统计图表切维度前的上一次稳定维度，便于加载期间取消时无缝退回上一维度而不切回属性表格
+  const previousOverviewDimByLayer = new Map<string, string>();
+  watch(
+    () => [activeRun.value?.key, overviewQuery.isFetching.value, overviewState.value.kind] as const,
+    ([key, isFetching, kind]) => {
+      if (key && !isFetching && (kind === 'ready' || kind === 'empty')) {
+        previousOverviewDimByLayer.delete(key);
+      }
+    }
+  );
+
+  function setOverviewDimension(code: string): void {
+    const run = activeRun.value;
+    if (!run || !overviewFields.value.some(field => field.code === code) || overviewDimension.value === code) {
+      return;
+    }
+    const prevKind = overviewState.value.kind;
+    if ((prevKind === 'ready' || prevKind === 'empty') && overviewDimension.value !== null) {
+      previousOverviewDimByLayer.set(run.key, overviewDimension.value);
+    }
+    updatePrefs({ overviewDimension: code });
+  }
+
   function cancelOverviewStat(): boolean {
     const params = overviewParams.value;
     if (params !== null) {
       void queryClient.cancelQueries({ queryKey: dataQueryStatKeys.aggregate(params), exact: true }, { revert: true });
     }
     cancelPendingMetadataAndShp();
+    const key = activeRun.value?.key;
+    if (key) {
+      const rollbackDim = previousOverviewDimByLayer.get(key);
+      previousOverviewDimByLayer.delete(key);
+      if (rollbackDim && overviewFields.value.some(field => field.code === rollbackDim)) {
+        updatePrefs({ overviewDimension: rollbackDim });
+        return false;
+      }
+    }
     const hasCachedOverview = overviewQuery.data.value !== undefined && layerSupported.value === 'supported';
     return !hasCachedOverview;
   }
@@ -857,8 +977,12 @@ export function useResultStatistics({
       void layersQuery.refetch();
       return;
     }
-    if (fieldsQuery.isError.value) {
-      void fieldsQuery.refetch();
+    if (displayMode.value === 'chart' && overviewFieldsQuery.isError.value) {
+      void overviewFieldsQuery.refetch();
+      return;
+    }
+    if (displayMode.value === 'custom' && customFieldsQuery.isError.value) {
+      void customFieldsQuery.refetch();
       return;
     }
     if (indicatorsQuery.isError.value) {
@@ -880,6 +1004,8 @@ export function useResultStatistics({
   return {
     isLanduse,
     supportsArea,
+    overviewFields,
+    overviewDimension,
     selectableFields,
     indicators,
     landuseLevel,
@@ -903,6 +1029,7 @@ export function useResultStatistics({
     customRunId,
     exportingReport: readonly(exportingReport),
     setLanduseLevel: level => updatePrefs({ landuseLevel: level }),
+    setOverviewDimension,
     setDimension: code => updatePrefs({ dimension: code }),
     setIndicator: code => {
       if (code === 'TBMJ' && !supportsArea.value) {

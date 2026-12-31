@@ -428,6 +428,10 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
       supportsArea: computed(() => true),
+      overviewFields: computed(() => [
+        { code: 'GDPDJB', name: '耕地坡度级别', fieldType: 'Char', selectable: true, dict: 'd1' }
+      ]),
+      overviewDimension: computed(() => 'GDPDJB'),
       selectableFields: computed(() => [
         { code: 'GDPDJB', name: '耕地坡度级别', fieldType: 'Char', selectable: true, dict: 'd1' }
       ]),
@@ -469,6 +473,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       setLanduseLevel: value => {
         landuseLevel.value = value;
       },
+      setOverviewDimension: () => undefined,
       setDimension: () => undefined,
       setIndicator: value => {
         indicator.value = value;
@@ -564,13 +569,25 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
 
   it('提交空间范围查询时保持当前统计视图，清空结果时重置为属性表格视图', async () => {
     const attrRun = makeRun('query');
-    const spatialRun: LayerRun = {
+    const spatialWithConditionRun: LayerRun = {
       ...attrRun,
       request: {
         kind: 'geometry',
         layerCode: 'bgdc_dltb_2022',
         geometry: '{"type":"Polygon","coordinates":[]}',
         bounds: [118, 32, 119, 33],
+        conditions: "DLBM IN ('0101')"
+      },
+      summary: {
+        scope: { option: 'rectangle', text: '框选区域' },
+        match: 'AND',
+        clauses: attrRun.summary.clauses
+      }
+    };
+    const spatialNoConditionRun: LayerRun = {
+      ...spatialWithConditionRun,
+      request: {
+        ...spatialWithConditionRun.request,
         conditions: ''
       },
       summary: { scope: { option: 'rectangle', text: '框选区域' }, match: 'AND', clauses: [] }
@@ -580,6 +597,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
       supportsArea: computed(() => true),
+      overviewFields: computed(() => []),
+      overviewDimension: computed(() => null),
       selectableFields: computed(() => []),
       indicators: computed(() => []),
       landuseLevel: computed(() => 'primary'),
@@ -608,6 +627,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       customRunId: computed(() => 0),
       exportingReport: ref(false),
       setLanduseLevel: () => undefined,
+      setOverviewDimension: () => undefined,
       setDimension: () => undefined,
       setIndicator: () => undefined,
       toggleMethod: () => undefined,
@@ -662,17 +682,24 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     });
     const wrapper = mount(Host, { attachTo: document.body });
 
-    // 切到统计图表后提交新的空间范围查询：保持统计图表视图不回退
+    // 切到统计图表后提交带分类条件的新空间范围查询：保持统计图表视图不回退
     const chartRadio = wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
     await chartRadio?.trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
 
-    runs.value = [spatialRun];
+    runs.value = [spatialWithConditionRun];
     revision.value += 1;
     await Promise.resolve();
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
 
-    // 切到自定义统计后再次提交空间查询保持在自定义统计；清空结果才重置为属性表格
+    // 提交无属性条件的新查询时自动回退属性表格并禁用统计图表
+    runs.value = [spatialNoConditionRun];
+    revision.value += 1;
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
+    );
+
+    // 切到自定义统计后提交无属性条件空间查询仍保持在自定义统计；清空结果才重置为属性表格
     await wrapper.get('button[data-view-mode="custom"]').trigger('click');
     expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('custom');
 
@@ -684,6 +711,290 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
     await vi.waitFor(() =>
       expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
     );
+  });
+
+  it('无属性条件或仅含非分类条件时禁用统计图表并提示原因，切到无条件对象自动回退表格；多分类条件支持副栏下拉切维度', async () => {
+    const withMultiDimsRun: LayerRun = {
+      ...makeRun('query'),
+      key: 'bgdc_dltb_2025',
+      year: 2025,
+      label: '地类图斑 2025',
+      request: {
+        kind: 'attribute',
+        layerCode: 'bgdc_dltb_2025',
+        xzqdm: '320100',
+        conditions: "DLBM IN ('0101','0103') AND QSXZ IN ('10','30') AND TBMJ >= 10"
+      },
+      summary: {
+        scope: { option: 'region', text: '南京市' },
+        match: 'AND',
+        clauses: [
+          {
+            join: '',
+            field: 'DLBM',
+            control: 'SELECT',
+            valueText: '水田、旱地',
+            tokens: [
+              { kind: 'field', text: '地类编码', field: 'DLBM' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '水田、旱地' }
+            ]
+          },
+          {
+            join: '且',
+            field: 'QSXZ',
+            control: 'SELECT',
+            valueText: '国有土地所有权、集体土地所有权',
+            tokens: [
+              { kind: 'field', text: '权属性质', field: 'QSXZ' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '国有土地所有权、集体土地所有权' }
+            ]
+          },
+          {
+            join: '且',
+            field: 'TBMJ',
+            control: 'AREA',
+            valueText: '不小于 10',
+            tokens: [
+              { kind: 'field', text: '图斑面积', field: 'TBMJ' },
+              { kind: 'operator', text: '不小于' },
+              { kind: 'value', text: '10' }
+            ]
+          }
+        ]
+      }
+    };
+    const noCondRun: LayerRun = {
+      ...makeRun('query'),
+      key: 'bgdc_czcdyd_2025',
+      code: 'bgdc_czcdyd',
+      year: 2025,
+      resourceName: '城镇村等用地',
+      label: '城镇村等用地 2025',
+      request: { kind: 'attribute', layerCode: 'bgdc_czcdyd_2025', xzqdm: '320100', conditions: '' },
+      summary: { scope: { option: 'region', text: '南京市' }, match: 'AND', clauses: [] }
+    };
+    const nonGroupableRun: LayerRun = {
+      ...noCondRun,
+      key: 'bgdc_area_2025',
+      label: '面积筛选 2025',
+      request: { kind: 'attribute', layerCode: 'bgdc_area_2025', xzqdm: '320100', conditions: 'TBMJ >= 10' },
+      summary: {
+        scope: { option: 'region', text: '南京市' },
+        match: 'AND',
+        clauses: [
+          {
+            join: '',
+            field: 'TBMJ',
+            control: 'AREA',
+            valueText: '不小于 10',
+            tokens: [
+              { kind: 'field', text: '图斑面积', field: 'TBMJ' },
+              { kind: 'operator', text: '不小于' },
+              { kind: 'value', text: '10' }
+            ]
+          }
+        ]
+      }
+    };
+
+    const runs = shallowRef<readonly LayerRun[]>([withMultiDimsRun, noCondRun, nonGroupableRun]);
+    const activeKey = ref(noCondRun.key);
+    const overviewDimension = ref<string>('DLBM');
+    const overviewFields = shallowRef([
+      { code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd1' },
+      { code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd2' }
+    ]);
+    const setOverviewDimension = vi.fn<(code: string) => void>(code => {
+      overviewDimension.value = code;
+    });
+    const stats: ResultStatistics = {
+      isLanduse: computed(() => true),
+      supportsArea: computed(() => true),
+      overviewFields: computed(() => overviewFields.value),
+      overviewDimension: computed(() => overviewDimension.value),
+      selectableFields: computed(() => overviewFields.value),
+      indicators: computed(() => []),
+      landuseLevel: computed(() => 'primary'),
+      dimension: computed(() => null),
+      indicator: computed(() => 'TBMJ'),
+      methods: computed(() => ['sum']),
+      appliedMethods: computed(() => ['sum']),
+      chartType: computed(() => 'bar'),
+      topN: computed(() => '15'),
+      customRegionScope: computed((): CustomRegionScope => ({
+        kind: 'locked',
+        reason: 'leaf',
+        label: '南京市',
+        tooltip: ''
+      })),
+      customRegions: computed(() => []),
+      isMultiRegionDraft: computed(() => false),
+      selectedSeries: computed(() => null),
+      canResetCustom: computed(() => false),
+      overviewCollapsed: ref(false),
+      overviewState: computed(() => ({
+        kind: 'empty',
+        data: {
+          layerCode: 'bgdc_dltb_2025',
+          property: 'BGDC_DLTB',
+          year: 2025,
+          xzqdm: '320100',
+          dimension: overviewDimension.value,
+          dimensionName: overviewDimension.value === 'DLBM' ? '地类编码' : '权属性质',
+          indicator: 'TBMJ',
+          indicatorName: '图斑面积',
+          unit: '公顷',
+          categoryCount: 0,
+          totalCount: 0,
+          totalSum: 0,
+          avgPerCategory: 0,
+          maxName: null,
+          maxSum: null,
+          maxRatio: null,
+          minName: null,
+          minSum: null,
+          minRatio: null,
+          overview: '',
+          items: []
+        }
+      })),
+      overviewFetching: computed(() => false),
+      overviewRunId: computed(() => 0),
+      customState: computed(() => ({ kind: 'idle' })),
+      customFetching: computed(() => false),
+      customRunId: computed(() => 0),
+      exportingReport: ref(false),
+      setLanduseLevel: () => undefined,
+      setOverviewDimension,
+      setDimension: () => undefined,
+      setIndicator: () => undefined,
+      toggleMethod: () => undefined,
+      setChartType: () => undefined,
+      setTopN: () => undefined,
+      setCustomRegions: () => undefined,
+      setSelectedSeries: () => undefined,
+      startCustomStat: () => undefined,
+      cancelCustomStat: () => undefined,
+      cancelOverviewStat: () => true,
+      resetCustom: () => undefined,
+      setOverviewCollapsed: () => undefined,
+      retry: () => undefined,
+      exportReport: async () => false
+    };
+    const result: QueryResults = {
+      runs,
+      active: computed(() => runs.value.find(item => item.key === activeKey.value) ?? null),
+      columns: computed(() => [{ prop: 'dlmc', label: '地类名称', important: true, enabled: true, named: true }]),
+      page: computed(() => ({ total: 1, pageNum: 1, pages: 1, list: [{ guid: VALID_GUID, dlmc: '水田' }] })),
+      total: computed(() => 1),
+      pageNum: ref(1),
+      initialLoading: computed(() => false),
+      refreshing: computed(() => false),
+      spatialLoading: computed(() => false),
+      submitting: computed(() => false),
+      isError: ref(false),
+      drawn: shallowRef(null),
+      revision: ref(1),
+      cancelRevision: ref(0),
+      submit: () => undefined,
+      cancel: () => false,
+      clear: () => undefined,
+      drop: () => undefined,
+      reorder: () => undefined,
+      setActive: key => {
+        activeKey.value = key;
+      },
+      setPage: () => undefined,
+      refresh: async () => undefined,
+      deriveGroup: () => ({ sources: {}, layers: [] })
+    };
+    const exporter: QueryExport = {
+      exporting: ref(false),
+      blocked: computed(() => null),
+      formats: shallowRef(['excel']),
+      run: async () => false
+    };
+    const Host = defineComponent({
+      setup() {
+        provideMap({ groups: [], camera: CAMERA });
+        return () => (
+          <QueryResultPanel
+            result={result}
+            exporter={exporter}
+            stats={stats}
+            view="expanded"
+            onSelect={(key: string) => (activeKey.value = key)}
+          />
+        );
+      }
+    });
+    const wrapper = mount(Host, { global: { stubs: { transition: false } }, attachTo: document.body });
+
+    const findChartTip = () =>
+      wrapper
+        .findAllComponents(ElTooltip)
+        .find(tip => tip.text().includes('统计图表'));
+    const chartRadio = () =>
+      wrapper.findAll('label.el-radio-button').find(el => el.text() === '统计图表');
+
+    // 场景 1：无属性条件对象 -> 禁用统计图表并配置清晰原因提示，自定义统计仍可用
+    expect(chartRadio()?.classes()).toContain('is-disabled');
+    expect(findChartTip()?.props('disabled')).toBe(false);
+    expect(findChartTip()?.props('content')).toBe('请先添加至少一项属性条件后查看统计图表');
+    await chartRadio()?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table');
+    expect(wrapper.get('button[data-view-mode="custom"]').attributes('disabled')).toBeUndefined();
+
+    // 场景 2：仅含非分类条件（面积区间）-> 同样禁用并提示不含可分组维度
+    activeKey.value = nonGroupableRun.key;
+    await Promise.resolve();
+    expect(chartRadio()?.classes()).toContain('is-disabled');
+    expect(findChartTip()?.props('content')).toBe('当前属性条件不含可分组维度');
+
+    // 场景 3：切到带 2 个分类条件 + 1 个面积条件的对象 -> 统计图表解锁，副栏右侧显示紧凑维度下拉
+    activeKey.value = withMultiDimsRun.key;
+    await Promise.resolve();
+    expect(chartRadio()?.classes()).not.toContain('is-disabled');
+    expect(findChartTip()?.props('disabled')).toBe(true);
+
+    await chartRadio()?.trigger('click');
+    expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('chart');
+    expect(wrapper.get('[data-overview-dim-current]').text()).toBe('地类编码');
+    expect(wrapper.get('[data-overview-dim-pill]').text()).toBe('1/2');
+
+    // 展开副栏维度下拉：列出 2 个分类维度及其取值摘要，并在底部列出不支持分组的「图斑面积 · 数值区间」
+    await wrapper.get('[data-overview-dim-trigger]').trigger('click');
+    await vi.waitFor(() => expect(document.querySelector('[data-overview-dim-popover]')).not.toBeNull());
+    const popover = document.querySelector<HTMLElement>('[data-overview-dim-popover]');
+    expect(popover?.textContent).toContain('水田、旱地');
+    expect(popover?.textContent).toContain('国有土地所有权、集体土地所有权');
+    expect(popover?.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('图斑面积');
+    expect(popover?.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('数值区间');
+
+    // 点击切到「权属性质」维度
+    popover?.querySelector<HTMLButtonElement>('[data-overview-dim-option="QSXZ"]')?.click();
+    await vi.waitFor(() => expect(setOverviewDimension).toHaveBeenCalledWith('QSXZ'));
+    expect(wrapper.get('[data-overview-dim-current]').text()).toBe('权属性质');
+    expect(wrapper.get('[data-overview-dim-pill]').text()).toBe('2/2');
+
+    // 处于统计图表态时切回无属性条件对象页签：自动回退至属性表格并置灰统计图表
+    await wrapper.get(`[data-object-tab="${noCondRun.key}"]`).trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.get('[data-query-result]').attributes('data-display-mode')).toBe('table')
+    );
+    expect(chartRadio()?.classes()).toContain('is-disabled');
+    expect(wrapper.find('[data-overview-dim-select]').exists()).toBe(false);
+
+    // 单维度场景：渲染只读芯片而非下拉按钮
+    overviewFields.value = [{ code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd1' }];
+    activeKey.value = withMultiDimsRun.key;
+    await Promise.resolve();
+    await chartRadio()?.trigger('click');
+    expect(wrapper.find('[data-overview-dim-single]').exists()).toBe(true);
+    expect(wrapper.find('[data-overview-dim-trigger]').exists()).toBe(false);
+    expect(wrapper.get('[data-overview-dim-single]').text()).toContain('单维度');
   });
 
   it('表格列头自定义排序同步重排渲染行并通过 orderedRows 通知外部详情翻页顺序，收起展开后保留排序箭头，翻页或重查时自动重置排序', async () => {
@@ -875,6 +1186,8 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
       const stats: ResultStatistics = {
         isLanduse: computed(() => true),
         supportsArea: computed(() => true),
+        overviewFields: computed(() => []),
+        overviewDimension: computed(() => null),
         selectableFields: computed(() => []),
         indicators: computed(() => []),
         landuseLevel: computed(() => 'primary'),
@@ -903,6 +1216,7 @@ describe('QueryResultPanel 摘要跳转与导出弹框', () => {
         customRunId: computed(() => 0),
         exportingReport: ref(false),
         setLanduseLevel: () => undefined,
+        setOverviewDimension: () => undefined,
         setDimension: () => undefined,
         setIndicator: () => undefined,
         toggleMethod: () => undefined,

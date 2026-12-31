@@ -195,6 +195,8 @@ function makeStats(
   const stats: ResultStatistics = {
     isLanduse: computed(() => true),
     supportsArea: computed(() => true),
+    overviewFields: computed(() => []),
+    overviewDimension: computed(() => null),
     selectableFields: computed(() => [
       { code: 'DLMC', name: '地类名称', fieldType: 'Char', selectable: true, dict: null }
     ]),
@@ -225,6 +227,7 @@ function makeStats(
     customRunId: computed(() => customRunId.value),
     exportingReport: ref(false),
     setLanduseLevel: () => undefined,
+    setOverviewDimension: () => undefined,
     setDimension: () => undefined,
     setIndicator: () => undefined,
     toggleMethod: () => undefined,

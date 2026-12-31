@@ -144,10 +144,10 @@
   border-bottom: 1px solid var(--color-border-light);
 }
 
-// 页签最多占 52%，放不下时横向滚动或展开
+// 页签最多占 48%，放不下时横向滚动或展开，为查询条件与统计图表右侧紧凑维度选择器留出空间
 .tabs {
   flex: none;
-  max-width: 52%;
+  max-width: 48%;
 }
 
 .barDivider {

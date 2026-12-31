@@ -145,6 +145,10 @@ describe('查询条件的中文', () => {
     let conditions = withValue(EMPTY_CONDITIONS, 'DLBM', { control: 'SELECT', values: ['0101'] });
     conditions = withValue(conditions, 'ZLDWMC', input('OR', ['LIKE', '新桥']));
     const clauses = conditionClauses(FIELDS, conditions);
+    expect(clauses.map(item => ({ field: item.field, control: item.control, valueText: item.valueText }))).toStrictEqual([
+      { field: 'DLBM', control: 'SELECT', valueText: '水田' },
+      { field: 'ZLDWMC', control: 'INPUT', valueText: '包含 "新桥"' }
+    ]);
     const subject = { name: '地类图斑', year: 2022 };
     expect(sentenceText(sentenceHead('江苏省', clauses, 'AND', subject), clauses)).toBe(
       '查询 江苏省 范围内 2022年 地类图斑 数据，且满足：地类编码 属于 水田 且 坐落单位名称 包含 "新桥"'

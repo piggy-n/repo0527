@@ -85,6 +85,7 @@ const THEME_CSS = `
   --color-text-inverse: #ffffff;
   --color-border: #e6ebf3;
   --color-border-light: #edf1f7;
+  --color-border-dashed: #e0e6f0;
   --color-divider: #edf1f7;
   --color-neutral-bg: #eef1f5;
   --color-neutral-bg-light: #f1f4f8;
@@ -419,6 +420,26 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(Math.round(footerBox.height)).toBeLessThanOrEqual(42);
       const summaryBox = required(resultPanel.querySelector<HTMLElement>('[data-query-summary]'), '查询条件摘要盒').getBoundingClientRect();
       expect(Math.round(summaryBox.height)).toBe(28);
+      // 无属性条件时「统计图表」置灰禁用不可切入，且悬停展示清晰禁用原因提示、按钮圆角保持完整
+      const disabledChartRadio = required(
+        [...resultPanel.querySelectorAll<HTMLElement>('label.el-radio-button')].find(el => el.textContent?.trim() === '统计图表'),
+        '统计图表按钮'
+      );
+      expect(disabledChartRadio.classList.contains('is-disabled')).toBe(true);
+      const disabledChartInner = required(
+        disabledChartRadio.querySelector<HTMLElement>('.el-radio-button__inner'),
+        '统计图表按钮内容'
+      );
+      expect(getComputedStyle(disabledChartInner).borderTopRightRadius).not.toBe('0px');
+      disabledChartRadio.click();
+      await nextTick();
+      expect(resultPanel.getAttribute('data-display-mode')).toBe('table');
+      disabledChartRadio.dispatchEvent(new MouseEvent('mouseenter', { bubbles: true }));
+      await vi.waitFor(() => {
+        const tip = document.querySelector<HTMLElement>('.el-popper[role="tooltip"]');
+        expect(tip?.textContent).toContain('请先添加至少一项属性条件后查看统计图表');
+      });
+      disabledChartRadio.dispatchEvent(new MouseEvent('mouseleave', { bubbles: true }));
       // 全量表头超出容器宽时产生横向滚动，且最右侧固定操作列始终贴右可见
       const scrollWrap = required(resultPanel.querySelector<HTMLElement>('.el-scrollbar__wrap'), '表格滚动容器');
       expect(scrollWrap.scrollWidth).toBeGreaterThan(scrollWrap.clientWidth);
@@ -531,8 +552,51 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       fileName: '地类图斑-2025',
       shape: 'polygon',
       color: '#1677FF',
-      request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: '' },
-      summary: { scope: { option: 'region', text: '江苏省' }, match: 'AND', clauses: [] }
+      request: {
+        kind: 'attribute',
+        layerCode: 'bgdc_dltb_2025',
+        xzqdm: '320000',
+        conditions: "DLBM IN ('0101','1101','0702','0301') AND QSXZ IN ('30','10') AND TBMJ >= 10"
+      },
+      summary: {
+        scope: { option: 'region', text: '江苏省' },
+        match: 'AND',
+        clauses: [
+          {
+            join: '',
+            field: 'DLBM',
+            control: 'SELECT',
+            valueText: '水田、河流水面 等4项',
+            tokens: [
+              { kind: 'field', text: '地类编码', field: 'DLBM' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '水田、河流水面 等4项' }
+            ]
+          },
+          {
+            join: '且',
+            field: 'QSXZ',
+            control: 'SELECT',
+            valueText: '集体土地所有权、国有土地所有权',
+            tokens: [
+              { kind: 'field', text: '权属性质', field: 'QSXZ' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '集体土地所有权、国有土地所有权' }
+            ]
+          },
+          {
+            join: '且',
+            field: 'TBMJ',
+            control: 'AREA',
+            valueText: '不小于 10',
+            tokens: [
+              { kind: 'field', text: '图斑面积', field: 'TBMJ' },
+              { kind: 'operator', text: '不小于' },
+              { kind: 'value', text: '10' }
+            ]
+          }
+        ]
+      }
     };
 
     const overviewData: StatAggregateResult = {
@@ -598,6 +662,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     };
 
     const landuseLevel = ref<LanduseStatLevel>('primary');
+    const overviewDimension = ref<string>('DLBM');
     const indicator = ref<StatIndicatorCode>('TBMJ');
     const methods = ref<readonly StatMethod[]>(['sum', 'avg']);
     const chartType = ref<CustomChartType>('bar');
@@ -611,6 +676,11 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
       supportsArea: computed(() => true),
+      overviewFields: computed(() => [
+        { code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd2' },
+        { code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd1' }
+      ]),
+      overviewDimension: computed(() => overviewDimension.value),
       selectableFields: computed(() => [
         { code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd1' },
         { code: 'DLBM', name: '地类编码', fieldType: 'Char', selectable: true, dict: 'd2' }
@@ -632,7 +702,12 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       selectedSeries: computed(() => selectedSeries.value),
       canResetCustom: computed(() => customRegions.value.length > 0),
       overviewCollapsed,
-      overviewState: computed((): StatViewState => ({ kind: 'ready', data: overviewData })),
+      overviewState: computed(
+        (): StatViewState => ({
+          kind: 'ready',
+          data: overviewDimension.value === 'QSXZ' ? customData : overviewData
+        })
+      ),
       overviewFetching: computed(() => false),
       overviewRunId: computed(() => 0),
       customState: computed(() => customState.value),
@@ -641,6 +716,9 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       exportingReport: ref(false),
       setLanduseLevel: next => {
         landuseLevel.value = next;
+      },
+      setOverviewDimension: next => {
+        overviewDimension.value = next;
       },
       setDimension: ignore,
       setIndicator: next => {
@@ -747,7 +825,7 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
       expect(resultPanel.querySelector('[data-query-count]')?.textContent?.trim()).toBe('18,658,551 条');
 
-      // 切到统计图表：高度保持默认展开高度，渲染环形图与柱状图两块 ECharts 画布，无列设置按钮
+      // 切到统计图表：高度保持默认展开高度（方案 B 副栏维度下拉零高度增量），渲染环形图与柱状图两块 ECharts 画布，无列设置按钮
       const chartRadio = required(
         [...resultPanel.querySelectorAll<HTMLElement>('label.el-radio-button')].find(el => el.textContent?.trim() === '统计图表'),
         '统计图表按钮'
@@ -762,6 +840,33 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
       expect(resultPanel.querySelector('button[aria-label="列设置"]')).toBeNull();
       expect(resultPanel.querySelector('button[aria-label="导出"]')).toBeNull();
       expect(Math.round(resultPanel.getBoundingClientRect().height)).toBe(expectedBaseHeight);
+
+      // 方案 B 副栏右侧紧凑维度下拉：高 28px 与左侧查询条件盒严格等高，常规底部态向上展开防裁切，点击切维度实时更新图表
+      const dimTrigger = required(resultPanel.querySelector<HTMLButtonElement>('[data-overview-dim-trigger]'), '统计维度下拉触发器');
+      const summaryBox = required(resultPanel.querySelector<HTMLElement>('[data-query-summary]'), '查询条件盒').getBoundingClientRect();
+      expect(Math.round(dimTrigger.getBoundingClientRect().height)).toBe(28);
+      expect(Math.round(dimTrigger.getBoundingClientRect().height)).toBe(Math.round(summaryBox.height));
+      dimTrigger.click();
+      const dimPop = await vi.waitFor(() =>
+        required(document.querySelector<HTMLElement>('[data-overview-dim-popover]'), '统计维度下拉浮层')
+      );
+      expect(dimPop.getBoundingClientRect().bottom).toBeLessThanOrEqual(dimTrigger.getBoundingClientRect().top + 2);
+      expect(dimPop.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('图斑面积');
+      expect(dimPop.querySelector('[data-overview-dim-non-groupable]')?.textContent).toContain('数值区间');
+      required(dimPop.querySelector<HTMLButtonElement>('[data-overview-dim-option="QSXZ"]'), '权属性质维度选项').click();
+      await vi.waitFor(() => {
+        expect(resultPanel.querySelector('[data-overview-dim-current]')?.textContent).toBe('权属性质');
+        expect(resultPanel.querySelector('[data-stat-donut-card]')?.textContent).toContain('权属性质面积构成');
+      });
+      // 切回地类编码以便后续验证地类全屏布局
+      dimTrigger.click();
+      const dimPop2 = await vi.waitFor(() =>
+        required(document.querySelector<HTMLElement>('[data-overview-dim-popover]'), '统计维度下拉浮层')
+      );
+      required(dimPop2.querySelector<HTMLButtonElement>('[data-overview-dim-option="DLBM"]'), '地类编码维度选项').click();
+      await vi.waitFor(() => {
+        expect(resultPanel.querySelector('[data-overview-dim-current]')?.textContent).toBe('地类编码');
+      });
       const statChartView = required(resultPanel.querySelector<HTMLElement>('[data-stat-chart-view]'), '统计图表容器');
       expect(statChartView.scrollHeight).toBeLessThanOrEqual(statChartView.clientHeight + 2);
       const kpiCards = [...statChartView.querySelectorAll<HTMLElement>('[data-kpi-card]')];
@@ -798,6 +903,19 @@ describe('QueryResultPanel 动态全量表头、固定操作列与详情卡布�
         expect(statChartView.querySelectorAll('[data-legend-val]').length).toBeGreaterThan(0);
         expect(statChartView.scrollHeight).toBeLessThanOrEqual(statChartView.clientHeight + 2);
       });
+
+      // 全屏态维度下拉向下展开（bottom-end），不超出视口顶部裁切
+      const maxDimTrigger = required(resultPanel.querySelector<HTMLButtonElement>('[data-overview-dim-trigger]'), '全屏维度触发器');
+      maxDimTrigger.click();
+      const maxDimPop = await vi.waitFor(() => {
+        const pops = [...document.querySelectorAll<HTMLElement>('[data-overview-dim-popover]')].filter(
+          el => el.getBoundingClientRect().height > 0
+        );
+        return required(pops.at(-1), '全屏统计维度下拉浮层');
+      });
+      expect(maxDimPop.getBoundingClientRect().top).toBeGreaterThanOrEqual(maxDimTrigger.getBoundingClientRect().bottom - 2);
+      maxDimTrigger.click();
+      await nextTick();
 
       // 还原后切回常规展开态
       required(resultPanel.querySelector<HTMLButtonElement>('button[aria-label="还原查询结果"]'), '还原按钮').click();

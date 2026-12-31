@@ -1,4 +1,6 @@
 import { ApiError } from '@/shared/http/errors';
+import type { FieldControl } from './api';
+import type { Clause } from './conditions';
 import type {
   StatAggregateItem,
   StatAggregateResult,
@@ -426,6 +428,174 @@ export function summarizeDisplayItems(
     countRatio: totalCount > 0 ? Number(((restCount / totalCount) * 100).toFixed(2)) : 0
   });
   return head;
+}
+
+/** 统计图表入口可用状态：未添加属性条件或仅含非分类条件时禁用 */
+export type OverviewAvailability =
+  | { readonly enabled: true }
+  | {
+      readonly enabled: false;
+      readonly kind: 'no-conditions' | 'no-groupable-conditions';
+      readonly reason: string;
+    };
+
+/** 仅作数据筛选、不作为统计图表的分组维度的属性条件摘要 */
+export interface NonGroupableCondition {
+  readonly code: string;
+  readonly name: string;
+  readonly controlLabel: string;
+}
+
+/** 当前查询快照的属性条件分类推导结果（驱动统计图表入口禁用态与副栏维度下拉展示） */
+export interface RunConditionSummary {
+  readonly availability: OverviewAvailability;
+  /** 可作为统计维度的分类选择型条件字段代码（大写，按用户添加先后） */
+  readonly groupableCodes: readonly string[];
+  /** 字段代码（大写）对应的条件取值摘要文本 */
+  readonly valueSummaryByCode: ReadonlyMap<string, string>;
+  /** 仅作数据筛选、不支持分组统计的非分类条件列表（文本 / 数值区间 / 日期区间） */
+  readonly nonGroupable: readonly NonGroupableCondition[];
+}
+
+const NON_GROUPABLE_CONTROL_LABELS: Readonly<Record<Exclude<FieldControl, 'SELECT'>, string>> = {
+  INPUT: '文本',
+  AREA: '数值区间',
+  DATE: '日期区间'
+};
+
+const IN_CONDITION_PATTERN = /\b([A-Za-z_][A-Za-z0-9_]*)\s+IN\s*\(/gi;
+
+function inferNonGroupableLabel(clause: Clause): string {
+  if (clause.control && clause.control !== 'SELECT') {
+    return NON_GROUPABLE_CONTROL_LABELS[clause.control];
+  }
+  const hasTextOp = clause.tokens.some(
+    token => token.kind === 'operator' && (token.text === '包含' || token.text === '不包含' || token.text === '等于')
+  );
+  if (hasTextOp) {
+    return '文本';
+  }
+  const valueStr = clause.tokens
+    .filter(token => token.kind === 'value')
+    .map(token => token.text)
+    .join(' ');
+  if (/\d{4}-\d{2}-\d{2}/.test(valueStr)) {
+    return '日期区间';
+  }
+  if (clause.tokens.some(token => token.kind === 'operator' && /介于|不小于|不大于/.test(token.text))) {
+    return '数值区间';
+  }
+  return '筛选条件';
+}
+
+/**
+ * 分析当前查询快照的属性条件：
+ * - 仅分类选择型（SELECT / IN）属性条件可作为统计图表分组维度；
+ * - 文本（INPUT）、数值区间（AREA）、日期区间（DATE）不作为统计维度；
+ * - 未添加任何属性条件或仅含非分类条件时，统计图表入口置灰禁用并给出明确原因
+ */
+export function analyzeRunConditions(
+  conditionsSqlText: string,
+  clauses: readonly Clause[]
+): RunConditionSummary {
+  const trimmedSql = conditionsSqlText.trim();
+  const valueSummaryByCode = new Map<string, string>();
+  const groupableCodes: string[] = [];
+  const seenGroupable = new Set<string>();
+  const nonGroupable: NonGroupableCondition[] = [];
+
+  if (clauses.length === 0 && trimmedSql === '') {
+    return {
+      availability: {
+        enabled: false,
+        kind: 'no-conditions',
+        reason: '请先添加至少一项属性条件后查看统计图表'
+      },
+      groupableCodes,
+      valueSummaryByCode,
+      nonGroupable
+    };
+  }
+
+  if (clauses.length > 0) {
+    for (const clause of clauses) {
+      const fieldToken = clause.tokens.find(token => token.kind === 'field');
+      const rawCode = clause.field ?? fieldToken?.field ?? '';
+      const code = rawCode.toUpperCase();
+      const name = fieldToken?.text ?? (rawCode || '属性条件');
+      const isSelect =
+        clause.control !== undefined
+          ? clause.control === 'SELECT'
+          : clause.tokens.some(token => token.kind === 'operator' && token.text === '属于');
+      if (isSelect) {
+        if (code && !seenGroupable.has(code)) {
+          seenGroupable.add(code);
+          groupableCodes.push(code);
+        }
+        const summary =
+          clause.valueText ??
+          clause.tokens
+            .filter(token => token.kind === 'value')
+            .map(token => token.text)
+            .join('、');
+        if (code && summary) {
+          valueSummaryByCode.set(code, summary);
+        }
+      } else {
+        nonGroupable.push({
+          code: rawCode || name,
+          name,
+          controlLabel: inferNonGroupableLabel(clause)
+        });
+      }
+    }
+  } else {
+    // 兼容仅传入 SQL 条件串的场景：按 IN (...) 识别分类选择型条件字段
+    for (const match of trimmedSql.matchAll(IN_CONDITION_PATTERN)) {
+      const code = match[1]?.toUpperCase();
+      if (code && !seenGroupable.has(code)) {
+        seenGroupable.add(code);
+        groupableCodes.push(code);
+      }
+    }
+  }
+
+  if (groupableCodes.length === 0) {
+    return {
+      availability: {
+        enabled: false,
+        kind: 'no-groupable-conditions',
+        reason: '当前属性条件不含可分组维度'
+      },
+      groupableCodes,
+      valueSummaryByCode,
+      nonGroupable
+    };
+  }
+
+  return {
+    availability: { enabled: true },
+    groupableCodes,
+    valueSummaryByCode,
+    nonGroupable
+  };
+}
+
+/** 按用户添加属性条件的先后顺序整理统计图表可选维度列表（后端返回的可选字段优先按条件顺序排列） */
+export function orderOverviewFields(
+  fields: readonly StatField[],
+  preferredOrder: readonly string[]
+): StatField[] {
+  const selectable = selectableFieldsOf(fields);
+  if (preferredOrder.length === 0) {
+    return selectable;
+  }
+  const rank = new Map(preferredOrder.map((code, index) => [code.toUpperCase(), index]));
+  return selectable.toSorted((a, b) => {
+    const rankA = rank.get(a.code.toUpperCase()) ?? preferredOrder.length;
+    const rankB = rank.get(b.code.toUpperCase()) ?? preferredOrder.length;
+    return rankA - rankB;
+  });
 }
 
 const OVERVIEW_DIM_PRIORITY = ['CCN', 'CZCLX', 'DLBM', 'DLMC', 'QSXZ', 'TYPE'] as const;

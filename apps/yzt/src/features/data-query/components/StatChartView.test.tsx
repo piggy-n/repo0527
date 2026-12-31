@@ -69,6 +69,8 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
   return {
     isLanduse: computed(() => isLanduse),
     supportsArea: computed(() => true),
+    overviewFields: computed(() => []),
+    overviewDimension: computed(() => 'DLBM'),
     selectableFields: computed(() => []),
     indicators: computed(() => []),
     landuseLevel: computed(() => 'primary'),
@@ -103,6 +105,7 @@ function makeStats(data: StatAggregateResult, isLanduse = false, stateOverride?:
     customRunId: computed(() => 0),
     exportingReport: ref(false),
     setLanduseLevel: () => undefined,
+    setOverviewDimension: () => undefined,
     setDimension: () => undefined,
     setIndicator: () => undefined,
     toggleMethod: () => undefined,
@@ -250,7 +253,8 @@ describe('StatChartView', () => {
     await nextTick();
 
     expect(wrapper.find('[data-landuse-level]').exists()).toBe(false);
-    expect(wrapper.text()).toContain('分类面积构成');
+    expect(wrapper.text()).toContain('权属性质面积构成');
+    expect(wrapper.text()).toContain('各权属性质图斑数量');
     expect(wrapper.text()).toContain('集体土地所有权');
     expect(wrapper.text()).not.toContain('其他土地');
   });
@@ -369,7 +373,8 @@ describe('StatChartView', () => {
 
     expect(wrapper.text()).toContain('图斑总面积');
     expect(wrapper.text()).toContain('4,947.46');
-    expect(wrapper.text()).toContain('分类面积构成');
+    expect(wrapper.text()).toContain('城镇村类型面积构成');
+    expect(wrapper.text()).toContain('各城镇村类型图斑数量');
     expect(wrapper.get('[data-donut-center-val]').text()).toBe('4,947.46');
     expect(wrapper.get('[data-donut-center-sub]').text()).toBe('公顷 · 总面积');
   });

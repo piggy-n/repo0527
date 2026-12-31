@@ -217,10 +217,16 @@ export interface Token {
   readonly field?: string;
 }
 
-/** 一个条件：前面的连接词（第一个为空）和它的几段 */
+/** 一个条件：前面的连接词（第一个为空）、中文分段及结构化条件元数据 */
 export interface Clause {
   readonly join: string;
   readonly tokens: readonly Token[];
+  /** 条件对应的字段代码（用于统计图表维度匹配与顺序对齐） */
+  readonly field?: string;
+  /** 条件控件类型（区分可分组的 SELECT 与仅作筛选的 INPUT / AREA / DATE） */
+  readonly control?: FieldControl;
+  /** 条件取值摘要文本（供统计维度下拉副标题展示） */
+  readonly valueText?: string;
 }
 
 const operator = (text: string): Token => ({ kind: 'operator', text });
@@ -275,10 +281,21 @@ export function fieldTokens(field: AttributeField, value: FieldValue): Token[] {
 
 /** 填了值的字段写成的条件，字段之间按 match 用"且 / 或"连接 */
 export function conditionClauses(fields: readonly AttributeField[], conditions: ObjectConditions): Clause[] {
-  return activeFields(fields, conditions).map((field, index) => ({
-    join: index === 0 ? '' : JOIN_LABELS[conditions.match],
-    tokens: fieldTokens(field, valueOf(conditions, field))
-  }));
+  return activeFields(fields, conditions).map((field, index) => {
+    const value = valueOf(conditions, field);
+    const tokens = fieldTokens(field, value);
+    const valueText =
+      value.control === 'SELECT'
+        ? selectText(field, value.values)
+        : tokensText(tokens.slice(1));
+    return {
+      join: index === 0 ? '' : JOIN_LABELS[conditions.match],
+      tokens,
+      field: field.code,
+      control: field.control,
+      valueText
+    };
+  });
 }
 
 /** 语句的对象：资源名和年份 */

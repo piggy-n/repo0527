@@ -549,16 +549,17 @@ export const StatChartView = defineComponent({
       const thirdUnit = '个';
       const drilled = drilledInfo.value;
       const measureWord = area ? '面积' : '数量';
+      const dimLabel = state.data.dimensionName.trim() || '分类';
       const donutTitle = drilled
         ? `${drilled.name}二级类${measureWord}构成`
         : landuseCode
           ? `地类${measureWord}构成`
-          : `分类${measureWord}构成`;
+          : `${dimLabel}${measureWord}构成`;
       const barTitle = drilled
         ? `${drilled.name}图斑数量`
         : landuseCode
           ? '各地类图斑数量'
-          : '各分类图斑数量';
+          : `各${dimLabel}图斑数量`;
       const title = formatOverviewPngTitle({
         scopeLabel: props.scopeLabel,
         targetLabel: props.targetLabel,
@@ -714,12 +715,13 @@ export const StatChartView = defineComponent({
       const thirdValue = formatStatInt(summary.categoryCount);
       const thirdUnit = '个';
       const measureWord = area ? '面积' : '数量';
-      const donutTitle = landuseCode ? `地类${measureWord}构成` : `分类${measureWord}构成`;
+      const dimLabel = state.data.dimensionName.trim() || '分类';
+      const donutTitle = landuseCode ? `地类${measureWord}构成` : `${dimLabel}${measureWord}构成`;
       const barTitle = drilled
         ? `${drilled.name}图斑数量`
         : landuseCode
           ? '各地类图斑数量'
-          : '各分类图斑数量';
+          : `各${dimLabel}图斑数量`;
       const maxRatio = items.reduce((acc, item) => Math.max(acc, item.ratio), 0);
       const legendValueOf = (item: StatDisplayItem): string => {
         if (area) {

@@ -106,7 +106,7 @@ function mountOwner(initialRun: LayerRun | null, initialMode: ResultDisplayMode)
 }
 
 describe('useResultStatistics 统计状态拥有者', () => {
-  it('属性表格模式下不发统计请求；图层的 /fields 无可用维度时返回 no-fields', async () => {
+  it('属性表格模式下不发统计请求；统计图表无属性条件返回 no-conditions，后端无可用维度返回 no-fields', async () => {
     const requested: string[] = [];
     server.use(
       mock.get('/backend/api/query-stat/layers', ({ request }) => {
@@ -137,7 +137,8 @@ describe('useResultStatistics 统计状态拥有者', () => {
     expect(requested).toStrictEqual([]);
 
     mode.value = 'chart';
-    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-fields' }));
+    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-conditions' }));
+    expect(requested).not.toContain('/api/query-stat/fields');
 
     run.value = makeRun({
       request: { kind: 'attribute', layerCode: 'bgdc_dltb_2025', xzqdm: '320000', conditions: "BSM = '1'" }
@@ -221,7 +222,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       layerCode: 'bgdc_dltb_2025',
       property: 'BGDC_DLTB',
       year: 2025,
-      conditions: ''
+      conditions: "DLBM IN ('0101','0102')"
     });
     expect(aggregateBody).toStrictEqual({
       layerCode: 'bgdc_dltb_2025',
@@ -532,7 +533,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     });
   });
 
-  it('同参数再次提交（revision 递增）刷新统计缓存；更改非字典条件时复用 /fields 并按新条件重新聚合', async () => {
+  it('同参数再次提交（revision 递增）刷新统计缓存；条件变更为仅非分类条件时 /fields 返回无可用维度进入 no-fields', async () => {
     let aggregateCalls = 0;
     const seenFieldConditions: string[] = [];
     const seenAggregateConditions: string[] = [];
@@ -546,8 +547,9 @@ describe('useResultStatistics 统计状态拥有者', () => {
       mock.post('/backend/api/query-stat/fields', async ({ request }) => {
         const body = (await request.json()) as { conditions: string };
         seenFieldConditions.push(body.conditions);
+        const hasSelect = /\bDLBM\s+IN\s*\(/i.test(body.conditions);
         return HttpResponse.json(
-          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' }])
+          envelope([{ name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: hasSelect, dict: 'd_dlbm' }])
         );
       }),
       mock.post('/backend/api/query-stat/aggregate', async ({ request }) => {
@@ -604,7 +606,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { totalCount: 200 } })
     );
 
-    // 改为面积/非字典文本条件：/fields 不透传 conditions 避免被后端过滤为空，聚合请求透传最新 conditions
+    // 改为仅面积/文本等非分类条件：统计图表按实际 conditions 调 /fields，无可用分组维度进入 no-fields 不误发聚合
     run.value = makeRun({
       request: {
         kind: 'attribute',
@@ -613,17 +615,13 @@ describe('useResultStatistics 统计状态拥有者', () => {
         conditions: "TBMJ >= 10 AND DLMC LIKE '%林%'"
       }
     });
-    await vi.waitFor(() => expect(aggregateCalls).toBe(3));
-    expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM', totalCount: 300 } });
-    expect(seenFieldConditions).toStrictEqual(['']);
-    expect(seenAggregateConditions).toStrictEqual([
-      "DLBM IN ('0101')",
-      "DLBM IN ('0101')",
-      "TBMJ >= 10 AND DLMC LIKE '%林%'"
-    ]);
+    await vi.waitFor(() => expect(owner.overviewState.value).toStrictEqual({ kind: 'no-fields' }));
+    expect(aggregateCalls).toBe(2);
+    expect(seenFieldConditions).toStrictEqual(["DLBM IN ('0101')", "TBMJ >= 10 AND DLMC LIKE '%林%'"]);
+    expect(seenAggregateConditions).toStrictEqual(["DLBM IN ('0101')", "DLBM IN ('0101')"]);
   });
 
-  it('统计图表与自定义统计共用 /fields（conditions 传空），聚合与导出继续透传快照 conditions', async () => {
+  it('统计图表按当前条件调 /fields 并支持动态切换维度；自定义统计仍传空 conditions 拉全量维度', async () => {
     const saveSpy = vi.spyOn(fileTransfer, 'saveFile').mockImplementation(() => undefined);
     const fieldConditions: string[] = [];
     const aggregateBodies: { dimension?: string; xzqdm?: string; conditions?: string }[] = [];
@@ -641,10 +639,20 @@ describe('useResultStatistics 统计状态拥有者', () => {
       mock.post('/backend/api/query-stat/fields', async ({ request }) => {
         const body = (await request.json()) as { conditions: string };
         fieldConditions.push(body.conditions);
+        if (body.conditions === '') {
+          return HttpResponse.json(
+            envelope([
+              { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+              { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+              { name: '耕地坡度级别', code: 'GDPDJB', fieldType: 'Char', selectable: true, dict: 'd_gdpdjb' }
+            ])
+          );
+        }
         return HttpResponse.json(
           envelope([
             { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
-            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
+            { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' },
+            { name: '耕地坡度级别', code: 'GDPDJB', fieldType: 'Char', selectable: false, dict: 'd_gdpdjb' }
           ])
         );
       }),
@@ -684,29 +692,84 @@ describe('useResultStatistics 统计状态拥有者', () => {
       })
     );
 
-    const { owner, mode } = mountOwner(makeRun(), 'chart');
-    await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+    const mixedRun = makeRun({
+      request: {
+        kind: 'attribute',
+        layerCode: 'bgdc_dltb_2025',
+        xzqdm: '320000',
+        conditions: "QSXZ IN ('30') AND DLBM IN ('0101')"
+      },
+      summary: {
+        scope: { option: 'region', text: '江苏省' },
+        match: 'AND',
+        clauses: [
+          {
+            join: '',
+            field: 'QSXZ',
+            control: 'SELECT',
+            valueText: '集体土地所有权',
+            tokens: [
+              { kind: 'field', text: '权属性质', field: 'QSXZ' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '集体土地所有权' }
+            ]
+          },
+          {
+            join: '且',
+            field: 'DLBM',
+            control: 'SELECT',
+            valueText: '水田',
+            tokens: [
+              { kind: 'field', text: '地类编码', field: 'DLBM' },
+              { kind: 'operator', text: '属于' },
+              { kind: 'value', text: '水田' }
+            ]
+          }
+        ]
+      }
+    });
 
-    // 切到自定义统计：复用同一份 /fields 缓存、默认选中下拉首项 DLBM 并停留在 idle 空态，点击开始统计后再透传快照 conditions 聚合与导出
+    const { owner, mode } = mountOwner(mixedRun, 'chart');
+    await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('ready'));
+    // 统计图表透传真实 conditions，按条件添加顺序排列可选维度，地类图斑默认仍先选 DLBM
+    expect(owner.overviewFields.value.map(field => field.code)).toStrictEqual(['QSXZ', 'DLBM']);
+    expect(owner.overviewDimension.value).toBe('DLBM');
+    expect(aggregateBodies[0]).toMatchObject({
+      dimension: 'DLBM',
+      conditions: "QSXZ IN ('30') AND DLBM IN ('0101')"
+    });
+
+    // 切换统计图表维度至 QSXZ：保持完整 conditions 不变，仅切换 dimension 重新聚合
+    owner.setOverviewDimension('QSXZ');
+    await vi.waitFor(() =>
+      expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'QSXZ' } })
+    );
+    expect(owner.overviewDimension.value).toBe('QSXZ');
+    expect(aggregateBodies[1]).toMatchObject({
+      dimension: 'QSXZ',
+      conditions: "QSXZ IN ('30') AND DLBM IN ('0101')"
+    });
+
+    // 切到自定义统计：独立用 conditions: '' 拉取图层全量 3 个可选维度，默认选中下拉首项 DLBM，互不污染
     mode.value = 'custom';
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('idle'));
-    expect(fieldConditions).toStrictEqual(['']);
-    expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ']);
+    expect(fieldConditions).toStrictEqual(["QSXZ IN ('30') AND DLBM IN ('0101')", '']);
+    expect(owner.selectableFields.value.map(field => field.code)).toStrictEqual(['DLBM', 'QSXZ', 'GDPDJB']);
     expect(owner.dimension.value).toBe('DLBM');
-    expect(aggregateBodies).toHaveLength(1);
+    expect(aggregateBodies).toHaveLength(2);
 
     owner.startCustomStat();
     await vi.waitFor(() => expect(owner.customState.value.kind).toBe('ready'));
     expect(aggregateBodies.at(-1)).toMatchObject({
       dimension: 'DLBM',
-      conditions: "DLBM IN ('0101')"
+      conditions: "QSXZ IN ('30') AND DLBM IN ('0101')"
     });
 
     expect(await owner.exportReport()).toBe(true);
     expect(saveSpy).toHaveBeenCalledTimes(1);
     expect(exportedBody).toMatchObject({
       dimension: 'DLBM',
-      conditions: "DLBM IN ('0101')"
+      conditions: "QSXZ IN ('30') AND DLBM IN ('0101')"
     });
   });
 
@@ -1177,7 +1240,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
         year: 2022,
         resourceName: '城镇村等用地',
         label: '城镇村等用地 2022',
-        request: { kind: 'attribute', layerCode: 'bgdc_czcdyd_2022', xzqdm: '320102', conditions: '' }
+        request: { kind: 'attribute', layerCode: 'bgdc_czcdyd_2022', xzqdm: '320102', conditions: "CZCLX IN ('201')" }
       }),
       'chart'
     );
@@ -1199,7 +1262,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
       resourceName: '学校点层',
       label: '学校点层 2025',
       shape: 'point',
-      request: { kind: 'attribute', layerCode: 'csxhjctb_xxp_2025', xzqdm: '320102', conditions: '' }
+      request: { kind: 'attribute', layerCode: 'csxhjctb_xxp_2025', xzqdm: '320102', conditions: "CC IN ('小学')" }
     });
     await vi.waitFor(() =>
       expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { indicator: 'COUNT', totalCount: 8 } })
@@ -1370,7 +1433,7 @@ describe('useResultStatistics 统计状态拥有者', () => {
     );
 
     try {
-      const { owner, mode } = mountOwner(makeRun(), 'chart');
+      const { owner, mode, run } = mountOwner(makeRun(), 'chart');
       await vi.waitFor(() => expect(aggregateCalls).toBe(1));
 
       // 首次加载无缓存：取消中止请求并返回 true（由视图切回属性表格）
@@ -1395,6 +1458,42 @@ describe('useResultStatistics 统计状态拥有者', () => {
       expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeRefresh);
       await vi.waitFor(() => expect(owner.overviewFetching.value).toBe(false));
       expect(owner.overviewState.value.kind).toBe('ready');
+      // 切维度加载中途取消：中止新维度请求并无缝回滚至上一稳定维度（DLBM），返回 false 不切回属性表格
+      server.use(
+        mock.post('/backend/api/query-stat/fields', () =>
+          HttpResponse.json(
+            envelope([
+              { name: '地类编码', code: 'DLBM', fieldType: 'Char', selectable: true, dict: 'd_dlbm' },
+              { name: '权属性质', code: 'QSXZ', fieldType: 'Char', selectable: true, dict: 'd_qsxz' }
+            ])
+          )
+        )
+      );
+      run.value = makeRun({
+        request: {
+          kind: 'attribute',
+          layerCode: 'bgdc_dltb_2025',
+          xzqdm: '320000',
+          conditions: "DLBM IN ('0101') AND QSXZ IN ('30')"
+        }
+      });
+      holdAggregate = false;
+      await vi.waitFor(() =>
+        expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
+
+      holdAggregate = true;
+      owner.setOverviewDimension('QSXZ');
+      expect(owner.overviewDimension.value).toBe('QSXZ');
+      await vi.waitFor(() => expect(owner.overviewState.value.kind).toBe('loading'));
+
+      const abortsBeforeSwitchCancel = abortSpy.mock.calls.length;
+      expect(owner.cancelOverviewStat()).toBe(false);
+      expect(abortSpy.mock.calls.length).toBeGreaterThan(abortsBeforeSwitchCancel);
+      expect(owner.overviewDimension.value).toBe('DLBM');
+      await vi.waitFor(() =>
+        expect(owner.overviewState.value).toMatchObject({ kind: 'ready', data: { dimension: 'DLBM' } })
+      );
     } finally {
       for (const release of pendingReleases) {
         release();

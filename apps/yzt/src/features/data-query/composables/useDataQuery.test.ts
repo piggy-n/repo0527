@@ -405,6 +405,9 @@ describe('全部点查询才查', () => {
       clauses: [
         {
           join: '',
+          field: 'DLBM',
+          control: 'SELECT',
+          valueText: '水田、旱地',
           tokens: [
             { kind: 'field', text: '地类编码', field: 'DLBM' },
             { kind: 'operator', text: '属于' },

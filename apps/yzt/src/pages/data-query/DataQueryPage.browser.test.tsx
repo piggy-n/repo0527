@@ -138,6 +138,8 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
     const stats: ResultStatistics = {
       isLanduse: computed(() => true),
       supportsArea: computed(() => true),
+      overviewFields: computed(() => []),
+      overviewDimension: computed(() => null),
       selectableFields: computed(() => [{ code: 'QSXZ', name: '权属性质', fieldType: 'Char', selectable: true, dict: 'd1' }]),
       indicators: computed(() => [{ code: 'TBMJ', name: '图斑面积', unit: '公顷', label: '图斑面积（TBMJ）· 公顷' }]),
       landuseLevel: computed(() => 'primary'),
@@ -161,6 +163,7 @@ describe('DataQueryPage 非全屏自定义统计面板与右侧地图工具条�
       customRunId: computed(() => customRunId.value),
       exportingReport: ref(false),
       setLanduseLevel: ignore,
+      setOverviewDimension: ignore,
       setDimension: ignore,
       setIndicator: ignore,
       toggleMethod: ignore,

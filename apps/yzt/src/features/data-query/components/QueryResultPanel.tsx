@@ -43,12 +43,14 @@ import {
   type ResultSortState,
   sortResultRows
 } from '../resource-fields';
-import { formatStatInt } from '../stat-model';
+import type { StatField } from '../stat-api';
+import { analyzeRunConditions, formatStatInt } from '../stat-model';
 import { ColumnFilterButton } from './ColumnFilterButton';
 import { ConditionSentence } from './ConditionSentence';
 import { CustomStatView } from './CustomStatView';
 import { ExportButton } from './ExportButton';
 import { type ObjectTab, ObjectTabs } from './ObjectTabs';
+import { OverviewDimensionSelect } from './OverviewDimensionSelect';
 import styles from './QueryResultPanel.module.scss';
 import { StatChartView, type StatChartViewExposed } from './StatChartView';
 import { StatLoadingPanel, TABLE_QUERY_LOADING_COPY } from './StatLoadingPanel';
@@ -90,6 +92,14 @@ function toResultTab(item: LayerRun): ObjectTab {
   };
 }
 
+interface OverviewDimSnapshot {
+  readonly fields: readonly StatField[];
+  readonly current: string | null;
+  readonly busy: boolean;
+}
+
+const EMPTY_OVERVIEW_DIM: OverviewDimSnapshot = { fields: [], current: null, busy: false };
+
 // 仅在切换到统计图表或自定义统计时挂载，避免属性表格视图或未安装 VueQuery 的独立测试触发统计查询
 const QueryStatHost = defineComponent({
   name: 'QueryStatHost',
@@ -104,7 +114,8 @@ const QueryStatHost = defineComponent({
   emits: {
     switchTable: () => true,
     customCompact: (compact: boolean) => typeof compact === 'boolean',
-    overviewExportReady: (ready: boolean) => typeof ready === 'boolean'
+    overviewExportReady: (ready: boolean) => typeof ready === 'boolean',
+    overviewDimState: (snapshot: OverviewDimSnapshot) => typeof snapshot === 'object'
   },
   setup(props, { emit, expose }) {
     const chartViewRef = ref<StatChartViewExposed>();
@@ -135,10 +146,28 @@ const QueryStatHost = defineComponent({
         current.selectableFields.value.length > 0 && current.indicators.value.length > 0;
       return state.kind === 'loading' && !hasToolbar && current.customRunId.value === 0;
     });
+    const overviewDimSnapshot = computed((): OverviewDimSnapshot => {
+      const current = stats.value;
+      if (props.mode !== 'chart' || !current) {
+        return EMPTY_OVERVIEW_DIM;
+      }
+      return {
+        fields: current.overviewFields.value,
+        current: current.overviewDimension.value,
+        busy: current.overviewFetching.value
+      };
+    });
     watch(
       customCompact,
       compact => {
         emit('customCompact', compact);
+      },
+      { immediate: true, flush: 'sync' }
+    );
+    watch(
+      overviewDimSnapshot,
+      snapshot => {
+        emit('overviewDimState', snapshot);
       },
       { immediate: true, flush: 'sync' }
     );
@@ -152,7 +181,8 @@ const QueryStatHost = defineComponent({
       { immediate: true, flush: 'sync' }
     );
     expose({
-      downloadOverviewPng: () => chartViewRef.value?.downloadPng()
+      downloadOverviewPng: () => chartViewRef.value?.downloadPng(),
+      setOverviewDimension: (code: string) => stats.value?.setOverviewDimension(code)
     });
     return () => {
       const current = stats.value;
@@ -246,12 +276,39 @@ export const QueryResultPanel = defineComponent({
     const displayMode = ref<ResultDisplayMode>('table');
     const customCompact = ref(false);
     const overviewExportReady = ref(false);
-    const statHostRef = ref<{ readonly downloadOverviewPng: () => Promise<void> | undefined }>();
+    const overviewDim = shallowRef<OverviewDimSnapshot>(EMPTY_OVERVIEW_DIM);
+    const statHostRef = ref<{
+      readonly downloadOverviewPng: () => Promise<void> | undefined;
+      readonly setOverviewDimension: (code: string) => void;
+    }>();
+    const activeConditionSummary = computed(() => {
+      const run = props.result.active.value;
+      return run ? analyzeRunConditions(run.request.conditions, run.summary.clauses) : null;
+    });
+    const overviewAvailability = computed(
+      () =>
+        activeConditionSummary.value?.availability ?? {
+          enabled: false as const,
+          kind: 'no-conditions' as const,
+          reason: '请先添加至少一项属性条件后查看统计图表'
+        }
+    );
     watch(displayMode, next => {
       if (next !== 'chart') {
         overviewExportReady.value = false;
+        overviewDim.value = EMPTY_OVERVIEW_DIM;
       }
     });
+    // 切换至无属性条件或仅含非分类条件的对象页签，或重查后不再满足可分组条件时自动回退至属性表格
+    watch(
+      () => [props.result.active.value?.key, overviewAvailability.value.enabled] as const,
+      ([, enabled]) => {
+        if (displayMode.value === 'chart' && !enabled) {
+          displayMode.value = 'table';
+        }
+      },
+      { flush: 'sync' }
+    );
     const statStore = createStatPreferencesStore();
     const sortState = shallowRef<ResultSortState | null>(null);
     const showMask = useDelayedFlag(() => props.result.refreshing.value && !props.result.submitting.value);
@@ -380,6 +437,9 @@ export const QueryResultPanel = defineComponent({
     );
 
     const switchDisplayMode = (next: ResultDisplayMode) => {
+      if (next === 'chart' && !overviewAvailability.value.enabled) {
+        return;
+      }
       if (next !== 'custom') {
         customCompact.value = false;
       }
@@ -577,7 +637,16 @@ export const QueryResultPanel = defineComponent({
                       }}
                     >
                       <ElRadioButton value="table">属性表格</ElRadioButton>
-                      <ElRadioButton value="chart">统计图表</ElRadioButton>
+                      <ElTooltip
+                        {...MAP_TOOLTIP_PROPS}
+                        content={overviewAvailability.value.enabled ? '' : overviewAvailability.value.reason}
+                        disabled={overviewAvailability.value.enabled}
+                        placement="top"
+                      >
+                        <ElRadioButton value="chart" disabled={!overviewAvailability.value.enabled}>
+                          统计图表
+                        </ElRadioButton>
+                      </ElTooltip>
                     </ElRadioGroup>
                     <span class={styles.viewDivider} aria-hidden="true" />
                     <button
@@ -592,7 +661,7 @@ export const QueryResultPanel = defineComponent({
                   </div>
                 </div>
               ),
-              // 标题栏下面：左侧下划线对象页签 | 细竖线 | 右侧无框查询条件语境
+              // 标题栏下面：左侧下划线对象页签 | 细竖线 | 查询条件语境 [| 统计图表态最右侧紧凑维度下拉]
               subheader:
                 collapsed || !run
                   ? undefined
@@ -612,6 +681,17 @@ export const QueryResultPanel = defineComponent({
                           <span class={styles.summaryLabel}>查询条件</span>
                           {renderSummary(run)}
                         </div>
+                        {mode === 'chart' && overviewDim.value.fields.length > 0 && (
+                          <OverviewDimensionSelect
+                            fields={overviewDim.value.fields}
+                            current={overviewDim.value.current}
+                            valueSummaryByCode={activeConditionSummary.value?.valueSummaryByCode ?? new Map()}
+                            nonGroupable={activeConditionSummary.value?.nonGroupable ?? []}
+                            maximized={view === 'maximized'}
+                            disabled={overviewDim.value.busy}
+                            onSelect={(code: string) => statHostRef.value?.setOverviewDimension(code)}
+                          />
+                        )}
                       </div>
                     ),
               // 右上角图标按钮：竖线与左侧视图切换区隔开，按视图展示列设置/导出或统计图表下载 PNG，统一为纯图标风格
@@ -730,6 +810,7 @@ export const QueryResultPanel = defineComponent({
                     injectedStats={props.stats}
                     onCustomCompact={(compact: boolean) => (customCompact.value = compact)}
                     onOverviewExportReady={(ready: boolean) => (overviewExportReady.value = ready)}
+                    onOverviewDimState={(snapshot: OverviewDimSnapshot) => (overviewDim.value = snapshot)}
                     onSwitchTable={() => (displayMode.value = 'table')}
                   />
                 );
