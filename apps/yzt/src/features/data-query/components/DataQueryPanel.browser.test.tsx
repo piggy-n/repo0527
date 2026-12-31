@@ -68,6 +68,9 @@ const THEME_CSS = `
   --color-primary-bg-lighter: #fbfcff;
   --color-primary-alpha-10: rgba(89, 126, 247, 0.1);
   --color-primary-alpha-12: rgba(89, 126, 247, 0.12);
+  --color-primary-alpha-14: rgba(89, 126, 247, 0.14);
+  --color-primary-alpha-28: rgba(89, 126, 247, 0.28);
+  --color-primary-alpha-32: rgba(89, 126, 247, 0.32);
   --color-text-title: #1f2937;
   --color-text-strong: #2f3a4f;
   --color-text-primary: #333333;
@@ -398,8 +401,15 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     expect(getComputedStyle(body).overflowY).toBe('hidden');
     expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
 
-    // 筛选条件滚动容器带浅灰底色以与白色卡片形成层级区分，标题与“+ 添加条件”均固定在滚动区外
-    expect(getComputedStyle(scroll).backgroundColor).toBe('rgb(241, 244, 248)');
+    // 筛选条件采用无外框浅底微卡（方案 B）：滚动容器无外层灰框且左右距面板边 16px 对称，标题与“+ 添加条件”固定在滚动区外
+    const panelEl = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '查询面板');
+    const firstField = required(scroll.querySelector<HTMLElement>('[data-condition-field]'), '首个条件微卡');
+    const panelRect = panelEl.getBoundingClientRect();
+    const firstRect = firstField.getBoundingClientRect();
+    expect(getComputedStyle(scroll).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(firstField).backgroundColor).toBe('rgb(243, 246, 255)');
+    expect(Math.round(firstRect.left - panelRect.left)).toBe(16);
+    expect(Math.round(panelRect.right - firstRect.right)).toBe(16);
     expect(listHead.querySelector('h3')?.textContent).toBe('筛选条件');
     expect(scroll.contains(listHead)).toBe(false);
     expect(scroll.contains(addBar)).toBe(false);
@@ -408,11 +418,20 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
     const headTopBefore = listHead.getBoundingClientRect().top;
     const addTopBefore = addBar.getBoundingClientRect().top;
 
-    // 卡片列表区自适应剩余高度并内部滚动，标题与“+ 添加条件”位置不动
+    // 卡片列表区自适应剩余高度并内部滚动，标题与“+ 添加条件”位置不动；滚动后同步显现顶部边界线
     expect(scroll.scrollHeight).toBeGreaterThan(scroll.clientHeight);
+    await vi.waitFor(() => expect(scroll.getAttribute('data-scroll-bottom')).toBe('true'));
+    expect(scroll.getAttribute('data-scroll-top')).toBeNull();
     scroll.scrollTop = 80;
+    scroll.dispatchEvent(new Event('scroll'));
+    await nextTick();
+    expect(scroll.getAttribute('data-scroll-top')).toBe('true');
     expect(listHead.getBoundingClientRect().top).toBe(headTopBefore);
     expect(addBar.getBoundingClientRect().top).toBe(addTopBefore);
+    // 滚动后卡片左右边距仍保持 16px 对称，无挤压偏移
+    const scrolledRect = firstField.getBoundingClientRect();
+    expect(Math.round(scrolledRect.left - panelRect.left)).toBe(16);
+    expect(Math.round(panelRect.right - scrolledRect.right)).toBe(16);
 
     // 条件表达式展开后的灰框受 max-height 限制，内容超出时在灰框内部单独滚动
     expect(getComputedStyle(expressionBody).overflowY).toBe('auto');
@@ -500,6 +519,16 @@ describe('DataQueryPanel 与属性条件卡片布局（浏览器）', () => {
 
     const cards = [...ctx.host.querySelectorAll<HTMLElement>('[data-condition-field]')];
     expect(cards).toHaveLength(3);
+    // 非滚动状态：已填值微卡为浅蓝底、未填值微卡为页面浅灰底，且均保持左右 16px 对称、上下无滚动边界线
+    const panelEl = required(ctx.host.querySelector<HTMLElement>('[data-data-query-panel] > div'), '查询面板');
+    const scrollEl = required(ctx.host.querySelector<HTMLElement>('[data-conditions-scroll]'), '条件滚动区');
+    const panelRect = panelEl.getBoundingClientRect();
+    expect(scrollEl.getAttribute('data-scroll-top')).toBeNull();
+    expect(scrollEl.getAttribute('data-scroll-bottom')).toBeNull();
+    expect(getComputedStyle(required(cards[0], '已填值微卡')).backgroundColor).toBe('rgb(243, 246, 255)');
+    expect(getComputedStyle(required(cards[1], '未填值微卡')).backgroundColor).toBe('rgb(245, 247, 251)');
+    expect(Math.round(required(cards[0], '已填值微卡').getBoundingClientRect().left - panelRect.left)).toBe(16);
+    expect(Math.round(panelRect.right - required(cards[0], '已填值微卡').getBoundingClientRect().right)).toBe(16);
     const indexes = cards.map(card => required(card.querySelector<HTMLElement>('[data-condition-index]'), '序号'));
     expect(indexes.map(el => el.textContent?.trim())).toStrictEqual(['1.', '2.', '3.']);
     // 序号、重要星标与字段名垂直居中对齐，且三张卡片序号左缘对齐在同一竖线上

@@ -1,5 +1,5 @@
-// ③ 属性条件：筛选条件标题固定在顶部，条件卡片区带浅色底色并在内部滚动，"+ 添加条件"固定在其下方，
-// 条件关系（≥2 条条件时）与条件表达式固定在底部
+// ③ 属性条件：筛选条件标题固定在顶部，条件列表采用无外框浅底微卡（方案 B）并拉满面板宽对称预留滚动槽，
+// "+ 添加条件"固定在其下方，条件关系（≥2 条条件时）与条件表达式固定在底部
 
 .root {
   display: flex;
@@ -17,25 +17,60 @@
   padding-bottom: 2px;
 }
 
+// 滚动容器拉满面板宽度并预留 10px 对称滚动槽（内含 4px 细滑块 + 4px 右缘留白），配合左 16 / 右 6 内边距使非滚动与滚动均保持 16px 左右对称
 .scroll {
   flex: 0 1 auto;
   min-height: 0;
+  padding: 2px 6px 2px var(--space-lg);
   overflow-y: auto;
+  scrollbar-gutter: stable;
+  border-top: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  transition: border-color 140ms ease;
+
+  &::-webkit-scrollbar {
+    width: 10px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    border-style: solid;
+    border-color: transparent;
+    border-width: 2px 4px 2px 2px;
+    border-radius: 999px;
+    background-color: var(--color-primary-alpha-28);
+    background-clip: content-box;
+  }
+
+  &:hover::-webkit-scrollbar-thumb {
+    background-color: var(--color-primary-alpha-32);
+  }
 }
 
-// 有条件卡片时：浅蓝灰底色 + 细描边 + 圆角，使白色条件卡片形成清晰的视觉层次
-.scrollBox {
-  margin: 0 var(--space-lg);
-  border: 1px solid var(--color-border-light);
-  border-radius: var(--radius-md);
-  background-color: var(--color-neutral-bg-light);
+.scrollEmpty {
+  padding-top: 0;
+  padding-bottom: 0;
+  border-top-width: 0;
+  border-bottom-width: 0;
+}
+
+// 仅在可向上 / 向下滚动时显现极轻边界线，非滚动状态零多余横线
+.scrollCanTop {
+  border-top-color: var(--color-border-light);
+}
+
+.scrollCanBottom {
+  border-bottom-color: var(--color-border-light);
 }
 
 .form {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: var(--space-sm);
+  padding: 2px 0;
 }
 
 .plainBox {
@@ -72,17 +107,18 @@
   }
 }
 
-// 每个条件一张卡片，填了值的描边换成主色
+// 每个条件采用无重边极浅底微卡（方案 B）：未填值为页面浅灰底，填值后切换为浅蓝底与极淡蓝边
 .field {
   padding: 8px 10px 10px;
-  border: 1px solid var(--color-border);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background-color: var(--color-bg-container);
-  transition: border-color 0.2s;
+  background-color: var(--color-bg-page);
+  transition: background-color 0.2s, border-color 0.2s;
 }
 
 .set {
-  border-color: var(--color-primary-border);
+  border-color: var(--color-primary-alpha-14);
+  background-color: var(--color-primary-bg-light);
 }
 
 .flash {
@@ -93,7 +129,7 @@
   0%,
   40% {
     background-color: var(--color-primary-alpha-12);
-    box-shadow: 0 0 0 6px var(--color-primary-alpha-12);
+    box-shadow: 0 0 0 4px var(--color-primary-alpha-12);
   }
 }
 

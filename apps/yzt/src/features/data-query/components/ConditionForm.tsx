@@ -1,4 +1,5 @@
 import { MxTitle } from '@mx/ui';
+import { useResizeObserver } from '@vueuse/core';
 import { ElButton, ElInput } from 'element-plus';
 import { defineComponent, nextTick, onBeforeUnmount, type PropType, ref, watch } from 'vue';
 import { SvgIcon } from '@/shared/icons/SvgIcon';
@@ -114,14 +115,38 @@ export const ConditionForm = defineComponent({
   },
   setup(props, { emit }) {
     const element = ref<HTMLElement>();
+    const scrollEl = ref<HTMLElement>();
+    const formEl = ref<HTMLElement>();
     // 筛选条件与条件关系默认展开、条件表达式默认收起，三者各自独立折叠（用户 2026-12-10）
     const listOpen = ref(true);
     const matchOpen = ref(true);
     const expressionOpen = ref(false);
     const expressionView = ref<'text' | 'sql'>('text');
     const flashing = ref<string | null>(null);
+    const canScrollTop = ref(false);
+    const canScrollBottom = ref(false);
     let timer: ReturnType<typeof setTimeout> | undefined;
     onBeforeUnmount(() => clearTimeout(timer));
+
+    const syncScrollEdges = () => {
+      const container = scrollEl.value;
+      if (!container) {
+        canScrollTop.value = false;
+        canScrollBottom.value = false;
+        return;
+      }
+      canScrollTop.value = container.scrollTop > 1;
+      canScrollBottom.value = container.scrollTop + container.clientHeight < container.scrollHeight - 1;
+    };
+    useResizeObserver(scrollEl, syncScrollEdges);
+    useResizeObserver(formEl, syncScrollEdges);
+    watch(
+      [() => props.conditions.added.length, () => Object.keys(props.conditions.values).length, listOpen],
+      () => {
+        void nextTick(syncScrollEdges);
+      },
+      { immediate: true }
+    );
 
     const reveal = async (code: string) => {
       await nextTick();
@@ -349,8 +374,24 @@ export const ConditionForm = defineComponent({
         <div ref={element} class={styles.root} data-condition-form>
           {renderListHead()}
           {listOpen.value && (
-            <div class={[styles.scroll, shown.length > 0 && styles.scrollBox]} data-conditions-scroll>
-              {shown.length > 0 && <div class={styles.form}>{shown.map(renderField)}</div>}
+            <div
+              ref={scrollEl}
+              class={[
+                styles.scroll,
+                shown.length === 0 && styles.scrollEmpty,
+                shown.length > 0 && canScrollTop.value && styles.scrollCanTop,
+                shown.length > 0 && canScrollBottom.value && styles.scrollCanBottom
+              ]}
+              data-conditions-scroll
+              data-scroll-top={shown.length > 0 && canScrollTop.value ? 'true' : undefined}
+              data-scroll-bottom={shown.length > 0 && canScrollBottom.value ? 'true' : undefined}
+              onScroll={syncScrollEdges}
+            >
+              {shown.length > 0 && (
+                <div ref={formEl} class={styles.form}>
+                  {shown.map(renderField)}
+                </div>
+              )}
             </div>
           )}
           {listOpen.value && addControl !== null && (
