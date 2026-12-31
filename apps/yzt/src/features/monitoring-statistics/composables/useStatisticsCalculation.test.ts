@@ -152,7 +152,7 @@ describe('useStatisticsCalculation', () => {
       ['baseTable', 'city', 'processing', '已有统计任务'],
       ['baseTable', 'district', 'notStarted', '未处理'],
       ['baseTable', 'county', 'unknown', '状态未确认'],
-      ['summaryTable', 'city', 'unknown', '已有提交尚未结束，继续可能重复统计']
+      ['summaryTable', 'city', 'unknown', '已有任务提交中']
     ]);
     expect(trackSubmission).toHaveBeenCalledWith('2025', { change: '2024', water: '2024' }, [
       expect.objectContaining({ recompute: true }),

@@ -70,7 +70,7 @@ export const CalculationProgressPanel = defineComponent({
       () => task.value?.phase,
       phase => {
         if (phase === 'stalled') {
-          ElMessage.error('进度获取连续失败，请点击重新获取进度');
+          ElMessage.error('进度获取失败，请重试');
         }
       }
     );
@@ -97,7 +97,7 @@ export const CalculationProgressPanel = defineComponent({
           </dl>
           <div class={styles.counts}>
             <span>
-              {total}个指标，{processing}个正在计算，{completed}个已完成，{failed}个计算失败
+              共 {total} 项：计算中 {processing}、已完成 {completed}、失败 {failed}
             </span>
             <ElProgress class={styles.progress} percentage={current.progress?.percent ?? 0} strokeWidth={8} />
           </div>

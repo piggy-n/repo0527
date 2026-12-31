@@ -114,7 +114,7 @@ describe('IndicatorPanel', () => {
     await flushPromises();
 
     expect(verifyCalculation).toHaveBeenCalledWith({ year: 2025, regionCode: '320100', analysisCode: 'A-33,A-32' });
-    expect(confirm).toHaveBeenCalledWith('当前选中的指标已存在计算结果，是否重新计算？', '提示', {
+    expect(confirm).toHaveBeenCalledWith('所选指标已有结果，确定重新计算？', '提示', {
       type: 'warning',
       confirmButtonText: '重新计算'
     });
@@ -170,7 +170,7 @@ describe('IndicatorPanel', () => {
     expect(shown.map(item => item.text())).toEqual(['全选', '社区中学步行15分钟覆盖率（%）']);
 
     await search.setValue('不存在');
-    expect(wrapper.text()).toContain('没有找到指标');
+    expect(wrapper.text()).toContain('无匹配指标');
   });
 
   it('确认框打开期间面板卸载：关掉确认框，不提交', async () => {

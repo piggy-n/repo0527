@@ -85,7 +85,7 @@ describe('StatisticsOverviewPanel', () => {
     const wrapper = mount(StatisticsOverviewPanel, {
       props: { overview: overviewOf(), criteria: CRITERIA, baseYears: BASE_YEARS }
     });
-    expect(wrapper.find('h2').element.parentElement?.textContent).toContain('变化类报表按本底 2024 年');
+    expect(wrapper.find('h2').element.parentElement?.textContent).toContain('本底年份：2024 年');
     await wrapper.setProps({ baseYears: { change: '2023', water: '2024' } });
     expect(wrapper.find('h2').element.parentElement?.textContent).toContain('变更本底 2023 年 · 水路本底 2024 年');
   });

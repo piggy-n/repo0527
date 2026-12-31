@@ -157,8 +157,8 @@ export const ReportMonitorPanel = defineComponent({
           empty: () => (
             <div class={styles.placeholder}>
               {props.report.statusFilter.value.size > 0 && (props.report.status.value?.rows.length ?? 0) > 0
-                ? '当前筛选条件下暂无数据'
-                : '当前条件暂无处理数据'}
+                ? '暂无匹配数据'
+                : '暂无数据'}
             </div>
           )
         }}

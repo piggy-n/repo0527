@@ -56,7 +56,7 @@ export const IndicatorPanel = defineComponent({
       openConfirms++;
       try {
         await ElMessageBox.confirm(
-          existing ? '当前选中的指标已存在计算结果，是否重新计算？' : '是否开始计算当前选中的指标？',
+          existing ? '所选指标已有结果，确定重新计算？' : '确定开始计算所选指标？',
           '提示',
           { type: 'warning', confirmButtonText: existing ? '重新计算' : '开始计算' }
         );
@@ -72,10 +72,10 @@ export const IndicatorPanel = defineComponent({
     // 不能开始时的原因，显示在按钮的提示里；可以开始时为 null
     const blocked = computed(() => {
       if (props.calculation.busy.value) {
-        return '当前计算任务进行中';
+        return '计算进行中';
       }
       if (props.conditions.year.value === null) {
-        return '请先选择年份';
+        return '请选择年份';
       }
       if (props.conditions.region.value === null) {
         return '请选择监测范围';

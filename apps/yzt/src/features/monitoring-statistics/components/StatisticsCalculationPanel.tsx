@@ -24,7 +24,7 @@ const describeEntry = ({ table, level, baseYear }: CalculationEntry) =>
 function confirmMessage(entries: readonly CalculationEntry[]) {
   const existing = entries.filter(entry => entry.status !== 'notStarted');
   if (existing.length === 0) {
-    return `本次将提交 ${entries.length} 项统计分析任务，是否继续？`;
+    return `确定提交 ${entries.length} 项统计任务？`;
   }
   const unknown = existing.filter(entry => entry.status === 'unknown').length;
   const rest = existing.length - CONFIRM_LIST_LIMIT;
@@ -32,9 +32,7 @@ function confirmMessage(entries: readonly CalculationEntry[]) {
     h('p', [
       `本次将提交 ${entries.length} 项，其中 `,
       h('strong', `${unknown > 0 ? unknown : existing.length} 项`),
-      unknown > 0
-        ? '状态未能确认，可能已有结果或正在执行；继续可能重新统计并覆盖原有结果：'
-        : '已有统计任务，继续将重新统计并覆盖原有结果：'
+      unknown > 0 ? '状态未确认，继续可能覆盖已有结果：' : '已有统计任务，继续将覆盖原有结果：'
     ]),
     h(
       'ul',
@@ -46,9 +44,9 @@ function confirmMessage(entries: readonly CalculationEntry[]) {
         ])
       )
     ),
-    rest > 0 && h('p', { class: styles.muted }, `另有 ${rest} 项未在此列出`),
+    rest > 0 && h('p', { class: styles.muted }, `其余 ${rest} 项已省略`),
     existing.some(entry => entry.status === 'processing') &&
-      h('p', { class: styles.warning }, '其中包含正在处理的项目，重新提交可能会打断当前进度。'),
+      h('p', { class: styles.warning }, '包含处理中的任务，重新提交将中断当前进度。'),
     h('p', '是否继续？')
   ]);
 }
@@ -93,7 +91,7 @@ export const StatisticsCalculationPanel = defineComponent({
       if (outcome.kind === 'rejected') {
         ElMessage.error(outcome.message);
       } else if (outcome.kind === 'uncertain') {
-        ElMessage.warning('提交响应未确认，正在查询任务状态，请勿重复提交');
+        ElMessage.warning('提交结果未确认，正在查询状态，请勿重复提交');
       }
     };
 

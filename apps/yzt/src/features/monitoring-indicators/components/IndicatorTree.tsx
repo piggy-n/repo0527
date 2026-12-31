@@ -192,7 +192,7 @@ export const IndicatorTree = defineComponent({
     const renderBody = () => {
       const current = state.value;
       if (current.kind === 'waiting') {
-        return <div class={styles.message}>请选择年份和监测范围后查看指标</div>;
+        return <div class={styles.message}>请先选择年份和监测范围</div>;
       }
       if (current.kind === 'loading') {
         return showSkeleton.value ? <ElSkeleton class={styles.skeleton} rows={6} animated /> : null;
@@ -210,7 +210,7 @@ export const IndicatorTree = defineComponent({
       if (current.nodes.length === 0) {
         return <div class={styles.message}>暂无指标</div>;
       }
-      return shown.value.length > 0 ? renderNodes(shown.value) : <div class={styles.message}>没有找到指标</div>;
+      return shown.value.length > 0 ? renderNodes(shown.value) : <div class={styles.message}>无匹配指标</div>;
     };
 
     return () => {
@@ -219,7 +219,7 @@ export const IndicatorTree = defineComponent({
       return (
         <div class={styles.root}>
           <div class={styles.head}>
-            <MxTitle description={multiple ? '可多选' : '单选'}>
+            <MxTitle>
               {{
                 default: () => '选择指标',
                 extra: () => [

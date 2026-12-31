@@ -19,7 +19,7 @@ import styles from './StatisticsOverviewPanel.module.scss';
 // 变化类报表的状态按哪个本底年份：两个相同时写一个
 const baseYearsText = (baseYears: BaseYears) =>
   baseYears.change === baseYears.water
-    ? `变化类报表按本底 ${baseYears.change} 年`
+    ? `本底年份：${baseYears.change} 年`
     : BASE_YEAR_KINDS.map(kind => `${BASE_YEAR_LABELS[kind]} ${baseYears[kind]} 年`).join(' · ');
 
 /**

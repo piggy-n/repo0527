@@ -237,7 +237,7 @@ export function useStatisticsReport({ api, now = Date.now }: StatisticsReportOpt
 
   // 最近一次查询失败：显示着上一次的结果时也提示（同旧页面），按间隔重试，连续失败停下
   const errorMessage = computed(() =>
-    query.isError.value ? query.error.value?.message || '查询统计任务状态失败，请稍后重试' : null
+    query.isError.value ? query.error.value?.message || '状态查询失败，请重试' : null
   );
 
   const activity = computed((): ReportActivity => {

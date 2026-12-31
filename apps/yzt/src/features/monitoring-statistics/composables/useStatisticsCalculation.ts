@@ -142,7 +142,7 @@ export function useStatisticsCalculation(options: StatisticsCalculationOptions):
     const criteria = criteriaOf(submitYear, target, submitBaseYears);
     const entry = { table: target.table, level: target.level, baseYear: criteria.baseYear };
     if (report.isTracking(criteria)) {
-      return { ...entry, status: 'unknown', statusText: '已有提交尚未结束，继续可能重复统计' };
+      return { ...entry, status: 'unknown', statusText: '已有任务提交中' };
     }
     try {
       const status = await api.fetchReport(criteria, signal);
@@ -195,7 +195,7 @@ export function useStatisticsCalculation(options: StatisticsCalculationOptions):
         sessionGuard.assertCurrent(token);
         await api.createTasks(createTaskPayload(submitYear, submitBaseYears, targets));
       } catch (error) {
-        const message = error instanceof Error && error.message ? error.message : '统计分析请求提交失败，请稍后重试';
+        const message = error instanceof Error && error.message ? error.message : '提交失败，请重试';
         const rejected = isRejection(error);
         tracking.reject(message, !rejected);
         return rejected ? { kind: 'rejected', message } : { kind: 'uncertain', message };

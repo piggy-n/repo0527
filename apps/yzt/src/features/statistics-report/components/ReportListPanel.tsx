@@ -20,7 +20,7 @@ export const ReportListPanel = defineComponent({
     async function download(report: Report) {
       const result = await downloads.start(report);
       if (result?.kind === 'done') {
-        ElMessage.success('已交给浏览器下载');
+        ElMessage.success('开始下载');
       } else if (result?.kind === 'error') {
         ElMessage.error(result.message);
       }

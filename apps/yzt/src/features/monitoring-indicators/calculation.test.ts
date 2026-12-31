@@ -79,11 +79,11 @@ describe('计算进度', () => {
   });
 
   it('当前状态优先用后端的说明，没有时按阶段和数量写', () => {
-    expect(calculationStatusText(task({ phase: 'creating', progress: null }))).toBe('正在创建计算任务');
+    expect(calculationStatusText(task({ phase: 'creating', progress: null }))).toBe('创建任务中…');
     expect(calculationStatusText(task({ phase: 'failed', progress: null, error: '后端繁忙' }))).toBe('后端繁忙');
-    expect(calculationStatusText(task({ phase: 'stalled' }))).toBe('进度获取连续失败，请重新获取进度');
-    expect(calculationStatusText(task({ phase: 'starting', progress: null }))).toBe('计算任务已创建，正在初始化');
-    expect(calculationStatusText(task())).toBe('正在处理中，已完成67%');
+    expect(calculationStatusText(task({ phase: 'stalled' }))).toBe('进度获取失败，请重试');
+    expect(calculationStatusText(task({ phase: 'starting', progress: null }))).toBe('初始化中…');
+    expect(calculationStatusText(task())).toBe('计算中（67%）');
     expect(calculationStatusText(task({ phase: 'finished', progress: progress({ percent: 100 }) }))).toBe(
       '处理完成，1个指标计算失败'
     );

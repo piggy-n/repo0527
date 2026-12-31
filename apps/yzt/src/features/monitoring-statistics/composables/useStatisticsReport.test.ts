@@ -170,7 +170,7 @@ describe('useStatisticsReport', () => {
     tracking.accept();
     await vi.advanceTimersByTimeAsync(0);
     expect(report.notice.value?.text).toBe(
-      '已提交 2 项统计分析请求，当前查看（基本统计报表 / 市级 / 2025年），正在等待任务生成，请稍候...'
+      '已提交 2 项任务，当前查看（基本统计报表 / 市级 / 2025年），等待生成…'
     );
     expect(report.hasActiveTracking('2025')).toBe(true);
 

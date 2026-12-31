@@ -89,12 +89,10 @@ describe('提交后的跟踪', () => {
   it('提示：查询出错优先；提交中、等待、未确认、失败、超时各有说法，处理中不另外提示', () => {
     const waiting = trackAccepted(submitted(false), 0);
     expect(reportNotice(waiting, '查询失败')).toEqual({ type: 'error', text: '查询失败', retry: true });
-    expect(reportNotice(submitted(false), null)?.text).toBe('统计请求提交中（基本统计报表 / 省级 / 2025年），请稍候...');
-    expect(reportNotice(waiting, null)?.text).toBe(
-      '已提交统计分析请求（基本统计报表 / 省级 / 2025年），正在等待任务生成，请稍候...'
-    );
+    expect(reportNotice(submitted(false), null)?.text).toBe('正在提交（基本统计报表 / 省级 / 2025年）…');
+    expect(reportNotice(waiting, null)?.text).toBe('已提交（基本统计报表 / 省级 / 2025年），等待生成…');
     expect(reportNotice(trackAccepted(submitted(true), 0), null)?.text).toBe(
-      '已提交重新统计请求（基本统计报表 / 省级 / 2025年），正在刷新处理结果...'
+      '已提交（基本统计报表 / 省级 / 2025年），正在刷新结果…'
     );
     expect(reportNotice(trackRejected(waiting, '网络异常', true, 0), null)).toMatchObject({ type: 'warning', retry: false });
     expect(reportNotice(trackRejected(waiting, '已有任务', false, 0), null)).toEqual({
@@ -119,10 +117,10 @@ describe('提交后的跟踪', () => {
       1
     );
     expect(reportNotice(required(change, '基本变化的跟踪'), null)?.text).toBe(
-      '统计请求提交中（基本变化统计报表 / 市级 / 2025年 / 本底2023年），请稍候...'
+      '正在提交（基本变化统计报表 / 市级 / 2025年 / 本底2023年）…'
     );
     expect(reportNotice(required(water, '水路网变化的跟踪'), null)?.text).toBe(
-      '统计请求提交中（水路网变化统计报表 / 区县级 / 2025年 / 本底2024年），请稍候...'
+      '正在提交（水路网变化统计报表 / 区县级 / 2025年 / 本底2024年）…'
     );
   });
 });

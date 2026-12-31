@@ -26,7 +26,7 @@ export const ReportConditionsPanel = defineComponent({
       if (props.report.loading.value) {
         return showSkeleton.value ? <ElSkeleton class={styles.skeleton} rows={0} animated /> : null;
       }
-      return <span class={styles.empty}>该年度暂无已生成的报表</span>;
+      return <span class={styles.empty}>该年度暂无报表</span>;
     };
 
     const renderTables = () => {

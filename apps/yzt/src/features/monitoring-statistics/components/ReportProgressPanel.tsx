@@ -7,11 +7,11 @@ import { settledRatio } from '../report';
 import styles from './ReportProgressPanel.module.scss';
 
 const ACTIVITY_TEXT: Readonly<Record<ReportActivity, string>> = {
-  submitting: '统计请求提交中...',
-  waiting: '正在等待任务生成...',
-  confirming: '正在确认任务状态...',
-  processing: '正在统计...',
-  querying: '正在查询...'
+  submitting: '提交中…',
+  waiting: '等待任务生成…',
+  confirming: '确认状态中…',
+  processing: '统计中…',
+  querying: '查询中…'
 };
 
 /** 当前报表进度：已处理比例（成功和失败都算）、四个数量、轮询状态和提示；刷新同时更新总览 */

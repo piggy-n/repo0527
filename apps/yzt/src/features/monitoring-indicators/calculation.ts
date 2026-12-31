@@ -114,11 +114,11 @@ export function isCalculationBusy(task: CalculationTask | null): boolean {
 export function calculationStatusText(task: CalculationTask): string {
   switch (task.phase) {
     case 'creating':
-      return '正在创建计算任务';
+      return '创建任务中…';
     case 'failed':
-      return task.error ?? '计算任务创建失败，请重试';
+      return task.error ?? '任务创建失败，请重试';
     case 'stalled':
-      return '进度获取连续失败，请重新获取进度';
+      return '进度获取失败，请重试';
     case 'starting':
     case 'running':
     case 'finished':
@@ -126,7 +126,7 @@ export function calculationStatusText(task: CalculationTask): string {
   }
   const { progress } = task;
   if (progress === null) {
-    return '计算任务已创建，正在初始化';
+    return '初始化中…';
   }
   if (progress.statusText !== null) {
     return progress.statusText;
@@ -135,5 +135,5 @@ export function calculationStatusText(task: CalculationTask): string {
     const { failed } = calculationCounts(calculationRows(task));
     return failed > 0 ? `处理完成，${failed}个指标计算失败` : '处理完成';
   }
-  return `正在处理中，已完成${progress.percent}%`;
+  return `计算中（${progress.percent}%）`;
 }

@@ -119,13 +119,13 @@ export function reportNotice(tracking: Tracking | null, error: string | null): R
   const target = `（${describe(tracking.target)}）`;
   switch (tracking.phase) {
     case 'submitting':
-      return { type: 'info', text: `统计请求提交中${target}，请稍候...`, retry: false };
+      return { type: 'info', text: `正在提交${target}…`, retry: false };
     case 'failed':
-      return { type: 'error', text: tracking.message ?? '统计分析请求提交失败，请稍后重试', retry: true };
+      return { type: 'error', text: tracking.message ?? '提交失败，请重试', retry: true };
     case 'timeout':
       return {
         type: 'warning',
-        text: `暂未查询到本次提交的统计任务${target}，任务可能仍在后台生成，可稍后重新查询`,
+        text: `暂未查到任务${target}，请稍后重新查询`,
         retry: true
       };
     case 'waiting':
@@ -133,13 +133,12 @@ export function reportNotice(tracking: Tracking | null, error: string | null): R
       break;
   }
   if (tracking.uncertain) {
-    return { type: 'warning', text: `提交响应未确认${target}，任务可能已在后台执行，正在根据任务状态继续跟踪`, retry: false };
+    return { type: 'warning', text: `提交结果未确认${target}，正在跟踪状态`, retry: false };
   }
   if (tracking.phase === 'processing') {
     return null;
   }
-  const request = tracking.recompute ? '重新统计请求' : '统计分析请求';
-  const submitted = tracking.count > 1 ? `已提交 ${tracking.count} 项${request}，当前查看${target}` : `已提交${request}${target}`;
-  const wait = tracking.recompute ? '正在刷新处理结果...' : '正在等待任务生成，请稍候...';
+  const wait = tracking.recompute ? '正在刷新结果…' : '等待生成…';
+  const submitted = tracking.count > 1 ? `已提交 ${tracking.count} 项任务，当前查看${target}` : `已提交${target}`;
   return { type: 'info', text: `${submitted}，${wait}`, retry: false };
 }

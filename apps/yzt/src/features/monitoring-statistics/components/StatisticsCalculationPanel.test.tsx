@@ -103,7 +103,7 @@ describe('StatisticsCalculationPanel', () => {
     const confirm = vi.spyOn(ElMessageBox, 'confirm').mockResolvedValue('confirm' as MessageBoxData);
     const fresh = fakeCalculation([entry('province', 'notStarted', '未处理')], { kind: 'accepted' });
     await clickStart(mount(StatisticsCalculationPanel, { props: { calculation: fresh.calculation } }));
-    expect(messageText(confirm.mock.calls[0]?.[0])).toBe('本次将提交 1 项统计分析任务，是否继续？');
+    expect(messageText(confirm.mock.calls[0]?.[0])).toBe('确定提交 1 项统计任务？');
 
     const existing = fakeCalculation(
       [
@@ -115,11 +115,11 @@ describe('StatisticsCalculationPanel', () => {
     );
     await clickStart(mount(StatisticsCalculationPanel, { props: { calculation: existing.calculation } }));
     const text = messageText(confirm.mock.calls[1]?.[0]);
-    expect(text).toContain('本次将提交 3 项，其中 2 项已有统计任务，继续将重新统计并覆盖原有结果');
+    expect(text).toContain('本次将提交 3 项，其中 2 项已有统计任务，继续将覆盖原有结果');
     expect(text).toContain('基本统计报表 / 省级已有统计任务');
     expect(text).toContain('基本统计报表 / 市级已有统计任务');
     expect(text).not.toContain('区级');
-    expect(text).toContain('其中包含正在处理的项目');
+    expect(text).toContain('包含处理中的任务');
     expect(confirm.mock.calls[1]?.[1]).toBe('确认开始统计分析？');
   });
 
@@ -140,7 +140,7 @@ describe('StatisticsCalculationPanel', () => {
       message: '网络异常'
     });
     await clickStart(mount(StatisticsCalculationPanel, { props: { calculation: uncertain.calculation } }));
-    expect(warning).toHaveBeenCalledWith('提交响应未确认，正在查询任务状态，请勿重复提交');
+    expect(warning).toHaveBeenCalledWith('提交结果未确认，正在查询状态，请勿重复提交');
   });
 
   // 关掉后确认框按取消结束；页面已经卸载时不再提交由拥有者保证（useStatisticsCalculation 的测试）

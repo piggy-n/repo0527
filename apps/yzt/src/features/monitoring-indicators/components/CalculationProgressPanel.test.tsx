@@ -61,8 +61,8 @@ describe('CalculationProgressPanel', () => {
 
     expect(text).toContain('2025年');
     expect(text).toContain('南京市');
-    expect(text).toContain('正在处理中，已完成33%');
-    expect(text).toContain('3个指标，1个正在计算，1个已完成，0个计算失败');
+    expect(text).toContain('计算中（33%）');
+    expect(text).toContain('共 3 项：计算中 1、已完成 1、失败 0');
     const rows = wrapper.findAll('.el-table__body tr').map(row => row.findAll('td').map(cell => cell.text()));
     expect(rows).toEqual([
       ['1', '社区小学步行10分钟覆盖率（%）', '已完成', '40.04%'],
@@ -78,7 +78,7 @@ describe('CalculationProgressPanel', () => {
 
     task.value = { ...TASK, phase: 'stalled' };
     await wrapper.vm.$nextTick();
-    expect(error).toHaveBeenCalledWith('进度获取连续失败，请点击重新获取进度');
+    expect(error).toHaveBeenCalledWith('进度获取失败，请重试');
     const retry = required(
       wrapper.findAll('button').find(button => button.text() === '重新获取进度'),
       '重新获取进度'
