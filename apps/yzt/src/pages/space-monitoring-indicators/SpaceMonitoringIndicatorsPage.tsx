@@ -46,10 +46,9 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
       camera: JIANGSU_CAMERA
     });
     const { goToDefaultView } = useDefaultView(map);
-    // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认省、市、县界都显示（同旧页面）
+    // 底图的标注和其他地图页共用偏好，底图选择按开关记住（ADR 0146）；行政区边界不记偏好，默认仅显示省界
     const basemap = useBasemap({ preferences: usePreferenceScope() });
     const boundaries = useBoundaries({
-      initialVisible: { province: true, city: true, county: true },
       source: props.localRegions ? 'local' : 'api'
     });
 
@@ -146,7 +145,7 @@ export const SpaceMonitoringIndicatorsPage = defineComponent({
 
     return () => (
       <div class={styles.root} data-indicators-page>
-        <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS}scrollZoomRates={SCROLL_ZOOM_RATES} />
+        <MapCanvas mapOptions={JIANGSU_MAP_OPTIONS} scrollZoomRates={SCROLL_ZOOM_RATES} />
         <div class={styles.overlay}>
           <div key="left" class={styles.left}>
             <IndicatorPanel
