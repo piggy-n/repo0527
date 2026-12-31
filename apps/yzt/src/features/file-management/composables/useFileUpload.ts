@@ -57,7 +57,7 @@ export function useFileUpload() {
       if (!current()) {
         return false;
       }
-      form.failure.value = error instanceof ApiError ? error.message : '上传未完成，请稍后重试';
+      form.failure.value = error instanceof ApiError ? error.message : '上传未完成';
       form.phase.value = 'error';
       return false;
     }

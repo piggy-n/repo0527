@@ -69,7 +69,7 @@ export function useFileDownloads() {
         return;
       }
       task.phase = 'error';
-      task.failure = error instanceof ApiError ? error.message : '下载未完成，请重试';
+      task.failure = error instanceof ApiError ? error.message : '下载失败';
     } finally {
       // 取消后同一文件可能已经重新下载，旧读取的收尾不能移除新的记录
       if (running.get(file.id)?.controller === controller) {

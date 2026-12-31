@@ -517,7 +517,7 @@ describe('FileManagementPage', () => {
     release();
     await vi.waitFor(() => expect(mainPanel(wrapper).names).toHaveLength(3));
 
-    await wrapper.find('input[placeholder="请输入文件名称"]').setValue('测试');
+    await wrapper.find('input[placeholder="请输入"]').setValue('测试');
     await wrapper.findAll('button').find(button => button.text() === '查询')?.trigger('click');
     await vi.waitFor(() => expect(pageRequests).toHaveLength(2));
 

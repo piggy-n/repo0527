@@ -77,7 +77,7 @@ export const FilePreviewDialog = defineComponent({
       if (content.kind === 'text') {
         return content.text
           ? <pre class={styles.text}>{content.text}</pre>
-          : <div class={styles.center}>文件没有可显示的文本内容</div>;
+          : <div class={styles.center}>文件内容为空</div>;
       }
       if (content.kind === 'docx') {
         return (
@@ -111,7 +111,7 @@ export const FilePreviewDialog = defineComponent({
           <ElIcon size={40} class="is-loading">
             <Loading />
           </ElIcon>
-          <strong>{phase.value === 'reading' ? '正在读取文件…' : '正在准备预览…'}</strong>
+          <strong>{phase.value === 'reading' ? '读取中…' : '准备预览…'}</strong>
           {progress.value && <span>已接收 {formatFileBytes(progress.value.loaded)}</span>}
         </div>
       );
@@ -210,7 +210,7 @@ export const FilePreviewDialog = defineComponent({
                 }
               }}
             >
-              {receiving ? '正在下载' : '下载文件'}
+              {receiving ? '下载中' : '下载'}
             </ElButton>
           </div>
         </div>

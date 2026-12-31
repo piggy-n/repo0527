@@ -33,7 +33,7 @@ export const FileFilterBar = defineComponent({
                 onUpdate:modelValue={(value: string) => {
                   props.model.name = value;
                 }}
-                placeholder="请输入文件名称"
+                placeholder="请输入"
                 clearable
                 onKeydown={(event: Event | KeyboardEvent) => {
                   // 输入法选字时按的回车只是确认候选词，不查询

@@ -72,7 +72,7 @@ export const FileUploadDialog = defineComponent({
                 options={categoryOptions}
                 props={{ emitPath: false }}
                 popperClass={styles.categoryPopup}
-                placeholder="请选择具体分类"
+                placeholder="请选择分类"
               />
             </ElFormItem>
             <div class={styles.fieldRow}>
@@ -85,7 +85,7 @@ export const FileUploadDialog = defineComponent({
                     fields.year = value ?? '';
                   }}
                   disabledDate={(date: Date) => date.getFullYear() > new Date().getFullYear()}
-                  placeholder="请选择年份"
+                  placeholder="请选择"
                 />
               </ElFormItem>
               <ElFormItem label="业务类型标签" required error={errorOf('tag')}>
@@ -94,7 +94,7 @@ export const FileUploadDialog = defineComponent({
                   onUpdate:modelValue={(value: string) => {
                     fields.tag = value;
                   }}
-                  placeholder="请选择业务类型标签"
+                  placeholder="请选择"
                 >
                   {fileTags.map(tag => <ElOption key={tag} label={tag} value={tag} />)}
                 </ElSelect>
@@ -109,7 +109,7 @@ export const FileUploadDialog = defineComponent({
                 type="textarea"
                 rows={2}
                 resize="vertical"
-                placeholder="请输入备注"
+                placeholder="选填"
               />
             </ElFormItem>
           </ElForm>
@@ -183,12 +183,12 @@ export const FileUploadDialog = defineComponent({
         <div aria-live="polite" class={styles.status}>
           {showProgress.value && phase.value === 'sending' && (
             <>
-              <p>{percent === null ? '正在发送文件…' : `正在发送文件 · ${percent}%`}</p>
+              <p>{percent === null ? '上传中…' : `上传中 ${percent}%`}</p>
               {percent !== null && <ElProgress percentage={percent} showText={false} />}
             </>
           )}
           {showProgress.value && phase.value === 'processing' && (
-            <ElAlert title="文件已发送，正在处理" type="info" closable={false} showIcon />
+            <ElAlert title="正在处理…" type="info" closable={false} showIcon />
           )}
           {phase.value === 'success' && <ElAlert title="上传成功" type="success" closable={false} showIcon />}
           {phase.value === 'error' && (
@@ -196,8 +196,8 @@ export const FileUploadDialog = defineComponent({
               title={failure.value || '上传未完成'}
               // 没有收到成功确认不等于没有上传，先核对列表再重试
               description={progressOnly.value
-                ? '未收到成功确认，请先核对列表。'
-                : '未收到成功确认。请先核对列表，再决定是否重试。'}
+                ? '结果未确认，请核对列表'
+                : '结果未确认，请核对列表后再重试'}
               type="error"
               closable={false}
               showIcon

@@ -23,14 +23,14 @@ export const FileUploadButton = defineComponent({
       if (success) {
         ElMessage.success('上传成功');
       } else if (upload.phase.value === 'error') {
-        ElMessage.error(`${upload.failure.value}，请先核对列表再决定是否重试`);
+        ElMessage.error(`${upload.failure.value}，请核对列表后再重试`);
       }
     }
 
     return () => (
       <>
         <ElButton type="primary" icon={Upload} onClick={() => upload.open(props.categoryId)}>
-          {upload.busy.value ? '查看上传进度' : '上传文件'}
+          {upload.busy.value ? '上传进度' : '上传文件'}
         </ElButton>
         <FileUploadDialog model={upload} onSubmit={() => void submit()} />
       </>

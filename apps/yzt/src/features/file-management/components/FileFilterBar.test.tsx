@@ -31,7 +31,7 @@ describe('FileFilterBar', () => {
   it('在名称框按回车、点"查询"都触发查询', async () => {
     const wrapper = mountBar();
 
-    await wrapper.find('input[placeholder="请输入文件名称"]').trigger('keydown', { key: 'Enter' });
+    await wrapper.find('input[placeholder="请输入"]').trigger('keydown', { key: 'Enter' });
     await button(wrapper, '查询')[0]?.trigger('click');
 
     expect(wrapper.emitted('search')).toHaveLength(2);
@@ -40,7 +40,7 @@ describe('FileFilterBar', () => {
   it('输入法选字时按的回车不触发查询', async () => {
     const wrapper = mountBar();
 
-    await wrapper.find('input[placeholder="请输入文件名称"]').trigger('keydown', { key: 'Enter', isComposing: true });
+    await wrapper.find('input[placeholder="请输入"]').trigger('keydown', { key: 'Enter', isComposing: true });
 
     expect(wrapper.emitted('search')).toBeUndefined();
   });

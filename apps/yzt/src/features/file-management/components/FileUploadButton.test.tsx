@@ -50,7 +50,7 @@ async function fillUpload(wrapper: Awaited<ReturnType<typeof openUpload>>) {
 describe('正式上传入口', () => {
   it.each(['footer', 'header'] as const)('%s 关闭清空文件和填写，标题复用 MxTitle 且界面简洁无冗余说明', async action => {
     const wrapper = await openUpload();
-    expect(dialog().get<HTMLTextAreaElement>('textarea').attributes('placeholder')).toBe('请输入备注');
+    expect(dialog().get<HTMLTextAreaElement>('textarea').attributes('placeholder')).toBe('选填');
     expect(dialog().text()).not.toContain('本次选择的文件共用');
     expect(dialog().text()).not.toContain('支持同时选择多个文件');
     expect(dialog().text()).not.toContain('已选择 0 个文件');
@@ -104,7 +104,7 @@ describe('正式上传入口', () => {
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     await dialog().get('.el-dialog__footer button').trigger('click');
     release?.();
-    await vi.waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('上传失败，请先核对列表再决定是否重试'));
+    await vi.waitFor(() => expect(error).toHaveBeenCalledExactlyOnceWith('上传失败，请核对列表后再重试'));
     await wrapper.get('button').trigger('click');
     expect(dialog().get<HTMLTextAreaElement>('textarea').element.value).toBe('');
     expect(dialog().findAll('li')).toHaveLength(0);

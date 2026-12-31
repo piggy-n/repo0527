@@ -12,14 +12,14 @@ type FileDownloads = ReturnType<typeof useFileDownloads>;
 // 接收中有百分比时显示百分比；总量未知时只显示已接收的字节
 function receivingText({ progress }: FileDownloadTask): string {
   if (typeof progress?.percent === 'number') {
-    return `正在接收 · ${progress.percent}%`;
+    return `下载中 ${progress.percent}%`;
   }
-  return progress ? `正在接收 · 已接收 ${formatFileBytes(progress.loaded)}` : '正在接收…';
+  return progress ? `已接收 ${formatFileBytes(progress.loaded)}` : '下载中…';
 }
 
 // 文字固定的几种状态；接收中和失败另外拼
 const PHASE_TEXTS: Record<Exclude<FileDownloadPhase, 'receiving' | 'error'>, string> = {
-  checking: '正在校验文件',
+  checking: '校验中…',
   done: '已交给浏览器保存',
   canceled: '已取消'
 };

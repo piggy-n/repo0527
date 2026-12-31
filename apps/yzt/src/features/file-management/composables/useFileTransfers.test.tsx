@@ -314,7 +314,7 @@ describe('预览与会话边界', () => {
     expect(request).not.toHaveBeenCalled();
     expect(env.preview.phase.value).toBe('error');
     await env.preview.open({ ...file, type: 'docx' });
-    expect(env.preview.failure.value).toBe('文件内容为空，无法预览');
+    expect(env.preview.failure.value).toBe('文件内容为空');
   });
 
   it.each(['session', 'unmount'] as const)('%s 后忽略进度、读取和保存的晚到结果', async reason => {

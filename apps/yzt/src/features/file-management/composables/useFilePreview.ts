@@ -22,7 +22,7 @@ const ZOOM_DEFAULT = 100;
 // DOCX 交给组件渲染，PDF、图片转成 object URL；空文件在这里失败，不让阅读区一直停在加载中
 function binaryContent(kind: Exclude<FilePreviewKind, 'text'>, mime: string, blob: Blob, signal: AbortSignal) {
   if (blob.size === 0) {
-    throw new ApiError({ kind: 'invalid-response', message: '文件内容为空，无法预览' });
+    throw new ApiError({ kind: 'invalid-response', message: '文件内容为空' });
   }
   if (kind === 'docx') {
     return { kind, blob, signal };
@@ -94,7 +94,7 @@ export function useFilePreview() {
     zoom.value = ZOOM_DEFAULT;
     const type = filePreviewType(target.type);
     if (!type) {
-      fail('不支持预览这种格式，请下载后查看');
+      fail('暂不支持预览此格式');
       return;
     }
     try {
@@ -120,7 +120,7 @@ export function useFilePreview() {
       if (signal.aborted) {
         return;
       }
-      fail(error instanceof ApiError ? error.message : '暂时无法预览此文件，可重试或下载后查看');
+      fail(error instanceof ApiError ? error.message : '预览加载失败');
     }
   }
 
@@ -133,7 +133,7 @@ export function useFilePreview() {
 
   function renderFailed(target: FilePreviewContent) {
     if (content.value === target && !target.signal.aborted) {
-      fail('暂时无法显示此文件，可重试或下载后查看');
+      fail('文件渲染失败');
     }
   }
 
